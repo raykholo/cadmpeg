@@ -873,7 +873,7 @@ def make_zip(app, folder, results, archive):
     before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
     every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
-    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
     error_file = folder.parent / (folder.name + '-zip-error.txt')
@@ -1685,13 +1685,17 @@ def view_edge_records(entities):
                 found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
     return found
 
-def view_component_label(name2):
-    """The component name a drawing view's IComponent2.Name2 stands for: any prefix up to the last "/" (F10a/block-1) and any "@..." suffix
-    (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case."""
-    text = str(name2).split('@')[0].rsplit('/', 1)[-1]
+def view_component_label(name2, assembly=''):
+    """The component name a drawing view's IComponent2.Name2 stands for: a prefix that is exactly the assembly's own name (F10a/block-1) and any
+    "@..." suffix (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case. A component under any
+    other prefix (sub-1/pin-1) is not top-level: its label keeps the "/", so it never matches a top-level name."""
+    text = str(name2).split('@')[0]
+    head, slash, tail = text.partition('/')
+    if slash and assembly and (head.lower() == str(assembly).lower()) and ('/' not in tail):
+        text = tail
     return re.sub('-\\d+$', '', text)
 
-def assembly_view_edges(view, components):
+def assembly_view_edges(view, components, assembly=''):
     """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
     gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
     {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
@@ -1711,7 +1715,7 @@ def assembly_view_edges(view, components):
     records, seen = ([], set())
     for component in shown:
         set_step('Name2', 'assembly_view_edges')
-        key = view_component_label(component.Name2).lower()
+        key = view_component_label(component.Name2, assembly).lower()
         if key not in wanted:
             continue
         label = wanted[key]['name']
@@ -1743,7 +1747,7 @@ def assembly_view_edges(view, components):
         raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
     return records
 
-def drawing_edges(view, bbox, components=None):
+def drawing_edges(view, bbox, components=None, assembly=''):
     """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
@@ -1755,7 +1759,7 @@ def drawing_edges(view, bbox, components=None):
     matrix = tuple((float(v) for v in view.ModelToViewTransform.ArrayData))
     drop = drawing_axis(matrix)
     if components:
-        found = assembly_view_edges(view, components)
+        found = assembly_view_edges(view, components, assembly)
     else:
         set_step('GetVisibleEntities2', 'drawing_edges')
         raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
@@ -6759,7 +6763,8 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
 
     def failed(exc):
         log_error(folder, exc)
-        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        reason = diagnostic_error(exc)
+        row.update(status='failed', error=row['error'] + '; then closing failed: ' + reason if row.get('error') else reason, files=[])
         write_results(folder, results)
     if doc is not None:
         try:
@@ -7060,7 +7065,7 @@ def sweep_file(path, expected=None):
             return 'privacy sweep: %s could not be removed' % name
         if suffix not in TEXT_SUFFIXES:
             own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
-            if own and (suffix != '.pdf' or name.lower() in {n.lower() for n in private_kept}):
+            if own and suffix != '.pdf':
                 return ''
             try:
                 hit = sweep_scan(path)

@@ -115,7 +115,7 @@ Private sweepEmptiedCount As Long
 Private privateRun As Boolean
 Private privateKept As Boolean
 Private privateCount As Long
-Private privateKeptNames As String
+Private privateIds As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -1696,124 +1696,122 @@ Private Sub ExportGuard(ByVal path As String)
 1696         If privateRun And ext = "pdf" And problem = "carried a personal name" Then
             ' Agreed at the run folder box (drawings package): the drawing stays, private.
 1698             privateKept = True
-    stepLabel = currentIdentity & ": ExportGuard GetFileName"
-1700             privateKeptNames = privateKeptNames & "|" & LCase$(fs.GetFileName(path)) & "|"
-1701             Exit Sub
+1699             Exit Sub
         End If
-1703         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
-1704         Err.Raise 5, , "privacy: " & ext & " " & problem
+1701         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
+1702         Err.Raise 5, , "privacy: " & ext & " " & problem
     End If
 End Sub
 
 Private Function SummaryStatus(ByVal field As Long) As String
     ' Ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours.
     Dim value As String, result As String
-1711     On Error Resume Next
+1709     On Error Resume Next
     stepLabel = currentIdentity & ": SummaryStatus SummaryInfo"
-1713     value = CStr(doc.SummaryInfo(field))
-1714     If Err.Number <> 0 Then
-1715         Err.Clear
-1716         result = "not read"
+1711     value = CStr(doc.SummaryInfo(field))
+1712     If Err.Number <> 0 Then
+1713         Err.Clear
+1714         result = "not read"
     ElseIf Len(Trim$(value)) = 0 Then
-1718         result = "blank"
+1716         result = "blank"
     ElseIf value = NEUTRAL_VALUE Then
-1720         result = NEUTRAL_VALUE
+1718         result = NEUTRAL_VALUE
     Else
-1722         result = "set by SolidWorks (redacted)"
+1720         result = "set by SolidWorks (redacted)"
     End If
-1724     SummaryStatus = result
+1722     SummaryStatus = result
 End Function
 
 Private Function StatusRank(ByVal status As String) As Long
     Dim rank As Long
-1729     Select Case status
+1727     Select Case status
         Case "blank": rank = 1
         Case NEUTRAL_VALUE: rank = 2
         Case "set by SolidWorks (redacted)": rank = 3
         Case Else: rank = 0
     End Select
-1735     StatusRank = rank
+1733     StatusRank = rank
 End Function
 
 Private Sub RecordReadback()
     Dim field As Long, status As String
-1740     For field = 2 To 5
-1741         status = SummaryStatus(field)
-1742         If StatusRank(status) > StatusRank(rbStatus(field)) Then rbStatus(field) = status
+1738     For field = 2 To 5
+1739         status = SummaryStatus(field)
+1740         If StatusRank(status) > StatusRank(rbStatus(field)) Then rbStatus(field) = status
     Next field
 End Sub
 
 Private Function ReadbackText() As String
     Dim field As Long, labels As Variant, text As String, status As String
-1748     labels = Array("author", "keywords", "comment", "savedby")
-1749     For field = 2 To 5
-1750         status = rbStatus(field)
-1751         If Len(status) = 0 Then status = "not read"
-1752         text = text & " " & CStr(labels(field - 2)) & "=" & status
+1746     labels = Array("author", "keywords", "comment", "savedby")
+1747     For field = 2 To 5
+1748         status = rbStatus(field)
+1749         If Len(status) = 0 Then status = "not read"
+1750         text = text & " " & CStr(labels(field - 2)) & "=" & status
     Next field
-1754     ReadbackText = "summary info read-back after save:" & text
+1752     ReadbackText = "summary info read-back after save:" & text
 End Function
 
 Private Function TemplateRefusal() As String
     Dim kind As Variant, path As String, result As String
-1759     For Each kind In Array("part", "assembly", "drawing")
-1760         If Len(result) = 0 Then
-1761             path = ""
-1762             On Error Resume Next
-1763             path = ResolveTemplate(CStr(kind))
-1764             Err.Clear
-1765             On Error GoTo 0
-1766             If Len(path) > 0 Then result = PersonalTemplateReason(CStr(kind), path)
+1757     For Each kind In Array("part", "assembly", "drawing")
+1758         If Len(result) = 0 Then
+1759             path = ""
+1760             On Error Resume Next
+1761             path = ResolveTemplate(CStr(kind))
+1762             Err.Clear
+1763             On Error GoTo 0
+1764             If Len(path) > 0 Then result = PersonalTemplateReason(CStr(kind), path)
         End If
     Next kind
-1769     TemplateRefusal = result
+1767     TemplateRefusal = result
 End Function
 
 Private Function NoticeStep(ByVal launched As Boolean) As String
     ' "" means Cancel: nothing is built. Otherwise the line for the log: whether the notice was shown, and the answer.
     Dim note As String
-1775     If launched Then
-1776         note = "user name notice: shown by the launcher, answer " & GetSetting("DutchmanFixtures", "SolidWorksBuilder", "NoticeAnswer", "OK")
+1773     If launched Then
+1774         note = "user name notice: shown by the launcher, answer " & GetSetting("DutchmanFixtures", "SolidWorksBuilder", "NoticeAnswer", "OK")
     ElseIf IsUnattended() Then
-1778         note = "user name notice: not shown (unattended run)"
+1776         note = "user name notice: not shown (unattended run)"
     ElseIf MsgBox(UserNameNotice(), vbOKCancel + vbInformation, "SolidWorks fixtures") = vbOK Then
-1780         note = "user name notice: shown, answer OK"
+1778         note = "user name notice: shown, answer OK"
     End If
-1782     NoticeStep = note
+1780     NoticeStep = note
 End Function
 
 Private Function SweepText(ByVal path As String, ByVal charset As String) As String
     Dim stream As Object, text As String
-1787     Set stream = CreateObject("ADODB.Stream")
-1788     stream.Type = 2
-1789     stream.Charset = charset
-1790     stream.Open
-1791     stream.LoadFromFile path
-1792     text = stream.ReadText
-1793     stream.Close
-1794     SweepText = text
+1785     Set stream = CreateObject("ADODB.Stream")
+1786     stream.Type = 2
+1787     stream.Charset = charset
+1788     stream.Open
+1789     stream.LoadFromFile path
+1790     text = stream.ReadText
+1791     stream.Close
+1792     SweepText = text
 End Function
 
 Private Function SweepReencodes(ByVal text As String, ByRef bytes As Variant) As Boolean
     ' True when the text, encoded as UTF-8, is byte for byte the file: the file really was UTF-8.
     Dim stream As Object, again As Variant, i As Long, same As Boolean
-1800     Set stream = CreateObject("ADODB.Stream")
-1801     stream.Type = 2
-1802     stream.Charset = "utf-8"
-1803     stream.Open
-1804     stream.WriteText text
-1805     stream.Position = 0
-1806     stream.Type = 1
-1807     stream.Position = 3
-1808     again = stream.Read
-1809     stream.Close
-1810     same = (UBound(again) = UBound(bytes))
-1811     If same Then
-1812         For i = 0 To UBound(bytes)
-1813             If again(i) <> bytes(i) Then same = False: Exit For
+1798     Set stream = CreateObject("ADODB.Stream")
+1799     stream.Type = 2
+1800     stream.Charset = "utf-8"
+1801     stream.Open
+1802     stream.WriteText text
+1803     stream.Position = 0
+1804     stream.Type = 1
+1805     stream.Position = 3
+1806     again = stream.Read
+1807     stream.Close
+1808     same = (UBound(again) = UBound(bytes))
+1809     If same Then
+1810         For i = 0 To UBound(bytes)
+1811             If again(i) <> bytes(i) Then same = False: Exit For
         Next i
     End If
-1816     SweepReencodes = same
+1814     SweepReencodes = same
 End Function
 
 Private Function SweepRead(ByVal path As String) As String
@@ -1821,181 +1819,181 @@ Private Function SweepRead(ByVal path As String) As String
     ' one, else the ANSI codepage the builder's own log is written in. A file over 4 MB, NUL bytes without a UTF-16 mark, or any decode
     ' error raises: the caller counts that as a hit (truncate or delete), never as clean.
     Dim stream As Object, bytes As Variant, size As Long, text As String, i As Long, channel As Integer
-1824     Set stream = CreateObject("ADODB.Stream")
-1825     stream.Type = 1
-1826     stream.Open
-1827     stream.LoadFromFile path
-1828     size = stream.Size
-1829     If size > 4194304 Then Err.Raise 5, , "over the sweep size cap"
-1830     If size = 0 Then
-1831         stream.Close
-1832         sweepEncoding = "utf-8"
-1833         SweepRead = ""
-1834         Exit Function
+1822     Set stream = CreateObject("ADODB.Stream")
+1823     stream.Type = 1
+1824     stream.Open
+1825     stream.LoadFromFile path
+1826     size = stream.Size
+1827     If size > 4194304 Then Err.Raise 5, , "over the sweep size cap"
+1828     If size = 0 Then
+1829         stream.Close
+1830         sweepEncoding = "utf-8"
+1831         SweepRead = ""
+1832         Exit Function
     End If
-1836     bytes = stream.Read
-1837     stream.Close
-1838     If size >= 2 And bytes(0) = 255 And bytes(1) = 254 Then
-1839         sweepEncoding = "utf-16-le-bom"
-1840         SweepRead = SweepText(path, "unicode")
-1841         Exit Function
+1834     bytes = stream.Read
+1835     stream.Close
+1836     If size >= 2 And bytes(0) = 255 And bytes(1) = 254 Then
+1837         sweepEncoding = "utf-16-le-bom"
+1838         SweepRead = SweepText(path, "unicode")
+1839         Exit Function
     End If
-1843     If size >= 2 And bytes(0) = 254 And bytes(1) = 255 Then
-1844         sweepEncoding = "utf-16-be-bom"
-1845         SweepRead = SweepText(path, "unicodeFFFE")
-1846         Exit Function
+1841     If size >= 2 And bytes(0) = 254 And bytes(1) = 255 Then
+1842         sweepEncoding = "utf-16-be-bom"
+1843         SweepRead = SweepText(path, "unicodeFFFE")
+1844         Exit Function
     End If
-1848     If size >= 3 Then
-1849         If bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191 Then
-1850             sweepEncoding = "utf-8-bom"
-1851             SweepRead = SweepText(path, "utf-8")
-1852             Exit Function
+1846     If size >= 3 Then
+1847         If bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191 Then
+1848             sweepEncoding = "utf-8-bom"
+1849             SweepRead = SweepText(path, "utf-8")
+1850             Exit Function
         End If
     End If
-1855     For i = 0 To UBound(bytes)
-1856         If bytes(i) = 0 Then Err.Raise 5, , "NUL bytes without a UTF-16 byte-order mark"
+1853     For i = 0 To UBound(bytes)
+1854         If bytes(i) = 0 Then Err.Raise 5, , "NUL bytes without a UTF-16 byte-order mark"
     Next i
-1858     text = SweepText(path, "utf-8")
-1859     If SweepReencodes(text, bytes) Then
-1860         sweepEncoding = "utf-8"
-1861         SweepRead = text
-1862         Exit Function
+1856     text = SweepText(path, "utf-8")
+1857     If SweepReencodes(text, bytes) Then
+1858         sweepEncoding = "utf-8"
+1859         SweepRead = text
+1860         Exit Function
     End If
-1864     sweepEncoding = "ansi"
-1865     channel = FreeFile
-1866     Open path For Binary Access Read As #channel
-1867     text = Space$(LOF(channel))
-1868     Get #channel, , text
-1869     Close #channel
-1870     SweepRead = text
+1862     sweepEncoding = "ansi"
+1863     channel = FreeFile
+1864     Open path For Binary Access Read As #channel
+1865     text = Space$(LOF(channel))
+1866     Get #channel, , text
+1867     Close #channel
+1868     SweepRead = text
 End Function
 
 Private Sub SweepWrite(ByVal path As String, ByVal text As String)
     ' Back in the encoding SweepRead found (never a different one).
     Dim stream As Object, channel As Integer, fs As Object
-1876     Select Case sweepEncoding
+1874     Select Case sweepEncoding
         Case "utf-8"
-1878             WriteUtf8 path, text
+1876             WriteUtf8 path, text
         Case "utf-8-bom", "utf-16-le-bom", "utf-16-be-bom"
-1880             Set stream = CreateObject("ADODB.Stream")
-1881             stream.Type = 2
-1882             If sweepEncoding = "utf-16-le-bom" Then
-1883                 stream.Charset = "unicode"
+1878             Set stream = CreateObject("ADODB.Stream")
+1879             stream.Type = 2
+1880             If sweepEncoding = "utf-16-le-bom" Then
+1881                 stream.Charset = "unicode"
             ElseIf sweepEncoding = "utf-16-be-bom" Then
-1885                 stream.Charset = "unicodeFFFE"
+1883                 stream.Charset = "unicodeFFFE"
             Else
-1887                 stream.Charset = "utf-8"
+1885                 stream.Charset = "utf-8"
             End If
-1889             stream.Open
-1890             stream.WriteText text
-1891             stream.SaveToFile path, 2
-1892             stream.Close
+1887             stream.Open
+1888             stream.WriteText text
+1889             stream.SaveToFile path, 2
+1890             stream.Close
         Case Else
-1894             Set fs = CreateObject("Scripting.FileSystemObject")
-1895             If fs.FileExists(path) Then fs.DeleteFile path, True
-1896             channel = FreeFile
-1897             Open path For Binary Access Write As #channel
-1898             Put #channel, , text
-1899             Close #channel
+1892             Set fs = CreateObject("Scripting.FileSystemObject")
+1893             If fs.FileExists(path) Then fs.DeleteFile path, True
+1894             channel = FreeFile
+1895             Open path For Binary Access Write As #channel
+1896             Put #channel, , text
+1897             Close #channel
     End Select
 End Sub
 
 Private Function StepStrings(ByVal text As String) As Object
     Dim regex As Object
-1905     Set regex = CreateObject("VBScript.RegExp")
+1903     Set regex = CreateObject("VBScript.RegExp")
     stepLabel = currentIdentity & ": StepStrings Global"
-1907     regex.Global = True
+1905     regex.Global = True
     stepLabel = currentIdentity & ": StepStrings Pattern"
-1909     regex.Pattern = "'((?:[^']|'')*)'"
+1907     regex.Pattern = "'((?:[^']|'')*)'"
     stepLabel = currentIdentity & ": StepStrings Execute"
-1911     Set StepStrings = regex.Execute(text)
+1909     Set StepStrings = regex.Execute(text)
 End Function
 
 Private Function StepArgs(ByVal body As String) As Variant
     ' The top-level arguments of a STEP entity (a comma inside quotes or parentheses does not split), as an array.
     Dim i As Long, ch As String, depth As Long, quoted As Boolean, current As String, joined As String
-1917     i = 1
-1918     Do While i <= Len(body)
-1919         ch = Mid$(body, i, 1)
-1920         If quoted Then
-1921             current = current & ch
-1922             If ch = "'" Then
-1923                 If Mid$(body, i + 1, 1) = "'" Then
-1924                     current = current & "'"
-1925                     i = i + 1
+1915     i = 1
+1916     Do While i <= Len(body)
+1917         ch = Mid$(body, i, 1)
+1918         If quoted Then
+1919             current = current & ch
+1920             If ch = "'" Then
+1921                 If Mid$(body, i + 1, 1) = "'" Then
+1922                     current = current & "'"
+1923                     i = i + 1
                 Else
-1927                     quoted = False
+1925                     quoted = False
                 End If
             End If
         ElseIf ch = "'" Then
-1931             quoted = True
-1932             current = current & ch
+1929             quoted = True
+1930             current = current & ch
         ElseIf ch = "," And depth = 0 Then
-1934             joined = joined & current & Chr$(1)
-1935             current = ""
+1932             joined = joined & current & Chr$(1)
+1933             current = ""
         Else
-1937             If ch = "(" Then depth = depth + 1
-1938             If ch = ")" Then depth = depth - 1
-1939             current = current & ch
+1935             If ch = "(" Then depth = depth + 1
+1936             If ch = ")" Then depth = depth - 1
+1937             current = current & ch
         End If
-1941         i = i + 1
+1939         i = i + 1
     Loop
-1943     StepArgs = Split(joined & current, Chr$(1))
+1941     StepArgs = Split(joined & current, Chr$(1))
 End Function
 
 Private Function StepFieldBad(ByVal field As String) As Boolean
     ' True when an author or organization field holds anything but nothing or the neutral name.
     Dim found As Object, i As Long, bad As Boolean
-1949     Set found = StepStrings(field)
+1947     Set found = StepStrings(field)
     stepLabel = currentIdentity & ": StepFieldBad Count"
-1951     For i = 0 To found.Count - 1
+1949     For i = 0 To found.Count - 1
     stepLabel = currentIdentity & ": StepFieldBad SubMatches"
-1953         If Len(found(i).SubMatches(0)) > 0 And found(i).SubMatches(0) <> NEUTRAL_VALUE Then bad = True
+1951         If Len(found(i).SubMatches(0)) > 0 And found(i).SubMatches(0) <> NEUTRAL_VALUE Then bad = True
     Next i
-1955     StepFieldBad = bad
+1953     StepFieldBad = bad
 End Function
 
 Private Function StepHeaderProblem(ByRef args As Variant) As Boolean
     Dim itemName As Object, problem As Boolean
-1960     If UBound(args) < 3 Then
-1961         problem = True
+1958     If UBound(args) < 3 Then
+1959         problem = True
     Else
-1963         Set itemName = StepStrings(CStr(args(0)))
+1961         Set itemName = StepStrings(CStr(args(0)))
     stepLabel = currentIdentity & ": StepHeaderProblem Count"
-1965         If itemName.Count = 0 Then
-1966             problem = True
+1963         If itemName.Count = 0 Then
+1964             problem = True
         ElseIf InStr(itemName(0).SubMatches(0), "\") > 0 Or InStr(itemName(0).SubMatches(0), "/") > 0 Then
-1968             problem = True
+1966             problem = True
         ElseIf StepFieldBad(CStr(args(2))) Or StepFieldBad(CStr(args(3))) Then
-1970             problem = True
+1968             problem = True
         End If
     End If
-1973     StepHeaderProblem = problem
+1971     StepHeaderProblem = problem
 End Function
 
 Private Function ReadLatin1(ByVal path As String, ByVal cap As Long) As String
     ' Latin-1 maps one byte to one character: the text is the file's bytes (searched, or rewritten byte for byte). Over the cap raises.
     Dim stream As Object, text As String
-1979     Set stream = CreateObject("ADODB.Stream")
+1977     Set stream = CreateObject("ADODB.Stream")
     stepLabel = currentIdentity & ": ReadLatin1 Type"
-1981     stream.Type = 2
+1979     stream.Type = 2
     stepLabel = currentIdentity & ": ReadLatin1 Charset"
-1983     stream.Charset = "iso-8859-1"
+1981     stream.Charset = "iso-8859-1"
     stepLabel = currentIdentity & ": ReadLatin1 Open"
-1985     stream.Open
+1983     stream.Open
     stepLabel = currentIdentity & ": ReadLatin1 LoadFromFile"
-1987     stream.LoadFromFile path
+1985     stream.LoadFromFile path
     stepLabel = currentIdentity & ": ReadLatin1 Size"
-1989     If stream.Size > cap Then Err.Raise 5, , "over the size cap"
+1987     If stream.Size > cap Then Err.Raise 5, , "over the size cap"
     stepLabel = currentIdentity & ": ReadLatin1 ReadText"
-1991     text = stream.ReadText
+1989     text = stream.ReadText
     stepLabel = currentIdentity & ": ReadLatin1 Close"
-1993     stream.Close
-1994     ReadLatin1 = text
+1991     stream.Close
+1992     ReadLatin1 = text
 End Function
 
 Private Function StepReadLatin1(ByVal path As String) As String
-1998     StepReadLatin1 = ReadLatin1(path, 50000000)
+1996     StepReadLatin1 = ReadLatin1(path, 50000000)
 End Function
 
 Private Function StepHeaderGuard(ByVal path As String) As Boolean
@@ -2003,110 +2001,110 @@ Private Function StepHeaderGuard(ByVal path As String) As Boolean
     ' Otherwise those fields are rewritten in the file. True when it rewrote; raises when it cannot read or rewrite, so the row fails.
     Dim text As String, regex As Object, found As Object, args As Variant, first As Object, bare As String, i As Long, rebuilt As String
     Dim stream As Object, entity As String, again As Variant
-2006     text = StepReadLatin1(path)
-2007     Set regex = CreateObject("VBScript.RegExp")
+2004     text = StepReadLatin1(path)
+2005     Set regex = CreateObject("VBScript.RegExp")
     stepLabel = currentIdentity & ": StepHeaderGuard Pattern"
-2009     regex.Pattern = "FILE_NAME\s*\(([\s\S]*?)\)\s*;"
+2007     regex.Pattern = "FILE_NAME\s*\(([\s\S]*?)\)\s*;"
     stepLabel = currentIdentity & ": StepHeaderGuard Execute"
-2011     Set found = regex.Execute(Left$(text, 4096))
+2009     Set found = regex.Execute(Left$(text, 4096))
     stepLabel = currentIdentity & ": StepHeaderGuard Count"
-2013     If found.Count = 0 Then Err.Raise 5, , "step header: no FILE_NAME in the first 4 KB"
+2011     If found.Count = 0 Then Err.Raise 5, , "step header: no FILE_NAME in the first 4 KB"
     stepLabel = currentIdentity & ": StepHeaderGuard Value"
-2015     entity = found(0).Value
+2013     entity = found(0).Value
     stepLabel = currentIdentity & ": StepHeaderGuard SubMatches"
-2017     args = StepArgs(found(0).SubMatches(0))
-2018     If Not StepHeaderProblem(args) Then Exit Function
-2019     Set first = StepStrings(CStr(args(0)))
+2015     args = StepArgs(found(0).SubMatches(0))
+2016     If Not StepHeaderProblem(args) Then Exit Function
+2017     Set first = StepStrings(CStr(args(0)))
     stepLabel = currentIdentity & ": StepHeaderGuard Count"
-2021     If first.Count > 0 Then bare = first(0).SubMatches(0)
-2022     If InStrRev(bare, "\") > 0 Then bare = Mid$(bare, InStrRev(bare, "\") + 1)
-2023     If InStrRev(bare, "/") > 0 Then bare = Mid$(bare, InStrRev(bare, "/") + 1)
-2024     args(0) = "'" & bare & "'"
-2025     For i = 2 To 3
-2026         If UBound(args) >= i Then
-2027             If StepFieldBad(CStr(args(i))) Then args(i) = "('')"
+2019     If first.Count > 0 Then bare = first(0).SubMatches(0)
+2020     If InStrRev(bare, "\") > 0 Then bare = Mid$(bare, InStrRev(bare, "\") + 1)
+2021     If InStrRev(bare, "/") > 0 Then bare = Mid$(bare, InStrRev(bare, "/") + 1)
+2022     args(0) = "'" & bare & "'"
+2023     For i = 2 To 3
+2024         If UBound(args) >= i Then
+2025             If StepFieldBad(CStr(args(i))) Then args(i) = "('')"
         End If
     Next i
-2030     rebuilt = "FILE_NAME(" & Join(args, ",") & ");"
-2031     Set stream = CreateObject("ADODB.Stream")
+2028     rebuilt = "FILE_NAME(" & Join(args, ",") & ");"
+2029     Set stream = CreateObject("ADODB.Stream")
     stepLabel = currentIdentity & ": StepHeaderGuard Type"
-2033     stream.Type = 2
+2031     stream.Type = 2
     stepLabel = currentIdentity & ": StepHeaderGuard Charset"
-2035     stream.Charset = "iso-8859-1"
+2033     stream.Charset = "iso-8859-1"
     stepLabel = currentIdentity & ": StepHeaderGuard Open"
-2037     stream.Open
+2035     stream.Open
     stepLabel = currentIdentity & ": StepHeaderGuard WriteText"
-2039     stream.WriteText Replace(text, entity, rebuilt, 1, 1)
+2037     stream.WriteText Replace(text, entity, rebuilt, 1, 1)
     stepLabel = currentIdentity & ": StepHeaderGuard SaveToFile"
-2041     stream.SaveToFile path, 2
+2039     stream.SaveToFile path, 2
     stepLabel = currentIdentity & ": StepHeaderGuard Close"
-2043     stream.Close
-2044     text = StepReadLatin1(path)
+2041     stream.Close
+2042     text = StepReadLatin1(path)
     stepLabel = currentIdentity & ": StepHeaderGuard Execute"
-2046     Set found = regex.Execute(Left$(text, 4096))
+2044     Set found = regex.Execute(Left$(text, 4096))
     stepLabel = currentIdentity & ": StepHeaderGuard Count"
-2048     If found.Count = 0 Then Err.Raise 5, , "step header: the rewrite did not take"
+2046     If found.Count = 0 Then Err.Raise 5, , "step header: the rewrite did not take"
     stepLabel = currentIdentity & ": StepHeaderGuard SubMatches"
-2050     again = StepArgs(found(0).SubMatches(0))
-2051     If StepHeaderProblem(again) Then Err.Raise 5, , "step header: the rewrite did not take"
-2052     StepHeaderGuard = True
+2048     again = StepArgs(found(0).SubMatches(0))
+2049     If StepHeaderProblem(again) Then Err.Raise 5, , "step header: the rewrite did not take"
+2050     StepHeaderGuard = True
 End Function
 
 Private Function BytesAsLatin1(ByVal text As String, ByVal charset As String) As String
     ' The text encoded in the charset (utf-8 or unicode = UTF-16-LE), one character per byte; any byte-order mark dropped.
     Dim stream As Object, bytes As Variant, i As Long, skip As Long, result As String
-2058     Set stream = CreateObject("ADODB.Stream")
+2056     Set stream = CreateObject("ADODB.Stream")
     stepLabel = currentIdentity & ": BytesAsLatin1 Type"
-2060     stream.Type = 2
+2058     stream.Type = 2
     stepLabel = currentIdentity & ": BytesAsLatin1 Charset"
-2062     stream.Charset = charset
+2060     stream.Charset = charset
     stepLabel = currentIdentity & ": BytesAsLatin1 Open"
-2064     stream.Open
+2062     stream.Open
     stepLabel = currentIdentity & ": BytesAsLatin1 WriteText"
-2066     stream.WriteText text
+2064     stream.WriteText text
     stepLabel = currentIdentity & ": BytesAsLatin1 Position"
-2068     stream.Position = 0
+2066     stream.Position = 0
     stepLabel = currentIdentity & ": BytesAsLatin1 Type"
-2070     stream.Type = 1
-2071     If charset = "utf-8" Then skip = 3
-2072     If charset = "unicode" Then skip = 2
+2068     stream.Type = 1
+2069     If charset = "utf-8" Then skip = 3
+2070     If charset = "unicode" Then skip = 2
     stepLabel = currentIdentity & ": BytesAsLatin1 Position"
-2074     stream.Position = skip
+2072     stream.Position = skip
     stepLabel = currentIdentity & ": BytesAsLatin1 Size"
-2076     If stream.Size > skip Then
+2074     If stream.Size > skip Then
     stepLabel = currentIdentity & ": BytesAsLatin1 Read"
-2078         bytes = stream.Read
-2079         For i = 0 To UBound(bytes)
-2080             result = result & ChrW(bytes(i))
+2076         bytes = stream.Read
+2077         For i = 0 To UBound(bytes)
+2078             result = result & ChrW(bytes(i))
         Next i
     End If
     stepLabel = currentIdentity & ": BytesAsLatin1 Close"
-2084     stream.Close
-2085     BytesAsLatin1 = result
+2082     stream.Close
+2083     BytesAsLatin1 = result
 End Function
 
 Private Function AnsiAsLatin1(ByVal text As String) As String
     ' The single-byte ANSI form (empty when a character does not fit in one byte).
     Dim i As Long, result As String, ok As Boolean
-2091     ok = True
-2092     For i = 1 To Len(text)
-2093         If AscW(Mid$(text, i, 1)) < 0 Or AscW(Mid$(text, i, 1)) > 255 Then ok = False
+2089     ok = True
+2090     For i = 1 To Len(text)
+2091         If AscW(Mid$(text, i, 1)) < 0 Or AscW(Mid$(text, i, 1)) > 255 Then ok = False
     Next i
-2095     If ok Then
-2096         For i = 1 To Len(text)
-2097             result = result & ChrW(Asc(Mid$(text, i, 1)) And 255)
+2093     If ok Then
+2094         For i = 1 To Len(text)
+2095             result = result & ChrW(Asc(Mid$(text, i, 1)) And 255)
         Next i
     End If
-2100     AnsiAsLatin1 = result
+2098     AnsiAsLatin1 = result
 End Function
 
 Private Function AsciiLower(ByVal text As String) As String
     ' Only A-Z become a-z (LCase$ on the bytes of a file would also change the bytes C0 to DE, which are parts of other characters).
     Dim code As Long
-2106     For code = 65 To 90
-2107         text = Replace(text, Chr$(code), Chr$(code + 32), 1, -1, vbBinaryCompare)
+2104     For code = 65 To 90
+2105         text = Replace(text, Chr$(code), Chr$(code + 32), 1, -1, vbBinaryCompare)
     Next code
-2109     AsciiLower = text
+2107     AsciiLower = text
 End Function
 
 Private Function NeedleInBytes(ByVal data As String, ByVal needle As String, ByVal wide As Boolean, ByVal word As Boolean) As Boolean
@@ -2114,24 +2112,24 @@ Private Function NeedleInBytes(ByVal data As String, ByVal needle As String, ByV
     ' on the DECODED name, never on its encoded bytes) with no ASCII letter or digit next to it, any other with a path separator on both sides.
     ' A UTF-16 character is two bytes, so "next to" is two bytes there.
     Dim pos As Long, unit As Long, before As String, after As String, found As Boolean
-2117     unit = 1
-2118     If wide Then unit = 2
-2119     If Len(needle) > 0 Then
-2120         pos = InStr(1, data, needle, vbBinaryCompare)
-2121         Do While pos > 0 And Not found
-2122             before = ""
-2123             after = ""
-2124             If pos > unit Then before = Mid$(data, pos - unit, 1)
-2125             If pos + Len(needle) <= Len(data) Then after = Mid$(data, pos + Len(needle), 1)
-2126             If word Then
-2127                 If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
+2115     unit = 1
+2116     If wide Then unit = 2
+2117     If Len(needle) > 0 Then
+2118         pos = InStr(1, data, needle, vbBinaryCompare)
+2119         Do While pos > 0 And Not found
+2120             before = ""
+2121             after = ""
+2122             If pos > unit Then before = Mid$(data, pos - unit, 1)
+2123             If pos + Len(needle) <= Len(data) Then after = Mid$(data, pos + Len(needle), 1)
+2124             If word Then
+2125                 If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
             Else
-2129                 If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then found = True
+2127                 If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then found = True
             End If
-2131             pos = InStr(pos + 1, data, needle, vbBinaryCompare)
+2129             pos = InStr(pos + 1, data, needle, vbBinaryCompare)
         Loop
     End If
-2134     NeedleInBytes = found
+2132     NeedleInBytes = found
 End Function
 
 Private Function StrayHasNeedle(ByVal path As String) As Boolean
@@ -2139,66 +2137,66 @@ Private Function StrayHasNeedle(ByVal path As String) As Boolean
     ' UTF-8, UTF-16-LE or ANSI. A file over 4 MB or one that cannot be read raises.
     ' Each name is tried as written, lower-cased and upper-cased (Unicode-aware), so a Cyrillic name in another case is found too.
     Dim data As String, words(0 To 4) As String, k As Long, hit As Boolean, word As String, forms(0 To 2) As String, f As Long, isWord As Boolean
-2142     data = AsciiLower(ReadLatin1(path, 4194304))
-2143     words(0) = EnvText("USERNAME")
-2144     words(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
-2145     words(2) = EnvText("COMPUTERNAME")
-2146     words(3) = EnvText("USERDOMAIN")
-2147     words(4) = Replace(EnvText("LOGONSERVER"), "\", "")
-2148     For k = 0 To 4
-2149         word = words(k)
-2150         If Len(word) > 0 Then
-2151             isWord = NameInsideComponents(LCase$(word))
-2152             forms(0) = word
-2153             forms(1) = LCase$(word)
-2154             forms(2) = UCase$(word)
-2155             For f = 0 To 2
-2156                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "utf-8")), False, isWord) Then hit = True
-2157                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "unicode")), True, isWord) Then hit = True
-2158                 If Len(AnsiAsLatin1(forms(f))) > 0 Then
-2159                     If NeedleInBytes(data, AsciiLower(AnsiAsLatin1(forms(f))), False, isWord) Then hit = True
+2140     data = AsciiLower(ReadLatin1(path, 4194304))
+2141     words(0) = EnvText("USERNAME")
+2142     words(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
+2143     words(2) = EnvText("COMPUTERNAME")
+2144     words(3) = EnvText("USERDOMAIN")
+2145     words(4) = Replace(EnvText("LOGONSERVER"), "\", "")
+2146     For k = 0 To 4
+2147         word = words(k)
+2148         If Len(word) > 0 Then
+2149             isWord = NameInsideComponents(LCase$(word))
+2150             forms(0) = word
+2151             forms(1) = LCase$(word)
+2152             forms(2) = UCase$(word)
+2153             For f = 0 To 2
+2154                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "utf-8")), False, isWord) Then hit = True
+2155                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "unicode")), True, isWord) Then hit = True
+2156                 If Len(AnsiAsLatin1(forms(f))) > 0 Then
+2157                     If NeedleInBytes(data, AsciiLower(AnsiAsLatin1(forms(f))), False, isWord) Then hit = True
                 Else
-2161                     sweepAnsiSkipped = True        ' the codepage cannot hold it: never read as "matches nothing" in silence (PrivacySweep notes it)
+2159                     sweepAnsiSkipped = True        ' the codepage cannot hold it: never read as "matches nothing" in silence (PrivacySweep notes it)
                 End If
             Next f
         End If
     Next k
-2166     StrayHasNeedle = hit
+2164     StrayHasNeedle = hit
 End Function
 
 Private Function SweepDelete(ByVal fs As Object, ByVal path As String) As Boolean
     Dim attempt As Long, done As Boolean
-2171     For attempt = 1 To 3
-2172         If Not done Then
-2173             On Error Resume Next
-2174             Err.Clear
-2175             If fs.FileExists(path) Then fs.DeleteFile path, True
-2176             done = (Err.Number = 0 And Not fs.FileExists(path))
-2177             Err.Clear
-2178             On Error GoTo 0
+2169     For attempt = 1 To 3
+2170         If Not done Then
+2171             On Error Resume Next
+2172             Err.Clear
+2173             If fs.FileExists(path) Then fs.DeleteFile path, True
+2174             done = (Err.Number = 0 And Not fs.FileExists(path))
+2175             Err.Clear
+2176             On Error GoTo 0
         End If
     Next attempt
-2181     SweepDelete = done
+2179     SweepDelete = done
 End Function
 
 Private Function SweepTruncate(ByVal fs As Object, ByVal path As String) As Boolean
     Dim attempt As Long, done As Boolean
-2186     For attempt = 1 To 3
-2187         If Not done Then
-2188             On Error Resume Next
-2189             Err.Clear
-2190             fs.CreateTextFile(path, True).Close
-2191             done = (Err.Number = 0)
-2192             Err.Clear
-2193             On Error GoTo 0
+2184     For attempt = 1 To 3
+2185         If Not done Then
+2186             On Error Resume Next
+2187             Err.Clear
+2188             fs.CreateTextFile(path, True).Close
+2189             done = (Err.Number = 0)
+2190             Err.Clear
+2191             On Error GoTo 0
         End If
     Next attempt
-2196     SweepTruncate = done
+2194     SweepTruncate = done
 End Function
 
 Private Sub SweepNote(ByRef notes As String, ByVal note As String)
-2200     If Len(notes) > 0 Then notes = notes & " | "
-2201     notes = notes & note
+2198     If Len(notes) > 0 Then notes = notes & " | "
+2199     notes = notes & note
 End Sub
 
 Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName As String, ByVal ext As String, ByRef notes As String)
@@ -2207,25 +2205,25 @@ Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName 
     Dim hit As Boolean, why As String
     ' Case-insensitive: SolidWorks writes .SLDPRT where the row says .sldprt, and that is still the builder's own file. Its own PDF is still
     ' scanned (never rewritten); the .sld* files are compressed and are not.
-2210     If InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf" Then Exit Sub
-2211     If InStr("|sldprt|sldasm|slddrw|step|dxf|zip|", "|" & ext & "|") > 0 And Len(resultRows) = 0 Then Exit Sub
-2212     why = "stray file, name found"
-2213     On Error Resume Next
-2214     hit = StrayHasNeedle(path)
-2215     If Err.Number <> 0 Then
-2216         hit = True
-2217         why = "stray file, unreadable"
-2218         If InStr(Err.Description, "size cap") > 0 Then why = "stray file, too large to check (over 4 MB)"
+2208     If InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf" Then Exit Sub
+2209     If InStr("|sldprt|sldasm|slddrw|step|dxf|zip|", "|" & ext & "|") > 0 And Len(resultRows) = 0 Then Exit Sub
+2210     why = "stray file, name found"
+2211     On Error Resume Next
+2212     hit = StrayHasNeedle(path)
+2213     If Err.Number <> 0 Then
+2214         hit = True
+2215         why = "stray file, unreadable"
+2216         If InStr(Err.Description, "size cap") > 0 Then why = "stray file, too large to check (over 4 MB)"
     End If
-2220     Err.Clear
-2221     On Error GoTo 0
-2222     If Not hit Then Exit Sub
-2223     If SweepDelete(fs, path) Then
-2224         SweepNote notes, "privacy sweep: " & fileName & " removed (" & why & ")"
+2218     Err.Clear
+2219     On Error GoTo 0
+2220     If Not hit Then Exit Sub
+2221     If SweepDelete(fs, path) Then
+2222         SweepNote notes, "privacy sweep: " & fileName & " removed (" & why & ")"
     ElseIf SweepTruncate(fs, path) Then
-2226         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
+2224         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
     Else
-2228         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+2226         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
 
@@ -2233,101 +2231,100 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
     ' Scrub one file. A text file that cannot be read or written (a lock, no permission) is retried, then truncated to zero bytes, then
     ' deleted; the note says which. Lock files (~$*) and temporary files are deleted. Never raises, so the whole list is always finished.
     Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean, reason As String, capped As Boolean
-2236     fileName = fs.GetFileName(path)
-2237     ext = LCase$(fs.GetExtensionName(path))
-2238     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
-2239         If Not SweepDelete(fs, path) Then
-2240             If SweepTruncate(fs, path) Then
-2241                 SweepNote notes, "privacy sweep: " & fileName & " truncated (could not be removed)"
+2234     fileName = fs.GetFileName(path)
+2235     ext = LCase$(fs.GetExtensionName(path))
+2236     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
+2237         If Not SweepDelete(fs, path) Then
+2238             If SweepTruncate(fs, path) Then
+2239                 SweepNote notes, "privacy sweep: " & fileName & " truncated (could not be removed)"
             Else
-2243                 SweepNote notes, "privacy sweep: " & fileName & " could not be removed"
+2241                 SweepNote notes, "privacy sweep: " & fileName & " could not be removed"
             End If
         End If
-2246         Exit Sub
+2244         Exit Sub
     End If
-2248     If ext = "pdf" And InStr(privateKeptNames, "|" & LCase$(fileName) & "|") > 0 Then Exit Sub        ' kept private on purpose (see ExportGuard)
-2249     If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
-2250         SweepStray fs, path, fileName, ext, notes
-2251         Exit Sub
+2246     If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
+2247         SweepStray fs, path, fileName, ext, notes
+2248         Exit Sub
     End If
-2253     For attempt = 1 To 3
-2254         If Not done Then
-2255             On Error Resume Next
-2256             Err.Clear
-2257             text = SweepRead(path)
-2258             If Err.Number = 0 Then
-2259                 cleaned = PrivacyScrub(text)
-2260                 If cleaned <> text Then SweepWrite path, cleaned
+2250     For attempt = 1 To 3
+2251         If Not done Then
+2252             On Error Resume Next
+2253             Err.Clear
+2254             text = SweepRead(path)
+2255             If Err.Number = 0 Then
+2256                 cleaned = PrivacyScrub(text)
+2257                 If cleaned <> text Then SweepWrite path, cleaned
             End If
-2262             done = (Err.Number = 0)
-2263             If InStr(Err.Description, "over the sweep size cap") > 0 Then capped = True
-2264             Err.Clear
-2265             On Error GoTo 0
+2259             done = (Err.Number = 0)
+2260             If InStr(Err.Description, "over the sweep size cap") > 0 Then capped = True
+2261             Err.Clear
+2262             On Error GoTo 0
         End If
     Next attempt
-2268     If done Then Exit Sub
-2269     reason = "unreadable"
-2270     If capped Then reason = "too large to check (over 4 MB)"
-2271     sweepEmptiedCount = sweepEmptiedCount + 1
-2272     If Len(sweepEmptied) > 0 Then sweepEmptied = sweepEmptied & ", "
-2273     sweepEmptied = sweepEmptied & fileName
-2274     If SweepTruncate(fs, path) Then
-2275         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & reason & ")"
+2265     If done Then Exit Sub
+2266     reason = "unreadable"
+2267     If capped Then reason = "too large to check (over 4 MB)"
+2268     sweepEmptiedCount = sweepEmptiedCount + 1
+2269     If Len(sweepEmptied) > 0 Then sweepEmptied = sweepEmptied & ", "
+2270     sweepEmptied = sweepEmptied & fileName
+2271     If SweepTruncate(fs, path) Then
+2272         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & reason & ")"
     ElseIf SweepDelete(fs, path) Then
-2277         SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
+2274         SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
     Else
-2279         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+2276         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
 
 Private Sub SweepListFailure(ByVal dirPath As String, ByRef notes As String)
     ' Any error listing a folder (access denied, a path too long): noted with the scrubbed folder name, and no zip is made (fail closed).
-2285     sweepListFailed = True
-2286     SweepNote notes, "privacy sweep: could not list " & PrivacyScrub(Mid$(dirPath, InStrRev(dirPath, "\") + 1))
-2287     Err.Clear
+2282     sweepListFailed = True
+2283     SweepNote notes, "privacy sweep: could not list " & PrivacyScrub(Mid$(dirPath, InStrRev(dirPath, "\") + 1))
+2284     Err.Clear
 End Sub
 
 Private Sub SweepFolder(ByVal fs As Object, ByVal dirPath As String, ByRef notes As String)
     Dim item As Object, list As String, entries As Variant, i As Long, here As Object, children As Object
-2292     On Error Resume Next
-2293     Err.Clear
-2294     Set here = fs.GetFolder(dirPath)
-2295     If Err.Number = 0 Then Set children = here.Files
-2296     If Err.Number = 0 Then
-2297         For Each item In children
-2298             list = list & item.Path & vbLf
+2289     On Error Resume Next
+2290     Err.Clear
+2291     Set here = fs.GetFolder(dirPath)
+2292     If Err.Number = 0 Then Set children = here.Files
+2293     If Err.Number = 0 Then
+2294         For Each item In children
+2295             list = list & item.Path & vbLf
         Next item
     End If
-2301     If Err.Number <> 0 Then SweepListFailure dirPath, notes
-2302     entries = Split(list, vbLf)
-2303     For i = 0 To UBound(entries)
-2304         If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
+2298     If Err.Number <> 0 Then SweepListFailure dirPath, notes
+2299     entries = Split(list, vbLf)
+2300     For i = 0 To UBound(entries)
+2301         If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
     Next i
-2306     list = ""
-2307     If Not here Is Nothing Then Set children = here.SubFolders
-2308     If Err.Number = 0 And Not here Is Nothing Then
-2309         For Each item In children
-2310             list = list & item.Path & vbLf
+2303     list = ""
+2304     If Not here Is Nothing Then Set children = here.SubFolders
+2305     If Err.Number = 0 And Not here Is Nothing Then
+2306         For Each item In children
+2307             list = list & item.Path & vbLf
         Next item
     End If
-2313     If Err.Number <> 0 Then SweepListFailure dirPath, notes
-2314     entries = Split(list, vbLf)
-2315     For i = 0 To UBound(entries)
-2316         If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
+2310     If Err.Number <> 0 Then SweepListFailure dirPath, notes
+2311     entries = Split(list, vbLf)
+2312     For i = 0 To UBound(entries)
+2313         If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
     Next i
 End Sub
 
 Private Function PrivacySweep(ByVal folder As String) As String
     ' Before the zip: EVERY file in the output folder, listed in results.json or not. Returns the notes (files truncated or removed).
     Dim fs As Object, notes As String
-2323     Set fs = CreateObject("Scripting.FileSystemObject")
-2324     SweepFolder fs, folder, notes
-2325     If Not fs.FolderExists(folder) Then SweepListFailure folder, notes
-2326     If sweepAnsiSkipped Then
-2327         SweepNote notes, "privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched"
-2328         sweepAnsiSkipped = False
+2320     Set fs = CreateObject("Scripting.FileSystemObject")
+2321     SweepFolder fs, folder, notes
+2322     If Not fs.FolderExists(folder) Then SweepListFailure folder, notes
+2323     If sweepAnsiSkipped Then
+2324         SweepNote notes, "privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched"
+2325         sweepAnsiSkipped = False
     End If
-2330     PrivacySweep = notes
+2327     PrivacySweep = notes
 End Function
 
 Private Sub BlankProperties()
@@ -2335,35 +2332,35 @@ Private Sub BlankProperties()
     ' swSummInfoField_e: author 2, keywords 3, comment 4, saved-by 5. The neutral name goes into author and (if SolidWorks lets a macro
     ' write it) saved-by; keywords and comment are blank. SolidWorks stamps the saving user again at SaveAs: see RecordReadback.
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2338     doc.SummaryInfo(2) = NEUTRAL_VALUE
+2335     doc.SummaryInfo(2) = NEUTRAL_VALUE
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2340     doc.SummaryInfo(3) = ""
+2337     doc.SummaryInfo(3) = ""
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2342     doc.SummaryInfo(4) = ""
-2343     On Error Resume Next
+2339     doc.SummaryInfo(4) = ""
+2340     On Error Resume Next
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2345     doc.SummaryInfo(5) = NEUTRAL_VALUE
-2346     Err.Clear
-2347     On Error GoTo 0
+2342     doc.SummaryInfo(5) = NEUTRAL_VALUE
+2343     Err.Clear
+2344     On Error GoTo 0
     stepLabel = currentIdentity & ": BlankProperties CustomPropertyManager"
-2349     Set manager = doc.Extension.CustomPropertyManager("")
-2350     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+2346     Set manager = doc.Extension.CustomPropertyManager("")
+2347     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": BlankProperties Delete2"
-2352         manager.Delete2 CStr(itemName)
+2349         manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": BlankProperties Add3"
-2354         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+2351         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
     Next itemName
     stepLabel = currentIdentity & ": BlankProperties GetConfigurationNames"
-2357     configs = doc.GetConfigurationNames()
-2358     If Not IsEmpty(configs) Then
-2359         For Each config In configs
+2354     configs = doc.GetConfigurationNames()
+2355     If Not IsEmpty(configs) Then
+2356         For Each config In configs
     stepLabel = currentIdentity & ": BlankProperties CustomPropertyManager"
-2361             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
-2362             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+2358             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
+2359             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": BlankProperties Delete2"
-2364                 manager.Delete2 CStr(itemName)
+2361                 manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": BlankProperties Add3"
-2366                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+2363                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
             Next itemName
         Next config
     End If
@@ -2371,168 +2368,168 @@ End Sub
 
 Private Function Quote(ByVal text As String) As String
     Dim code As Long
-2374     text = Replace(text, "\", "\\")
-2375     text = Replace(text, Chr$(34), "\" & Chr$(34))
-2376     text = Replace(text, vbCr, "\r")
-2377     text = Replace(text, vbLf, "\n")
-2378     text = Replace(text, vbTab, "\t")
-2379     For code = 0 To 31
-2380         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
+2371     text = Replace(text, "\", "\\")
+2372     text = Replace(text, Chr$(34), "\" & Chr$(34))
+2373     text = Replace(text, vbCr, "\r")
+2374     text = Replace(text, vbLf, "\n")
+2375     text = Replace(text, vbTab, "\t")
+2376     For code = 0 To 31
+2377         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
     Next code
-2382     Quote = Chr$(34) & text & Chr$(34)
+2379     Quote = Chr$(34) & text & Chr$(34)
 End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
-2387     If InStr(text, "Paths tried: ") > 0 Then CleanError = PrivacyScrub(text): Exit Function
-2388     Set regex = CreateObject("VBScript.RegExp")
-2389     regex.Global = True
+2384     If InStr(text, "Paths tried: ") > 0 Then CleanError = PrivacyScrub(text): Exit Function
+2385     Set regex = CreateObject("VBScript.RegExp")
+2386     regex.Global = True
     ' A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
     ' The privacy scrub runs FIRST (it knows where a personal path ends, spaces and all); the generic strip then takes a drive path to the end of
     ' the line or a quote, like the privacy tail.
-2393     text = PrivacyScrub(text)
-2394     regex.Pattern = "[A-Za-z]:[\\/][^""'\r\n]*"
-2395     text = regex.Replace(text, "<path>")
-2396     regex.Pattern = "\\\\[^\s""']+"
-2397     text = regex.Replace(text, "<path>")
-2398     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
-2399     CleanError = PrivacyScrub(regex.Replace(text, "$1<path>"))
+2390     text = PrivacyScrub(text)
+2391     regex.Pattern = "[A-Za-z]:[\\/][^""'\r\n]*"
+2392     text = regex.Replace(text, "<path>")
+2393     regex.Pattern = "\\\\[^\s""']+"
+2394     text = regex.Replace(text, "<path>")
+2395     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
+2396     CleanError = PrivacyScrub(regex.Replace(text, "$1<path>"))
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
     Dim stream As Object, binaryStream As Object
-2404     Set stream = CreateObject("ADODB.Stream")
-2405     stream.Type = 2
-2406     stream.Charset = "utf-8"
-2407     stream.Open
-2408     stream.WriteText text
-2409     stream.Position = 0
-2410     stream.Type = 1
-2411     stream.Position = 3
-2412     Set binaryStream = CreateObject("ADODB.Stream")
-2413     binaryStream.Type = 1
-2414     binaryStream.Open
-2415     stream.CopyTo binaryStream
-2416     binaryStream.SaveToFile path, 2
-2417     binaryStream.Close
-2418     stream.Close
+2401     Set stream = CreateObject("ADODB.Stream")
+2402     stream.Type = 2
+2403     stream.Charset = "utf-8"
+2404     stream.Open
+2405     stream.WriteText text
+2406     stream.Position = 0
+2407     stream.Type = 1
+2408     stream.Position = 3
+2409     Set binaryStream = CreateObject("ADODB.Stream")
+2410     binaryStream.Type = 1
+2411     binaryStream.Open
+2412     stream.CopyTo binaryStream
+2413     binaryStream.SaveToFile path, 2
+2414     binaryStream.Close
+2415     stream.Close
 End Sub
 
 Private Function Ref(ByVal itemName As String) As Object
-2422     If itemName = "last" Then
-2423         Set Ref = lastFeature
+2419     If itemName = "last" Then
+2420         Set Ref = lastFeature
     Else
-2425         Set Ref = refs(itemName)
+2422         Set Ref = refs(itemName)
     End If
 End Function
 
 Private Sub Remember(ByVal itemName As String, ByVal feature As Object)
-2430     Require feature, "Feature API returned no feature"
-2431     Set lastFeature = feature
-2432     Set refs(itemName) = feature
+2427     Require feature, "Feature API returned no feature"
+2428     Set lastFeature = feature
+2429     Set refs(itemName) = feature
     stepLabel = currentIdentity & ": Remember ClearSelection2"
-2434     doc.ClearSelection2 True
+2431     doc.ClearSelection2 True
 End Sub
 
 Private Function PartDocument(ByVal model As Object) As SldWorks.PartDoc
-2438     Set PartDocument = model
+2435     Set PartDocument = model
 End Function
 
 Private Function AssemblyDocument(ByVal model As Object) As SldWorks.AssemblyDoc
-2442     Set AssemblyDocument = model
+2439     Set AssemblyDocument = model
 End Function
 
 Private Sub Pick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Dim selected As Boolean, before As Long, afterSelect As Long
-2448     If Not replayingPicks Then RememberPick entity, appendSelection, mark
-2449     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
+2445     If Not replayingPicks Then RememberPick entity, appendSelection, mark
+2446     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
     stepLabel = currentIdentity & ": Pick CreateSelectData" & " " & apiInputs & " " & callInputs
-2451     Set data = doc.SelectionManager.CreateSelectData()
+2448     Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Pick Mark"
-2453     data.Mark = mark
+2450     data.Mark = mark
     ' An edge of a drawing view is selected in that view (ISelectData.View).
     stepLabel = currentIdentity & ": Pick View"
-2456     If Not pickView Is Nothing Then Set data.View = pickView
+2453     If Not pickView Is Nothing Then Set data.View = pickView
     stepLabel = currentIdentity & ": Pick SketchSegment"
-2458     If TypeOf entity Is SldWorks.SketchSegment Then
-2459         Set sketchSegment = entity
+2455     If TypeOf entity Is SldWorks.SketchSegment Then
+2456         Set sketchSegment = entity
     stepLabel = currentIdentity & ": Pick Select4" & " " & apiInputs & " " & callInputs
-2461         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
+2458         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
-2463         Set topology = entity
+2460         Set topology = entity
         ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
         ' returned False yet selected, and the fallback then selected twice.
     stepLabel = currentIdentity & ": Pick GetSelectedObjectCount2"
-2467         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-2468         selected = TryTopologySelect(topology, appendSelection, data)
-2469         afterSelect = before
-2470         If Not selected Then
+2464         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+2465         selected = TryTopologySelect(topology, appendSelection, data)
+2466         afterSelect = before
+2467         If Not selected Then
     stepLabel = currentIdentity & ": Pick GetSelectedObjectCount2"
-2472             afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
-2473             callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
-2474             If Select4Grew(appendSelection, before, afterSelect) Then
-2475                 RecordMitigation "select4-false-but-selected", True
-2476                 fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
-2477                 selected = True
+2469             afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
+2470             callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
+2471             If Select4Grew(appendSelection, before, afterSelect) Then
+2472                 RecordMitigation "select4-false-but-selected", True
+2473                 fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
+2474                 selected = True
             End If
         End If
-2480         If Not selected Then
-2481             RecordMitigation "select4->multiselect2", True
+2477         If Not selected Then
+2478             RecordMitigation "select4->multiselect2", True
     stepLabel = currentIdentity & ": Pick MultiSelect2" & " " & apiInputs & " " & callInputs
-2483             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
-2484                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+2480             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
+2481                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
             End If
-2486             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
+2483             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
         End If
     End If
 End Sub
 
 Private Sub RememberPick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     ' Keep what Pick selected, for ReplayPicks. A selection that is not appended to starts a new list; more than four entities cannot be kept.
-2493     If Not appendSelection Then pickCount = 0
-2494     If pickCount < 0 Then Exit Sub
-2495     If pickCount > 3 Then
-2496         pickCount = -1
-2497         Exit Sub
+2490     If Not appendSelection Then pickCount = 0
+2491     If pickCount < 0 Then Exit Sub
+2492     If pickCount > 3 Then
+2493         pickCount = -1
+2494         Exit Sub
     End If
-2499     Set pickEntities(pickCount) = entity
-2500     pickAppends(pickCount) = appendSelection
-2501     pickMarks(pickCount) = mark
-2502     pickCount = pickCount + 1
+2496     Set pickEntities(pickCount) = entity
+2497     pickAppends(pickCount) = appendSelection
+2498     pickMarks(pickCount) = mark
+2499     pickCount = pickCount + 1
 End Sub
 
 Private Function ReplayPicks() As Boolean
     ' Select the entities of the last selection again (the failed AddMate5 may have changed the selection). False, logged, where that is not possible.
     Dim i As Long, saved As String, reason As String
-2508     If pickCount < 2 Then Exit Function
-2509     saved = callInputs
-2510     On Error GoTo Failed
+2505     If pickCount < 2 Then Exit Function
+2506     saved = callInputs
+2507     On Error GoTo Failed
     stepLabel = currentIdentity & ": ReplayPicks ClearSelection2"
-2512     doc.ClearSelection2 True
-2513     replayingPicks = True
-2514     For i = 0 To pickCount - 1
-2515         Pick pickEntities(i), pickAppends(i), pickMarks(i)
+2509     doc.ClearSelection2 True
+2510     replayingPicks = True
+2511     For i = 0 To pickCount - 1
+2512         Pick pickEntities(i), pickAppends(i), pickMarks(i)
     Next i
-2517     replayingPicks = False
-2518     callInputs = saved
-2519     ReplayPicks = True
-2520     Exit Function
+2514     replayingPicks = False
+2515     callInputs = saved
+2516     ReplayPicks = True
+2517     Exit Function
 Failed:
-2522     reason = Err.Description
-2523     Err.Clear
-2524     replayingPicks = False
-2525     callInputs = saved
-2526     NoteOption "mate-align-retry: selecting the " & CStr(pickCount) & " entities again failed: " & reason
+2519     reason = Err.Description
+2520     Err.Clear
+2521     replayingPicks = False
+2522     callInputs = saved
+2523     NoteOption "mate-align-retry: selecting the " & CStr(pickCount) & " entities again failed: " & reason
 End Function
 
 Private Function Select4Grew(ByVal appendSelection As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
     ' Did a Select4 that returned False select anyway? Appending: grew by one.
     ' Replacing: only from an empty selection to one; otherwise fall back.
-2532     If appendSelection Then
-2533         Select4Grew = (after = before + 1)
+2529     If appendSelection Then
+2530         Select4Grew = (after = before + 1)
     Else
-2535         Select4Grew = (before = 0 And after = 1)
+2532         Select4Grew = (before = 0 And after = 1)
     End If
 End Function
 
@@ -2541,398 +2538,398 @@ Private Function AppendCountConfirms(ByVal appendSelection As Boolean, ByVal bef
     ' first, non-appended entity did. Accept it if the selection grew by one
     ' since before Select4.
     Dim after As Long
-2544     If Not appendSelection Then Exit Function
-2545     RecordMitigation "multiselect2-append-count", True
-2546     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-2547     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-2548     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-2549     If after <> before + 1 Then Exit Function
-2550     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
-2551     AppendCountConfirms = True
+2541     If Not appendSelection Then Exit Function
+2542     RecordMitigation "multiselect2-append-count", True
+2543     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+2544     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+2545     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+2546     If after <> before + 1 Then Exit Function
+2547     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
+2548     AppendCountConfirms = True
 End Function
 
 Private Function SelectionSummary() As String
     ' What a feature call saw when it returned no feature.
     Dim allMarks As Long, mark0 As Long, mark1 As Long
-2557     allMarks = doc.SelectionManager.GetSelectedObjectCount2(-1)
-2558     mark0 = doc.SelectionManager.GetSelectedObjectCount2(0)
-2559     mark1 = doc.SelectionManager.GetSelectedObjectCount2(1)
-2560     SelectionSummary = " (selected=" & CStr(allMarks) & " mark0=" & CStr(mark0) & " mark1=" & CStr(mark1) & ")"
+2554     allMarks = doc.SelectionManager.GetSelectedObjectCount2(-1)
+2555     mark0 = doc.SelectionManager.GetSelectedObjectCount2(0)
+2556     mark1 = doc.SelectionManager.GetSelectedObjectCount2(1)
+2557     SelectionSummary = " (selected=" & CStr(allMarks) & " mark0=" & CStr(mark0) & " mark1=" & CStr(mark1) & ")"
 End Function
 
 Private Function Geom(ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
     Dim closeFlag As Variant, normal As Variant, tangent As Variant, curve As Object
     Dim count As Long, distance As Double, length As Double, matches As Boolean
-2567     callInputs = kind & " point(m)=" & NumberList(Array(x, y, z)) & " direction=" & NumberList(Array(nx, ny, nz))
+2564     callInputs = kind & " point(m)=" & NumberList(Array(x, y, z)) & " direction=" & NumberList(Array(nx, ny, nz))
     stepLabel = currentIdentity & ": Geom GetBodies2"
-2569     bodies = PartDocument(doc).GetBodies2(0, False)
-2570     If Not IsEmpty(bodies) Then
-2571         For Each body In bodies
-2572             If kind = "face" Then
+2566     bodies = PartDocument(doc).GetBodies2(0, False)
+2567     If Not IsEmpty(bodies) Then
+2568         For Each body In bodies
+2569             If kind = "face" Then
     stepLabel = currentIdentity & ": Geom GetFaces"
-2574                 entities = body.GetFaces()
+2571                 entities = body.GetFaces()
             Else
     stepLabel = currentIdentity & ": Geom GetEdges"
-2577                 entities = body.GetEdges()
+2574                 entities = body.GetEdges()
             End If
-2579             If Not IsEmpty(entities) Then
-2580                 For Each entity In entities
+2576             If Not IsEmpty(entities) Then
+2577                 For Each entity In entities
     stepLabel = currentIdentity & ": Geom GetClosestPointOn"
-2582                     closeFlag = entity.GetClosestPointOn(x, y, z)
-2583                     distance = (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2
-2584                     matches = False
-2585                     If distance <= 0.0000001 ^ 2 Then
-2586                         If kind = "face" Then
+2579                     closeFlag = entity.GetClosestPointOn(x, y, z)
+2580                     distance = (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2
+2581                     matches = False
+2582                     If distance <= 0.0000001 ^ 2 Then
+2583                         If kind = "face" Then
     stepLabel = currentIdentity & ": Geom Normal"
-2588                             normal = entity.Normal
-2589                             If Not IsEmpty(normal) Then matches = (normal(0) - nx) ^ 2 + (normal(1) - ny) ^ 2 + (normal(2) - nz) ^ 2 <= 0.000001 ^ 2
+2585                             normal = entity.Normal
+2586                             If Not IsEmpty(normal) Then matches = (normal(0) - nx) ^ 2 + (normal(1) - ny) ^ 2 + (normal(2) - nz) ^ 2 <= 0.000001 ^ 2
                         Else
     stepLabel = currentIdentity & ": Geom GetCurve"
-2592                             Set curve = entity.GetCurve()
+2589                             Set curve = entity.GetCurve()
     stepLabel = currentIdentity & ": Geom Evaluate2"
-2594                             tangent = curve.Evaluate2(closeFlag(3), 1)
-2595                             length = Sqr(tangent(3) ^ 2 + tangent(4) ^ 2 + tangent(5) ^ 2)
-2596                             If length > 0 Then matches = Abs((tangent(3) * nx + tangent(4) * ny + tangent(5) * nz) / length) >= 0.999999
+2591                             tangent = curve.Evaluate2(closeFlag(3), 1)
+2592                             length = Sqr(tangent(3) ^ 2 + tangent(4) ^ 2 + tangent(5) ^ 2)
+2593                             If length > 0 Then matches = Abs((tangent(3) * nx + tangent(4) * ny + tangent(5) * nz) / length) >= 0.999999
                         End If
                     End If
-2599                     If matches Then
-2600                         count = count + 1
-2601                         Set Geom = entity
+2596                     If matches Then
+2597                         count = count + 1
+2598                         Set Geom = entity
                     End If
                 Next entity
             End If
         Next body
     End If
-2607     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities"
+2604     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities"
 End Function
 
 Private Sub StartSketch(ByVal plane As String, ByVal face As Object, ByVal offset As Double)
     Dim feature As Object, count As Long, wanted As Long, referencePlane As Object
     stepLabel = currentIdentity & ": StartSketch ClearSelection2"
-2613     doc.ClearSelection2 True
-2614     If Not face Is Nothing Then
-2615         sketchPlane = "face"
-2616         Pick face, False, 0
+2610     doc.ClearSelection2 True
+2611     If Not face Is Nothing Then
+2612         sketchPlane = "face"
+2613         Pick face, False, 0
     Else
-2618         sketchPlane = plane
-2619         wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
+2615         sketchPlane = plane
+2616         wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
     stepLabel = currentIdentity & ": StartSketch FirstFeature"
-2621         Set feature = doc.FirstFeature()
-2622         Do While Not feature Is Nothing
+2618         Set feature = doc.FirstFeature()
+2619         Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": StartSketch GetTypeName2"
-2624             If feature.GetTypeName2() = "RefPlane" Then
-2625                 If count = wanted Then Exit Do
-2626                 count = count + 1
+2621             If feature.GetTypeName2() = "RefPlane" Then
+2622                 If count = wanted Then Exit Do
+2623                 count = count + 1
             End If
     stepLabel = currentIdentity & ": StartSketch GetNextFeature"
-2629             Set feature = feature.GetNextFeature()
+2626             Set feature = feature.GetNextFeature()
         Loop
-2631         Require feature, "Principal plane not found"
+2628         Require feature, "Principal plane not found"
     stepLabel = currentIdentity & ": StartSketch Select2" & " " & apiInputs & " " & callInputs
-2633         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
-2634         If offset <> 0 Then
+2630         If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
+2631         If offset <> 0 Then
     stepLabel = currentIdentity & ": StartSketch InsertRefPlane"
-2636             Set referencePlane = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
-2637             Require referencePlane, "Reference plane creation failed"
+2633             Set referencePlane = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
+2634             Require referencePlane, "Reference plane creation failed"
     stepLabel = currentIdentity & ": StartSketch ClearSelection2"
-2639             doc.ClearSelection2 True
-2640             Set feature = NewestFeature()
+2636             doc.ClearSelection2 True
+2637             Set feature = NewestFeature()
     stepLabel = currentIdentity & ": StartSketch Select2" & " " & apiInputs & " " & callInputs
-2642             If Not feature.Select2(False, 0) Then Err.Raise 5, , "Offset plane selection failed"
+2639             If Not feature.Select2(False, 0) Then Err.Raise 5, , "Offset plane selection failed"
         End If
     End If
     stepLabel = currentIdentity & ": StartSketch InsertSketch" & " " & apiInputs & " " & callInputs
-2646     doc.SketchManager.InsertSketch True
+2643     doc.SketchManager.InsertSketch True
     stepLabel = currentIdentity & ": StartSketch ActiveSketch" & " " & apiInputs & " " & callInputs
-2648     Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
+2645     Require doc.SketchManager.ActiveSketch, "Sketch not active after InsertSketch"
 End Sub
 
 Private Function InsertComponent(ByVal recipe As String, ByVal itemName As String, ByVal transform As Variant, ByVal grounded As Boolean, Optional ByVal config As String = "") As Object
     ' recipe is the part's file name (a copy made for the recipe, A23c and A26, has its own); config the configuration it references.
-2653     Set InsertComponent = InsertFile(recipe, ".sldprt", itemName, transform, grounded, config)
-2654     partFiles(itemName) = recipe
-2655     If Len(config) > 0 Then ReferenceConfiguration itemName, config
+2650     Set InsertComponent = InsertFile(recipe, ".sldprt", itemName, transform, grounded, config)
+2651     partFiles(itemName) = recipe
+2652     If Len(config) > 0 Then ReferenceConfiguration itemName, config
 End Function
 
 Private Function InsertSubassembly(ByVal file As String, ByVal itemName As String, ByVal transform As Variant, ByVal grounded As Boolean) As Object
     ' A subassembly saved earlier in this run (BeginSubassembly .. EndSubassembly) goes in like a part, from its own .sldasm file.
-2660     Set InsertSubassembly = InsertFile(file, ".sldasm", itemName, transform, grounded)
-2661     fileOfLabel(currentScope & "|" & itemName) = file
+2657     Set InsertSubassembly = InsertFile(file, ".sldasm", itemName, transform, grounded)
+2658     fileOfLabel(currentScope & "|" & itemName) = file
 End Function
 
 Private Function InsertFile(ByVal recipe As String, ByVal extension As String, ByVal itemName As String, ByVal transform As Variant, ByVal grounded As Boolean, Optional ByVal config As String = "") As Object
     Dim path As String, model As Object, active As Object, component As Object, errors As Long, warnings As Long, documentType As Long
-2666     path = currentFolder & "\" & recipe & extension
-2667     documentType = swDocPART
-2668     If extension = ".sldasm" Then documentType = swDocASSEMBLY
+2663     path = currentFolder & "\" & recipe & extension
+2664     documentType = swDocPART
+2665     If extension = ".sldasm" Then documentType = swDocASSEMBLY
     stepLabel = currentIdentity & ": InsertFile OpenDoc6"
-2670     Set model = app.OpenDoc6(path, documentType, 1, "", errors, warnings)
-2671     If errors <> 0 Then Err.Raise 5, , "SolidWorks component OpenDoc6 error " & CStr(errors)
-2672     Require model, "Component unavailable"
+2667     Set model = app.OpenDoc6(path, documentType, 1, "", errors, warnings)
+2668     If errors <> 0 Then Err.Raise 5, , "SolidWorks component OpenDoc6 error " & CStr(errors)
+2669     Require model, "Component unavailable"
     stepLabel = currentIdentity & ": InsertFile Add"
-2674     loadedDocs.Add model.GetTitle()
+2671     loadedDocs.Add model.GetTitle()
     stepLabel = currentIdentity & ": InsertFile ActivateDoc3"
-2676     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
-2677     Require active, "Assembly activation failed"
-2678     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+2673     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+2674     Require active, "Assembly activation failed"
+2675     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
     stepLabel = currentIdentity & ": InsertFile AddComponent5"
-2680     Set component = AssemblyDocument(doc).AddComponent5(path, 0, "", False, config, 0#, 0#, 0#)
-2681     Require component, "Component insertion failed"
+2677     Set component = AssemblyDocument(doc).AddComponent5(path, 0, "", False, config, 0#, 0#, 0#)
+2678     Require component, "Component insertion failed"
     stepLabel = currentIdentity & ": InsertFile Transform2"
-2683     Set component.Transform2 = app.GetMathUtility().CreateTransform(DoubleValues(transform))
-2684     Set components(itemName) = component
-2685     poses(currentScope & "|" & itemName) = transform
-2686     Ground component, grounded
-2687     Set InsertFile = component
+2680     Set component.Transform2 = app.GetMathUtility().CreateTransform(DoubleValues(transform))
+2681     Set components(itemName) = component
+2682     poses(currentScope & "|" & itemName) = transform
+2683     Ground component, grounded
+2684     Set InsertFile = component
 End Function
 
 Private Sub Ground(ByVal component As Object, ByVal grounded As Boolean)
     stepLabel = currentIdentity & ": Ground ClearSelection2"
-2692     doc.ClearSelection2 True
+2689     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Ground Select4" & " " & apiInputs & " " & callInputs
-2694     If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
-2695     If grounded Then
+2691     If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
+2692     If grounded Then
     stepLabel = currentIdentity & ": Ground FixComponent"
-2697         AssemblyDocument(doc).FixComponent
+2694         AssemblyDocument(doc).FixComponent
     Else
     stepLabel = currentIdentity & ": Ground UnfixComponent"
-2700         AssemblyDocument(doc).UnfixComponent
+2697         AssemblyDocument(doc).UnfixComponent
     End If
 End Sub
 
 Private Sub ResetAssemblyState()
     ' Round 19 (A11 and up): what one assembly recipe remembers about its components, subassembly files, mates and read-back.
-2706     Set poses = CreateObject("Scripting.Dictionary")
-2707     Set fileOfLabel = CreateObject("Scripting.Dictionary")
-2708     Set localNames = CreateObject("Scripting.Dictionary")
-2709     Set mateFeatures = CreateObject("Scripting.Dictionary")
-2710     Set configOfLabel = CreateObject("Scripting.Dictionary")
-2711     Set partFiles = CreateObject("Scripting.Dictionary")
-2712     Set patternInstances = CreateObject("Scripting.Dictionary")
-2713     Set subStack = New Collection
-2714     currentScope = ""
-2715     extraFiles = ""
-2716     placementProblems = ""
-2717     placementChecked = 0
-2718     placementSkipped = 0
-2719     placementReport = ""
-2720     placementProblemCount = 0
-2721     limitNotes = ""
-2722     limitDegraded = False
-2723     mirrorFormStart = 0
-2724     Set movedParts = CreateObject("Scripting.Dictionary")
-2725     Set childRoutes = CreateObject("Scripting.Dictionary")
+2703     Set poses = CreateObject("Scripting.Dictionary")
+2704     Set fileOfLabel = CreateObject("Scripting.Dictionary")
+2705     Set localNames = CreateObject("Scripting.Dictionary")
+2706     Set mateFeatures = CreateObject("Scripting.Dictionary")
+2707     Set configOfLabel = CreateObject("Scripting.Dictionary")
+2708     Set partFiles = CreateObject("Scripting.Dictionary")
+2709     Set patternInstances = CreateObject("Scripting.Dictionary")
+2710     Set subStack = New Collection
+2711     currentScope = ""
+2712     extraFiles = ""
+2713     placementProblems = ""
+2714     placementChecked = 0
+2715     placementSkipped = 0
+2716     placementReport = ""
+2717     placementProblemCount = 0
+2718     limitNotes = ""
+2719     limitDegraded = False
+2720     mirrorFormStart = 0
+2721     Set movedParts = CreateObject("Scripting.Dictionary")
+2722     Set childRoutes = CreateObject("Scripting.Dictionary")
 End Sub
 
 Private Sub RebuildNoted(ByVal target As Object, ByVal what As String)
     ' EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure.
     stepLabel = currentIdentity & ": RebuildNoted EditRebuild3"
-2731     If Not target.EditRebuild3() Then NoteOption "EditRebuild3 returned False after " & what & " (nothing needed rebuilding); carrying on"
+2728     If Not target.EditRebuild3() Then NoteOption "EditRebuild3 returned False after " & what & " (nothing needed rebuilding); carrying on"
 End Sub
 
 Private Sub NoteOption(ByVal text As String)
-2735     AppendLog currentFolder, currentIdentity, "option", 0, 0, text
+2732     AppendLog currentFolder, currentIdentity, "option", 0, 0, text
 End Sub
 
 Private Function ObjectArray1(ByVal item As Object) As Variant
     Dim values(0) As Object
-2740     Set values(0) = item
-2741     ObjectArray1 = values
+2737     Set values(0) = item
+2738     ObjectArray1 = values
 End Function
 
 Private Function LongArray1(ByVal item As Long) As Variant
     Dim values(0) As Long
-2746     values(0) = item
-2747     LongArray1 = values
+2743     values(0) = item
+2744     LongArray1 = values
 End Function
 
 Private Function IntegerArray1(ByVal item As Long) As Variant
     ' An array of Integer (VT_I2), for the orientation of MirrorComponents3 (mirror-orientation-int-array).
     Dim values(0) As Integer
-2753     values(0) = CInt(item)
-2754     IntegerArray1 = values
+2750     values(0) = CInt(item)
+2751     IntegerArray1 = values
 End Function
 
 Private Function VariantArray1(ByVal item As Long) As Variant
     ' An array of Variant (VT_VARIANT) holding one Long: what VBA's Array(...) is.
     Dim values(0) As Variant
-2760     values(0) = CLng(item)
-2761     VariantArray1 = values
+2757     values(0) = CLng(item)
+2758     VariantArray1 = values
 End Function
 
 Private Function StringArray1(ByVal item As String) As Variant
     Dim values(0) As String
-2766     values(0) = item
-2767     StringArray1 = values
+2763     values(0) = item
+2764     StringArray1 = values
 End Function
 
 Private Function FileStem(ByVal path As String) As String
     Dim position As Long
-2772     position = InStrRev(path, "\")
-2773     If InStrRev(path, "/") > position Then position = InStrRev(path, "/")
-2774     path = Mid$(path, position + 1)
-2775     If InStrRev(path, ".") > 0 Then path = Left$(path, InStrRev(path, ".") - 1)
-2776     FileStem = path
+2769     position = InStrRev(path, "\")
+2770     If InStrRev(path, "/") > position Then position = InStrRev(path, "/")
+2771     path = Mid$(path, position + 1)
+2772     If InStrRev(path, ".") > 0 Then path = Left$(path, InStrRev(path, ".") - 1)
+2773     FileStem = path
 End Function
 
 Private Sub SaveModel(ByVal model As Object, ByVal path As String, ByVal blank As Boolean)
     ' Save a part document (a copy made for this recipe) with the same blanking and SaveAs as every other file.
     Dim assemblyDoc As Object, message As String
-2782     Set assemblyDoc = doc
-2783     On Error GoTo Failed
-2784     Set doc = model
-2785     If blank Then BlankProperties
-2786     SaveFile path
-2787     Set doc = assemblyDoc
-2788     Exit Sub
+2779     Set assemblyDoc = doc
+2780     On Error GoTo Failed
+2781     Set doc = model
+2782     If blank Then BlankProperties
+2783     SaveFile path
+2784     Set doc = assemblyDoc
+2785     Exit Sub
 Failed:
-2790     message = "(line " & CStr(Erl) & "): " & Err.Description
-2791     Set doc = assemblyDoc
-2792     Err.Raise 5, , message
+2787     message = "(line " & CStr(Erl) & "): " & Err.Description
+2788     Set doc = assemblyDoc
+2789     Err.Raise 5, , message
 End Sub
 
 Private Sub ReferenceConfiguration(ByVal label As String, ByVal config As String)
     ' The configuration of a placed part: AddComponent5 was given its name; IComponent2.ReferencedConfiguration says which one the component
     ' really references. If SolidWorks ignored the argument, the property is put (component-configuration-put).
     Dim component As Object, got As String
-2799     Set component = components(label)
+2796     Set component = components(label)
     stepLabel = currentIdentity & ": ReferenceConfiguration ReferencedConfiguration"
-2801     got = CStr(component.ReferencedConfiguration)
-2802     If got <> config Then
-2803         RecordMitigation "component-configuration-put", True, True
+2798     got = CStr(component.ReferencedConfiguration)
+2799     If got <> config Then
+2800         RecordMitigation "component-configuration-put", True, True
     stepLabel = currentIdentity & ": ReferenceConfiguration ReferencedConfiguration"
-2805         component.ReferencedConfiguration = config
+2802         component.ReferencedConfiguration = config
     stepLabel = currentIdentity & ": ReferenceConfiguration ReferencedConfiguration"
-2807         got = CStr(component.ReferencedConfiguration)
-2808         If got <> config Then Err.Raise 5, , "Component " & label & " references configuration " & got & " after AddComponent5 and after ReferencedConfiguration = " & config
-2809         fallbackSuccesses("component-configuration-put") = fallbackSuccesses("component-configuration-put") + 1
+2804         got = CStr(component.ReferencedConfiguration)
+2805         If got <> config Then Err.Raise 5, , "Component " & label & " references configuration " & got & " after AddComponent5 and after ReferencedConfiguration = " & config
+2806         fallbackSuccesses("component-configuration-put") = fallbackSuccesses("component-configuration-put") + 1
     End If
-2811     configOfLabel(label) = config
-2812     NoteOption "component " & label & " references configuration " & got
+2808     configOfLabel(label) = config
+2809     NoteOption "component " & label & " references configuration " & got
 End Sub
 
 Private Sub SetSolving(ByVal component As Object, ByVal flexible As Boolean)
     ' Flexible or rigid solving of a subassembly instance: IComponent2.Solving. If the put does not stick, the same is asked of the
     ' selected component through IAssemblyDoc.CompConfigProperties5 (flexible-compconfig).
     Dim wanted As Long, got As Long
-2819     wanted = swComponentRigidSolving
-2820     If flexible Then wanted = swComponentFlexibleSolving
+2816     wanted = swComponentRigidSolving
+2817     If flexible Then wanted = swComponentFlexibleSolving
     stepLabel = currentIdentity & ": SetSolving Solving"
-2822     component.Solving = wanted
+2819     component.Solving = wanted
     stepLabel = currentIdentity & ": SetSolving Solving"
-2824     got = CLng(component.Solving)
-2825     If got <> wanted Then
-2826         RecordMitigation "flexible-compconfig", True, True
+2821     got = CLng(component.Solving)
+2822     If got <> wanted Then
+2823         RecordMitigation "flexible-compconfig", True, True
     stepLabel = currentIdentity & ": SetSolving ClearSelection2"
-2828         doc.ClearSelection2 True
+2825         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": SetSolving Select4" & " " & apiInputs & " " & callInputs
-2830         If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
+2827         If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
     stepLabel = currentIdentity & ": SetSolving CompConfigProperties5"
-2832         AssemblyDocument(doc).CompConfigProperties5 swComponentFullyResolved, wanted, swComponentVisible, False, "", False, False
+2829         AssemblyDocument(doc).CompConfigProperties5 swComponentFullyResolved, wanted, swComponentVisible, False, "", False, False
     stepLabel = currentIdentity & ": SetSolving Solving"
-2834         got = CLng(component.Solving)
+2831         got = CLng(component.Solving)
     stepLabel = currentIdentity & ": SetSolving Name2"
-2836         If got <> wanted Then Err.Raise 5, , "Component " & CStr(component.Name2) & ": Solving is " & CStr(got) & " after Solving = " & CStr(wanted) & " and after CompConfigProperties5 (0 rigid, 1 flexible)"
-2837         fallbackSuccesses("flexible-compconfig") = fallbackSuccesses("flexible-compconfig") + 1
+2833         If got <> wanted Then Err.Raise 5, , "Component " & CStr(component.Name2) & ": Solving is " & CStr(got) & " after Solving = " & CStr(wanted) & " and after CompConfigProperties5 (0 rigid, 1 flexible)"
+2834         fallbackSuccesses("flexible-compconfig") = fallbackSuccesses("flexible-compconfig") + 1
     End If
     stepLabel = currentIdentity & ": SetSolving EditRebuild3"
-2840     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after changing the solving option failed"
+2837     If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after changing the solving option failed"
     stepLabel = currentIdentity & ": SetSolving Name2"
-2842     NoteOption "component " & CStr(component.Name2) & " solves as " & IIf(flexible, "flexible", "rigid") & " (Solving = " & CStr(got) & ")"
+2839     NoteOption "component " & CStr(component.Name2) & " solves as " & IIf(flexible, "flexible", "rigid") & " (Solving = " & CStr(got) & ")"
 End Sub
 
 Private Function WorldPosition(ByVal path As String) As Variant
     ' The component's origin in the top assembly, mm.
     Dim component As Object, values As Variant
-2848     Set component = LocateComponent(path)
+2845     Set component = LocateComponent(path)
     stepLabel = currentIdentity & ": WorldPosition GetTotalTransform"
-2850     values = component.GetTotalTransform(True).ArrayData
-2851     WorldPosition = Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)
+2847     values = component.GetTotalTransform(True).ArrayData
+2848     WorldPosition = Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)
 End Function
 
 Private Function SamePoint(ByVal a As Variant, ByVal b As Variant, ByVal tolerance As Double) As Boolean
     Dim i As Long
-2856     SamePoint = True
-2857     For i = 0 To 2
-2858         If Abs(CDbl(a(i)) - CDbl(b(i))) > tolerance Then SamePoint = False
+2853     SamePoint = True
+2854     For i = 0 To 2
+2855         If Abs(CDbl(a(i)) - CDbl(b(i))) > tolerance Then SamePoint = False
     Next i
 End Function
 
 Private Function BoxCentre(ByVal component As Object) As Variant
     ' The center of IComponent2.GetBox(False, False) (the box in the top assembly, meters), mm; Empty where it cannot be read.
     Dim box As Variant
-2865     BoxCentre = Empty
-2866     On Error Resume Next
+2862     BoxCentre = Empty
+2863     On Error Resume Next
     stepLabel = currentIdentity & ": BoxCentre GetBox"
-2868     box = component.GetBox(False, False)
-2869     If Err.Number = 0 Then
-2870         If IsArray(box) Then BoxCentre = Array((CDbl(box(0)) + CDbl(box(3))) / 2# * 1000#, (CDbl(box(1)) + CDbl(box(4))) / 2# * 1000#, (CDbl(box(2)) + CDbl(box(5))) / 2# * 1000#)
+2865     box = component.GetBox(False, False)
+2866     If Err.Number = 0 Then
+2867         If IsArray(box) Then BoxCentre = Array((CDbl(box(0)) + CDbl(box(3))) / 2# * 1000#, (CDbl(box(1)) + CDbl(box(4))) / 2# * 1000#, (CDbl(box(2)) + CDbl(box(5))) / 2# * 1000#)
     End If
-2872     If Err.Number <> 0 Then BoxCentre = Empty
-2873     Err.Clear
+2869     If Err.Number <> 0 Then BoxCentre = Empty
+2870     Err.Clear
 End Function
 
 Private Function MovedTransform(ByVal original As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As Object
     ' A transform of the 16 numbers of `original` with its translation moved by the shift (mm).
     Dim values(15) As Double, i As Long, made As Object
-2879     For i = 0 To 15
-2880         values(i) = CDbl(original(i))
+2876     For i = 0 To 15
+2877         values(i) = CDbl(original(i))
     Next i
-2882     values(9) = values(9) + shiftX * 0.001
-2883     values(10) = values(10) + shiftY * 0.001
-2884     values(11) = values(11) + shiftZ * 0.001
+2879     values(9) = values(9) + shiftX * 0.001
+2880     values(10) = values(10) + shiftY * 0.001
+2881     values(11) = values(11) + shiftZ * 0.001
     stepLabel = currentIdentity & ": MovedTransform CreateTransform" & " " & apiInputs & " " & callInputs
-2886     Set made = app.GetMathUtility().CreateTransform(values)
-2887     Require made, "Component transform creation failed"
-2888     Set MovedTransform = made
+2883     Set made = app.GetMathUtility().CreateTransform(values)
+2884     Require made, "Component transform creation failed"
+2885     Set MovedTransform = made
 End Function
 
 Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef total As Variant) As Boolean
     ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box center are logged; the box is the
     ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
     Dim fresh As Object, localValues As Variant, freshValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
-2895     Set fresh = FreshChild(path)
+2892     Set fresh = FreshChild(path)
     stepLabel = currentIdentity & ": MoveRead ArrayData"
-2897     localValues = fresh.Transform2.ArrayData
+2894     localValues = fresh.Transform2.ArrayData
     stepLabel = currentIdentity & ": MoveRead GetTotalTransform"
-2899     freshValues = fresh.GetTotalTransform(True).ArrayData
-2900     total = Array(CDbl(freshValues(9)) * 1000#, CDbl(freshValues(10)) * 1000#, CDbl(freshValues(11)) * 1000#)
-2901     byTotal = SamePoint(total, wanted, 0.01)
-2902     centre = BoxCentre(fresh)
-2903     boxText = "unreadable"
-2904     If IsArray(centre) And IsArray(boxBefore) Then
-2905         haveBox = True
-2906         byBox = SamePoint(Array(CDbl(centre(0)) - CDbl(boxBefore(0)), CDbl(centre(1)) - CDbl(boxBefore(1)), CDbl(centre(2)) - CDbl(boxBefore(2))), Array(shiftX, shiftY, shiftZ), 0.01)
-2907         boxText = NoteList(centre)
+2896     freshValues = fresh.GetTotalTransform(True).ArrayData
+2897     total = Array(CDbl(freshValues(9)) * 1000#, CDbl(freshValues(10)) * 1000#, CDbl(freshValues(11)) * 1000#)
+2898     byTotal = SamePoint(total, wanted, 0.01)
+2899     centre = BoxCentre(fresh)
+2900     boxText = "unreadable"
+2901     If IsArray(centre) And IsArray(boxBefore) Then
+2902         haveBox = True
+2903         byBox = SamePoint(Array(CDbl(centre(0)) - CDbl(boxBefore(0)), CDbl(centre(1)) - CDbl(boxBefore(1)), CDbl(centre(2)) - CDbl(boxBefore(2))), Array(shiftX, shiftY, shiftZ), 0.01)
+2904         boxText = NoteList(centre)
     End If
-2909     If haveBox Then
-2910         text = IIf(byBox, "the box says moved", "the box says not moved")
-2911         If byBox <> byTotal Then text = text & ", GetTotalTransform disagrees"
+2906     If haveBox Then
+2907         text = IIf(byBox, "the box says moved", "the box says not moved")
+2908         If byBox <> byTotal Then text = text & ", GetTotalTransform disagrees"
     Else
-2913         text = "the box is unreadable"
+2910         text = "the box is unreadable"
     End If
-2915     NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box center (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
+2912     NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box center (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
     ' The handle the move was made on (kept from before it): what it reads now, for the next field run to compare with the one found again.
-2917     NoteOption KeptReading(path, label, kept)
-2918     MoveRead = IIf(haveBox, byBox, byTotal)
+2914     NoteOption KeptReading(path, label, kept)
+2915     MoveRead = IIf(haveBox, byBox, byTotal)
 End Function
 
 Private Function KeptReading(ByVal path As String, ByVal label As String, ByVal kept As Object) As String
     Dim localValues As Variant, totalValues As Variant, centre As Variant, boxText As String
-2923     On Error GoTo Failed
+2920     On Error GoTo Failed
     stepLabel = currentIdentity & ": KeptReading ArrayData"
-2925     localValues = kept.Transform2.ArrayData
+2922     localValues = kept.Transform2.ArrayData
     stepLabel = currentIdentity & ": KeptReading GetTotalTransform"
-2927     totalValues = kept.GetTotalTransform(True).ArrayData
-2928     centre = BoxCentre(kept)
-2929     boxText = "unreadable"
-2930     If IsArray(centre) Then boxText = NoteList(centre)
-2931     KeptReading = "kept handle of " & path & " after " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(Array(CDbl(totalValues(9)) * 1000#, CDbl(totalValues(10)) * 1000#, CDbl(totalValues(11)) * 1000#)) & "), box center (" & boxText & ")"
-2932     Exit Function
+2924     totalValues = kept.GetTotalTransform(True).ArrayData
+2925     centre = BoxCentre(kept)
+2926     boxText = "unreadable"
+2927     If IsArray(centre) Then boxText = NoteList(centre)
+2928     KeptReading = "kept handle of " & path & " after " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(Array(CDbl(totalValues(9)) * 1000#, CDbl(totalValues(10)) * 1000#, CDbl(totalValues(11)) * 1000#)) & "), box center (" & boxText & ")"
+2929     Exit Function
 Failed:
-2934     KeptReading = "kept handle of " & path & " after " & label & ": unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-2935     Err.Clear
+2931     KeptReading = "kept handle of " & path & " after " & label & ": unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+2932     Err.Clear
 End Function
 
 Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal route As Long, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
@@ -2946,121 +2943,121 @@ Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal r
     Dim useInserted As Boolean, scanFile As String
     Dim labels As Variant, stepComponent As Object, stepValues As Variant, rotation(8) As Double, turned(8) As Double, moved(2) As Double
     stepLabel = currentIdentity & ": ChildCheck GetTotalTransform"
-2949     totalValues = child.GetTotalTransform(True).ArrayData
+2946     totalValues = child.GetTotalTransform(True).ArrayData
     stepLabel = currentIdentity & ": ChildCheck ArrayData"
-2951     localValues = child.Transform2.ArrayData
+2948     localValues = child.Transform2.ArrayData
     ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the pose each part has in its subassembly.
-2953     labels = Split(path, "/")
+2950     labels = Split(path, "/")
     stepLabel = currentIdentity & ": ChildCheck ArrayData"
-2955     parentValues = LocateComponent(CStr(labels(0))).GetTotalTransform(True).ArrayData
-2956     topLabel = CStr(labels(0))
-2957     If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
+2952     parentValues = LocateComponent(CStr(labels(0))).GetTotalTransform(True).ArrayData
+2953     topLabel = CStr(labels(0))
+2954     If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
     stepLabel = currentIdentity & ": ChildCheck Exists"
-2959     If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
-2960     For i = 0 To 2
-2961         expected(i) = CDbl(parentValues(9 + i)) * 1000#
-2962         For j = 0 To 2
-2963             rotation(3 * i + j) = CDbl(parentValues(3 * j + i))
+2956     If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
+2957     For i = 0 To 2
+2958         expected(i) = CDbl(parentValues(9 + i)) * 1000#
+2959         For j = 0 To 2
+2960             rotation(3 * i + j) = CDbl(parentValues(3 * j + i))
         Next j
     Next i
     ' All or nothing, as the twin: the inserted poses are used only when every level of the path has one (and a subassembly file); otherwise the Transform2 of the
     ' handle of every level is, as before round 22.
-2968     useInserted = True
-2969     scanFile = file
-2970     For depth = 2 To UBound(labels) + 1
-2971         key = scanFile & "|" & CStr(labels(depth - 1))
-2972         If Len(scanFile) = 0 Then
-2973             useInserted = False
+2965     useInserted = True
+2966     scanFile = file
+2967     For depth = 2 To UBound(labels) + 1
+2968         key = scanFile & "|" & CStr(labels(depth - 1))
+2969         If Len(scanFile) = 0 Then
+2970             useInserted = False
         ElseIf Not poses.Exists(key) Then
-2975             useInserted = False
+2972             useInserted = False
         End If
     stepLabel = currentIdentity & ": ChildCheck Exists"
-2978         If fileOfLabel.Exists(key) Then scanFile = fileOfLabel(key) Else scanFile = ""
+2975         If fileOfLabel.Exists(key) Then scanFile = fileOfLabel(key) Else scanFile = ""
     Next depth
-2980     For depth = 2 To UBound(labels) + 1
-2981         key = file & "|" & CStr(labels(depth - 1))
-2982         If useInserted Then
-2983             stepValues = poses(key)
+2977     For depth = 2 To UBound(labels) + 1
+2978         key = file & "|" & CStr(labels(depth - 1))
+2979         If useInserted Then
+2980             stepValues = poses(key)
         Else
-2985             If depth = UBound(labels) + 1 Then
-2986                 Set stepComponent = child
+2982             If depth = UBound(labels) + 1 Then
+2983                 Set stepComponent = child
             Else
-2988                 parentPath = labels(0)
-2989                 For i = 1 To depth - 1
-2990                     parentPath = parentPath & "/" & labels(i)
+2985                 parentPath = labels(0)
+2986                 For i = 1 To depth - 1
+2987                     parentPath = parentPath & "/" & labels(i)
                 Next i
-2992                 Set stepComponent = LocateComponent(parentPath, route)
+2989                 Set stepComponent = LocateComponent(parentPath, route)
             End If
     stepLabel = currentIdentity & ": ChildCheck ArrayData"
-2995             stepValues = stepComponent.Transform2.ArrayData
+2992             stepValues = stepComponent.Transform2.ArrayData
         End If
     stepLabel = currentIdentity & ": ChildCheck Exists"
-2998         If fileOfLabel.Exists(key) Then file = fileOfLabel(key) Else file = ""
-2999         For i = 0 To 2
-3000             moved(i) = expected(i)
-3001             For j = 0 To 2
-3002                 moved(i) = moved(i) + rotation(3 * i + j) * CDbl(stepValues(9 + j)) * 1000#
+2995         If fileOfLabel.Exists(key) Then file = fileOfLabel(key) Else file = ""
+2996         For i = 0 To 2
+2997             moved(i) = expected(i)
+2998             For j = 0 To 2
+2999                 moved(i) = moved(i) + rotation(3 * i + j) * CDbl(stepValues(9 + j)) * 1000#
             Next j
         Next i
-3005         For i = 0 To 2
-3006             expected(i) = moved(i)
-3007             For j = 0 To 2
-3008                 turned(3 * i + j) = 0#
-3009                 For k = 0 To 2
-3010                     turned(3 * i + j) = turned(3 * i + j) + rotation(3 * i + k) * CDbl(stepValues(3 * j + k))
+3002         For i = 0 To 2
+3003             expected(i) = moved(i)
+3004             For j = 0 To 2
+3005                 turned(3 * i + j) = 0#
+3006                 For k = 0 To 2
+3007                     turned(3 * i + j) = turned(3 * i + j) + rotation(3 * i + k) * CDbl(stepValues(3 * j + k))
                 Next k
             Next j
         Next i
-3014         For i = 0 To 8
-3015             rotation(i) = turned(i)
+3011         For i = 0 To 8
+3012             rotation(i) = turned(i)
         Next i
     Next depth
-3018     For i = 0 To 2
-3019         total(i) = CDbl(totalValues(9 + i)) * 1000#
-3020         If Abs(total(i) - expected(i)) > worst Then worst = Abs(total(i) - expected(i))
+3015     For i = 0 To 2
+3016         total(i) = CDbl(totalValues(9 + i)) * 1000#
+3017         If Abs(total(i) - expected(i)) > worst Then worst = Abs(total(i) - expected(i))
     Next i
-3022     poseOk = (worst <= 0.05)
-3023     centre = BoxCentre(child)
-3024     boxText = "unreadable"
-3025     If IsArray(centre) Then boxText = NoteList(centre)
-3026     ChildCheck = poseOk
-3027     totalOut = Array(total(0), total(1), total(2))
-3028     expectedOut = Array(expected(0), expected(1), expected(2))
-3029     text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box center (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(poseOk, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
+3019     poseOk = (worst <= 0.05)
+3020     centre = BoxCentre(child)
+3021     boxText = "unreadable"
+3022     If IsArray(centre) Then boxText = NoteList(centre)
+3023     ChildCheck = poseOk
+3024     totalOut = Array(total(0), total(1), total(2))
+3025     expectedOut = Array(expected(0), expected(1), expected(2))
+3026     text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box center (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(poseOk, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
 End Function
 
 Private Function RouteHandle(ByVal path As String, ByVal route As Long, ByRef ok As Boolean, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
     ' True when the route found a part; ok and text say whether it reads right (ChildCheck), or why nothing was found.
     Dim child As Object
-3035     On Error GoTo Failed
-3036     Set child = LocateComponent(path, route)
-3037     ok = ChildCheck(path, child, route, text, totalOut, expectedOut)
-3038     RouteHandle = True
-3039     Exit Function
+3032     On Error GoTo Failed
+3033     Set child = LocateComponent(path, route)
+3034     ok = ChildCheck(path, child, route, text, totalOut, expectedOut)
+3035     RouteHandle = True
+3036     Exit Function
 Failed:
-3041     text = "found no part (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-3042     Err.Clear
-3043     RouteHandle = False
+3038     text = "found no part (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3039     Err.Clear
+3040     RouteHandle = False
 End Function
 
 Private Sub SettleRoute(ByVal path As String)
     ' For the placement check: a leaf of a FLEXIBLE subassembly is read through the first route (FindChild) whose handle reads where the top assembly has
     ' the part (ChildCheck), as the drag found it; every other leaf keeps route 0.
     Dim route As Long, ok As Boolean, text As String, totalOut As Variant, expectedOut As Variant, topLabel As String
-3050     If InStr(path, "/") = 0 Then Exit Sub
+3047     If InStr(path, "/") = 0 Then Exit Sub
     stepLabel = currentIdentity & ": SettleRoute Exists"
-3052     If childRoutes.Exists(path) Then Exit Sub
-3053     topLabel = Left$(path, InStr(path, "/") - 1)
+3049     If childRoutes.Exists(path) Then Exit Sub
+3050     topLabel = Left$(path, InStr(path, "/") - 1)
     stepLabel = currentIdentity & ": SettleRoute Exists"
-3055     If Not components.Exists(topLabel) Then Exit Sub
+3052     If Not components.Exists(topLabel) Then Exit Sub
     stepLabel = currentIdentity & ": SettleRoute Solving"
-3057     If CLng(components(topLabel).Solving) <> swComponentFlexibleSolving Then Exit Sub
-3058     For route = 0 To 3
-3059         If RouteHandle(path, route, ok, text, totalOut, expectedOut) Then
-3060             If ok Then
-3061                 childRoutes(path) = route
-3062                 If route > 0 Then NoteOption "locate " & path & ": " & RouteText(route) & " reads where the top assembly has the part"
-3063                 Exit Sub
+3054     If CLng(components(topLabel).Solving) <> swComponentFlexibleSolving Then Exit Sub
+3055     For route = 0 To 3
+3056         If RouteHandle(path, route, ok, text, totalOut, expectedOut) Then
+3057             If ok Then
+3058                 childRoutes(path) = route
+3059                 If route > 0 Then NoteOption "locate " & path & ": " & RouteText(route) & " reads where the top assembly has the part"
+3060                 Exit Sub
             End If
         End If
     Next route
@@ -3077,73 +3074,73 @@ Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     ' found all the same, and the error carries what each route found.
     Dim route As Long, ok As Boolean, text As String, notes As String, firstFound As Long, i As Long, totalNow As Variant, expectedNow As Variant
     Dim origin As Variant, haveOrigin As Boolean, failed As Boolean, failureText As String, shifts As Variant, movedAway As Double, unmoved As Double
-3080     shifts = Array(shiftX, shiftY, shiftZ)
-3081     firstFound = -1
-3082     For route = 0 To 3
-3083         If RouteHandle(path, route, ok, text, totalNow, expectedNow) Then
-3084             NoteOption "locate " & path & ": " & RouteText(route) & " found the part before the move: " & text
-3085             If firstFound < 0 Then firstFound = route
-3086             If Not haveOrigin Then
-3087                 origin = expectedNow
-3088                 haveOrigin = True
+3077     shifts = Array(shiftX, shiftY, shiftZ)
+3078     firstFound = -1
+3079     For route = 0 To 3
+3080         If RouteHandle(path, route, ok, text, totalNow, expectedNow) Then
+3081             NoteOption "locate " & path & ": " & RouteText(route) & " found the part before the move: " & text
+3082             If firstFound < 0 Then firstFound = route
+3083             If Not haveOrigin Then
+3084                 origin = expectedNow
+3085                 haveOrigin = True
             End If
-3090             If Len(notes) > 0 Then notes = notes & " | "
-3091             notes = notes & RouteText(route) & ": " & text
-3092             If ok Then
-3093                 If failed Then
+3087             If Len(notes) > 0 Then notes = notes & " | "
+3088             notes = notes & RouteText(route) & ": " & text
+3089             If ok Then
+3090                 If failed Then
                     ' An earlier ladder failed: where does the part stand now?
-3095                     movedAway = 0
-3096                     unmoved = 0
-3097                     For i = 0 To 2
-3098                         If Abs(CDbl(totalNow(i)) - CDbl(origin(i)) - CDbl(shifts(i))) > movedAway Then movedAway = Abs(CDbl(totalNow(i)) - CDbl(origin(i)) - CDbl(shifts(i)))
-3099                         If Abs(CDbl(totalNow(i)) - CDbl(origin(i))) > unmoved Then unmoved = Abs(CDbl(totalNow(i)) - CDbl(origin(i)))
+3092                     movedAway = 0
+3093                     unmoved = 0
+3094                     For i = 0 To 2
+3095                         If Abs(CDbl(totalNow(i)) - CDbl(origin(i)) - CDbl(shifts(i))) > movedAway Then movedAway = Abs(CDbl(totalNow(i)) - CDbl(origin(i)) - CDbl(shifts(i)))
+3096                         If Abs(CDbl(totalNow(i)) - CDbl(origin(i))) > unmoved Then unmoved = Abs(CDbl(totalNow(i)) - CDbl(origin(i)))
                     Next i
-3101                     If movedAway <= 0.01 Then
-3102                         childRoutes(path) = route
-3103                         NoteOption "locate " & path & ": " & RouteText(route) & " reads the part at the wanted place: the earlier try had moved it"
-3104                         Exit Sub
+3098                     If movedAway <= 0.01 Then
+3099                         childRoutes(path) = route
+3100                         NoteOption "locate " & path & ": " & RouteText(route) & " reads the part at the wanted place: the earlier try had moved it"
+3101                         Exit Sub
                     End If
-3106                     If unmoved > 0.01 Then Exit For
+3103                     If unmoved > 0.01 Then Exit For
                 End If
-3108                 On Error Resume Next
-3109                 DragOnRoute path, route, shiftX, shiftY, shiftZ, notes
-3110                 If Err.Number = 0 Then
-3111                     On Error GoTo 0
-3112                     Exit Sub
+3105                 On Error Resume Next
+3106                 DragOnRoute path, route, shiftX, shiftY, shiftZ, notes
+3107                 If Err.Number = 0 Then
+3108                     On Error GoTo 0
+3109                     Exit Sub
                 End If
-3114                 If Not failed Then failureText = Err.Description
-3115                 failed = True
-3116                 Err.Clear
-3117                 On Error GoTo 0
+3111                 If Not failed Then failureText = Err.Description
+3112                 failed = True
+3113                 Err.Clear
+3114                 On Error GoTo 0
             End If
         Else
-3120             NoteOption "locate " & path & ": " & RouteText(route) & " " & text
-3121             If Len(notes) > 0 Then notes = notes & " | "
-3122             notes = notes & RouteText(route) & ": " & text
+3117             NoteOption "locate " & path & ": " & RouteText(route) & " " & text
+3118             If Len(notes) > 0 Then notes = notes & " | "
+3119             notes = notes & RouteText(route) & ": " & text
         End If
     Next route
-3125     If failed Then Err.Raise 5, , failureText
-3126     If firstFound < 0 Then Err.Raise 5, , "No route finds the part " & path & " in the top assembly: " & notes
-3127     DragOnRoute path, firstFound, shiftX, shiftY, shiftZ, notes
+3122     If failed Then Err.Raise 5, , failureText
+3123     If firstFound < 0 Then Err.Raise 5, , "No route finds the part " & path & " in the top assembly: " & notes
+3124     DragOnRoute path, firstFound, shiftX, shiftY, shiftZ, notes
 End Sub
 
 Private Sub DragOnRoute(ByVal path As String, ByVal route As Long, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal notes As String)
     ' The ladder of DragComponent on the part the route found; flexible-child-from-top-instance when the route is not the first.
     Dim errorText As String
-3133     If route > 0 Then RecordMitigation "flexible-child-from-top-instance", True, True
-3134     childRoutes(path) = route
-3135     On Error GoTo Failed
-3136     DragComponent path, shiftX, shiftY, shiftZ
-3137     On Error GoTo 0
-3138     If route > 0 Then fallbackSuccesses("flexible-child-from-top-instance") = fallbackSuccesses("flexible-child-from-top-instance") + 1
-3139     Exit Sub
+3130     If route > 0 Then RecordMitigation "flexible-child-from-top-instance", True, True
+3131     childRoutes(path) = route
+3132     On Error GoTo Failed
+3133     DragComponent path, shiftX, shiftY, shiftZ
+3134     On Error GoTo 0
+3135     If route > 0 Then fallbackSuccesses("flexible-child-from-top-instance") = fallbackSuccesses("flexible-child-from-top-instance") + 1
+3136     Exit Sub
 Failed:
-3141     errorText = Err.Description
-3142     Err.Clear
+3138     errorText = Err.Description
+3139     Err.Clear
     stepLabel = currentIdentity & ": DragOnRoute Exists"
-3144     If childRoutes.Exists(path) Then childRoutes.Remove path
-3145     If InStr(notes, " | ") > 0 Then errorText = errorText & " [handles read before the move: " & notes & "]"
-3146     Err.Raise 5, , errorText
+3141     If childRoutes.Exists(path) Then childRoutes.Remove path
+3142     If InStr(notes, " | ") > 0 Then errorText = errorText & " [handles read before the move: " & notes & "]"
+3143     Err.Raise 5, , errorText
 End Sub
 
 Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
@@ -3155,61 +3152,61 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     ' part found again through the top assembly (FreshChild), never from the handle kept from before the move (it goes stale).
     Dim component As Object, kept As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
     Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String, dragText As String, start As Object, startValues As Variant, mateText As String
-3158     Set component = LocateComponent(path)
-3159     Set kept = component
+3155     Set component = LocateComponent(path)
+3156     Set kept = component
     ' Round 22: the starting pose and box are those of the part found through the top assembly (FreshChild), not of the handle the moves are made on.
-3161     Set start = FreshChild(path)
+3158     Set start = FreshChild(path)
     stepLabel = currentIdentity & ": DragComponent GetTotalTransform"
-3163     startValues = start.GetTotalTransform(True).ArrayData
-3164     before = Array(CDbl(startValues(9)) * 1000#, CDbl(startValues(10)) * 1000#, CDbl(startValues(11)) * 1000#)
-3165     boxBefore = BoxCentre(start)
-3166     If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
-3167     wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
-3168     shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
-3169     Set worldTransform = MovedTransform(startValues, shiftX, shiftY, shiftZ)
+3160     startValues = start.GetTotalTransform(True).ArrayData
+3161     before = Array(CDbl(startValues(9)) * 1000#, CDbl(startValues(10)) * 1000#, CDbl(startValues(11)) * 1000#)
+3162     boxBefore = BoxCentre(start)
+3163     If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
+3164     wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
+3165     shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
+3166     Set worldTransform = MovedTransform(startValues, shiftX, shiftY, shiftZ)
     stepLabel = currentIdentity & ": DragComponent ArrayData"
-3171     Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
-3172     RecordMitigation "flexible-move-drag-operator"
-3173     dragText = DragOperatorMove(start, shiftX, shiftY, shiftZ)
-3174     If MoveRead(path, dragText, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
+3168     Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
+3169     RecordMitigation "flexible-move-drag-operator"
+3170     dragText = DragOperatorMove(start, shiftX, shiftY, shiftZ)
+3171     If MoveRead(path, dragText, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
     ' Round 23 (field 2026.11.25.1, SolidWorks 2026): SetTransformAndSolve2 answered True and put the pin at its subassembly-local pose (0,0,10) for every handle,
     ' so before it the pin is moved by a TEMPORARY Concentric mate to a reference axis through the wanted place, deleted afterwards (TemporaryMateMove).
-3177     If TemporaryMateMove(path, start, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, mateText) Then Exit Sub
-3178     dragText = dragText & "; " & mateText
-3179     RecordMitigation "flexible-move-world-transform"
+3174     If TemporaryMateMove(path, start, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, mateText) Then Exit Sub
+3175     dragText = dragText & "; " & mateText
+3176     RecordMitigation "flexible-move-world-transform"
     stepLabel = currentIdentity & ": DragComponent SetTransformAndSolve2"
-3181     solvedWorld = component.SetTransformAndSolve2(worldTransform)
-3182     If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
-3183     RecordMitigation "flexible-move-transform2", True, True
-3184     Set component = LocateComponent(path)
+3178     solvedWorld = component.SetTransformAndSolve2(worldTransform)
+3179     If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
+3180     RecordMitigation "flexible-move-transform2", True, True
+3181     Set component = LocateComponent(path)
     stepLabel = currentIdentity & ": DragComponent SetTransformAndSolve2"
-3186     solvedLocal = component.SetTransformAndSolve2(localTransform)
-3187     If Not MoveRead(path, "SetTransformAndSolve2 with the local transform returned " & CStr(solvedLocal), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
-3188         Set component = LocateComponent(path)
+3183     solvedLocal = component.SetTransformAndSolve2(localTransform)
+3184     If Not MoveRead(path, "SetTransformAndSolve2 with the local transform returned " & CStr(solvedLocal), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
+3185         Set component = LocateComponent(path)
     stepLabel = currentIdentity & ": DragComponent Transform2"
-3190         Set component.Transform2 = localTransform
+3187         Set component.Transform2 = localTransform
     stepLabel = currentIdentity & ": DragComponent EditRebuild3"
-3192         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
-3193         If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
-3194             Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: " & dragText & "; SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
+3189         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
+3190         If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
+3191             Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: " & dragText & "; SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
         End If
     End If
-3197     fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
+3194     fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
 End Sub
 
 Private Function FreshChild(ByVal path As String) As Object
     ' The part found again through the top assembly (the component tree, route 3; else by the route it was found by): what a move is judged from. A handle
     ' kept from before the move goes stale (field 2026.11.24.6: it read the old pose after the part had moved).
     Dim found As Object
-3204     If InStr(path, "/") > 0 Then
-3205         On Error Resume Next
-3206         Set found = LocateComponent(path, 3)
-3207         If Err.Number <> 0 Then Set found = Nothing
-3208         Err.Clear
-3209         On Error GoTo 0
+3201     If InStr(path, "/") > 0 Then
+3202         On Error Resume Next
+3203         Set found = LocateComponent(path, 3)
+3204         If Err.Number <> 0 Then Set found = Nothing
+3205         Err.Clear
+3206         On Error GoTo 0
     End If
-3211     If found Is Nothing Then Set found = LocateComponent(path)
-3212     Set FreshChild = found
+3208     If found Is Nothing Then Set found = LocateComponent(path)
+3209     Set FreshChild = found
 End Function
 
 Private Function DragOperatorMove(ByVal component As Object, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As String
@@ -3217,76 +3214,76 @@ Private Function DragOperatorMove(ByVal component As Object, ByVal shiftX As Dou
     ' TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes into the log
     ' and the error); a failure of any call is not raised, the next rung is tried.
     Dim dragOperator As Object, translation As Object, steps As String, began As Boolean, answer As Boolean, second As Boolean, selected As Object, selectionNote As String
-3220     Set topHandle = Nothing
-3221     topHandleTried = False
-3222     On Error GoTo Failed
+3217     Set topHandle = Nothing
+3218     topHandleTried = False
+3219     On Error GoTo Failed
     stepLabel = currentIdentity & ": DragOperatorMove GetDragOperator"
-3224     Set dragOperator = AssemblyDocument(doc).GetDragOperator()
-3225     If dragOperator Is Nothing Then
-3226         DragOperatorMove = "GetDragOperator returned Nothing"
-3227         Exit Function
+3221     Set dragOperator = AssemblyDocument(doc).GetDragOperator()
+3222     If dragOperator Is Nothing Then
+3223         DragOperatorMove = "GetDragOperator returned Nothing"
+3224         Exit Function
     End If
     ' Round 23 (field 2026.11.25.1, SolidWorks 2026: AddComponent answered False for the handle found through the top assembly's component tree, the operator did
     ' nothing): the part is selected by its full path and the operator is given the component ISelectionMgr.GetSelectedObjectsComponent4 answers, the part as the
     ' top assembly sees it; the handle used before is the fallback when that one is refused or there is none.
-3232     Set selected = SelectedComponent(component, selectionNote)
+3229     Set selected = SelectedComponent(component, selectionNote)
     stepLabel = currentIdentity & ": DragOperatorMove Name2"
-3234     NoteOption "drag handle of " & CStr(component.Name2) & ": " & selectionNote
-3235     Set topHandle = selected
-3236     topHandleTried = True
-3237     If selected Is Nothing Then
+3231     NoteOption "drag handle of " & CStr(component.Name2) & ": " & selectionNote
+3232     Set topHandle = selected
+3233     topHandleTried = True
+3234     If selected Is Nothing Then
     stepLabel = currentIdentity & ": DragOperatorMove AddComponent"
-3239         answer = dragOperator.AddComponent(component, False)
-3240         steps = "AddComponent returned " & CStr(answer)
+3236         answer = dragOperator.AddComponent(component, False)
+3237         steps = "AddComponent returned " & CStr(answer)
     Else
     stepLabel = currentIdentity & ": DragOperatorMove AddComponent"
-3243         answer = dragOperator.AddComponent(selected, False)
-3244         steps = "AddComponent returned " & CStr(answer)
-3245         If Not answer Then
+3240         answer = dragOperator.AddComponent(selected, False)
+3241         steps = "AddComponent returned " & CStr(answer)
+3242         If Not answer Then
     stepLabel = currentIdentity & ": DragOperatorMove AddComponent"
-3247             second = dragOperator.AddComponent(component, False)
-3248             steps = "AddComponent returned " & CStr(answer) & " (selected handle) and " & CStr(second) & " (current handle)"
+3244             second = dragOperator.AddComponent(component, False)
+3245             steps = "AddComponent returned " & CStr(answer) & " (selected handle) and " & CStr(second) & " (current handle)"
         End If
     End If
-3251     On Error Resume Next
+3248     On Error Resume Next
     stepLabel = currentIdentity & ": DragOperatorMove CollisionDetectionEnabled"
-3253     dragOperator.CollisionDetectionEnabled = False
-3254     If Err.Number <> 0 Then
-3255         steps = steps & ", CollisionDetectionEnabled raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3250     dragOperator.CollisionDetectionEnabled = False
+3251     If Err.Number <> 0 Then
+3252         steps = steps & ", CollisionDetectionEnabled raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
     Else
-3257         steps = steps & ", CollisionDetectionEnabled = False"
+3254         steps = steps & ", CollisionDetectionEnabled = False"
     End If
-3259     Err.Clear
-3260     On Error GoTo Failed
+3256     Err.Clear
+3257     On Error GoTo Failed
     stepLabel = currentIdentity & ": DragOperatorMove DragMode"
-3262     dragOperator.DragMode = swDragModeMinimumMove
+3259     dragOperator.DragMode = swDragModeMinimumMove
     stepLabel = currentIdentity & ": DragOperatorMove TransformType"
-3264     dragOperator.TransformType = swDragTransformTranslation
-3265     Set translation = MovedTransform(Array(1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#), shiftX, shiftY, shiftZ)
+3261     dragOperator.TransformType = swDragTransformTranslation
+3262     Set translation = MovedTransform(Array(1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#), shiftX, shiftY, shiftZ)
     stepLabel = currentIdentity & ": DragOperatorMove BeginDrag"
-3267     began = dragOperator.BeginDrag()
-3268     steps = steps & ", BeginDrag returned " & CStr(began)
-3269     If began Then
+3264     began = dragOperator.BeginDrag()
+3265     steps = steps & ", BeginDrag returned " & CStr(began)
+3266     If began Then
     stepLabel = currentIdentity & ": DragOperatorMove Drag"
-3271         answer = dragOperator.Drag(translation)
-3272         steps = steps & ", Drag returned " & CStr(answer)
+3268         answer = dragOperator.Drag(translation)
+3269         steps = steps & ", Drag returned " & CStr(answer)
     stepLabel = currentIdentity & ": DragOperatorMove EndDrag"
-3274         dragOperator.EndDrag
-3275         steps = steps & ", EndDrag called"
+3271         dragOperator.EndDrag
+3272         steps = steps & ", EndDrag called"
     End If
-3277     DragOperatorMove = "IDragOperator: " & steps
-3278     Exit Function
+3274     DragOperatorMove = "IDragOperator: " & steps
+3275     Exit Function
 Failed:
-3280     steps = steps & ", raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-3281     Err.Clear
-3282     If began Then
-3283         On Error Resume Next
+3277     steps = steps & ", raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3278     Err.Clear
+3279     If began Then
+3280         On Error Resume Next
     stepLabel = currentIdentity & ": DragOperatorMove EndDrag"
-3285         dragOperator.EndDrag
-3286         Err.Clear
-3287         On Error GoTo 0
+3282         dragOperator.EndDrag
+3283         Err.Clear
+3284         On Error GoTo 0
     End If
-3289     DragOperatorMove = "IDragOperator: " & steps
+3286     DragOperatorMove = "IDragOperator: " & steps
 End Function
 
 Private Function SelectedComponent(ByVal component As Object, ByRef note As String) As Object
@@ -3295,251 +3292,251 @@ Private Function SelectedComponent(ByVal component As Object, ByRef note As Stri
     Dim title As String, nameText As String, parts As Variant, forms(2) As String, reversed As String, rest As String, tried As String
     Dim i As Long, j As Long, last As Long, selectedCount As Long, returned As Boolean, handle As Object
     stepLabel = currentIdentity & ": SelectedComponent GetTitle"
-3298     title = CStr(doc.GetTitle())
-3299     If LCase$(Right$(title, 7)) = ".sldasm" Then title = Left$(title, Len(title) - 7)
+3295     title = CStr(doc.GetTitle())
+3296     If LCase$(Right$(title, 7)) = ".sldasm" Then title = Left$(title, Len(title) - 7)
     stepLabel = currentIdentity & ": SelectedComponent Name2"
-3301     nameText = CStr(component.Name2)
-3302     parts = Split(nameText, "/")
-3303     forms(0) = nameText & "@" & title
-3304     For j = UBound(parts) To 0 Step -1
-3305         If Len(reversed) > 0 Then reversed = reversed & "@"
-3306         reversed = reversed & CStr(parts(j))
+3298     nameText = CStr(component.Name2)
+3299     parts = Split(nameText, "/")
+3300     forms(0) = nameText & "@" & title
+3301     For j = UBound(parts) To 0 Step -1
+3302         If Len(reversed) > 0 Then reversed = reversed & "@"
+3303         reversed = reversed & CStr(parts(j))
     Next j
-3308     forms(1) = reversed & "@" & title
-3309     last = 1
-3310     If UBound(parts) > 0 Then
-3311         rest = CStr(parts(0))
-3312         For j = 1 To UBound(parts) - 1
-3313             rest = rest & "/" & CStr(parts(j))
+3305     forms(1) = reversed & "@" & title
+3306     last = 1
+3307     If UBound(parts) > 0 Then
+3308         rest = CStr(parts(0))
+3309         For j = 1 To UBound(parts) - 1
+3310             rest = rest & "/" & CStr(parts(j))
         Next j
-3315         forms(2) = CStr(parts(UBound(parts))) & "@" & title & "/" & rest
-3316         last = 2
+3312         forms(2) = CStr(parts(UBound(parts))) & "@" & title & "/" & rest
+3313         last = 2
     End If
-3318     For i = 0 To last
-3319         Set handle = Nothing
-3320         selectedCount = 0
-3321         returned = False
-3322         On Error Resume Next
+3315     For i = 0 To last
+3316         Set handle = Nothing
+3317         selectedCount = 0
+3318         returned = False
+3319         On Error Resume Next
     stepLabel = currentIdentity & ": SelectedComponent ClearSelection2"
-3324         doc.ClearSelection2 True
+3321         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": SelectedComponent SelectByID2" & " " & apiInputs & " " & callInputs
-3326         returned = doc.Extension.SelectByID2(forms(i), "COMPONENT", 0#, 0#, 0#, False, 0, Nothing, 0)
+3323         returned = doc.Extension.SelectByID2(forms(i), "COMPONENT", 0#, 0#, 0#, False, 0, Nothing, 0)
     stepLabel = currentIdentity & ": SelectedComponent GetSelectedObjectCount2"
-3328         selectedCount = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3325         selectedCount = doc.SelectionManager.GetSelectedObjectCount2(-1)
     stepLabel = currentIdentity & ": SelectedComponent GetSelectedObjectsComponent4"
-3330         If selectedCount > 0 Then Set handle = doc.SelectionManager.GetSelectedObjectsComponent4(1, -1)
-3331         If Err.Number <> 0 Then
-3332             If Len(tried) > 0 Then tried = tried & " | "
-3333             tried = tried & forms(i) & " raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-3334             Err.Clear
-3335             Set handle = Nothing
+3327         If selectedCount > 0 Then Set handle = doc.SelectionManager.GetSelectedObjectsComponent4(1, -1)
+3328         If Err.Number <> 0 Then
+3329             If Len(tried) > 0 Then tried = tried & " | "
+3330             tried = tried & forms(i) & " raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3331             Err.Clear
+3332             Set handle = Nothing
         Else
-3337             If Len(tried) > 0 Then tried = tried & " | "
-3338             tried = tried & forms(i) & ": SelectByID2 returned " & CStr(returned) & ", " & CStr(selectedCount) & " selected, GetSelectedObjectsComponent4 gave " & IIf(handle Is Nothing, "nothing", "a component")
+3334             If Len(tried) > 0 Then tried = tried & " | "
+3335             tried = tried & forms(i) & ": SelectByID2 returned " & CStr(returned) & ", " & CStr(selectedCount) & " selected, GetSelectedObjectsComponent4 gave " & IIf(handle Is Nothing, "nothing", "a component")
         End If
-3340         On Error GoTo 0
-3341         If Not handle Is Nothing Then
+3337         On Error GoTo 0
+3338         If Not handle Is Nothing Then
     stepLabel = currentIdentity & ": SelectedComponent ClearSelection2"
-3343             doc.ClearSelection2 True
-3344             Set SelectedComponent = handle
-3345             note = "selected as " & forms(i) & ": SelectByID2 returned " & CStr(returned) & ", " & CStr(selectedCount) & " selected, GetSelectedObjectsComponent4 gave a component"
-3346             Exit Function
+3340             doc.ClearSelection2 True
+3341             Set SelectedComponent = handle
+3342             note = "selected as " & forms(i) & ": SelectByID2 returned " & CStr(returned) & ", " & CStr(selectedCount) & " selected, GetSelectedObjectsComponent4 gave a component"
+3343             Exit Function
         End If
     Next i
     stepLabel = currentIdentity & ": SelectedComponent ClearSelection2"
-3350     doc.ClearSelection2 True
-3351     note = "no selection gave a component (" & tried & ")"
+3347     doc.ClearSelection2 True
+3348     note = "no selection gave a component (" & tried & ")"
 End Function
 
 Private Function FeatureNames() As Object
     Dim names As Object, feature As Object
-3356     Set names = CreateObject("Scripting.Dictionary")
+3353     Set names = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": FeatureNames FirstFeature"
-3358     Set feature = doc.FirstFeature()
-3359     Do While Not feature Is Nothing
+3355     Set feature = doc.FirstFeature()
+3356     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": FeatureNames Name"
-3361         names(CStr(feature.Name)) = True
+3358         names(CStr(feature.Name)) = True
     stepLabel = currentIdentity & ": FeatureNames GetNextFeature"
-3363         Set feature = feature.GetNextFeature()
+3360         Set feature = feature.GetNextFeature()
     Loop
-3365     Set FeatureNames = names
+3362     Set FeatureNames = names
 End Function
 
 Private Function MateNames() As Object
     ' The names of the MateGroup's sub-features (the assembly's mates).
     Dim names As Object, group As Object, feature As Object
-3371     Set names = CreateObject("Scripting.Dictionary")
+3368     Set names = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": MateNames FirstFeature"
-3373     Set feature = doc.FirstFeature()
-3374     Do While Not feature Is Nothing
+3370     Set feature = doc.FirstFeature()
+3371     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": MateNames GetTypeName2"
-3376         If feature.GetTypeName2() = "MateGroup" Then Set group = feature
+3373         If feature.GetTypeName2() = "MateGroup" Then Set group = feature
     stepLabel = currentIdentity & ": MateNames GetNextFeature"
-3378         Set feature = feature.GetNextFeature()
+3375         Set feature = feature.GetNextFeature()
     Loop
-3380     If Not group Is Nothing Then
+3377     If Not group Is Nothing Then
     stepLabel = currentIdentity & ": MateNames GetFirstSubFeature"
-3382         Set feature = group.GetFirstSubFeature()
-3383         Do While Not feature Is Nothing
+3379         Set feature = group.GetFirstSubFeature()
+3380         Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": MateNames Name"
-3385             names(CStr(feature.Name)) = True
+3382             names(CStr(feature.Name)) = True
     stepLabel = currentIdentity & ": MateNames GetNextSubFeature"
-3387             Set feature = feature.GetNextSubFeature()
+3384             Set feature = feature.GetNextSubFeature()
         Loop
     End If
-3390     Set MateNames = names
+3387     Set MateNames = names
 End Function
 
 Private Function MateCount() As Long
     stepLabel = currentIdentity & ": MateCount Count"
-3395     MateCount = MateNames().Count
+3392     MateCount = MateNames().Count
 End Function
 
 Private Function AxisThrough(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double) As Object
     ' A reference axis through the point (meters) along (dx, dy, dz): a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as WorldAxis makes the axes through
     ' the origin. The axis must be NEW (a RefAxis that was not in the tree before InsertAxis2); sketch3dOpen tells CleanUpTemporary that an error left the 3D sketch open.
     Dim segment As Object, axesBefore As Object, feature As Object, made As Object
-3402     Set axesBefore = CreateObject("Scripting.Dictionary")
+3399     Set axesBefore = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": AxisThrough FirstFeature"
-3404     Set feature = doc.FirstFeature()
-3405     Do While Not feature Is Nothing
+3401     Set feature = doc.FirstFeature()
+3402     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": AxisThrough GetTypeName2"
-3407         If feature.GetTypeName2() = "RefAxis" Then axesBefore(CStr(feature.Name)) = True
+3404         If feature.GetTypeName2() = "RefAxis" Then axesBefore(CStr(feature.Name)) = True
     stepLabel = currentIdentity & ": AxisThrough GetNextFeature"
-3409         Set feature = feature.GetNextFeature()
+3406         Set feature = feature.GetNextFeature()
     Loop
     stepLabel = currentIdentity & ": AxisThrough ClearSelection2"
-3412     doc.ClearSelection2 True
+3409     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": AxisThrough Insert3DSketch" & " " & apiInputs & " " & callInputs
-3414     doc.SketchManager.Insert3DSketch True
-3415     sketch3dOpen = True
+3411     doc.SketchManager.Insert3DSketch True
+3412     sketch3dOpen = True
     stepLabel = currentIdentity & ": AxisThrough CreateLine" & " " & apiInputs & " " & callInputs
-3417     Set segment = doc.SketchManager.CreateLine(x, y, z, x + dx * 0.01, y + dy * 0.01, z + dz * 0.01)
-3418     Require segment, "Axis line failed"
+3414     Set segment = doc.SketchManager.CreateLine(x, y, z, x + dx * 0.01, y + dy * 0.01, z + dz * 0.01)
+3415     Require segment, "Axis line failed"
     stepLabel = currentIdentity & ": AxisThrough ConstructionGeometry"
-3420     segment.ConstructionGeometry = True
+3417     segment.ConstructionGeometry = True
     stepLabel = currentIdentity & ": AxisThrough Insert3DSketch" & " " & apiInputs & " " & callInputs
-3422     doc.SketchManager.Insert3DSketch True
-3423     sketch3dOpen = False
+3419     doc.SketchManager.Insert3DSketch True
+3420     sketch3dOpen = False
     stepLabel = currentIdentity & ": AxisThrough ClearSelection2"
-3425     doc.ClearSelection2 True
-3426     Pick segment, False, 0
+3422     doc.ClearSelection2 True
+3423     Pick segment, False, 0
     stepLabel = currentIdentity & ": AxisThrough InsertAxis2"
-3428     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
-3429     Set made = NewestOfType("RefAxis")
+3425     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
+3426     Set made = NewestOfType("RefAxis")
     stepLabel = currentIdentity & ": AxisThrough Count"
-3431     If made Is Nothing Then Err.Raise 5, , "InsertAxis2 made no axis (no RefAxis feature in the tree; " & CStr(axesBefore.Count) & " older axes)"
+3428     If made Is Nothing Then Err.Raise 5, , "InsertAxis2 made no axis (no RefAxis feature in the tree; " & CStr(axesBefore.Count) & " older axes)"
     stepLabel = currentIdentity & ": AxisThrough Exists"
-3433     If axesBefore.Exists(CStr(made.Name)) Then Err.Raise 5, , "InsertAxis2 made no axis (the newest RefAxis, " & CStr(made.Name) & ", was in the tree before; " & CStr(axesBefore.Count) & " older axes)"
-3434     Set AxisThrough = made
+3430     If axesBefore.Exists(CStr(made.Name)) Then Err.Raise 5, , "InsertAxis2 made no axis (the newest RefAxis, " & CStr(made.Name) & ", was in the tree before; " & CStr(axesBefore.Count) & " older axes)"
+3431     Set AxisThrough = made
 End Function
 
 Private Function DeleteFeatureNow(ByVal feature As Object) As String
     ' IFeature.Select2 and IModelDocExtension.DeleteSelection2 of one feature; the text of what failed, empty when it was deleted.
     Dim selected As Boolean, deleted As Boolean
     stepLabel = currentIdentity & ": DeleteFeatureNow ClearSelection2"
-3441     doc.ClearSelection2 True
-3442     On Error Resume Next
+3438     doc.ClearSelection2 True
+3439     On Error Resume Next
     stepLabel = currentIdentity & ": DeleteFeatureNow Select2" & " " & apiInputs & " " & callInputs
-3444     selected = feature.Select2(False, 0)
+3441     selected = feature.Select2(False, 0)
     stepLabel = currentIdentity & ": DeleteFeatureNow DeleteSelection2"
-3446     deleted = doc.Extension.DeleteSelection2(0)
-3447     If Err.Number <> 0 Then
+3443     deleted = doc.Extension.DeleteSelection2(0)
+3444     If Err.Number <> 0 Then
     stepLabel = currentIdentity & ": DeleteFeatureNow Name"
-3449         DeleteFeatureNow = CStr(feature.Name) & ": raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-3450         Err.Clear
+3446         DeleteFeatureNow = CStr(feature.Name) & ": raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3447         Err.Clear
     ElseIf Not deleted Then
     stepLabel = currentIdentity & ": DeleteFeatureNow Name"
-3453         DeleteFeatureNow = CStr(feature.Name) & ": Select2 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
+3450         DeleteFeatureNow = CStr(feature.Name) & ": Select2 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
     End If
-3455     On Error GoTo 0
+3452     On Error GoTo 0
     stepLabel = currentIdentity & ": DeleteFeatureNow ClearSelection2"
-3457     doc.ClearSelection2 True
+3454     doc.ClearSelection2 True
 End Function
 
 Private Function CleanUpTemporary(ByVal namesBefore As Object, ByVal mateNamesBefore As Object) As String
     ' Closes a 3D sketch left open, then deletes what the temporary-mate rung made: the mates that were not in the MateGroup before, the new reference axes and the
     ' new sketches (every feature that was not in the tree before, except the Mates folder). Safe to call again. The failures, "" for none.
     Dim feature As Object, group As Object, fresh As Collection, item As Variant, text As String, one As String
-3464     Set fresh = New Collection
-3465     If sketch3dOpen Then
-3466         On Error Resume Next
+3461     Set fresh = New Collection
+3462     If sketch3dOpen Then
+3463         On Error Resume Next
     stepLabel = currentIdentity & ": CleanUpTemporary Insert3DSketch" & " " & apiInputs & " " & callInputs
-3468         doc.SketchManager.Insert3DSketch True
-3469         If Err.Number <> 0 Then text = "closing the 3D sketch raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-3470         Err.Clear
-3471         On Error GoTo 0
-3472         sketch3dOpen = False
+3465         doc.SketchManager.Insert3DSketch True
+3466         If Err.Number <> 0 Then text = "closing the 3D sketch raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3467         Err.Clear
+3468         On Error GoTo 0
+3469         sketch3dOpen = False
     End If
     stepLabel = currentIdentity & ": CleanUpTemporary FirstFeature"
-3475     Set feature = doc.FirstFeature()
-3476     Do While Not feature Is Nothing
+3472     Set feature = doc.FirstFeature()
+3473     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": CleanUpTemporary GetTypeName2"
-3478         If feature.GetTypeName2() = "MateGroup" Then Set group = feature
+3475         If feature.GetTypeName2() = "MateGroup" Then Set group = feature
     stepLabel = currentIdentity & ": CleanUpTemporary GetNextFeature"
-3480         Set feature = feature.GetNextFeature()
+3477         Set feature = feature.GetNextFeature()
     Loop
-3482     If Not group Is Nothing Then
+3479     If Not group Is Nothing Then
     stepLabel = currentIdentity & ": CleanUpTemporary GetFirstSubFeature"
-3484         Set feature = group.GetFirstSubFeature()
-3485         Do While Not feature Is Nothing
+3481         Set feature = group.GetFirstSubFeature()
+3482         Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": CleanUpTemporary Exists"
-3487             If Not mateNamesBefore.Exists(CStr(feature.Name)) Then fresh.Add feature
+3484             If Not mateNamesBefore.Exists(CStr(feature.Name)) Then fresh.Add feature
     stepLabel = currentIdentity & ": CleanUpTemporary GetNextSubFeature"
-3489             Set feature = feature.GetNextSubFeature()
+3486             Set feature = feature.GetNextSubFeature()
         Loop
-3491         For Each item In fresh
-3492             one = DeleteFeatureNow(item)
-3493             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "mate " & one
+3488         For Each item In fresh
+3489             one = DeleteFeatureNow(item)
+3490             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "mate " & one
         Next item
     End If
-3496     Set fresh = New Collection
+3493     Set fresh = New Collection
     stepLabel = currentIdentity & ": CleanUpTemporary FirstFeature"
-3498     Set feature = doc.FirstFeature()
-3499     Do While Not feature Is Nothing
+3495     Set feature = doc.FirstFeature()
+3496     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": CleanUpTemporary Exists"
-3501         If Not namesBefore.Exists(CStr(feature.Name)) And feature.GetTypeName2() <> "MateGroup" Then fresh.Add feature
+3498         If Not namesBefore.Exists(CStr(feature.Name)) And feature.GetTypeName2() <> "MateGroup" Then fresh.Add feature
     stepLabel = currentIdentity & ": CleanUpTemporary GetNextFeature"
-3503         Set feature = feature.GetNextFeature()
+3500         Set feature = feature.GetNextFeature()
     Loop
-3505     For Each item In fresh
+3502     For Each item In fresh
     stepLabel = currentIdentity & ": CleanUpTemporary GetTypeName2"
-3507         If item.GetTypeName2() = "RefAxis" Then
-3508             one = DeleteFeatureNow(item)
-3509             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "axis " & one
+3504         If item.GetTypeName2() = "RefAxis" Then
+3505             one = DeleteFeatureNow(item)
+3506             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "axis " & one
         End If
     Next item
-3512     For Each item In fresh
+3509     For Each item In fresh
     stepLabel = currentIdentity & ": CleanUpTemporary GetTypeName2"
-3514         If item.GetTypeName2() <> "RefAxis" Then
-3515             one = DeleteFeatureNow(item)
-3516             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "sketch " & one
+3511         If item.GetTypeName2() <> "RefAxis" Then
+3512             one = DeleteFeatureNow(item)
+3513             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "sketch " & one
         End If
     Next item
-3519     CleanUpTemporary = text
+3516     CleanUpTemporary = text
 End Function
 
 Private Function TemporaryLeftovers(ByVal namesBefore As Object, ByVal mateNamesBefore As Object) As String
     ' What the rung left in the assembly: the mates and top-level features that were not there before it ("" for nothing).
     Dim nowMates As Object, nowFeatures As Object, key As Variant, text As String
-3525     Set nowMates = MateNames()
-3526     Set nowFeatures = FeatureNames()
+3522     Set nowMates = MateNames()
+3523     Set nowFeatures = FeatureNames()
     stepLabel = currentIdentity & ": TemporaryLeftovers Keys"
-3528     For Each key In nowMates.Keys
+3525     For Each key In nowMates.Keys
     stepLabel = currentIdentity & ": TemporaryLeftovers Exists"
-3530         If Not mateNamesBefore.Exists(CStr(key)) Then text = text & IIf(Len(text) > 0, "; ", "") & "mate " & CStr(key)
+3527         If Not mateNamesBefore.Exists(CStr(key)) Then text = text & IIf(Len(text) > 0, "; ", "") & "mate " & CStr(key)
     Next key
     stepLabel = currentIdentity & ": TemporaryLeftovers Keys"
-3533     For Each key In mateNamesBefore.Keys
+3530     For Each key In mateNamesBefore.Keys
     stepLabel = currentIdentity & ": TemporaryLeftovers Exists"
-3535         If Not nowMates.Exists(CStr(key)) Then text = text & IIf(Len(text) > 0, "; ", "") & "mate missing " & CStr(key)
+3532         If Not nowMates.Exists(CStr(key)) Then text = text & IIf(Len(text) > 0, "; ", "") & "mate missing " & CStr(key)
     Next key
     stepLabel = currentIdentity & ": TemporaryLeftovers Keys"
-3538     For Each key In nowFeatures.Keys
+3535     For Each key In nowFeatures.Keys
     stepLabel = currentIdentity & ": TemporaryLeftovers Exists"
-3540         If Not namesBefore.Exists(CStr(key)) Then text = text & IIf(Len(text) > 0, "; ", "") & "feature " & CStr(key)
+3537         If Not namesBefore.Exists(CStr(key)) Then text = text & IIf(Len(text) > 0, "; ", "") & "feature " & CStr(key)
     Next key
-3542     TemporaryLeftovers = text
+3539     TemporaryLeftovers = text
 End Function
 
 Private Function TemporaryMateMove(ByVal path As String, ByVal start As Object, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef text As String) As Boolean
@@ -3555,197 +3552,197 @@ Private Function TemporaryMateMove(ByVal path As String, ByVal start As Object, 
     Dim axisFeature As Object, entity As Object, mate As Object, errors As Long, tried As String, aligns As Variant, alignNow As Long, handleKind As String, selectionNote As String
     Dim namesBefore As Object, mateNamesBefore As Object, matesBefore As Long, matesDuring As Long, nowValues As Variant, afterValues As Variant, failures As String, problem As String
     Dim moved As Boolean, movedAfter As Boolean, steps As String, leftOver As String, deleteProblems As String
-3558     RecordMitigation "flexible-move-temporary-mate", True, True
-3559     Set namesBefore = FeatureNames()
-3560     Set mateNamesBefore = MateNames()
+3555     RecordMitigation "flexible-move-temporary-mate", True, True
+3556     Set namesBefore = FeatureNames()
+3557     Set mateNamesBefore = MateNames()
     stepLabel = currentIdentity & ": TemporaryMateMove Count"
-3562     matesBefore = mateNamesBefore.Count
-3563     matesDuring = matesBefore
-3564     sketch3dOpen = False
-3565     On Error GoTo Failed
-3566     If Not topHandle Is Nothing Then
-3567         Set component = topHandle
-3568         handleKind = "the selected handle of the drag operator"
+3559     matesBefore = mateNamesBefore.Count
+3560     matesDuring = matesBefore
+3561     sketch3dOpen = False
+3562     On Error GoTo Failed
+3563     If Not topHandle Is Nothing Then
+3564         Set component = topHandle
+3565         handleKind = "the selected handle of the drag operator"
     Else
-3570         If Not topHandleTried Then
-3571             Set component = SelectedComponent(start, selectionNote)
+3567         If Not topHandleTried Then
+3568             Set component = SelectedComponent(start, selectionNote)
     stepLabel = currentIdentity & ": TemporaryMateMove Name2"
-3573             NoteOption "temporary mate handle of " & CStr(start.Name2) & ": " & selectionNote
-3574             handleKind = "the handle selected for the mate"
+3570             NoteOption "temporary mate handle of " & CStr(start.Name2) & ": " & selectionNote
+3571             handleKind = "the handle selected for the mate"
         End If
-3576         If component Is Nothing Then
-3577             Set component = start
-3578             handleKind = "the handle found by the route (no selected handle)"
+3573         If component Is Nothing Then
+3574             Set component = start
+3575             handleKind = "the handle found by the route (no selected handle)"
         End If
     End If
-3581     NoteOption "temporary mate: the face is mapped through " & handleKind
+3578     NoteOption "temporary mate: the face is mapped through " & handleKind
     stepLabel = currentIdentity & ": TemporaryMateMove GetModelDoc2"
-3583     Set model = component.GetModelDoc2()
-3584     Require model, "Component model is not loaded"
+3580     Set model = component.GetModelDoc2()
+3581     Require model, "Component model is not loaded"
     stepLabel = currentIdentity & ": TemporaryMateMove GetBodies2"
-3586     bodies = PartDocument(model).GetBodies2(0, False)
-3587     If Not IsEmpty(bodies) Then
-3588         For Each body In bodies
+3583     bodies = PartDocument(model).GetBodies2(0, False)
+3584     If Not IsEmpty(bodies) Then
+3585         For Each body In bodies
     stepLabel = currentIdentity & ": TemporaryMateMove GetFaces"
-3590             faces = body.GetFaces()
-3591             If Not IsEmpty(faces) And face Is Nothing Then
-3592                 For Each candidate In faces
-3593                     If face Is Nothing Then
+3587             faces = body.GetFaces()
+3588             If Not IsEmpty(faces) And face Is Nothing Then
+3589                 For Each candidate In faces
+3590                     If face Is Nothing Then
     stepLabel = currentIdentity & ": TemporaryMateMove GetSurface"
-3595                         Set surface = candidate.GetSurface()
-3596                         If Not surface Is Nothing Then
+3592                         Set surface = candidate.GetSurface()
+3593                         If Not surface Is Nothing Then
     stepLabel = currentIdentity & ": TemporaryMateMove IsCylinder"
-3598                             If surface.IsCylinder() Then Set face = candidate
+3595                             If surface.IsCylinder() Then Set face = candidate
                         End If
                     End If
                 Next candidate
             End If
         Next body
     End If
-3605     Require face, "The part has no cylindrical face"
+3602     Require face, "The part has no cylindrical face"
     stepLabel = currentIdentity & ": TemporaryMateMove CylinderParams"
-3607     params = face.GetSurface().CylinderParams
+3604     params = face.GetSurface().CylinderParams
     stepLabel = currentIdentity & ": TemporaryMateMove GetTotalTransform"
-3609     totalValues = component.GetTotalTransform(True).ArrayData
-3610     For j = 0 To 2
-3611         heading(j) = 0#
-3612         there(j) = CDbl(totalValues(9 + j))
-3613         For k = 0 To 2
-3614             heading(j) = heading(j) + CDbl(params(3 + k)) * CDbl(totalValues(3 * k + j))
-3615             there(j) = there(j) + CDbl(params(k)) * CDbl(totalValues(3 * k + j))
+3606     totalValues = component.GetTotalTransform(True).ArrayData
+3607     For j = 0 To 2
+3608         heading(j) = 0#
+3609         there(j) = CDbl(totalValues(9 + j))
+3610         For k = 0 To 2
+3611             heading(j) = heading(j) + CDbl(params(3 + k)) * CDbl(totalValues(3 * k + j))
+3612             there(j) = there(j) + CDbl(params(k)) * CDbl(totalValues(3 * k + j))
         Next k
     Next j
-3618     size = Sqr(heading(0) ^ 2 + heading(1) ^ 2 + heading(2) ^ 2)
-3619     For j = 0 To 2
-3620         heading(j) = heading(j) / size
+3615     size = Sqr(heading(0) ^ 2 + heading(1) ^ 2 + heading(2) ^ 2)
+3616     For j = 0 To 2
+3617         heading(j) = heading(j) / size
         ' The axis target as the Python twin has it: the cylinder's axis point in the world plus (wanted - the pose the part has now), mm to meters.
-3622         there(j) = there(j) + (CDbl(wanted(j)) - CDbl(totalValues(9 + j)) * 1000#) * 0.001
+3619         there(j) = there(j) + (CDbl(wanted(j)) - CDbl(totalValues(9 + j)) * 1000#) * 0.001
     Next j
-3624     steps = "axis through (" & NoteList(Array(there(0) * 1000#, there(1) * 1000#, there(2) * 1000#)) & ") mm along (" & NoteList(Array(heading(0), heading(1), heading(2))) & ")"
-3625     Set axisFeature = AxisThrough(there(0), there(1), there(2), heading(0), heading(1), heading(2))
+3621     steps = "axis through (" & NoteList(Array(there(0) * 1000#, there(1) * 1000#, there(2) * 1000#)) & ") mm along (" & NoteList(Array(heading(0), heading(1), heading(2))) & ")"
+3622     Set axisFeature = AxisThrough(there(0), there(1), there(2), heading(0), heading(1), heading(2))
     stepLabel = currentIdentity & ": TemporaryMateMove GetCorrespondingEntity"
-3627     Set entity = component.GetCorrespondingEntity(face)
-3628     Require entity, "The cylindrical face has no counterpart in the top assembly"
-3629     aligns = Array(swMateAlignCLOSEST, swMateAlignALIGNED, swMateAlignANTI_ALIGNED)
-3630     For j = 0 To 2
-3631         alignNow = CLng(aligns(j))
+3624     Set entity = component.GetCorrespondingEntity(face)
+3625     Require entity, "The cylindrical face has no counterpart in the top assembly"
+3626     aligns = Array(swMateAlignCLOSEST, swMateAlignALIGNED, swMateAlignANTI_ALIGNED)
+3627     For j = 0 To 2
+3628         alignNow = CLng(aligns(j))
     stepLabel = currentIdentity & ": TemporaryMateMove ClearSelection2"
-3633         doc.ClearSelection2 True
-3634         Pick entity, False, 1
-3635         SelectFeature axisFeature, True, 1, "Temporary axis", "AXIS"
-3636         errors = 0
+3630         doc.ClearSelection2 True
+3631         Pick entity, False, 1
+3632         SelectFeature axisFeature, True, 1, "Temporary axis", "AXIS"
+3633         errors = 0
     stepLabel = currentIdentity & ": TemporaryMateMove AddMate5"
-3638         Set mate = AssemblyDocument(doc).AddMate5(swMateCONCENTRIC, alignNow, False, 0#, 0#, 0#, 1#, 1#, 0#, 0#, 0#, False, False, 0, errors)
-3639         tried = tried & IIf(Len(tried) > 0, ", ", "") & "Align " & CStr(alignNow) & " answered error " & CStr(errors)
-3640         If errors = swAddMateError_NoError And Not mate Is Nothing Then Exit For
+3635         Set mate = AssemblyDocument(doc).AddMate5(swMateCONCENTRIC, alignNow, False, 0#, 0#, 0#, 1#, 1#, 0#, 0#, 0#, False, False, 0, errors)
+3636         tried = tried & IIf(Len(tried) > 0, ", ", "") & "Align " & CStr(alignNow) & " answered error " & CStr(errors)
+3637         If errors = swAddMateError_NoError And Not mate Is Nothing Then Exit For
     Next j
-3642     steps = steps & "; AddMate5 Concentric: " & tried
-3643     If errors <> swAddMateError_NoError Or mate Is Nothing Then Err.Raise 5, , "AddMate5 Concentric made no mate (" & tried & ")"
-3644     matesDuring = MateCount()
-3645     moved = MoveRead(path, "temporary Concentric mate to the axis (" & steps & "; mates " & CStr(matesBefore) & " -> " & CStr(matesDuring) & ")", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, nowValues)
-3646     If Not moved Then
-3647         text = "the temporary Concentric mate left the part at (" & NoteList(nowValues) & ")"
+3639     steps = steps & "; AddMate5 Concentric: " & tried
+3640     If errors <> swAddMateError_NoError Or mate Is Nothing Then Err.Raise 5, , "AddMate5 Concentric made no mate (" & tried & ")"
+3641     matesDuring = MateCount()
+3642     moved = MoveRead(path, "temporary Concentric mate to the axis (" & steps & "; mates " & CStr(matesBefore) & " -> " & CStr(matesDuring) & ")", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, nowValues)
+3643     If Not moved Then
+3644         text = "the temporary Concentric mate left the part at (" & NoteList(nowValues) & ")"
     Else
-3649         deleteProblems = CleanUpTemporary(namesBefore, mateNamesBefore)
+3646         deleteProblems = CleanUpTemporary(namesBefore, mateNamesBefore)
     stepLabel = currentIdentity & ": TemporaryMateMove EditRebuild3"
-3651         doc.EditRebuild3
-3652         movedAfter = MoveRead(path, "temporary mate, axis and 3D sketch deleted and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, afterValues)
+3648         doc.EditRebuild3
+3649         movedAfter = MoveRead(path, "temporary mate, axis and 3D sketch deleted and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, afterValues)
     End If
-3654     GoTo Finished
+3651     GoTo Finished
 Failed:
-3656     problem = "(line " & CStr(Erl) & ") " & Err.Description
-3657     Err.Clear
+3653     problem = "(line " & CStr(Erl) & ") " & Err.Description
+3654     Err.Clear
 Finished:
-3659     On Error Resume Next
-3660     failures = CleanUpTemporary(namesBefore, mateNamesBefore)
-3661     If Err.Number <> 0 Then failures = failures & " clean-up raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-3662     Err.Clear
-3663     On Error GoTo 0
-3664     leftOver = TemporaryLeftovers(namesBefore, mateNamesBefore)
-3665     If Len(leftOver) > 0 Then
-3666         Err.Raise 5, , "The temporary Concentric mate rung for " & path & " left " & leftOver & " in the assembly (" & IIf(Len(failures & deleteProblems) > 0, "clean-up: " & deleteProblems & " " & failures, "nothing reported failing") & IIf(Len(problem) > 0, "; the rung failed with: " & problem, "") & "); the recipe stops here, no later rung runs on it"
+3656     On Error Resume Next
+3657     failures = CleanUpTemporary(namesBefore, mateNamesBefore)
+3658     If Err.Number <> 0 Then failures = failures & " clean-up raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+3659     Err.Clear
+3660     On Error GoTo 0
+3661     leftOver = TemporaryLeftovers(namesBefore, mateNamesBefore)
+3662     If Len(leftOver) > 0 Then
+3663         Err.Raise 5, , "The temporary Concentric mate rung for " & path & " left " & leftOver & " in the assembly (" & IIf(Len(failures & deleteProblems) > 0, "clean-up: " & deleteProblems & " " & failures, "nothing reported failing") & IIf(Len(problem) > 0, "; the rung failed with: " & problem, "") & "); the recipe stops here, no later rung runs on it"
     End If
-3668     If Len(problem) > 0 Then
-3669         text = "temporary Concentric mate: " & problem
-3670         Exit Function
+3665     If Len(problem) > 0 Then
+3666         text = "temporary Concentric mate: " & problem
+3667         Exit Function
     End If
-3672     If Not moved Then Exit Function
-3673     If Not movedAfter Then
-3674         Err.Raise 5, , "The part " & path & " went back when the temporary Concentric mate was deleted: it read (" & NoteList(nowValues) & ") mm with the mate and (" & NoteList(afterValues) & ") mm after the mate, its axis and its 3D sketch were deleted and the assembly rebuilt, wanted (" & NoteList(wanted) & ") mm; the mate is not kept (the mate count would differ from the answer key)"
+3669     If Not moved Then Exit Function
+3670     If Not movedAfter Then
+3671         Err.Raise 5, , "The part " & path & " went back when the temporary Concentric mate was deleted: it read (" & NoteList(nowValues) & ") mm with the mate and (" & NoteList(afterValues) & ") mm after the mate, its axis and its 3D sketch were deleted and the assembly rebuilt, wanted (" & NoteList(wanted) & ") mm; the mate is not kept (the mate count would differ from the answer key)"
     End If
-3676     fallbackSuccesses("flexible-move-temporary-mate") = fallbackSuccesses("flexible-move-temporary-mate") + 1
-3677     text = "temporary Concentric mate moved the part"
-3678     TemporaryMateMove = True
+3673     fallbackSuccesses("flexible-move-temporary-mate") = fallbackSuccesses("flexible-move-temporary-mate") + 1
+3674     text = "temporary Concentric mate moved the part"
+3675     TemporaryMateMove = True
 End Function
 
 Private Function VirtualComponent() As Object
     ' The one virtual top-level component, or Nothing.
     Dim all As Variant, item As Variant, found As Long
     stepLabel = currentIdentity & ": VirtualComponent GetComponents"
-3685     all = AssemblyDocument(doc).GetComponents(True)
-3686     If IsArray(all) Then
-3687         For Each item In all
+3682     all = AssemblyDocument(doc).GetComponents(True)
+3683     If IsArray(all) Then
+3684         For Each item In all
     stepLabel = currentIdentity & ": VirtualComponent IsVirtual"
-3689             If item.IsVirtual Then
-3690                 found = found + 1
-3691                 Set VirtualComponent = item
+3686             If item.IsVirtual Then
+3687                 found = found + 1
+3688                 Set VirtualComponent = item
             End If
         Next item
     End If
-3695     If found <> 1 Then Set VirtualComponent = Nothing
+3692     If found <> 1 Then Set VirtualComponent = Nothing
 End Function
 
 Private Function MakeVirtualComponent(ByVal label As String) As Object
     ' Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
     ' IComponent2.MakeVirtual is called (make-virtual-selected). The virtual component has a new name, so it is found again by IsVirtual.
     Dim component As Object, fresh As Object
-3702     Set component = components(label)
+3699     Set component = components(label)
     stepLabel = currentIdentity & ": MakeVirtualComponent MakeVirtual2"
-3704     component.MakeVirtual2 False
-3705     Set fresh = VirtualComponent()
-3706     If fresh Is Nothing Then
-3707         RecordMitigation "make-virtual-selected", True, True
+3701     component.MakeVirtual2 False
+3702     Set fresh = VirtualComponent()
+3703     If fresh Is Nothing Then
+3704         RecordMitigation "make-virtual-selected", True, True
     stepLabel = currentIdentity & ": MakeVirtualComponent ClearSelection2"
-3709         doc.ClearSelection2 True
+3706         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": MakeVirtualComponent Select4" & " " & apiInputs & " " & callInputs
-3711         If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
+3708         If Not component.Select4(False, Nothing, False) Then Err.Raise 5, , "Component selection failed"
     stepLabel = currentIdentity & ": MakeVirtualComponent MakeVirtual"
-3713         component.MakeVirtual
-3714         Set fresh = VirtualComponent()
+3710         component.MakeVirtual
+3711         Set fresh = VirtualComponent()
     stepLabel = currentIdentity & ": MakeVirtualComponent Name2"
-3716         If fresh Is Nothing Then Err.Raise 5, , "No component is virtual after MakeVirtual2(False) and after MakeVirtual of the selected component " & CStr(component.Name2)
-3717         fallbackSuccesses("make-virtual-selected") = fallbackSuccesses("make-virtual-selected") + 1
+3713         If fresh Is Nothing Then Err.Raise 5, , "No component is virtual after MakeVirtual2(False) and after MakeVirtual of the selected component " & CStr(component.Name2)
+3714         fallbackSuccesses("make-virtual-selected") = fallbackSuccesses("make-virtual-selected") + 1
     End If
-3719     Set components(label) = fresh
+3716     Set components(label) = fresh
     stepLabel = currentIdentity & ": MakeVirtualComponent Name2"
-3721     NoteOption "component " & label & " is virtual now (name " & CStr(fresh.Name2) & ")"
-3722     Set MakeVirtualComponent = fresh
+3718     NoteOption "component " & label & " is virtual now (name " & CStr(fresh.Name2) & ")"
+3719     Set MakeVirtualComponent = fresh
 End Function
 
 Private Function DepthDimension(ByVal model As Object, ByVal wanted As Double) As Object
     ' The depth dimension of the first extrusion of a box part (its first display dimension), which must hold the part's own height.
     Dim feature As Object, display As Object
     stepLabel = currentIdentity & ": DepthDimension FirstFeature"
-3729     Set feature = model.FirstFeature()
-3730     Do While Not feature Is Nothing
+3726     Set feature = model.FirstFeature()
+3727     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": DepthDimension GetTypeName2"
-3732         If feature.GetTypeName2() = "Extrusion" Then
+3729         If feature.GetTypeName2() = "Extrusion" Then
     stepLabel = currentIdentity & ": DepthDimension GetFirstDisplayDimension"
-3734             Set display = feature.GetFirstDisplayDimension()
-3735             Require display, "The extrusion has no dimension to edit"
+3731             Set display = feature.GetFirstDisplayDimension()
+3732             Require display, "The extrusion has no dimension to edit"
     stepLabel = currentIdentity & ": DepthDimension GetDimension2"
-3737             Set DepthDimension = display.GetDimension2(0)
-3738             Require DepthDimension, "Extrusion depth dimension unavailable"
-3739             If wanted >= 0# Then
+3734             Set DepthDimension = display.GetDimension2(0)
+3735             Require DepthDimension, "Extrusion depth dimension unavailable"
+3736             If wanted >= 0# Then
     stepLabel = currentIdentity & ": DepthDimension SystemValue"
-3741                 If Abs(CDbl(DepthDimension.SystemValue) - wanted) > 0.000001 Then Err.Raise 5, , "The first dimension of the extrusion is " & CStr(DepthDimension.SystemValue) & " m, not the depth " & CStr(wanted) & " m"
+3738                 If Abs(CDbl(DepthDimension.SystemValue) - wanted) > 0.000001 Then Err.Raise 5, , "The first dimension of the extrusion is " & CStr(DepthDimension.SystemValue) & " m, not the depth " & CStr(wanted) & " m"
             End If
-3743             Exit Function
+3740             Exit Function
         End If
     stepLabel = currentIdentity & ": DepthDimension GetNextFeature"
-3746         Set feature = feature.GetNextFeature()
+3743         Set feature = feature.GetNextFeature()
     Loop
-3748     Err.Raise 5, , "The part has no Extrusion feature to edit"
+3745     Err.Raise 5, , "The part has no Extrusion feature to edit"
 End Function
 
 Private Function CopyPartFile(ByVal recipe As String, ByVal file As String) As Object
@@ -3753,21 +3750,21 @@ Private Function CopyPartFile(ByVal recipe As String, ByVal file As String) As O
     ' file on disk is not written. Returns the open copy.
     Dim model As Object, errors As Long, warnings As Long
     stepLabel = currentIdentity & ": CopyPartFile OpenDoc6"
-3756     Set model = app.OpenDoc6(currentFolder & "\" & recipe & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", errors, warnings)
-3757     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " opening " & recipe & " to copy it"
-3758     Require model, "The part to copy could not be opened"
-3759     SaveModel model, currentFolder & "\" & file & ".sldprt", True
-3760     If InStr(extraFiles, Quote(file & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldprt")
-3761     Set CopyPartFile = model
+3753     Set model = app.OpenDoc6(currentFolder & "\" & recipe & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", errors, warnings)
+3754     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " opening " & recipe & " to copy it"
+3755     Require model, "The part to copy could not be opened"
+3756     SaveModel model, currentFolder & "\" & file & ".sldprt", True
+3757     If InStr(extraFiles, Quote(file & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldprt")
+3758     Set CopyPartFile = model
 End Function
 
 Private Sub CopyPart(ByVal recipe As String, ByVal file As String)
     ' A23c: the block's file is a copy of P01a made for this recipe (the run's P01a.sldprt is shared with other recipes).
     Dim model As Object
-3767     Set model = CopyPartFile(recipe, file)
+3764     Set model = CopyPartFile(recipe, file)
     stepLabel = currentIdentity & ": CopyPart CloseDoc"
-3769     app.CloseDoc model.GetTitle()
-3770     NoteOption file & ".sldprt is a copy of " & recipe & ".sldprt; the original file is not touched"
+3766     app.CloseDoc model.GetTitle()
+3767     NoteOption file & ".sldprt is a copy of " & recipe & ".sldprt; the original file is not touched"
 End Sub
 
 Private Function PartDepthGeometry(ByVal model As Object) As Double
@@ -3775,70 +3772,70 @@ Private Function PartDepthGeometry(ByVal model As Object) As Double
     ' written in every configuration): the z extent of its first solid body (IPartDoc.GetBodies2 + IBody2.GetBodyBox: x low, y low, z low, x high,
     ' y high, z high, meters), else IPartDoc.GetPartBox.
     Dim bodies As Variant, body As Object, box As Variant, found As Boolean
-3778     On Error Resume Next
+3775     On Error Resume Next
     stepLabel = currentIdentity & ": PartDepthGeometry GetBodies2"
-3780     bodies = PartDocument(model).GetBodies2(swSolidBody, True)
-3781     If Err.Number = 0 Then
-3782         If IsArray(bodies) Then
-3783             Set body = bodies(0)
+3777     bodies = PartDocument(model).GetBodies2(swSolidBody, True)
+3778     If Err.Number = 0 Then
+3779         If IsArray(bodies) Then
+3780             Set body = bodies(0)
     stepLabel = currentIdentity & ": PartDepthGeometry GetBodyBox"
-3785             box = body.GetBodyBox()
-3786             If Err.Number = 0 Then found = IsArray(box)
+3782             box = body.GetBodyBox()
+3783             If Err.Number = 0 Then found = IsArray(box)
         End If
     End If
-3789     Err.Clear
-3790     If Not found Then
+3786     Err.Clear
+3787     If Not found Then
     stepLabel = currentIdentity & ": PartDepthGeometry GetPartBox"
-3792         box = PartDocument(model).GetPartBox(True)
-3793         If Err.Number = 0 Then found = IsArray(box)
+3789         box = PartDocument(model).GetPartBox(True)
+3790         If Err.Number = 0 Then found = IsArray(box)
     End If
-3795     On Error GoTo 0
-3796     If Not found Then Err.Raise 5, , "The part has no box to read its depth from (GetBodyBox and GetPartBox gave none)"
-3797     PartDepthGeometry = CDbl(box(5)) - CDbl(box(2))
+3792     On Error GoTo 0
+3793     If Not found Then Err.Raise 5, , "The part has no box to read its depth from (GetBodyBox and GetPartBox gave none)"
+3794     PartDepthGeometry = CDbl(box(5)) - CDbl(box(2))
 End Function
 
 Private Function ConfigurationDepth(ByVal model As Object, ByVal lastDimension As Object, ByVal configName As String) As Double
     ' The depth of the configuration by the part's GEOMETRY (the arbiter), after activating it and a rebuild; IDimension.GetSystemValue3 and
     ' IDimension.SystemValue are read too and logged beside it.
     Dim geometry As Double, text As String, got As Double, values As Variant
-3804     ActivateConfiguration model, configName, "the part configuration"
-3805     RebuildNoted model, "activating configuration " & configName
-3806     geometry = PartDepthGeometry(model)
-3807     text = "geometry " & NoteNumber(geometry) & " m"
-3808     On Error Resume Next
+3801     ActivateConfiguration model, configName, "the part configuration"
+3802     RebuildNoted model, "activating configuration " & configName
+3803     geometry = PartDepthGeometry(model)
+3804     text = "geometry " & NoteNumber(geometry) & " m"
+3805     On Error Resume Next
     stepLabel = currentIdentity & ": ConfigurationDepth GetSystemValue3"
-3810     values = lastDimension.GetSystemValue3(swSetValue_InSpecificConfigurations, StringArray1(configName))
-3811     If Err.Number = 0 And IsArray(values) Then
-3812         got = CDbl(values(0))
-3813         text = text & ", GetSystemValue3 " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
+3807     values = lastDimension.GetSystemValue3(swSetValue_InSpecificConfigurations, StringArray1(configName))
+3808     If Err.Number = 0 And IsArray(values) Then
+3809         got = CDbl(values(0))
+3810         text = text & ", GetSystemValue3 " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
     Else
-3815         text = text & ", GetSystemValue3 unreadable (" & Err.Description & ")"
+3812         text = text & ", GetSystemValue3 unreadable (" & Err.Description & ")"
     End If
-3817     Err.Clear
+3814     Err.Clear
     stepLabel = currentIdentity & ": ConfigurationDepth SystemValue"
-3819     got = CDbl(lastDimension.SystemValue)
-3820     If Err.Number = 0 Then
-3821         text = text & ", SystemValue " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
+3816     got = CDbl(lastDimension.SystemValue)
+3817     If Err.Number = 0 Then
+3818         text = text & ", SystemValue " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
     Else
-3823         text = text & ", SystemValue unreadable (" & Err.Description & ")"
+3820         text = text & ", SystemValue unreadable (" & Err.Description & ")"
     End If
-3825     Err.Clear
-3826     On Error GoTo 0
-3827     NoteOption "configuration " & configName & " depth: " & text
-3828     ConfigurationDepth = geometry
+3822     Err.Clear
+3823     On Error GoTo 0
+3824     NoteOption "configuration " & configName & " depth: " & text
+3825     ConfigurationDepth = geometry
 End Function
 
 Private Sub SetDepth(ByVal lastDimension As Object, ByVal depth As Double, ByVal which As Long, ByVal configName As String)
     ' IDimension.SetSystemValue3 with its return value (swSetValueReturnStatus_e) logged.
     Dim status As Long
-3834     If which = swSetValue_InSpecificConfigurations Then
+3831     If which = swSetValue_InSpecificConfigurations Then
     stepLabel = currentIdentity & ": SetDepth SetSystemValue3"
-3836         status = lastDimension.SetSystemValue3(depth, which, StringArray1(configName))
-3837         NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InSpecificConfigurations, [" & configName & "]) returned " & CStr(status)
+3833         status = lastDimension.SetSystemValue3(depth, which, StringArray1(configName))
+3834         NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InSpecificConfigurations, [" & configName & "]) returned " & CStr(status)
     Else
     stepLabel = currentIdentity & ": SetDepth SetSystemValue3"
-3840         status = lastDimension.SetSystemValue3(depth, which, Nothing)
-3841         NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InThisConfiguration) returned " & CStr(status)
+3837         status = lastDimension.SetSystemValue3(depth, which, Nothing)
+3838         NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InThisConfiguration) returned " & CStr(status)
     End If
 End Sub
 
@@ -3850,77 +3847,77 @@ Private Sub PartConfiguration(ByVal recipe As String, ByVal file As String, ByVa
     ' configuration too, the original depth is set back for its own configuration with a fresh handle in it (also config-dimension-fresh-handle).
     Dim model As Object, lastDimension As Object, configManager As Object, defaultName As String, original As Double, height As Double
     Dim tallDepth As Double, defaultDepth As Double, addedConfig As Object, route As Long, enteredThis As Boolean, enteredFresh As Boolean, usedName As String
-3853     Set model = CopyPartFile(recipe, file)
-3854     original = originalMm * 0.001
-3855     height = heightMm * 0.001
-3856     Set lastDimension = DepthDimension(model, original)
+3850     Set model = CopyPartFile(recipe, file)
+3851     original = originalMm * 0.001
+3852     height = heightMm * 0.001
+3853     Set lastDimension = DepthDimension(model, original)
     stepLabel = currentIdentity & ": PartConfiguration ConfigurationManager"
-3858     Set configManager = model.ConfigurationManager
-3859     Require configManager, "Configuration configManager unavailable"
+3855     Set configManager = model.ConfigurationManager
+3856     Require configManager, "Configuration configManager unavailable"
     stepLabel = currentIdentity & ": PartConfiguration Name"
-3861     defaultName = CStr(configManager.ActiveConfiguration.Name)
+3858     defaultName = CStr(configManager.ActiveConfiguration.Name)
     ' The depth is the Z extent of the body: checked once in the original configuration, so a wrong axis assumption is an error, not a silent one.
-3863     If Abs(PartDepthGeometry(model) - original) > 0.000001 Then Err.Raise 5, , "The part geometry is " & CStr(PartDepthGeometry(model)) & " m along Z in configuration " & defaultName & " but its extrusion depth is " & CStr(original) & " m: the depth is not the Z extent of its box"
+3860     If Abs(PartDepthGeometry(model) - original) > 0.000001 Then Err.Raise 5, , "The part geometry is " & CStr(PartDepthGeometry(model)) & " m along Z in configuration " & defaultName & " but its extrusion depth is " & CStr(original) & " m: the depth is not the Z extent of its box"
     stepLabel = currentIdentity & ": PartConfiguration AddConfiguration"
-3865     Set addedConfig = configManager.AddConfiguration(configName, "", "", 0, "", "")
-3866     Require addedConfig, "AddConfiguration returned no configuration: name=" & configName
-3867     SetDepth lastDimension, height, swSetValue_InSpecificConfigurations, configName
-3868     tallDepth = ConfigurationDepth(model, lastDimension, configName)
-3869     defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
-3870     For route = 0 To 2
-3871         If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) > 0.000001 Then
+3862     Set addedConfig = configManager.AddConfiguration(configName, "", "", 0, "", "")
+3863     Require addedConfig, "AddConfiguration returned no configuration: name=" & configName
+3864     SetDepth lastDimension, height, swSetValue_InSpecificConfigurations, configName
+3865     tallDepth = ConfigurationDepth(model, lastDimension, configName)
+3866     defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
+3867     For route = 0 To 2
+3868         If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) > 0.000001 Then
             ' The new depth is right and the original is not: set the original back in its own configuration with a fresh handle.
-3873             If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
-3874             enteredFresh = True
-3875             ActivateConfiguration model, defaultName, "the original configuration"
-3876             SetDepth DepthDimension(model, -1#), original, swSetValue_InSpecificConfigurations, defaultName
-3877             usedName = "config-dimension-fresh-handle"
-3878             tallDepth = ConfigurationDepth(model, lastDimension, configName)
-3879             defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
+3870             If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
+3871             enteredFresh = True
+3872             ActivateConfiguration model, defaultName, "the original configuration"
+3873             SetDepth DepthDimension(model, -1#), original, swSetValue_InSpecificConfigurations, defaultName
+3874             usedName = "config-dimension-fresh-handle"
+3875             tallDepth = ConfigurationDepth(model, lastDimension, configName)
+3876             defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
         End If
-3881         If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) <= 0.000001 Then Exit For
-3882         If route = 2 Then Err.Raise 5, , "Configuration depths read back " & configName & " " & CStr(tallDepth) & " m and " & defaultName & " " & CStr(defaultDepth) & " m (by the geometry), wanted " & CStr(height) & " and " & CStr(original) & ", after SetSystemValue3 for the specific configuration, for this configuration, with a fresh handle, and the original set back"
-3883         If route = 0 Then
-3884             If Not enteredThis Then RecordMitigation "config-dimension-this-configuration", True, True
-3885             enteredThis = True
-3886             ActivateConfiguration model, configName, "the new configuration"
-3887             SetDepth lastDimension, height, swSetValue_InThisConfiguration, ""
-3888             usedName = "config-dimension-this-configuration"
+3878         If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) <= 0.000001 Then Exit For
+3879         If route = 2 Then Err.Raise 5, , "Configuration depths read back " & configName & " " & CStr(tallDepth) & " m and " & defaultName & " " & CStr(defaultDepth) & " m (by the geometry), wanted " & CStr(height) & " and " & CStr(original) & ", after SetSystemValue3 for the specific configuration, for this configuration, with a fresh handle, and the original set back"
+3880         If route = 0 Then
+3881             If Not enteredThis Then RecordMitigation "config-dimension-this-configuration", True, True
+3882             enteredThis = True
+3883             ActivateConfiguration model, configName, "the new configuration"
+3884             SetDepth lastDimension, height, swSetValue_InThisConfiguration, ""
+3885             usedName = "config-dimension-this-configuration"
         Else
-3890             If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
-3891             enteredFresh = True
-3892             ActivateConfiguration model, configName, "the new configuration"
-3893             SetDepth DepthDimension(model, -1#), height, swSetValue_InThisConfiguration, ""
-3894             usedName = "config-dimension-fresh-handle"
+3887             If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
+3888             enteredFresh = True
+3889             ActivateConfiguration model, configName, "the new configuration"
+3890             SetDepth DepthDimension(model, -1#), height, swSetValue_InThisConfiguration, ""
+3891             usedName = "config-dimension-fresh-handle"
         End If
-3896         tallDepth = ConfigurationDepth(model, lastDimension, configName)
-3897         defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
+3893         tallDepth = ConfigurationDepth(model, lastDimension, configName)
+3894         defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
     Next route
-3899     If Len(usedName) > 0 Then fallbackSuccesses(usedName) = fallbackSuccesses(usedName) + 1
-3900     ActivateConfiguration model, IIf(activeName = "Default", defaultName, activeName), "the part configuration"
-3901     NoteOption file & ".sldprt: configurations " & defaultName & " depth " & CStr(defaultDepth) & " m, " & configName & " depth " & CStr(tallDepth) & " m"
-3902     SaveModel model, currentFolder & "\" & file & ".sldprt", True
+3896     If Len(usedName) > 0 Then fallbackSuccesses(usedName) = fallbackSuccesses(usedName) + 1
+3897     ActivateConfiguration model, IIf(activeName = "Default", defaultName, activeName), "the part configuration"
+3898     NoteOption file & ".sldprt: configurations " & defaultName & " depth " & CStr(defaultDepth) & " m, " & configName & " depth " & CStr(tallDepth) & " m"
+3899     SaveModel model, currentFolder & "\" & file & ".sldprt", True
     stepLabel = currentIdentity & ": PartConfiguration GetSaveFlag"
-3904     If model.GetSaveFlag() Then Err.Raise 5, , file & ".sldprt still has unsaved changes after SaveAs"
-3905     AddPartReadBack model, file, Array(defaultName, configName), Array(defaultDepth, tallDepth), IIf(activeName = "Default", defaultName, activeName)
+3901     If model.GetSaveFlag() Then Err.Raise 5, , file & ".sldprt still has unsaved changes after SaveAs"
+3902     AddPartReadBack model, file, Array(defaultName, configName), Array(defaultDepth, tallDepth), IIf(activeName = "Default", defaultName, activeName)
     stepLabel = currentIdentity & ": PartConfiguration CloseDoc"
-3907     app.CloseDoc model.GetTitle()
+3904     app.CloseDoc model.GetTitle()
 End Sub
 
 Private Sub AddPartReadBack(ByVal model As Object, ByVal file As String, ByVal configNames As Variant, ByVal depthValues As Variant, ByVal activeName As String)
     ' What the saved part file must say when it is read again from disk (CheckSavedStates): its configurations, the active one, and the depth of the
     ' extrusion in each configuration (meters; configNames and depthValues run together).
     Dim entry As Object
-3914     Set entry = CreateObject("Scripting.Dictionary")
-3915     entry("kind") = "part"
-3916     entry("file") = file
+3911     Set entry = CreateObject("Scripting.Dictionary")
+3912     entry("kind") = "part"
+3913     entry("file") = file
     stepLabel = currentIdentity & ": AddPartReadBack GetTitle"
-3918     entry("title") = CStr(model.GetTitle())
-3919     entry("configs") = configNames
-3920     entry("depths") = depthValues
-3921     entry("active") = activeName
+3915     entry("title") = CStr(model.GetTitle())
+3916     entry("configs") = configNames
+3917     entry("depths") = depthValues
+3918     entry("active") = activeName
     stepLabel = currentIdentity & ": AddPartReadBack Add"
-3923     stateChecks.Add entry
+3920     stateChecks.Add entry
 End Sub
 
 Private Function ReadBackPart(ByVal entry As Object) As String
@@ -3928,49 +3925,49 @@ Private Function ReadBackPart(ByVal entry As Object) As String
     Dim model As Object, errors As Long, warnings As Long, existing As Variant, item As Variant, configs As Variant, depths As Variant
     Dim names As String, found As Long, count As Long, i As Long, got As Double, report As String, message As String, listed As Boolean
     stepLabel = currentIdentity & ": ReadBackPart CloseDoc"
-3931     app.CloseDoc CStr(entry("title"))
+3928     app.CloseDoc CStr(entry("title"))
     stepLabel = currentIdentity & ": ReadBackPart CloseDoc"
-3933     app.CloseDoc CStr(entry("file")) & ".sldprt"
+3930     app.CloseDoc CStr(entry("file")) & ".sldprt"
     stepLabel = currentIdentity & ": ReadBackPart OpenDoc6"
-3935     Set model = app.OpenDoc6(currentFolder & "\" & CStr(entry("file")) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", errors, warnings)
-3936     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening " & CStr(entry("file")) & ".sldprt to read it back"
-3937     Require model, "The saved part " & CStr(entry("file")) & ".sldprt could not be reopened to read it back"
-3938     On Error GoTo Failed
-3939     configs = entry("configs")
-3940     depths = entry("depths")
+3932     Set model = app.OpenDoc6(currentFolder & "\" & CStr(entry("file")) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", errors, warnings)
+3933     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening " & CStr(entry("file")) & ".sldprt to read it back"
+3934     Require model, "The saved part " & CStr(entry("file")) & ".sldprt could not be reopened to read it back"
+3935     On Error GoTo Failed
+3936     configs = entry("configs")
+3937     depths = entry("depths")
     stepLabel = currentIdentity & ": ReadBackPart GetConfigurationNames"
-3942     existing = model.GetConfigurationNames()
-3943     For Each item In existing
-3944         If Len(names) > 0 Then names = names & ", "
-3945         names = names & CStr(item)
-3946         count = count + 1
-3947         listed = False
-3948         For i = 0 To UBound(configs)
-3949             If CStr(configs(i)) = CStr(item) Then listed = True
+3939     existing = model.GetConfigurationNames()
+3940     For Each item In existing
+3941         If Len(names) > 0 Then names = names & ", "
+3942         names = names & CStr(item)
+3943         count = count + 1
+3944         listed = False
+3945         For i = 0 To UBound(configs)
+3946             If CStr(configs(i)) = CStr(item) Then listed = True
         Next i
-3951         If listed Then found = found + 1
+3948         If listed Then found = found + 1
     Next item
-3953     If count <> UBound(configs) + 1 Or found <> count Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configurations " & names & ", expected " & Join(configs, ", ")
+3950     If count <> UBound(configs) + 1 Or found <> count Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configurations " & names & ", expected " & Join(configs, ", ")
     stepLabel = currentIdentity & ": ReadBackPart Name"
-3955     If CStr(model.ConfigurationManager.ActiveConfiguration.Name) <> CStr(entry("active")) Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configuration " & CStr(model.ConfigurationManager.ActiveConfiguration.Name) & " active, expected " & CStr(entry("active"))
-3956     For i = 0 To UBound(configs)
-3957         ActivateConfiguration model, CStr(configs(i)), "the saved part configuration"
-3958         RebuildNoted model, "activating the saved part configuration"
-3959         got = PartDepthGeometry(model)
-3960         If Abs(got - CDbl(depths(i))) > 0.000001 Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt: the depth in configuration " & CStr(configs(i)) & " reads " & CStr(got) & " m, expected " & CStr(depths(i)) & " m (the change was not saved)"
-3961         If Len(report) > 0 Then report = report & ", "
-3962         report = report & CStr(configs(i)) & "=" & CStr(got) & " m"
+3952     If CStr(model.ConfigurationManager.ActiveConfiguration.Name) <> CStr(entry("active")) Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configuration " & CStr(model.ConfigurationManager.ActiveConfiguration.Name) & " active, expected " & CStr(entry("active"))
+3953     For i = 0 To UBound(configs)
+3954         ActivateConfiguration model, CStr(configs(i)), "the saved part configuration"
+3955         RebuildNoted model, "activating the saved part configuration"
+3956         got = PartDepthGeometry(model)
+3957         If Abs(got - CDbl(depths(i))) > 0.000001 Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt: the depth in configuration " & CStr(configs(i)) & " reads " & CStr(got) & " m, expected " & CStr(depths(i)) & " m (the change was not saved)"
+3958         If Len(report) > 0 Then report = report & ", "
+3959         report = report & CStr(configs(i)) & "=" & CStr(got) & " m"
     Next i
-3964     ActivateConfiguration model, CStr(entry("active")), "the saved part configuration (reactivating)"
+3961     ActivateConfiguration model, CStr(entry("active")), "the saved part configuration (reactivating)"
     stepLabel = currentIdentity & ": ReadBackPart CloseDoc"
-3966     app.CloseDoc model.GetTitle()
-3967     ReadBackPart = "part " & CStr(entry("file")) & ".sldprt read back from the file: depth " & report
-3968     Exit Function
+3963     app.CloseDoc model.GetTitle()
+3964     ReadBackPart = "part " & CStr(entry("file")) & ".sldprt read back from the file: depth " & report
+3965     Exit Function
 Failed:
-3970     message = "(line " & CStr(Erl) & "): " & Err.Description
+3967     message = "(line " & CStr(Erl) & "): " & Err.Description
     stepLabel = currentIdentity & ": ReadBackPart CloseDoc"
-3972     app.CloseDoc model.GetTitle()
-3973     Err.Raise 5, , message
+3969     app.CloseDoc model.GetTitle()
+3970     Err.Raise 5, , message
 End Function
 
 Private Sub SourceEdit(ByVal recipe As String, ByVal file As String, ByVal originalMm As Double, ByVal heightMm As Double)
@@ -3978,113 +3975,113 @@ Private Sub SourceEdit(ByVal recipe As String, ByVal file As String, ByVal origi
     ' rebuild that (the reference is updated) and read the block's top back from its box (padded about 0.44 mm).
     Dim keyName As Variant, label As String, component As Object, model As Object, lastDimension As Object, active As Object, errors As Long, box As Variant, topMm As Double
     stepLabel = currentIdentity & ": SourceEdit Keys"
-3981     For Each keyName In partFiles.Keys
-3982         If partFiles(keyName) = file Then label = CStr(keyName)
+3978     For Each keyName In partFiles.Keys
+3979         If partFiles(keyName) = file Then label = CStr(keyName)
     Next keyName
-3984     If Len(label) = 0 Then Err.Raise 5, , "No component was placed from " & file
-3985     Set component = components(label)
+3981     If Len(label) = 0 Then Err.Raise 5, , "No component was placed from " & file
+3982     Set component = components(label)
     stepLabel = currentIdentity & ": SourceEdit GetModelDoc2"
-3987     Set model = component.GetModelDoc2()
-3988     Require model, "Component model is not loaded"
+3984     Set model = component.GetModelDoc2()
+3985     Require model, "Component model is not loaded"
     stepLabel = currentIdentity & ": SourceEdit ActivateDoc3"
-3990     Set active = app.ActivateDoc3(model.GetTitle(), False, swRebuildActiveDoc, errors)
-3991     Require active, "Part activation failed"
-3992     Set lastDimension = DepthDimension(model, originalMm * 0.001)
+3987     Set active = app.ActivateDoc3(model.GetTitle(), False, swRebuildActiveDoc, errors)
+3988     Require active, "Part activation failed"
+3989     Set lastDimension = DepthDimension(model, originalMm * 0.001)
     stepLabel = currentIdentity & ": SourceEdit SystemValue"
-3994     lastDimension.SystemValue = heightMm * 0.001
+3991     lastDimension.SystemValue = heightMm * 0.001
     stepLabel = currentIdentity & ": SourceEdit EditRebuild3"
-3996     If Not model.EditRebuild3() Then Err.Raise 5, , "Part rebuild failed"
+3993     If Not model.EditRebuild3() Then Err.Raise 5, , "Part rebuild failed"
     ' The assembly's SaveAs does not write a changed part it references, and a part closed unsaved loses the change: save the part itself, here, before
     ' the assembly is saved, and read the file back at the end (CheckSavedStates).
-3999     SaveModel model, currentFolder & "\" & file & ".sldprt", True
+3996     SaveModel model, currentFolder & "\" & file & ".sldprt", True
     stepLabel = currentIdentity & ": SourceEdit GetSaveFlag"
-4001     If model.GetSaveFlag() Then Err.Raise 5, , file & ".sldprt still has unsaved changes after SaveAs"
+3998     If model.GetSaveFlag() Then Err.Raise 5, , file & ".sldprt still has unsaved changes after SaveAs"
     stepLabel = currentIdentity & ": SourceEdit Name"
-4003     AddPartReadBack model, file, Array(CStr(model.ConfigurationManager.ActiveConfiguration.Name)), Array(heightMm * 0.001), CStr(model.ConfigurationManager.ActiveConfiguration.Name)
+4000     AddPartReadBack model, file, Array(CStr(model.ConfigurationManager.ActiveConfiguration.Name)), Array(heightMm * 0.001), CStr(model.ConfigurationManager.ActiveConfiguration.Name)
     stepLabel = currentIdentity & ": SourceEdit ActivateDoc3"
-4005     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
-4006     Require active, "Assembly activation failed"
+4002     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+4003     Require active, "Assembly activation failed"
     stepLabel = currentIdentity & ": SourceEdit ForceRebuild3"
-4008     If Not doc.ForceRebuild3(False) Then Err.Raise 5, , "Assembly rebuild failed"
-4009     Set component = components(label)
+4005     If Not doc.ForceRebuild3(False) Then Err.Raise 5, , "Assembly rebuild failed"
+4006     Set component = components(label)
     stepLabel = currentIdentity & ": SourceEdit GetBox"
-4011     box = component.GetBox(False, False)
-4012     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the update"
-4013     topMm = CDbl(box(5)) * 1000#
-4014     NoteOption "source " & file & ".sldprt edited to " & CStr(heightMm) & " mm high; the block in the assembly now reaches z = " & CStr(topMm) & " mm (box padded about 0.44)"
-4015     If Abs(topMm - heightMm) > 1# Then Err.Raise 5, , "The block is not " & CStr(heightMm) & " mm high after the reference update: its box top is at z = " & CStr(topMm) & " mm"
+4008     box = component.GetBox(False, False)
+4009     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the update"
+4010     topMm = CDbl(box(5)) * 1000#
+4011     NoteOption "source " & file & ".sldprt edited to " & CStr(heightMm) & " mm high; the block in the assembly now reaches z = " & CStr(topMm) & " mm (box padded about 0.44)"
+4012     If Abs(topMm - heightMm) > 1# Then Err.Raise 5, , "The block is not " & CStr(heightMm) & " mm high after the reference update: its box top is at z = " & CStr(topMm) & " mm"
 End Sub
 
 Private Function ReferencePlaneAt(ByVal baseName As String, ByVal offset As Double) As Object
     ' A reference plane parallel to a default plane (XY Front, XZ Top, YZ Right) at an offset (meters): the mirror plane.
     Dim feature As Object, count As Long, wanted As Long, made As Object
-4021     wanted = InStr(1, "XY XZ YZ", baseName, vbBinaryCompare) \ 3
+4018     wanted = InStr(1, "XY XZ YZ", baseName, vbBinaryCompare) \ 3
     stepLabel = currentIdentity & ": ReferencePlaneAt ClearSelection2"
-4023     doc.ClearSelection2 True
+4020     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": ReferencePlaneAt FirstFeature"
-4025     Set feature = doc.FirstFeature()
-4026     Do While Not feature Is Nothing
+4022     Set feature = doc.FirstFeature()
+4023     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": ReferencePlaneAt GetTypeName2"
-4028         If feature.GetTypeName2() = "RefPlane" Then
-4029             If count = wanted Then Exit Do
-4030             count = count + 1
+4025         If feature.GetTypeName2() = "RefPlane" Then
+4026             If count = wanted Then Exit Do
+4027             count = count + 1
         End If
     stepLabel = currentIdentity & ": ReferencePlaneAt GetNextFeature"
-4033         Set feature = feature.GetNextFeature()
+4030         Set feature = feature.GetNextFeature()
     Loop
-4035     Require feature, "Principal plane not found"
+4032     Require feature, "Principal plane not found"
     stepLabel = currentIdentity & ": ReferencePlaneAt Select2" & " " & apiInputs & " " & callInputs
-4037     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
-4038     If offset <> 0 Then
+4034     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
+4035     If offset <> 0 Then
     stepLabel = currentIdentity & ": ReferencePlaneAt InsertRefPlane"
-4040         Set made = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
-4041         Require made, "Reference plane creation failed"
+4037         Set made = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
+4038         Require made, "Reference plane creation failed"
         ' Not NewestFeature: an assembly keeps its Mates folder (MateGroup) last, so the newest feature is never this plane
         ' (field 2026.11.25.1, A20: the mirror was handed the Mates folder).
-4044         Set feature = NewestOfType("RefPlane")
-4045         Require feature, "Reference plane feature missing"
+4041         Set feature = NewestOfType("RefPlane")
+4042         Require feature, "Reference plane feature missing"
     stepLabel = currentIdentity & ": ReferencePlaneAt Name"
-4047         NoteOption "reference plane " & NoteList(Array(offset * 1000#)) & " mm from " & baseName & ": " & feature.Name & " (" & feature.GetTypeName2() & ")"
+4044         NoteOption "reference plane " & NoteList(Array(offset * 1000#)) & " mm from " & baseName & ": " & feature.Name & " (" & feature.GetTypeName2() & ")"
     End If
-4049     Set ReferencePlaneAt = feature
+4046     Set ReferencePlaneAt = feature
 End Function
 
 Private Function ArrayItems(ByVal value As Variant, ByRef lower As Long, ByRef upper As Long) As Boolean
     ' True when value is an allocated, non-empty array; lower and upper are its bounds (any base: a COM array can be 1-based). An unallocated or empty
     ' array (what SolidWorks answers for "none") makes UBound raise Err 9 "Subscript out of range" and answers False here.
-4055     On Error Resume Next
-4056     lower = 0
-4057     upper = -1
-4058     If IsArray(value) Then
-4059         lower = LBound(value)
-4060         upper = UBound(value)
-4061         If Err.Number <> 0 Then
-4062             lower = 0
-4063             upper = -1
+4052     On Error Resume Next
+4053     lower = 0
+4054     upper = -1
+4055     If IsArray(value) Then
+4056         lower = LBound(value)
+4057         upper = UBound(value)
+4058         If Err.Number <> 0 Then
+4059             lower = 0
+4060             upper = -1
         End If
     End If
-4066     ArrayItems = (upper >= lower)
-4067     Err.Clear
-4068     On Error GoTo 0
+4063     ArrayItems = (upper >= lower)
+4064     Err.Clear
+4065     On Error GoTo 0
 End Function
 
 Private Function ItemAt(ByVal list As Variant, ByVal index As Long, ByRef entry As Object, ByRef reason As String) As Boolean
     ' list(index) as an object, read inside a guard: an element that cannot be indexed or is not an object (Empty, Nothing, a number) answers False with the
     ' reason, instead of ending the recipe with Err 9 "Subscript out of range" (SolidWorks 2023, field 2026.11.24.6: an A20 ended so, with nothing in the log).
-4074     On Error Resume Next
-4075     Set entry = Nothing
-4076     Set entry = list(index)
-4077     If Err.Number <> 0 Then
-4078         reason = "item " & CStr(index) & " cannot be read (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-4079         ItemAt = False
+4071     On Error Resume Next
+4072     Set entry = Nothing
+4073     Set entry = list(index)
+4074     If Err.Number <> 0 Then
+4075         reason = "item " & CStr(index) & " cannot be read (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+4076         ItemAt = False
     ElseIf entry Is Nothing Then
-4081         reason = "item " & CStr(index) & " is Nothing"
-4082         ItemAt = False
+4078         reason = "item " & CStr(index) & " is Nothing"
+4079         ItemAt = False
     Else
-4084         ItemAt = True
+4081         ItemAt = True
     End If
-4086     Err.Clear
-4087     On Error GoTo 0
+4083     Err.Clear
+4084     On Error GoTo 0
 End Function
 
 Private Function TypedEmpty(ByVal kind As Long) As Variant
@@ -4093,58 +4090,58 @@ Private Function TypedEmpty(ByVal kind As Long) As Variant
     ' typed array is passed as it is (an unset array, as C# passes null); strings come from Split(""), which is documented to give an empty array. Where
     ' even that raises, VBA's Array() is used and the log says so.
     Dim emptyObjects() As Object, emptyLongs() As Long
-4096     On Error Resume Next
-4097     Select Case kind
+4093     On Error Resume Next
+4094     Select Case kind
         Case 0: TypedEmpty = emptyObjects
         Case 1: TypedEmpty = emptyLongs
         Case Else: TypedEmpty = Split("")
     End Select
-4102     If Err.Number <> 0 Then
-4103         NoteOption "an empty array of kind " & CStr(kind) & " could not be made (Err " & CStr(Err.Number) & " " & Err.Description & "); Array() is used"
-4104         Err.Clear
-4105         TypedEmpty = Array()
+4099     If Err.Number <> 0 Then
+4100         NoteOption "an empty array of kind " & CStr(kind) & " could not be made (Err " & CStr(Err.Number) & " " & Err.Description & "); Array() is used"
+4101         Err.Clear
+4102         TypedEmpty = Array()
     End If
-4107     On Error GoTo 0
+4104     On Error GoTo 0
 End Function
 
 Private Function ReadName2(ByVal item As Variant, ByRef nameText As String) As Boolean
     ' The instance name of a component; False, with the reason in nameText, when it cannot be read (SolidWorks 2021, field 2026.11.24.4: a Name2 read
     ' ended a mirror recipe with Err 9 "Subscript out of range" and nothing in the log said which component it was).
-4113     On Error Resume Next
+4110     On Error Resume Next
     stepLabel = currentIdentity & ": ReadName2 Name2"
-4115     nameText = CStr(item.Name2)
-4116     If Err.Number <> 0 Then
-4117         nameText = "unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-4118         ReadName2 = False
+4112     nameText = CStr(item.Name2)
+4113     If Err.Number <> 0 Then
+4114         nameText = "unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+4115         ReadName2 = False
     Else
-4120         ReadName2 = True
+4117         ReadName2 = True
     End If
-4122     Err.Clear
-4123     On Error GoTo 0
+4119     Err.Clear
+4120     On Error GoTo 0
 End Function
 
 Private Function ComponentNames() As Object
     ' The instance names of the top-level components. An empty or 1-based answer, or a handle whose Name2 cannot be read, does not stop it: the
     ' unreadable ones are counted and logged.
     Dim names As Object, all As Variant, i As Long, lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String, entry As Object
-4130     Set names = CreateObject("Scripting.Dictionary")
+4127     Set names = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": ComponentNames GetComponents"
-4132     all = AssemblyDocument(doc).GetComponents(True)
-4133     If ArrayItems(all, lower, upper) Then
-4134         For i = lower To upper
-4135             If Not ItemAt(all, i, entry, nameText) Then
-4136                 unreadable = unreadable + 1
-4137                 reason = nameText
+4129     all = AssemblyDocument(doc).GetComponents(True)
+4130     If ArrayItems(all, lower, upper) Then
+4131         For i = lower To upper
+4132             If Not ItemAt(all, i, entry, nameText) Then
+4133                 unreadable = unreadable + 1
+4134                 reason = nameText
             ElseIf ReadName2(entry, nameText) Then
-4139                 names(nameText) = True
+4136                 names(nameText) = True
             Else
-4141                 unreadable = unreadable + 1
-4142                 reason = nameText
+4138                 unreadable = unreadable + 1
+4139                 reason = nameText
             End If
         Next i
     End If
-4146     If unreadable > 0 Then NoteOption CStr(unreadable) & " top-level component handle(s) have no readable Name2: " & reason
-4147     Set ComponentNames = names
+4143     If unreadable > 0 Then NoteOption CStr(unreadable) & " top-level component handle(s) have no readable Name2: " & reason
+4144     Set ComponentNames = names
 End Function
 
 Private Function NewComponents(ByVal before As Object) As Variant
@@ -4153,47 +4150,47 @@ Private Function NewComponents(ByVal before As Object) As Variant
     Dim all As Variant, item As Object, found() As Object, count As Long, i As Long, j As Long, holder As Object
     Dim lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
     stepLabel = currentIdentity & ": NewComponents GetComponents"
-4156     all = AssemblyDocument(doc).GetComponents(True)
-4157     If ArrayItems(all, lower, upper) Then
-4158         For i = lower To upper
-4159             If Not ItemAt(all, i, item, nameText) Then
-4160                 unreadable = unreadable + 1
-4161                 reason = nameText
+4153     all = AssemblyDocument(doc).GetComponents(True)
+4154     If ArrayItems(all, lower, upper) Then
+4155         For i = lower To upper
+4156             If Not ItemAt(all, i, item, nameText) Then
+4157                 unreadable = unreadable + 1
+4158                 reason = nameText
             ElseIf ReadName2(item, nameText) Then
     stepLabel = currentIdentity & ": NewComponents Exists"
-4164                 If Not before.Exists(nameText) Then
-4165                     ReDim Preserve found(count)
-4166                     Set found(count) = item
-4167                     count = count + 1
+4161                 If Not before.Exists(nameText) Then
+4162                     ReDim Preserve found(count)
+4163                     Set found(count) = item
+4164                     count = count + 1
                 End If
             Else
-4170                 unreadable = unreadable + 1
-4171                 reason = nameText
+4167                 unreadable = unreadable + 1
+4168                 reason = nameText
             End If
         Next i
     End If
-4175     If unreadable > 0 Then NoteOption CStr(unreadable) & " top-level component handle(s) have no readable Name2: " & reason
-4176     If count = 0 Then
-4177         NewComponents = Array()
-4178         Exit Function
+4172     If unreadable > 0 Then NoteOption CStr(unreadable) & " top-level component handle(s) have no readable Name2: " & reason
+4173     If count = 0 Then
+4174         NewComponents = Array()
+4175         Exit Function
     End If
-4180     For i = 0 To count - 2
-4181         For j = 0 To count - 2 - i
-4182             If InstanceSuffix(found(j)) > InstanceSuffix(found(j + 1)) Then
-4183                 Set holder = found(j)
-4184                 Set found(j) = found(j + 1)
-4185                 Set found(j + 1) = holder
+4177     For i = 0 To count - 2
+4178         For j = 0 To count - 2 - i
+4179             If InstanceSuffix(found(j)) > InstanceSuffix(found(j + 1)) Then
+4180                 Set holder = found(j)
+4181                 Set found(j) = found(j + 1)
+4182                 Set found(j + 1) = holder
             End If
         Next j
     Next i
-4189     NewComponents = found
+4186     NewComponents = found
 End Function
 
 Private Function InstanceSuffix(ByVal component As Object) As Long
     Dim text As String
-4194     If Not ReadName2(component, text) Then Exit Function
-4195     text = Mid$(text, InStrRev(text, "-") + 1)
-4196     If IsNumeric(text) Then InstanceSuffix = CLng(text)
+4191     If Not ReadName2(component, text) Then Exit Function
+4192     text = Mid$(text, InStrRev(text, "-") + 1)
+4193     If IsNumeric(text) Then InstanceSuffix = CLng(text)
 End Function
 
 Private Function FilletAxis(ByVal component As Object, ByRef direction As Variant) As Variant
@@ -4203,47 +4200,47 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
     Dim model As Object, bodies As Variant, body As Variant, faces As Variant, face As Variant, surface As Object, params As Variant, total As Variant, j As Long
     Dim point(2) As Double, axisDirection(2) As Double, paramLower As Long, paramUpper As Long, totalLower As Long, totalUpper As Long
     stepLabel = currentIdentity & ": FilletAxis GetModelDoc2"
-4206     Set model = component.GetModelDoc2()
-4207     Require model, "The mirrored part document is not loaded"
+4203     Set model = component.GetModelDoc2()
+4204     Require model, "The mirrored part document is not loaded"
     stepLabel = currentIdentity & ": FilletAxis GetBodies2"
-4209     bodies = PartDocument(model).GetBodies2(swSolidBody, True)
-4210     If IsArray(bodies) Then
-4211         For Each body In bodies
+4206     bodies = PartDocument(model).GetBodies2(swSolidBody, True)
+4207     If IsArray(bodies) Then
+4208         For Each body In bodies
     stepLabel = currentIdentity & ": FilletAxis GetFaces"
-4213             faces = body.GetFaces()
-4214             If IsArray(faces) Then
-4215                 For Each face In faces
+4210             faces = body.GetFaces()
+4211             If IsArray(faces) Then
+4212                 For Each face In faces
     stepLabel = currentIdentity & ": FilletAxis GetSurface"
-4217                     Set surface = face.GetSurface()
-4218                     Require surface, "A face of the part has no surface"
+4214                     Set surface = face.GetSurface()
+4215                     Require surface, "A face of the part has no surface"
     stepLabel = currentIdentity & ": FilletAxis IsCylinder"
-4220                     If surface.IsCylinder() Then
+4217                     If surface.IsCylinder() Then
     stepLabel = currentIdentity & ": FilletAxis CylinderParams"
-4222                         params = surface.CylinderParams
+4219                         params = surface.CylinderParams
     stepLabel = currentIdentity & ": FilletAxis Name2"
-4224                         If Not ArrayItems(params, paramLower, paramUpper) Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered no array"
+4221                         If Not ArrayItems(params, paramLower, paramUpper) Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered no array"
     stepLabel = currentIdentity & ": FilletAxis Name2"
-4226                         If paramUpper - paramLower < 5 Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered " & CStr(paramUpper - paramLower + 1) & " numbers, not 7"
+4223                         If paramUpper - paramLower < 5 Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered " & CStr(paramUpper - paramLower + 1) & " numbers, not 7"
     stepLabel = currentIdentity & ": FilletAxis GetTotalTransform"
-4228                         total = component.GetTotalTransform(True).ArrayData
+4225                         total = component.GetTotalTransform(True).ArrayData
     stepLabel = currentIdentity & ": FilletAxis Name2"
-4230                         If Not ArrayItems(total, totalLower, totalUpper) Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered no array"
+4227                         If Not ArrayItems(total, totalLower, totalUpper) Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered no array"
     stepLabel = currentIdentity & ": FilletAxis Name2"
-4232                         If totalUpper - totalLower < 12 Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered " & CStr(totalUpper - totalLower + 1) & " numbers, not 16"
-4233                         For j = 0 To 2
-4234                             point(j) = (CDbl(params(paramLower)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 1)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 2)) * CDbl(total(totalLower + 6 + j))) * CDbl(total(totalLower + 12)) + CDbl(total(totalLower + 9 + j))
-4235                             axisDirection(j) = CDbl(params(paramLower + 3)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 4)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 5)) * CDbl(total(totalLower + 6 + j))
+4229                         If totalUpper - totalLower < 12 Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered " & CStr(totalUpper - totalLower + 1) & " numbers, not 16"
+4230                         For j = 0 To 2
+4231                             point(j) = (CDbl(params(paramLower)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 1)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 2)) * CDbl(total(totalLower + 6 + j))) * CDbl(total(totalLower + 12)) + CDbl(total(totalLower + 9 + j))
+4232                             axisDirection(j) = CDbl(params(paramLower + 3)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 4)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 5)) * CDbl(total(totalLower + 6 + j))
                         Next j
-4237                         direction = Array(axisDirection(0), axisDirection(1), axisDirection(2))
-4238                         FilletAxis = Array(point(0), point(1), point(2))
-4239                         Exit Function
+4234                         direction = Array(axisDirection(0), axisDirection(1), axisDirection(2))
+4235                         FilletAxis = Array(point(0), point(1), point(2))
+4236                         Exit Function
                     End If
                 Next face
             End If
         Next body
     End If
     stepLabel = currentIdentity & ": FilletAxis Name2"
-4246     Err.Raise 5, , "The part " & CStr(component.Name2) & " has no cylindrical face to find its rounded corner by"
+4243     Err.Raise 5, , "The part " & CStr(component.Name2) & " has no cylindrical face to find its rounded corner by"
 End Function
 
 Private Function MirrorGeometryProblem(ByVal newComponent As Object, ByVal originalComponent As Object, ByVal axisIndex As Long, ByVal offset As Double) As String
@@ -4251,25 +4248,25 @@ Private Function MirrorGeometryProblem(ByVal newComponent As Object, ByVal origi
     ' what was found. The fillet's axis is compared except along itself; 0.5 mm.
     Dim before As Variant, after As Variant, direction As Variant, other As Variant, wanted(2) As Double, size As Double, along As Double, worst As Double, i As Long
     Dim gap(2) As Double
-4254     before = FilletAxis(originalComponent, direction)
-4255     after = FilletAxis(newComponent, other)
-4256     For i = 0 To 2
-4257         wanted(i) = CDbl(before(i))
+4251     before = FilletAxis(originalComponent, direction)
+4252     after = FilletAxis(newComponent, other)
+4253     For i = 0 To 2
+4254         wanted(i) = CDbl(before(i))
     Next i
-4259     wanted(axisIndex) = 2# * offset - CDbl(before(axisIndex))
-4260     size = Sqr(CDbl(direction(0)) ^ 2 + CDbl(direction(1)) ^ 2 + CDbl(direction(2)) ^ 2)
-4261     For i = 0 To 2
-4262         gap(i) = CDbl(after(i)) - wanted(i)
-4263         along = along + gap(i) * CDbl(direction(i)) / size
+4256     wanted(axisIndex) = 2# * offset - CDbl(before(axisIndex))
+4257     size = Sqr(CDbl(direction(0)) ^ 2 + CDbl(direction(1)) ^ 2 + CDbl(direction(2)) ^ 2)
+4258     For i = 0 To 2
+4259         gap(i) = CDbl(after(i)) - wanted(i)
+4260         along = along + gap(i) * CDbl(direction(i)) / size
     Next i
-4265     For i = 0 To 2
-4266         If Abs(gap(i) - along * CDbl(direction(i)) / size) > worst Then worst = Abs(gap(i) - along * CDbl(direction(i)) / size)
+4262     For i = 0 To 2
+4263         If Abs(gap(i) - along * CDbl(direction(i)) / size) > worst Then worst = Abs(gap(i) - along * CDbl(direction(i)) / size)
     Next i
-4268     If worst > 0.0005 Then MirrorGeometryProblem = "the rounded corner of " & CStr(newComponent.Name2) & " is at (" & NoteList(Array(CDbl(after(0)) * 1000#, CDbl(after(1)) * 1000#, CDbl(after(2)) * 1000#)) & ") mm, the mirror image of the original is at (" & NoteList(Array(wanted(0) * 1000#, wanted(1) * 1000#, wanted(2) * 1000#)) & ")"
+4265     If worst > 0.0005 Then MirrorGeometryProblem = "the rounded corner of " & CStr(newComponent.Name2) & " is at (" & NoteList(Array(CDbl(after(0)) * 1000#, CDbl(after(1)) * 1000#, CDbl(after(2)) * 1000#)) & ") mm, the mirror image of the original is at (" & NoteList(Array(wanted(0) * 1000#, wanted(1) * 1000#, wanted(2) * 1000#)) & ")"
 End Function
 
 Private Function MirrorFormText(ByVal form As Long) As String
-4272     Select Case form
+4269     Select Case form
         Case 0: MirrorFormText = "empty arrays"
         Case 1: MirrorFormText = "Nothing for the unused arrays"
         Case 2: MirrorFormText = "Empty for the unused arrays"
@@ -4279,7 +4276,7 @@ Private Function MirrorFormText(ByVal form As Long) As String
 End Function
 
 Private Function MirrorFormName(ByVal form As Long) As String
-4282     Select Case form
+4279     Select Case form
         Case 1: MirrorFormName = "mirror-empty-array-nothing"
         Case 2: MirrorFormName = "mirror-empty-variant"
         Case 3: MirrorFormName = "mirror-plane-selected"
@@ -4290,45 +4287,45 @@ End Function
 Private Function LastFeatureType() As String
     ' GetTypeName2 of the last feature of the FeatureManager tree.
     Dim feature As Object, lastOne As Object, guard As Long
-4293     On Error Resume Next
+4290     On Error Resume Next
     stepLabel = currentIdentity & ": LastFeatureType FirstFeature"
-4295     Set feature = doc.FirstFeature()
-4296     Do While Not feature Is Nothing And guard < 5000
-4297         Set lastOne = feature
-4298         Set feature = Nothing
+4292     Set feature = doc.FirstFeature()
+4293     Do While Not feature Is Nothing And guard < 5000
+4294         Set lastOne = feature
+4295         Set feature = Nothing
     stepLabel = currentIdentity & ": LastFeatureType GetNextFeature"
-4300         Set feature = lastOne.GetNextFeature()
-4301         If Err.Number <> 0 Then Exit Do
-4302         guard = guard + 1
+4297         Set feature = lastOne.GetNextFeature()
+4298         If Err.Number <> 0 Then Exit Do
+4299         guard = guard + 1
     Loop
-4304     If lastOne Is Nothing Then
-4305         LastFeatureType = "none"
+4301     If lastOne Is Nothing Then
+4302         LastFeatureType = "none"
     Else
     stepLabel = currentIdentity & ": LastFeatureType GetTypeName2"
-4308         LastFeatureType = CStr(lastOne.GetTypeName2())
+4305         LastFeatureType = CStr(lastOne.GetTypeName2())
     End If
-4310     If Err.Number <> 0 Then LastFeatureType = "unreadable"
-4311     Err.Clear
+4307     If Err.Number <> 0 Then LastFeatureType = "unreadable"
+4308     Err.Clear
 End Function
 
 Private Function MirrorResultText(ByVal result As Variant) As String
     ' What MirrorComponents3 answered: its type, its bounds and how many of the items are objects with a readable Name2.
     Dim lower As Long, upper As Long, objects As Long, i As Long, nameText As String, entry As Object
-4317     If IsArray(result) Then
-4318         If Not ArrayItems(result, lower, upper) Then
-4319             MirrorResultText = "an array (UBound -1, 0 object(s))"
+4314     If IsArray(result) Then
+4315         If Not ArrayItems(result, lower, upper) Then
+4316             MirrorResultText = "an array (UBound -1, 0 object(s))"
         Else
-4321             For i = lower To upper
-4322                 If ItemAt(result, i, entry, nameText) Then
-4323                     If ReadName2(entry, nameText) Then objects = objects + 1
+4318             For i = lower To upper
+4319                 If ItemAt(result, i, entry, nameText) Then
+4320                     If ReadName2(entry, nameText) Then objects = objects + 1
                 End If
             Next i
-4326             MirrorResultText = "an array (LBound " & CStr(lower) & ", UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+4323             MirrorResultText = "an array (LBound " & CStr(lower) & ", UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
         End If
     ElseIf IsObject(result) Then
-4329         If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
+4326         If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
     Else
-4331         MirrorResultText = "a " & TypeName(result)
+4328         MirrorResultText = "a " & TypeName(result)
     End If
 End Function
 
@@ -4337,70 +4334,70 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
     ' component that is new after a rebuild. Round 28: `before` is the components standing right before THIS call; an answered item that stood there
     ' is not what was made, and two new components are an error, not a pick.
     Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String, entry As Object
-4340     If IsArray(result) Then
-4341         If ArrayItems(result, lower, upper) Then
-4342             For i = lower To upper
-4343                 If found Is Nothing Then
-4344                     If ItemAt(result, i, entry, nameText) Then
-4345                         If ReadName2(entry, nameText) Then
+4337     If IsArray(result) Then
+4338         If ArrayItems(result, lower, upper) Then
+4339             For i = lower To upper
+4340                 If found Is Nothing Then
+4341                     If ItemAt(result, i, entry, nameText) Then
+4342                         If ReadName2(entry, nameText) Then
     stepLabel = currentIdentity & ": MirrorMade Exists"
-4347                             If before.Exists(nameText) Then
-4348                                 NoteOption "MirrorComponents3 answered " & nameText & ", which stood in the assembly before this call"
+4344                             If before.Exists(nameText) Then
+4345                                 NoteOption "MirrorComponents3 answered " & nameText & ", which stood in the assembly before this call"
                             Else
-4350                                 Set found = entry
+4347                                 Set found = entry
                             End If
                         Else
-4353                             NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
+4350                             NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
                         End If
                     End If
                 End If
             Next i
         End If
     ElseIf IsObject(result) Then
-4360         Set found = result
-4361         If found Is Nothing Then
+4357         Set found = result
+4358         If found Is Nothing Then
             ' nothing was answered
         ElseIf Not ReadName2(found, nameText) Then
-4364             NoteOption "MirrorComponents3 answered an object whose Name2 cannot be read: " & nameText
-4365             Set found = Nothing
+4361             NoteOption "MirrorComponents3 answered an object whose Name2 cannot be read: " & nameText
+4362             Set found = Nothing
         ElseIf before.Exists(nameText) Then
-4367             NoteOption "MirrorComponents3 answered " & nameText & ", which stood in the assembly before this call"
-4368             Set found = Nothing
+4364             NoteOption "MirrorComponents3 answered " & nameText & ", which stood in the assembly before this call"
+4365             Set found = Nothing
         End If
     End If
-4371     If found Is Nothing Then
-4372         RebuildNoted doc, "MirrorComponents3"
-4373         fresh = NewComponents(before)
-4374         If ArrayItems(fresh, lower, upper) Then
-4375             If upper > lower Then Err.Raise 5, , CStr(upper - lower + 1) & " new components where one was expected; the try is not judged on either"
-4376             If ItemAt(fresh, lower, entry, nameText) Then Set found = entry
+4368     If found Is Nothing Then
+4369         RebuildNoted doc, "MirrorComponents3"
+4370         fresh = NewComponents(before)
+4371         If ArrayItems(fresh, lower, upper) Then
+4372             If upper > lower Then Err.Raise 5, , CStr(upper - lower + 1) & " new components where one was expected; the try is not judged on either"
+4373             If ItemAt(fresh, lower, entry, nameText) Then Set found = entry
         End If
     End If
-4379     Set MirrorMade = found
+4376     Set MirrorMade = found
 End Function
 
 Private Function MirrorKindText(ByVal arrayKind As Long, ByVal centerMode As Long) As String
     ' How the orientation was given, for the log (nothing for the first way: a Long array, about the center of mass).
     Dim text As String
-4385     If arrayKind = 1 Then text = ", Integer array"
-4386     If arrayKind = 2 Then text = ", Variant array"
-4387     If centerMode = 0 Then text = text & ", OrientAboutCenterOfMass False"
-4388     MirrorKindText = text
+4382     If arrayKind = 1 Then text = ", Integer array"
+4383     If arrayKind = 2 Then text = ", Variant array"
+4384     If centerMode = 0 Then text = text & ", OrientAboutCenterOfMass False"
+4385     MirrorKindText = text
 End Function
 
 Private Function MirrorFeature() As Object
     ' The newest feature of the tree that is a mirror-components feature (GetTypeName2 MirrorCompFeat), or Nothing.
     Dim walker As Object, found As Object, i As Long
     stepLabel = currentIdentity & ": MirrorFeature FirstFeature"
-4395     Set walker = doc.FirstFeature()
-4396     For i = 1 To 5000
-4397         If walker Is Nothing Then Exit For
+4392     Set walker = doc.FirstFeature()
+4393     For i = 1 To 5000
+4394         If walker Is Nothing Then Exit For
     stepLabel = currentIdentity & ": MirrorFeature GetTypeName2"
-4399         If CStr(walker.GetTypeName2()) = "MirrorCompFeat" Then Set found = walker
+4396         If CStr(walker.GetTypeName2()) = "MirrorCompFeat" Then Set found = walker
     stepLabel = currentIdentity & ": MirrorFeature GetNextFeature"
-4401         Set walker = walker.GetNextFeature()
+4398         Set walker = walker.GetNextFeature()
     Next i
-4403     Set MirrorFeature = found
+4400     Set MirrorFeature = found
 End Function
 
 Private Function MirrorDefine(ByVal orientation As Long) As String
@@ -4408,84 +4405,84 @@ Private Function MirrorDefine(ByVal orientation As Long) As String
     ' (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. "" when it took, else why not. An error in any
     ' step (the tree walk, GetDefinition, the set, ModifyDefinition) is that reason, so the ladder goes on to the next rung.
     Dim feature As Object, mirrorData As Object, accessed As Boolean, reason As String, taken As Boolean
-4411     On Error Resume Next
-4412     Set feature = MirrorFeature()
-4413     If Err.Number <> 0 Then reason = "the feature tree walk raised: " & CleanError(Err.Description)
-4414     Err.Clear
+4408     On Error Resume Next
+4409     Set feature = MirrorFeature()
+4410     If Err.Number <> 0 Then reason = "the feature tree walk raised: " & CleanError(Err.Description)
+4411     Err.Clear
+4412     If Len(reason) = 0 Then
+4413         If feature Is Nothing Then reason = "no MirrorCompFeat feature in the tree"
+    End If
 4415     If Len(reason) = 0 Then
-4416         If feature Is Nothing Then reason = "no MirrorCompFeat feature in the tree"
-    End If
-4418     If Len(reason) = 0 Then
     stepLabel = currentIdentity & ": MirrorDefine GetDefinition"
-4420         Set mirrorData = feature.GetDefinition()
-4421         If Err.Number <> 0 Then
-4422             reason = "GetDefinition raised: " & CleanError(Err.Description)
+4417         Set mirrorData = feature.GetDefinition()
+4418         If Err.Number <> 0 Then
+4419             reason = "GetDefinition raised: " & CleanError(Err.Description)
         ElseIf mirrorData Is Nothing Then
-4424             reason = "GetDefinition answered Nothing"
+4421             reason = "GetDefinition answered Nothing"
         End If
-4426         Err.Clear
+4423         Err.Clear
     End If
-4428     If Len(reason) = 0 Then
+4425     If Len(reason) = 0 Then
     stepLabel = currentIdentity & ": MirrorDefine AccessSelections"
-4430         accessed = mirrorData.AccessSelections(doc, Nothing)
-4431         If Err.Number <> 0 Then reason = "AccessSelections raised: " & CleanError(Err.Description)
-4432         Err.Clear
+4427         accessed = mirrorData.AccessSelections(doc, Nothing)
+4428         If Err.Number <> 0 Then reason = "AccessSelections raised: " & CleanError(Err.Description)
+4429         Err.Clear
     End If
-4434     If Len(reason) = 0 Then
-4435         If Not accessed Then NoteOption "IMirrorComponentFeatureData.AccessSelections answered False"
+4431     If Len(reason) = 0 Then
+4432         If Not accessed Then NoteOption "IMirrorComponentFeatureData.AccessSelections answered False"
     stepLabel = currentIdentity & ": MirrorDefine ComponentOrientationsAlignToComponentOrigin"
-4437         mirrorData.ComponentOrientationsAlignToComponentOrigin = LongArray1(orientation)
-4438         If Err.Number <> 0 Then reason = "setting ComponentOrientationsAlignToComponentOrigin raised: " & CleanError(Err.Description)
-4439         Err.Clear
+4434         mirrorData.ComponentOrientationsAlignToComponentOrigin = LongArray1(orientation)
+4435         If Err.Number <> 0 Then reason = "setting ComponentOrientationsAlignToComponentOrigin raised: " & CleanError(Err.Description)
+4436         Err.Clear
     End If
-4441     If Len(reason) = 0 Then
+4438     If Len(reason) = 0 Then
     stepLabel = currentIdentity & ": MirrorDefine ModifyDefinition"
-4443         taken = feature.ModifyDefinition(mirrorData, doc, Nothing)
-4444         If Err.Number <> 0 Then
-4445             reason = "ModifyDefinition raised: " & CleanError(Err.Description)
+4440         taken = feature.ModifyDefinition(mirrorData, doc, Nothing)
+4441         If Err.Number <> 0 Then
+4442             reason = "ModifyDefinition raised: " & CleanError(Err.Description)
         ElseIf Not taken Then
-4447             reason = "ModifyDefinition answered False"
+4444             reason = "ModifyDefinition answered False"
         End If
-4449         Err.Clear
+4446         Err.Clear
     End If
     stepLabel = currentIdentity & ": MirrorDefine ReleaseSelectionAccess"
-4452     If accessed Then mirrorData.ReleaseSelectionAccess
-4453     Err.Clear
-4454     On Error GoTo 0
-4455     MirrorDefine = reason
+4449     If accessed Then mirrorData.ReleaseSelectionAccess
+4450     Err.Clear
+4451     On Error GoTo 0
+4452     MirrorDefine = reason
 End Function
 
 Private Function TreeText() As String
     ' The feature tree as "|type:name" items, for comparing before and after a mirror try.
     Dim walker As Object, text As String, i As Long
     stepLabel = currentIdentity & ": TreeText FirstFeature"
-4462     Set walker = doc.FirstFeature()
-4463     For i = 1 To 5000
-4464         If walker Is Nothing Then Exit For
+4459     Set walker = doc.FirstFeature()
+4460     For i = 1 To 5000
+4461         If walker Is Nothing Then Exit For
     stepLabel = currentIdentity & ": TreeText GetTypeName2"
-4466         text = text & "|" & CStr(walker.GetTypeName2()) & ":" & CStr(walker.Name)
+4463         text = text & "|" & CStr(walker.GetTypeName2()) & ":" & CStr(walker.Name)
     stepLabel = currentIdentity & ": TreeText GetNextFeature"
-4468         Set walker = walker.GetNextFeature()
+4465         Set walker = walker.GetNextFeature()
     Next i
-4470     TreeText = text
+4467     TreeText = text
 End Function
 
 Private Function MirrorLeft(ByVal before As Object, ByVal treeBefore As String) As String
     ' What a try left in the assembly: "" when the top-level components and the feature tree are what they were before the first mirror call.
     Dim nowNames As Object, fresh As Variant, lower As Long, upper As Long, remains As String
-4476     Set nowNames = ComponentNames()
-4477     fresh = NewComponents(before)
-4478     If ArrayItems(fresh, lower, upper) Then
-4479         remains = CStr(upper - lower + 1) & " new component(s)"
+4473     Set nowNames = ComponentNames()
+4474     fresh = NewComponents(before)
+4475     If ArrayItems(fresh, lower, upper) Then
+4476         remains = CStr(upper - lower + 1) & " new component(s)"
     ElseIf nowNames.Count <> before.Count Then
     stepLabel = currentIdentity & ": MirrorLeft Count"
-4482         remains = CStr(nowNames.Count) & " top-level component(s) where there were " & CStr(before.Count)
+4479         remains = CStr(nowNames.Count) & " top-level component(s) where there were " & CStr(before.Count)
     End If
-4484     If TreeText() <> treeBefore Then
-4485         If Len(remains) > 0 Then remains = remains & ", "
-4486         remains = remains & "a changed feature tree"
+4481     If TreeText() <> treeBefore Then
+4482         If Len(remains) > 0 Then remains = remains & ", "
+4483         remains = remains & "a changed feature tree"
     End If
-4488     MirrorLeft = remains
+4485     MirrorLeft = remains
 End Function
 
 Private Sub MirrorDeleteMade(ByVal before As Object, ByVal treeBefore As String)
@@ -4495,66 +4492,66 @@ Private Sub MirrorDeleteMade(ByVal before As Object, ByVal treeBefore As String)
     ' delete). Each step is logged.
     Dim walker As Object, doomed As Collection, item As Variant, selected As Boolean, deleted As Boolean, i As Long, itemName As String, reason As String
     Dim fresh As Variant, lower As Long, upper As Long, entry As Object, nameText As String
-4498     Set doomed = New Collection
+4495     Set doomed = New Collection
     stepLabel = currentIdentity & ": MirrorDeleteMade FirstFeature"
-4500     Set walker = doc.FirstFeature()
-4501     For i = 1 To 5000
-4502         If walker Is Nothing Then Exit For
+4497     Set walker = doc.FirstFeature()
+4498     For i = 1 To 5000
+4499         If walker Is Nothing Then Exit For
     stepLabel = currentIdentity & ": MirrorDeleteMade GetTypeName2"
-4504         If CStr(walker.GetTypeName2()) = "MirrorCompFeat" Then
+4501         If CStr(walker.GetTypeName2()) = "MirrorCompFeat" Then
     stepLabel = currentIdentity & ": MirrorDeleteMade Name"
-4506             If InStr(1, treeBefore & "|", "|MirrorCompFeat:" & CStr(walker.Name) & "|", vbBinaryCompare) = 0 Then doomed.Add walker
+4503             If InStr(1, treeBefore & "|", "|MirrorCompFeat:" & CStr(walker.Name) & "|", vbBinaryCompare) = 0 Then doomed.Add walker
         End If
     stepLabel = currentIdentity & ": MirrorDeleteMade GetNextFeature"
-4509         Set walker = walker.GetNextFeature()
+4506         Set walker = walker.GetNextFeature()
     Next i
-4511     For Each item In doomed
-4512         itemName = "?"
+4508     For Each item In doomed
+4509         itemName = "?"
     stepLabel = currentIdentity & ": MirrorDeleteMade ClearSelection2"
-4514         doc.ClearSelection2 True
-4515         reason = ""
-4516         selected = False
-4517         deleted = False
-4518         On Error Resume Next
+4511         doc.ClearSelection2 True
+4512         reason = ""
+4513         selected = False
+4514         deleted = False
+4515         On Error Resume Next
     stepLabel = currentIdentity & ": MirrorDeleteMade Name"
-4520         itemName = CStr(item.Name)
+4517         itemName = CStr(item.Name)
     stepLabel = currentIdentity & ": MirrorDeleteMade Select2" & " " & apiInputs & " " & callInputs
-4522         If Err.Number = 0 Then selected = item.Select2(False, 0)
+4519         If Err.Number = 0 Then selected = item.Select2(False, 0)
     stepLabel = currentIdentity & ": MirrorDeleteMade DeleteSelection2"
-4524         If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
-4525         If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
-4526         Err.Clear
-4527         On Error GoTo 0
-4528         If Len(reason) = 0 Then reason = "Select2 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
-4529         NoteOption "mirror cleanup: feature " & itemName & ", " & reason
+4521         If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
+4522         If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
+4523         Err.Clear
+4524         On Error GoTo 0
+4525         If Len(reason) = 0 Then reason = "Select2 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
+4526         NoteOption "mirror cleanup: feature " & itemName & ", " & reason
     Next item
     stepLabel = currentIdentity & ": MirrorDeleteMade ClearSelection2"
-4532     doc.ClearSelection2 True
-4533     fresh = NewComponents(before)
-4534     If ArrayItems(fresh, lower, upper) Then
-4535         For i = lower To upper
-4536             If ItemAt(fresh, i, entry, nameText) Then
-4537                 ReadName2 entry, nameText
+4529     doc.ClearSelection2 True
+4530     fresh = NewComponents(before)
+4531     If ArrayItems(fresh, lower, upper) Then
+4532         For i = lower To upper
+4533             If ItemAt(fresh, i, entry, nameText) Then
+4534                 ReadName2 entry, nameText
     stepLabel = currentIdentity & ": MirrorDeleteMade ClearSelection2"
-4539                 doc.ClearSelection2 True
-4540                 reason = ""
-4541                 selected = False
-4542                 deleted = False
-4543                 On Error Resume Next
+4536                 doc.ClearSelection2 True
+4537                 reason = ""
+4538                 selected = False
+4539                 deleted = False
+4540                 On Error Resume Next
     stepLabel = currentIdentity & ": MirrorDeleteMade Select4" & " " & apiInputs & " " & callInputs
-4545                 selected = entry.Select4(False, Nothing, False)
+4542                 selected = entry.Select4(False, Nothing, False)
     stepLabel = currentIdentity & ": MirrorDeleteMade DeleteSelection2"
-4547                 If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
-4548                 If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
-4549                 Err.Clear
-4550                 On Error GoTo 0
-4551                 If Len(reason) = 0 Then reason = "Select4 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
-4552                 NoteOption "mirror cleanup: component " & nameText & ", " & reason
+4544                 If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
+4545                 If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
+4546                 Err.Clear
+4547                 On Error GoTo 0
+4548                 If Len(reason) = 0 Then reason = "Select4 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
+4549                 NoteOption "mirror cleanup: component " & nameText & ", " & reason
             End If
         Next i
     End If
     stepLabel = currentIdentity & ": MirrorDeleteMade ClearSelection2"
-4557     doc.ClearSelection2 True
+4554     doc.ClearSelection2 True
 End Sub
 
 Private Sub MirrorRestore(ByVal rungName As String, ByVal before As Object, ByVal treeBefore As String)
@@ -4563,27 +4560,27 @@ Private Sub MirrorRestore(ByVal rungName As String, ByVal before As Object, ByVa
     ' times, and not again after one that changed nothing of the mirror (it took something else). Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features and
     ' components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops.
     Dim attempt As Long, remains As String, remainsAfter As String
-4566     remains = MirrorLeft(before, treeBefore)
-4567     For attempt = 1 To 4
-4568         If Len(remains) = 0 Then Exit Sub
+4563     remains = MirrorLeft(before, treeBefore)
+4564     For attempt = 1 To 4
+4565         If Len(remains) = 0 Then Exit Sub
     stepLabel = currentIdentity & ": MirrorRestore EditUndo2"
-4570         doc.EditUndo2 1
-4571         remainsAfter = MirrorLeft(before, treeBefore)
+4567         doc.EditUndo2 1
+4568         remainsAfter = MirrorLeft(before, treeBefore)
         ' An undo that changed nothing of the mirror took something else (the mirror plane, an earlier recipe's feature): no more of them.
-4573         If remainsAfter = remains Then Exit For
-4574         remains = remainsAfter
+4570         If remainsAfter = remains Then Exit For
+4571         remains = remainsAfter
     Next attempt
-4576     If Len(remains) = 0 Then Exit Sub
-4577     RecordMitigation "mirror-cleanup-delete", True, True
-4578     NoteOption "mirror cleanup after " & rungName & ": EditUndo2 left " & remains & "; deleting what the mirror made"
-4579     MirrorDeleteMade before, treeBefore
-4580     remainsAfter = MirrorLeft(before, treeBefore)
-4581     If Len(remainsAfter) > 0 Then
-4582         stepLabel = currentIdentity & ": MirrorRestore the assembly after the try"
-4583         Err.Raise 5, , "the mirror rung " & rungName & " left " & remainsAfter & " in the assembly (EditUndo2 left " & remains & "; deleting the mirror feature and components did not clear it)"
+4573     If Len(remains) = 0 Then Exit Sub
+4574     RecordMitigation "mirror-cleanup-delete", True, True
+4575     NoteOption "mirror cleanup after " & rungName & ": EditUndo2 left " & remains & "; deleting what the mirror made"
+4576     MirrorDeleteMade before, treeBefore
+4577     remainsAfter = MirrorLeft(before, treeBefore)
+4578     If Len(remainsAfter) > 0 Then
+4579         stepLabel = currentIdentity & ": MirrorRestore the assembly after the try"
+4580         Err.Raise 5, , "the mirror rung " & rungName & " left " & remainsAfter & " in the assembly (EditUndo2 left " & remains & "; deleting the mirror feature and components did not clear it)"
     End If
-4585     fallbackSuccesses("mirror-cleanup-delete") = fallbackSuccesses("mirror-cleanup-delete") + 1
-4586     NoteOption "mirror cleanup after " & rungName & ": the assembly is back to its snapshot"
+4582     fallbackSuccesses("mirror-cleanup-delete") = fallbackSuccesses("mirror-cleanup-delete") + 1
+4583     NoteOption "mirror cleanup after " & rungName & ": the assembly is back to its snapshot"
 End Sub
 
 Private Function MirrorCheck(ByVal madeComponent As Object, ByVal sourceComponent As Object, ByVal axisIndex As Long, ByVal offset As Double, ByVal corner As Variant, ByVal wanted As Variant, ByVal showPoint As Boolean, ByVal label As String) As String
@@ -4591,30 +4588,30 @@ Private Function MirrorCheck(ByVal madeComponent As Object, ByVal sourceComponen
     ' mirror image of the original's, else what was found. The same test for an instance and for a new part.
     Dim values As Variant, point(2) As Double, worst As Double, r As Long, c As Long, problem As String
     Dim cornerLower As Long, cornerUpper As Long, valueLower As Long, valueUpper As Long
-4594     problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
-4595     ArrayItems corner, cornerLower, cornerUpper
+4591     problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
+4592     ArrayItems corner, cornerLower, cornerUpper
     stepLabel = currentIdentity & ": MirrorCheck GetTotalTransform"
-4597     values = madeComponent.GetTotalTransform(True).ArrayData
-4598     If Not ArrayItems(values, valueLower, valueUpper) Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered no array"
-4599     If valueUpper - valueLower < 12 Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered " & CStr(valueUpper - valueLower + 1) & " numbers, not 16"
-4600     For r = 0 To 2
-4601         point(r) = CDbl(values(valueLower + 9 + r)) * 1000#
-4602         For c = 0 To 2
-4603             point(r) = point(r) + CDbl(values(valueLower + 3 * c + r)) * CDbl(corner(cornerLower + c))
+4594     values = madeComponent.GetTotalTransform(True).ArrayData
+4595     If Not ArrayItems(values, valueLower, valueUpper) Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered no array"
+4596     If valueUpper - valueLower < 12 Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered " & CStr(valueUpper - valueLower + 1) & " numbers, not 16"
+4597     For r = 0 To 2
+4598         point(r) = CDbl(values(valueLower + 9 + r)) * 1000#
+4599         For c = 0 To 2
+4600             point(r) = point(r) + CDbl(values(valueLower + 3 * c + r)) * CDbl(corner(cornerLower + c))
         Next c
     Next r
-4606     If showPoint Then
-4607         For r = 0 To 2
-4608             If Abs(point(r) - CDbl(wanted(r))) > worst Then worst = Abs(point(r) - CDbl(wanted(r)))
+4603     If showPoint Then
+4604         For r = 0 To 2
+4605             If Abs(point(r) - CDbl(wanted(r))) > worst Then worst = Abs(point(r) - CDbl(wanted(r)))
         Next r
-4610         NoteOption label & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
+4607         NoteOption label & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
     End If
-4612     If Len(problem) = 0 Then
-4613         NoteOption label & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
+4609     If Len(problem) = 0 Then
+4610         NoteOption label & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
     Else
-4615         NoteOption label & ": " & problem
+4612         NoteOption label & ": " & problem
     End If
-4617     MirrorCheck = problem
+4614     MirrorCheck = problem
 End Function
 
 Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Object, ByVal path As String, ByVal before As Object, ByVal corner As Variant, ByVal wanted As Variant, ByVal axisIndex As Long, ByVal offset As Double, ByVal orientationList As Variant, ByVal treeBefore As String, ByRef problem As String, ByRef ladder As String) As Object
@@ -4625,75 +4622,75 @@ Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Ob
     ' snapshot (MirrorRestore) before the first try and after every try that fails, made or not.
     Dim rung As Long, number As Long, lower As Long, upper As Long, orientation As Long, rungName As String, how As String
     Dim madeComponent As Object, label As String, reason As String, fresh As Variant, entry As Object, nameText As String, freshLower As Long, freshUpper As Long
-4628     problem = "no rung ran"
-4629     ladder = ""
-4630     If Not ArrayItems(orientationList, lower, upper) Then Exit Function
-4631     MirrorRestore "the orientation loop", before, treeBefore
-4632     For rung = 0 To 3
-4633         Select Case rung
+4625     problem = "no rung ran"
+4626     ladder = ""
+4627     If Not ArrayItems(orientationList, lower, upper) Then Exit Function
+4628     MirrorRestore "the orientation loop", before, treeBefore
+4629     For rung = 0 To 3
+4630         Select Case rung
             Case 0
-4635                 rungName = "mirror-orientation-int-array": how = "Integer array"
+4632                 rungName = "mirror-orientation-int-array": how = "Integer array"
             Case 1
-4637                 rungName = "mirror-orientation-int-array": how = "Variant array"
+4634                 rungName = "mirror-orientation-int-array": how = "Variant array"
             Case 2
-4639                 rungName = "mirror-orientation-definition": how = "definition"
+4636                 rungName = "mirror-orientation-definition": how = "definition"
             Case Else
-4641                 rungName = "mirror-orientation-center-of-mass-off": how = "OrientAboutCenterOfMass False"
+4638                 rungName = "mirror-orientation-center-of-mass-off": how = "OrientAboutCenterOfMass False"
         End Select
-4643         If rung <> 1 Then RecordMitigation rungName, True, True
-4644         For number = lower To upper
-4645             orientation = CLng(orientationList(number))
-4646             label = "mirror rung " & rungName & " (" & how & "), orientation " & CStr(orientation)
-4647             reason = ""
-4648             Set madeComponent = Nothing
-4649             On Error Resume Next
-4650             Select Case rung
+4640         If rung <> 1 Then RecordMitigation rungName, True, True
+4641         For number = lower To upper
+4642             orientation = CLng(orientationList(number))
+4643             label = "mirror rung " & rungName & " (" & how & "), orientation " & CStr(orientation)
+4644             reason = ""
+4645             Set madeComponent = Nothing
+4646             On Error Resume Next
+4647             Select Case rung
                 Case 0
-4652                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 1, -1)
+4649                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 1, -1)
                 Case 1
-4654                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 2, -1)
+4651                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 2, -1)
                 Case 2
-4656                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, CLng(orientationList(lower)), before, 0, -1)
+4653                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, CLng(orientationList(lower)), before, 0, -1)
                 Case Else
-4658                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 0, 0)
+4655                     Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 0, 0)
             End Select
-4660             If Err.Number <> 0 Then reason = CleanError(Err.Description)
-4661             Err.Clear
-4662             On Error GoTo 0
-4663             If Len(reason) = 0 Then
-4664                 If rung = 2 Then
-4665                     reason = MirrorDefine(orientation)
-4666                     If Len(reason) = 0 Then
-4667                         RebuildNoted doc, "the mirror definition"
-4668                         fresh = NewComponents(before)
-4669                         If ArrayItems(fresh, freshLower, freshUpper) Then
-4670                             If freshUpper > freshLower Then
-4671                                 reason = CStr(freshUpper - freshLower + 1) & " new components after the definition changed, where one was expected"
+4657             If Err.Number <> 0 Then reason = CleanError(Err.Description)
+4658             Err.Clear
+4659             On Error GoTo 0
+4660             If Len(reason) = 0 Then
+4661                 If rung = 2 Then
+4662                     reason = MirrorDefine(orientation)
+4663                     If Len(reason) = 0 Then
+4664                         RebuildNoted doc, "the mirror definition"
+4665                         fresh = NewComponents(before)
+4666                         If ArrayItems(fresh, freshLower, freshUpper) Then
+4667                             If freshUpper > freshLower Then
+4668                                 reason = CStr(freshUpper - freshLower + 1) & " new components after the definition changed, where one was expected"
                             ElseIf ItemAt(fresh, freshLower, entry, nameText) Then
-4673                                 Set madeComponent = entry
+4670                                 Set madeComponent = entry
                             End If
                         End If
                     End If
                 End If
             End If
-4679             If Len(reason) > 0 Then
-4680                 NoteOption label & ": " & reason
-4681                 problem = reason
+4676             If Len(reason) > 0 Then
+4677                 NoteOption label & ": " & reason
+4678                 problem = reason
             Else
-4683                 problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, wanted, True, label)
-4684                 If Len(problem) = 0 Then
-4685                     fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
-4686                     ladder = ""
-4687                     Set MirrorLadder = madeComponent
-4688                     Exit Function
+4680                 problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, wanted, True, label)
+4681                 If Len(problem) = 0 Then
+4682                     fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
+4683                     ladder = ""
+4684                     Set MirrorLadder = madeComponent
+4685                     Exit Function
                 End If
-4690                 reason = problem
+4687                 reason = problem
             End If
-4692             ladder = ladder & "; " & rungName & " (" & how & "), orientation " & CStr(orientation) & ": " & reason
-4693             MirrorRestore rungName, before, treeBefore
+4689             ladder = ladder & "; " & rungName & " (" & how & "), orientation " & CStr(orientation) & ": " & reason
+4690             MirrorRestore rungName, before, treeBefore
         Next number
     Next rung
-4696     Set MirrorLadder = madeComponent
+4693     Set MirrorLadder = madeComponent
 End Function
 
 Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long, ByVal before As Object, ByVal arrayKind As Long, ByVal centerMode As Long) As Object
@@ -4705,95 +4702,95 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
     Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String, madeName As String
     Dim emptyObjects As Variant, emptyLongs As Variant, emptyStrings As Variant, standing As Object
     ' No ReDim x(0 To -1) here: it raises Err 9 "Subscript out of range" in VBA (see TypedEmpty).
-4708     emptyObjects = TypedEmpty(0)
-4709     emptyLongs = TypedEmpty(1)
-4710     emptyStrings = TypedEmpty(2)
-4711     startForm = mirrorFormStart
+4705     emptyObjects = TypedEmpty(0)
+4706     emptyLongs = TypedEmpty(1)
+4707     emptyStrings = TypedEmpty(2)
+4708     startForm = mirrorFormStart
     ' Round 28 (field 2026.11.26.2, SolidWorks 2023: EditUndo2 did not remove a MirrorComponents3 result, so every try judged the first try's copy):
     ' what THIS call made is judged against the components standing right before it.
-4714     Set standing = ComponentNames()
-4715     For form = startForm To 4
-4716         If form > startForm Then RecordMitigation MirrorFormName(form), True, True
-4717         Select Case form
+4711     Set standing = ComponentNames()
+4712     For form = startForm To 4
+4713         If form > startForm Then RecordMitigation MirrorFormName(form), True, True
+4714         Select Case form
             Case 1
-4719                 Set instance = Nothing
-4720                 Set mirrored = Nothing
-4721                 Set names = Nothing
-4722                 Set orientations = Nothing
+4716                 Set instance = Nothing
+4717                 Set mirrored = Nothing
+4718                 Set names = Nothing
+4719                 Set orientations = Nothing
             Case 2
-4724                 instance = Empty
-4725                 mirrored = Empty
-4726                 names = Empty
-4727                 orientations = Empty
+4721                 instance = Empty
+4722                 mirrored = Empty
+4723                 names = Empty
+4724                 orientations = Empty
             Case 3
-4729                 instance = emptyObjects
-4730                 mirrored = emptyObjects
-4731                 names = emptyStrings
-4732                 orientations = emptyLongs
+4726                 instance = emptyObjects
+4727                 mirrored = emptyObjects
+4728                 names = emptyStrings
+4729                 orientations = emptyLongs
             Case Else
                 ' Form 0 is VBA's Array(), a Variant empty array: what the field run passed. Form 3 above is the typed empty arrays.
-4735                 instance = Array()
-4736                 mirrored = Array()
-4737                 names = Array()
-4738                 orientations = Array()
+4732                 instance = Array()
+4733                 mirrored = Array()
+4734                 names = Array()
+4735                 orientations = Array()
         End Select
-4740         If newPart Then
-4741             mirrored = ObjectArray1(sourceComponent)
-4742             names = StringArray1(path)
+4737         If newPart Then
+4738             mirrored = ObjectArray1(sourceComponent)
+4739             names = StringArray1(path)
         Else
-4744             instance = ObjectArray1(sourceComponent)
-4745             Select Case arrayKind
+4741             instance = ObjectArray1(sourceComponent)
+4742             Select Case arrayKind
                 Case 1
-4747                     orientations = IntegerArray1(orientation)
+4744                     orientations = IntegerArray1(orientation)
                 Case 2
-4749                     orientations = VariantArray1(orientation)
+4746                     orientations = VariantArray1(orientation)
                 Case Else
-4751                     orientations = LongArray1(orientation)
+4748                     orientations = LongArray1(orientation)
             End Select
         End If
-4754         aboutCenter = (form <> 3)
-4755         If centerMode = 0 Then aboutCenter = False
-4756         importOptions = 1
-4757         If form = 3 Then importOptions = 0
-4758         NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & MirrorKindText(arrayKind, centerMode) & "): calling"
+4751         aboutCenter = (form <> 3)
+4752         If centerMode = 0 Then aboutCenter = False
+4753         importOptions = 1
+4754         If form = 3 Then importOptions = 0
+4755         NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & MirrorKindText(arrayKind, centerMode) & "): calling"
     stepLabel = currentIdentity & ": MirrorCall ClearSelection2"
-4760         doc.ClearSelection2 True
+4757         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": MirrorCall Select2" & " " & apiInputs & " " & callInputs
-4762         If form = 3 Then plane.Select2 False, 0
-4763         Set planeArgument = plane
-4764         If form = 4 Then
-4765             On Error Resume Next
-4766             Set planeArgument = Nothing
+4759         If form = 3 Then plane.Select2 False, 0
+4760         Set planeArgument = plane
+4761         If form = 4 Then
+4762             On Error Resume Next
+4763             Set planeArgument = Nothing
     stepLabel = currentIdentity & ": MirrorCall GetSpecificFeature2"
-4768             Set planeArgument = plane.GetSpecificFeature2()
-4769             Err.Clear
-4770             On Error GoTo 0
+4765             Set planeArgument = plane.GetSpecificFeature2()
+4766             Err.Clear
+4767             On Error GoTo 0
         End If
-4772         If planeArgument Is Nothing Then
-4773             NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & "): the plane feature gave no IRefPlane"
-4774             summaries = summaries & "; form " & CStr(form) & ": no IRefPlane"
+4769         If planeArgument Is Nothing Then
+4770             NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & "): the plane feature gave no IRefPlane"
+4771             summaries = summaries & "; form " & CStr(form) & ": no IRefPlane"
         Else
     stepLabel = currentIdentity & ": MirrorCall MirrorComponents3"
-4777             result = AssemblyDocument(doc).MirrorComponents3(planeArgument, instance, orientations, aboutCenter, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, importOptions, False, False, False)
-4778             Set madeComponent = MirrorMade(result, standing)
-4779             If madeComponent Is Nothing Then
-4780                 summary = "no new component"
+4774             result = AssemblyDocument(doc).MirrorComponents3(planeArgument, instance, orientations, aboutCenter, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, importOptions, False, False, False)
+4775             Set madeComponent = MirrorMade(result, standing)
+4776             If madeComponent Is Nothing Then
+4777                 summary = "no new component"
             Else
-4782                 ReadName2 madeComponent, madeName
-4783                 summary = "made " & madeName
+4779                 ReadName2 madeComponent, madeName
+4780                 summary = "made " & madeName
             End If
-4785             summary = "returned " & MirrorResultText(result) & "; " & summary & "; last feature " & LastFeatureType()
-4786             NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & MirrorKindText(arrayKind, centerMode) & ") " & summary
-4787             summaries = summaries & "; form " & CStr(form) & " " & summary
-4788             If Not madeComponent Is Nothing Then
-4789                 If form > startForm Then fallbackSuccesses(MirrorFormName(form)) = fallbackSuccesses(MirrorFormName(form)) + 1
-4790                 mirrorFormStart = form
-4791                 Set MirrorCall = madeComponent
-4792                 Exit Function
+4782             summary = "returned " & MirrorResultText(result) & "; " & summary & "; last feature " & LastFeatureType()
+4783             NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & MirrorKindText(arrayKind, centerMode) & ") " & summary
+4784             summaries = summaries & "; form " & CStr(form) & " " & summary
+4785             If Not madeComponent Is Nothing Then
+4786                 If form > startForm Then fallbackSuccesses(MirrorFormName(form)) = fallbackSuccesses(MirrorFormName(form)) + 1
+4787                 mirrorFormStart = form
+4788                 Set MirrorCall = madeComponent
+4789                 Exit Function
             End If
         End If
     Next form
-4796     Err.Raise 5, , "MirrorComponents3 made no component in " & IIf(startForm = 0, "any of its forms", "the forms from " & CStr(startForm) & " on") & " (orientation " & CStr(orientation) & ")" & Mid$(summaries, 2)
+4793     Err.Raise 5, , "MirrorComponents3 made no component in " & IIf(startForm = 0, "any of its forms", "the forms from " & CStr(startForm) & " on") & " (orientation " & CStr(orientation) & ")" & Mid$(summaries, 2)
 End Function
 
 Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As String, ByVal normal As String, ByVal offset As Double, ByVal newPart As Boolean, ByVal partFile As String, ByVal corner As Variant, ByVal orientationList As Variant)
@@ -4805,112 +4802,112 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object, raisedNumber As Long, raisedText As String, raisedStep As String
     Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String, treeBefore As String
     Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long
-4808     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
-4809     If cornerUpper - cornerLower < 2 Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point has " & CStr(cornerUpper - cornerLower + 1) & " number(s), not 3"
-4810     If Not ArrayItems(orientationList, orientLower, orientUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe has no component orientation to try"
-4811     orientCount = orientUpper - orientLower + 1
+4805     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
+4806     If cornerUpper - cornerLower < 2 Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point has " & CStr(cornerUpper - cornerLower + 1) & " number(s), not 3"
+4807     If Not ArrayItems(orientationList, orientLower, orientUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe has no component orientation to try"
+4808     orientCount = orientUpper - orientLower + 1
     stepLabel = currentIdentity & ": MirrorComponent Exists"
-4813     If Not components.Exists(sourceLabel) Then Err.Raise 5, , "Mirror " & newLabel & ": the source component " & sourceLabel & " was not placed"
-4814     Set sourceComponent = components(sourceLabel)
-4815     axisIndex = InStr(1, "XYZ", normal, vbBinaryCompare) - 1
-4816     Set plane = ReferencePlaneAt(IIf(normal = "X", "YZ", IIf(normal = "Y", "XZ", "XY")), offset)
-4817     Require plane, "The mirror plane was not made"
-4818     path = currentFolder & "\" & partFile & ".sldprt"
-4819     For c = 0 To 2
-4820         wanted(c) = CDbl(corner(cornerLower + c))
+4810     If Not components.Exists(sourceLabel) Then Err.Raise 5, , "Mirror " & newLabel & ": the source component " & sourceLabel & " was not placed"
+4811     Set sourceComponent = components(sourceLabel)
+4812     axisIndex = InStr(1, "XYZ", normal, vbBinaryCompare) - 1
+4813     Set plane = ReferencePlaneAt(IIf(normal = "X", "YZ", IIf(normal = "Y", "XZ", "XY")), offset)
+4814     Require plane, "The mirror plane was not made"
+4815     path = currentFolder & "\" & partFile & ".sldprt"
+4816     For c = 0 To 2
+4817         wanted(c) = CDbl(corner(cornerLower + c))
     Next c
-4822     wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(cornerLower + axisIndex))
-4823     Set before = ComponentNames()
-4824     treeBefore = TreeText()
+4819     wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(cornerLower + axisIndex))
+4820     Set before = ComponentNames()
+4821     treeBefore = TreeText()
     stepLabel = currentIdentity & ": MirrorComponent Count"
-4826     NoteOption "mirror " & newLabel & ": " & sourceLabel & " about " & normal & " = " & NoteList(Array(offset * 1000#)) & " mm, " & CStr(before.Count) & " top-level component(s) before, " & CStr(orientCount) & " orientation(s) to try"
-4827     For number = 0 To orientCount - 1
-4828         If number > 0 Then
-4829             RecordMitigation "mirror-orientation-next", True, True
-4830             MirrorRestore "the orientation loop", before, treeBefore
+4823     NoteOption "mirror " & newLabel & ": " & sourceLabel & " about " & normal & " = " & NoteList(Array(offset * 1000#)) & " mm, " & CStr(before.Count) & " top-level component(s) before, " & CStr(orientCount) & " orientation(s) to try"
+4824     For number = 0 To orientCount - 1
+4825         If number > 0 Then
+4826             RecordMitigation "mirror-orientation-next", True, True
+4827             MirrorRestore "the orientation loop", before, treeBefore
         End If
-4832         Set madeComponent = Nothing
-4833         raisedNumber = 0
-4834         On Error Resume Next
-4835         Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before, 0, -1)
-4836         If Err.Number <> 0 Then
-4837             raisedNumber = Err.Number
-4838             raisedText = Err.Description
-4839             raisedStep = stepLabel
+4829         Set madeComponent = Nothing
+4830         raisedNumber = 0
+4831         On Error Resume Next
+4832         Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before, 0, -1)
+4833         If Err.Number <> 0 Then
+4834             raisedNumber = Err.Number
+4835             raisedText = Err.Description
+4836             raisedStep = stepLabel
         End If
-4841         Err.Clear
-4842         On Error GoTo 0
-4843         If raisedNumber <> 0 Then
+4838         Err.Clear
+4839         On Error GoTo 0
+4840         If raisedNumber <> 0 Then
             ' The mirror may have run before the error (two new components): no copies are left behind. The cleanup sets its own step
             ' labels, so the failing step is put back before the error goes on (the row names the call that failed, not the cleanup).
-4846             On Error Resume Next
-4847             MirrorRestore "the orientation loop (orientation " & CStr(orientationList(orientLower + number)) & " raised)", before, treeBefore
-4848             If Err.Number <> 0 Then NoteOption "mirror cleanup after a raised try failed: " & CleanError(Err.Description)
-4849             Err.Clear
-4850             On Error GoTo 0
-4851             stepLabel = raisedStep
-4852             Err.Raise raisedNumber, , raisedText
+4843             On Error Resume Next
+4844             MirrorRestore "the orientation loop (orientation " & CStr(orientationList(orientLower + number)) & " raised)", before, treeBefore
+4845             If Err.Number <> 0 Then NoteOption "mirror cleanup after a raised try failed: " & CleanError(Err.Description)
+4846             Err.Clear
+4847             On Error GoTo 0
+4848             stepLabel = raisedStep
+4849             Err.Raise raisedNumber, , raisedText
         End If
-4854         problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, Array(wanted(0), wanted(1), wanted(2)), Not newPart, IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))))
-4855         If Len(problem) = 0 Then
-4856             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
-4857             Exit For
+4851         problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, Array(wanted(0), wanted(1), wanted(2)), Not newPart, IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))))
+4852         If Len(problem) = 0 Then
+4853             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
+4854             Exit For
         End If
-4859         If newPart Then Err.Raise 5, , "The new mirrored part " & partFile & ".sldprt does not have the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
+4856         If newPart Then Err.Raise 5, , "The new mirrored part " & partFile & ".sldprt does not have the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
     Next number
-4861     If Len(problem) > 0 Then
-4862         Set madeComponent = MirrorLadder(plane, sourceComponent, path, before, corner, Array(wanted(0), wanted(1), wanted(2)), axisIndex, offset, orientationList, treeBefore, problem, ladderText)
-4863         If Len(problem) > 0 Then
-4864             stepLabel = currentIdentity & ": MirrorComponent orientation ladder exhausted"
-4865             Err.Raise 5, , "No component orientation of MirrorComponents3 puts the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem & "; then, with the orientation given another way:" & Mid$(ladderText, 2)
+4858     If Len(problem) > 0 Then
+4859         Set madeComponent = MirrorLadder(plane, sourceComponent, path, before, corner, Array(wanted(0), wanted(1), wanted(2)), axisIndex, offset, orientationList, treeBefore, problem, ladderText)
+4860         If Len(problem) > 0 Then
+4861             stepLabel = currentIdentity & ": MirrorComponent orientation ladder exhausted"
+4862             Err.Raise 5, , "No component orientation of MirrorComponents3 puts the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem & "; then, with the orientation given another way:" & Mid$(ladderText, 2)
         End If
     End If
-4868     If newPart Then
-4869         If Len(Dir$(path)) = 0 Then
-4870             RecordMitigation "mirror-part-saved", True, True
+4865     If newPart Then
+4866         If Len(Dir$(path)) = 0 Then
+4867             RecordMitigation "mirror-part-saved", True, True
     stepLabel = currentIdentity & ": MirrorComponent GetModelDoc2"
-4872             SaveModel madeComponent.GetModelDoc2(), path, True
-4873             fallbackSuccesses("mirror-part-saved") = fallbackSuccesses("mirror-part-saved") + 1
+4869             SaveModel madeComponent.GetModelDoc2(), path, True
+4870             fallbackSuccesses("mirror-part-saved") = fallbackSuccesses("mirror-part-saved") + 1
             ' The file was written from the document, so the geometry is read again from the document that was saved.
-4875             problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
-4876             If Len(problem) > 0 Then Err.Raise 5, , "After saving the mirrored part " & partFile & ".sldprt: " & problem
+4872             problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
+4873             If Len(problem) > 0 Then Err.Raise 5, , "After saving the mirrored part " & partFile & ".sldprt: " & problem
         End If
-4878         If InStr(extraFiles, Quote(partFile & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(partFile & ".sldprt")
+4875         If InStr(extraFiles, Quote(partFile & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(partFile & ".sldprt")
     End If
-4880     Set components(newLabel) = madeComponent
-4881     RebuildNoted doc, "the mirror"
+4877     Set components(newLabel) = madeComponent
+4878     RebuildNoted doc, "the mirror"
     stepLabel = currentIdentity & ": MirrorComponent Name2"
-4883     NoteOption newLabel & " is " & CStr(madeComponent.Name2) & IIf(newPart, " (new part " & partFile & ".sldprt)", " (an instance of " & CStr(sourceComponent.Name2) & ")")
+4880     NoteOption newLabel & " is " & CStr(madeComponent.Name2) & IIf(newPart, " (new part " & partFile & ".sldprt)", " (an instance of " & CStr(sourceComponent.Name2) & ")")
 End Sub
 
 Private Function PatternFromFeatureData(ByVal seed As Object, ByVal axis As Object, ByVal count As Long, ByVal spacing As Double) As Object
     ' The 2024 interop's ILocalLinearPatternFeatureData (CreateDefinition(swFmLocalLPattern) then CreateFeature).
     Dim definition As Object
     stepLabel = currentIdentity & ": PatternFromFeatureData CreateDefinition" & " " & apiInputs & " " & callInputs
-4890     Set definition = doc.FeatureManager.CreateDefinition(swFmLocalLPattern)
-4891     Require definition, "CreateDefinition(swFmLocalLPattern) returned nothing"
+4887     Set definition = doc.FeatureManager.CreateDefinition(swFmLocalLPattern)
+4888     Require definition, "CreateDefinition(swFmLocalLPattern) returned nothing"
     stepLabel = currentIdentity & ": PatternFromFeatureData SeedComponentArray"
-4893     definition.SeedComponentArray = ObjectArray1(seed)
+4890     definition.SeedComponentArray = ObjectArray1(seed)
     stepLabel = currentIdentity & ": PatternFromFeatureData D1Axis"
-4895     Set definition.D1Axis = axis
+4892     Set definition.D1Axis = axis
     stepLabel = currentIdentity & ": PatternFromFeatureData D1Spacing"
-4897     definition.D1Spacing = spacing
+4894     definition.D1Spacing = spacing
     stepLabel = currentIdentity & ": PatternFromFeatureData D1TotalInstances"
-4899     definition.D1TotalInstances = count
+4896     definition.D1TotalInstances = count
     stepLabel = currentIdentity & ": PatternFromFeatureData CreateFeature" & " " & apiInputs & " " & callInputs
-4901     Set PatternFromFeatureData = doc.FeatureManager.CreateFeature(definition)
+4898     Set PatternFromFeatureData = doc.FeatureManager.CreateFeature(definition)
 End Function
 
 Private Function RotationAbout(ByVal axisVector As Variant, ByVal angle As Double) As Variant
     ' The 3x3 turn (row by row) about a world axis through the origin (Rodrigues); the axis is a unit vector.
     Dim c As Double, sn As Double, k As Double, ux As Double, uy As Double, uz As Double
-4907     ux = CDbl(axisVector(0))
-4908     uy = CDbl(axisVector(1))
-4909     uz = CDbl(axisVector(2))
-4910     c = Cos(angle)
-4911     sn = Sin(angle)
-4912     k = 1# - c
-4913     RotationAbout = Array(c + ux * ux * k, ux * uy * k - uz * sn, ux * uz * k + uy * sn, _
+4904     ux = CDbl(axisVector(0))
+4905     uy = CDbl(axisVector(1))
+4906     uz = CDbl(axisVector(2))
+4907     c = Cos(angle)
+4908     sn = Sin(angle)
+4909     k = 1# - c
+4910     RotationAbout = Array(c + ux * ux * k, ux * uy * k - uz * sn, ux * uz * k + uy * sn, _
                           uy * ux * k + uz * sn, c + uy * uy * k, uy * uz * k - ux * sn, _
                           uz * ux * k - uy * sn, uz * uy * k + ux * sn, c + uz * uz * k)
 End Function
@@ -4919,16 +4916,16 @@ Private Function InstanceProblem(ByVal component As Object, ByVal number As Long
     ' "" when pattern instance #number is at the wanted pose (translation 0.01 mm, rotation 1e-4; wantedT in meters, wantedR row by row), else what was found.
     Dim values As Variant, i As Long, j As Long, moved As Double, turned As Double
     stepLabel = currentIdentity & ": InstanceProblem GetTotalTransform"
-4922     values = component.GetTotalTransform(True).ArrayData
-4923     For i = 0 To 2
-4924         If Abs(CDbl(values(9 + i)) - CDbl(wantedT(i))) > moved Then moved = Abs(CDbl(values(9 + i)) - CDbl(wantedT(i)))
-4925         For j = 0 To 2
-4926             If Abs(CDbl(values(3 * j + i)) - CDbl(wantedR(3 * i + j))) > turned Then turned = Abs(CDbl(values(3 * j + i)) - CDbl(wantedR(3 * i + j)))
+4919     values = component.GetTotalTransform(True).ArrayData
+4920     For i = 0 To 2
+4921         If Abs(CDbl(values(9 + i)) - CDbl(wantedT(i))) > moved Then moved = Abs(CDbl(values(9 + i)) - CDbl(wantedT(i)))
+4922         For j = 0 To 2
+4923             If Abs(CDbl(values(3 * j + i)) - CDbl(wantedR(3 * i + j))) > turned Then turned = Abs(CDbl(values(3 * j + i)) - CDbl(wantedR(3 * i + j)))
         Next j
     Next i
-4929     If moved > 0.00001 Or turned > 0.0001 Then
+4926     If moved > 0.00001 Or turned > 0.0001 Then
     stepLabel = currentIdentity & ": InstanceProblem Name2"
-4931         InstanceProblem = "instance #" & CStr(number) & " (" & CStr(component.Name2) & ") is at (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, expected (" & NoteList(Array(CDbl(wantedT(0)) * 1000#, CDbl(wantedT(1)) * 1000#, CDbl(wantedT(2)) * 1000#)) & ")"
+4928         InstanceProblem = "instance #" & CStr(number) & " (" & CStr(component.Name2) & ") is at (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, expected (" & NoteList(Array(CDbl(wantedT(0)) * 1000#, CDbl(wantedT(1)) * 1000#, CDbl(wantedT(2)) * 1000#)) & ")"
     End If
 End Function
 
@@ -4938,44 +4935,44 @@ Private Function PatternProblem(ByVal seed As Object, ByVal fresh As Variant, By
     Dim values As Variant, r0(8) As Double, t0(2) As Double, i As Long, j As Long, m As Long, k As Long, number As Long, text As String, one As String
     Dim wantedT(2) As Double, wantedR(8) As Double, turn As Variant
     stepLabel = currentIdentity & ": PatternProblem GetTotalTransform"
-4941     values = seed.GetTotalTransform(True).ArrayData
-4942     For i = 0 To 2
-4943         t0(i) = CDbl(values(9 + i))
-4944         For j = 0 To 2
-4945             r0(3 * i + j) = CDbl(values(3 * j + i))
+4938     values = seed.GetTotalTransform(True).ArrayData
+4939     For i = 0 To 2
+4940         t0(i) = CDbl(values(9 + i))
+4941         For j = 0 To 2
+4942             r0(3 * i + j) = CDbl(values(3 * j + i))
         Next j
     Next i
-4948     number = 1
-4949     If circular Then
-4950         For k = 1 To count1 - 1
-4951             number = number + 1
-4952             If number - 2 > UBound(fresh) Then Exit For
-4953             turn = RotationAbout(direction1, k * spacing1 / count1)
-4954             For i = 0 To 2
-4955                 wantedT(i) = CDbl(turn(3 * i)) * t0(0) + CDbl(turn(3 * i + 1)) * t0(1) + CDbl(turn(3 * i + 2)) * t0(2)
-4956                 For j = 0 To 2
-4957                     wantedR(3 * i + j) = CDbl(turn(3 * i)) * r0(j) + CDbl(turn(3 * i + 1)) * r0(3 + j) + CDbl(turn(3 * i + 2)) * r0(6 + j)
+4945     number = 1
+4946     If circular Then
+4947         For k = 1 To count1 - 1
+4948             number = number + 1
+4949             If number - 2 > UBound(fresh) Then Exit For
+4950             turn = RotationAbout(direction1, k * spacing1 / count1)
+4951             For i = 0 To 2
+4952                 wantedT(i) = CDbl(turn(3 * i)) * t0(0) + CDbl(turn(3 * i + 1)) * t0(1) + CDbl(turn(3 * i + 2)) * t0(2)
+4953                 For j = 0 To 2
+4954                     wantedR(3 * i + j) = CDbl(turn(3 * i)) * r0(j) + CDbl(turn(3 * i + 1)) * r0(3 + j) + CDbl(turn(3 * i + 2)) * r0(6 + j)
                 Next j
             Next i
-4960             one = InstanceProblem(fresh(number - 2), number, wantedT, wantedR)
-4961             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, "; ", "") & one
+4957             one = InstanceProblem(fresh(number - 2), number, wantedT, wantedR)
+4958             If Len(one) > 0 Then text = text & IIf(Len(text) > 0, "; ", "") & one
         Next k
     Else
-4964         For j = 0 To count2 - 1
-4965             For m = 0 To count1 - 1
-4966                 If j <> 0 Or m <> 0 Then
-4967                     number = number + 1
-4968                     If number - 2 > UBound(fresh) Then Exit For
-4969                     For i = 0 To 2
-4970                         wantedT(i) = t0(i) + CDbl(direction1(i)) * m * spacing1 + CDbl(direction2(i)) * j * spacing2
+4961         For j = 0 To count2 - 1
+4962             For m = 0 To count1 - 1
+4963                 If j <> 0 Or m <> 0 Then
+4964                     number = number + 1
+4965                     If number - 2 > UBound(fresh) Then Exit For
+4966                     For i = 0 To 2
+4967                         wantedT(i) = t0(i) + CDbl(direction1(i)) * m * spacing1 + CDbl(direction2(i)) * j * spacing2
                     Next i
-4972                     one = InstanceProblem(fresh(number - 2), number, wantedT, r0)
-4973                     If Len(one) > 0 Then text = text & IIf(Len(text) > 0, "; ", "") & one
+4969                     one = InstanceProblem(fresh(number - 2), number, wantedT, r0)
+4970                     If Len(one) > 0 Then text = text & IIf(Len(text) > 0, "; ", "") & one
                 End If
             Next m
         Next j
     End If
-4978     PatternProblem = text
+4975     PatternProblem = text
 End Function
 
 Private Function ComponentPattern(ByVal label As String, ByVal circular As Boolean, ByVal direction1 As Variant, ByVal count1 As Long, ByVal spacing1 As Double, ByVal direction2 As Variant, ByVal count2 As Long, ByVal spacing2 As Double) As Object
@@ -4988,133 +4985,133 @@ Private Function ComponentPattern(ByVal label As String, ByVal circular As Boole
     ' wrong again fails the recipe.
     Dim seed As Object, axis1 As Object, axis2 As Object, reversedAxis As Object, data As Object, feature As Object, before As Object, plan As Long, fresh As Variant
     Dim marks As Variant, total As Long, text As String, fallback As String, reverse As Long, problem As String, firstProblem As String
-4991     Set seed = components(label)
-4992     Set before = ComponentNames()
-4993     Set axis1 = WorldAxis(CDbl(direction1(0)), CDbl(direction1(1)), CDbl(direction1(2)))
-4994     If count2 > 1 Then Set axis2 = WorldAxis(CDbl(direction2(0)), CDbl(direction2(1)), CDbl(direction2(2)))
-4995     total = count1 * count2
-4996     fallback = IIf(circular, "circular-pattern-marks", "pattern-feature-data")
-4997     For reverse = 0 To 1
-4998         For plan = 0 To 1
-4999             If plan > 0 Then RecordMitigation fallback, True, True
+4988     Set seed = components(label)
+4989     Set before = ComponentNames()
+4990     Set axis1 = WorldAxis(CDbl(direction1(0)), CDbl(direction1(1)), CDbl(direction1(2)))
+4991     If count2 > 1 Then Set axis2 = WorldAxis(CDbl(direction2(0)), CDbl(direction2(1)), CDbl(direction2(2)))
+4992     total = count1 * count2
+4993     fallback = IIf(circular, "circular-pattern-marks", "pattern-feature-data")
+4994     For reverse = 0 To 1
+4995         For plan = 0 To 1
+4996             If plan > 0 Then RecordMitigation fallback, True, True
     stepLabel = currentIdentity & ": ComponentPattern ClearSelection2"
-5001             doc.ClearSelection2 True
-5002             Set feature = Nothing
-5003             If plan = 1 And Not circular Then
-5004                 text = "pattern feature data"
-5005                 If reverse = 1 Then
+4998             doc.ClearSelection2 True
+4999             Set feature = Nothing
+5000             If plan = 1 And Not circular Then
+5001                 text = "pattern feature data"
+5002                 If reverse = 1 Then
                     ' The data has no flip member this builder has checked: the axis is made the other way round.
-5007                     Set reversedAxis = WorldAxis(-CDbl(direction1(0)), -CDbl(direction1(1)), -CDbl(direction1(2)))
-5008                     Set feature = PatternFromFeatureData(seed, reversedAxis, count1, spacing1)
+5004                     Set reversedAxis = WorldAxis(-CDbl(direction1(0)), -CDbl(direction1(1)), -CDbl(direction1(2)))
+5005                     Set feature = PatternFromFeatureData(seed, reversedAxis, count1, spacing1)
                 Else
-5010                     Set feature = PatternFromFeatureData(seed, axis1, count1, spacing1)
+5007                     Set feature = PatternFromFeatureData(seed, axis1, count1, spacing1)
                 End If
             Else
-5013                 If circular Then
-5014                     If plan = 0 Then marks = Array(1, 2) Else marks = Array(4, 1)
-5015                     text = IIf(plan = 0, "components mark 1, axis mark 2", "axis mark 1, components mark 4")
+5010                 If circular Then
+5011                     If plan = 0 Then marks = Array(1, 2) Else marks = Array(4, 1)
+5012                     text = IIf(plan = 0, "components mark 1, axis mark 2", "axis mark 1, components mark 4")
                 Else
-5017                     marks = Array(1, 2)
-5018                     text = "FeatureLinearPattern3"
+5014                     marks = Array(1, 2)
+5015                     text = "FeatureLinearPattern3"
                 End If
     stepLabel = currentIdentity & ": ComponentPattern CreateSelectData" & " " & apiInputs & " " & callInputs
-5021                 Set data = doc.SelectionManager.CreateSelectData()
+5018                 Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": ComponentPattern Mark"
-5023                 data.Mark = CLng(marks(0))
+5020                 data.Mark = CLng(marks(0))
     stepLabel = currentIdentity & ": ComponentPattern Select4" & " " & apiInputs & " " & callInputs
-5025                 If Not seed.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"
+5022                 If Not seed.Select4(False, data, False) Then Err.Raise 5, , "Component pattern selection failed"
     stepLabel = currentIdentity & ": ComponentPattern Select2" & " " & apiInputs & " " & callInputs
-5027                 If Not axis1.Select2(True, CLng(marks(1))) Then Err.Raise 5, , "Component pattern axis selection failed"
-5028                 If count2 > 1 Then
+5024                 If Not axis1.Select2(True, CLng(marks(1))) Then Err.Raise 5, , "Component pattern axis selection failed"
+5025                 If count2 > 1 Then
     stepLabel = currentIdentity & ": ComponentPattern Select2" & " " & apiInputs & " " & callInputs
-5030                     If Not axis2.Select2(True, 4) Then Err.Raise 5, , "Component pattern axis selection failed"
+5027                     If Not axis2.Select2(True, 4) Then Err.Raise 5, , "Component pattern axis selection failed"
                 End If
-5032                 If circular Then
+5029                 If circular Then
     stepLabel = currentIdentity & ": ComponentPattern FeatureCircularPattern5"
-5034                     Set feature = doc.FeatureManager.FeatureCircularPattern5(count1, spacing1, (reverse = 1), "", False, True, False, False, False, False, 1, 0#, "", False)
+5031                     Set feature = doc.FeatureManager.FeatureCircularPattern5(count1, spacing1, (reverse = 1), "", False, True, False, False, False, False, 1, 0#, "", False)
                 Else
     stepLabel = currentIdentity & ": ComponentPattern FeatureLinearPattern3"
-5037                     Set feature = doc.FeatureManager.FeatureLinearPattern3(count1, spacing1, count2, spacing2, (reverse = 1), False, "", "", False, False)
+5034                     Set feature = doc.FeatureManager.FeatureLinearPattern3(count1, spacing1, count2, spacing2, (reverse = 1), False, "", "", False, False)
                 End If
             End If
-5040             NoteOption "component pattern of " & label & " (" & text & IIf(reverse = 1, ", reversed", "") & ") returned " & IIf(feature Is Nothing, "nothing", "a feature")
-5041             If Not feature Is Nothing Then
-5042                 If plan > 0 Then fallbackSuccesses(fallback) = fallbackSuccesses(fallback) + 1
-5043                 Exit For
+5037             NoteOption "component pattern of " & label & " (" & text & IIf(reverse = 1, ", reversed", "") & ") returned " & IIf(feature Is Nothing, "nothing", "a feature")
+5038             If Not feature Is Nothing Then
+5039                 If plan > 0 Then fallbackSuccesses(fallback) = fallbackSuccesses(fallback) + 1
+5040                 Exit For
             End If
-5045             If circular And plan = 1 Then Exit For
+5042             If circular And plan = 1 Then Exit For
         Next plan
-5047         Require feature, "Every plan of the component pattern of " & label & " returned nothing"
-5048         fresh = NewComponents(before)
-5049         If UBound(fresh) + 1 <> total - 1 Then Err.Raise 5, , "The component pattern of " & label & " made " & CStr(UBound(fresh) + 1) & " new components, wanted " & CStr(total - 1)
-5050         problem = PatternProblem(seed, fresh, circular, direction1, count1, spacing1, direction2, count2, spacing2)
-5051         If Len(problem) = 0 Then
-5052             If reverse = 1 Then fallbackSuccesses("pattern-direction-reversed") = fallbackSuccesses("pattern-direction-reversed") + 1
-5053             Exit For
+5044         Require feature, "Every plan of the component pattern of " & label & " returned nothing"
+5045         fresh = NewComponents(before)
+5046         If UBound(fresh) + 1 <> total - 1 Then Err.Raise 5, , "The component pattern of " & label & " made " & CStr(UBound(fresh) + 1) & " new components, wanted " & CStr(total - 1)
+5047         problem = PatternProblem(seed, fresh, circular, direction1, count1, spacing1, direction2, count2, spacing2)
+5048         If Len(problem) = 0 Then
+5049             If reverse = 1 Then fallbackSuccesses("pattern-direction-reversed") = fallbackSuccesses("pattern-direction-reversed") + 1
+5050             Exit For
         End If
-5055         NoteOption "component pattern of " & label & IIf(reverse = 1, " (reversed)", "") & ": " & problem
+5052         NoteOption "component pattern of " & label & IIf(reverse = 1, " (reversed)", "") & ": " & problem
     stepLabel = currentIdentity & ": ComponentPattern EditUndo2"
-5057         doc.EditUndo2 1
-5058         If reverse = 0 Then
-5059             firstProblem = problem
-5060             RecordMitigation "pattern-direction-reversed", True, True
+5054         doc.EditUndo2 1
+5055         If reverse = 0 Then
+5056             firstProblem = problem
+5057             RecordMitigation "pattern-direction-reversed", True, True
         Else
-5062             Err.Raise 5, , "The component pattern of " & label & " puts its instances in the wrong places in both directions: " & firstProblem & "; reversed: " & problem
+5059             Err.Raise 5, , "The component pattern of " & label & " puts its instances in the wrong places in both directions: " & firstProblem & "; reversed: " & problem
         End If
     Next reverse
-5065     patternInstances(label) = fresh
-5066     NoteOption "component pattern of " & label & " made " & CStr(total - 1) & " new instances"
-5067     Set ComponentPattern = feature
+5062     patternInstances(label) = fresh
+5063     NoteOption "component pattern of " & label & " made " & CStr(total - 1) & " new instances"
+5064     Set ComponentPattern = feature
 End Function
 
 Private Sub CheckState(ByVal path As String, ByVal config As Variant, ByVal external As Variant, ByVal flexible As Variant, ByVal mirroredPart As Variant)
     ' What expect.json says of an instance beyond its pose: config (the configuration the component references), external (a file link or a
     ' virtual copy), flexible (the solving option of the subassembly instance it is in) and mirroredPart (it is the new part file).
     Dim topLabel As String, component As Object, direct As Boolean, text As String, virtual As Boolean, solving As Long, stem As String
-5074     topLabel = path
-5075     If InStr(topLabel, "/") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "/") - 1)
-5076     If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
+5071     topLabel = path
+5072     If InStr(topLabel, "/") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "/") - 1)
+5073     If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
     stepLabel = currentIdentity & ": CheckState Exists"
-5078     If Not components.Exists(topLabel) Then Exit Sub
-5079     direct = (InStr(path, "/") = 0)
-5080     Set component = components(topLabel)
-5081     On Error Resume Next
-5082     If direct And Not IsEmpty(config) Then
+5075     If Not components.Exists(topLabel) Then Exit Sub
+5076     direct = (InStr(path, "/") = 0)
+5077     Set component = components(topLabel)
+5078     On Error Resume Next
+5079     If direct And Not IsEmpty(config) Then
     stepLabel = currentIdentity & ": CheckState ReferencedConfiguration"
-5084         If CStr(component.ReferencedConfiguration) <> CStr(config) Then text = text & path & ": references configuration " & CStr(component.ReferencedConfiguration) & ", expected " & CStr(config) & "; "
+5081         If CStr(component.ReferencedConfiguration) <> CStr(config) Then text = text & path & ": references configuration " & CStr(component.ReferencedConfiguration) & ", expected " & CStr(config) & "; "
     End If
-5086     If direct And Not IsEmpty(external) Then
+5083     If direct And Not IsEmpty(external) Then
     stepLabel = currentIdentity & ": CheckState IsVirtual"
-5088         virtual = component.IsVirtual
-5089         If virtual = CBool(external) Then
-5090             text = text & path & ": " & IIf(virtual, "a virtual copy", "a link to its own file") & ", expected " & IIf(CBool(external), "a link", "a virtual copy") & "; "
+5085         virtual = component.IsVirtual
+5086         If virtual = CBool(external) Then
+5087             text = text & path & ": " & IIf(virtual, "a virtual copy", "a link to its own file") & ", expected " & IIf(CBool(external), "a link", "a virtual copy") & "; "
         ElseIf CBool(external) Then
     stepLabel = currentIdentity & ": CheckState GetPathName"
-5093             If LCase$(Right$(CStr(component.GetPathName()), 7)) <> ".sldprt" Then text = text & path & ": file " & FileLeaf(CStr(component.GetPathName())) & " is not a part file; "
+5090             If LCase$(Right$(CStr(component.GetPathName()), 7)) <> ".sldprt" Then text = text & path & ": file " & FileLeaf(CStr(component.GetPathName())) & " is not a part file; "
         End If
     End If
-5096     If Not IsEmpty(flexible) Then
+5093     If Not IsEmpty(flexible) Then
     stepLabel = currentIdentity & ": CheckState Solving"
-5098         solving = CLng(component.Solving)
-5099         If (solving = swComponentFlexibleSolving) <> CBool(flexible) Then text = text & path & ": its subassembly is " & IIf(solving = swComponentFlexibleSolving, "flexible", "rigid") & ", expected " & IIf(CBool(flexible), "flexible", "rigid") & "; "
+5095         solving = CLng(component.Solving)
+5096         If (solving = swComponentFlexibleSolving) <> CBool(flexible) Then text = text & path & ": its subassembly is " & IIf(solving = swComponentFlexibleSolving, "flexible", "rigid") & ", expected " & IIf(CBool(flexible), "flexible", "rigid") & "; "
     End If
-5101     If direct And Not IsEmpty(mirroredPart) Then
+5098     If direct And Not IsEmpty(mirroredPart) Then
     stepLabel = currentIdentity & ": CheckState GetPathName"
-5103         stem = FileStem(CStr(component.GetPathName()))
+5100         stem = FileStem(CStr(component.GetPathName()))
     stepLabel = currentIdentity & ": CheckState GetPathName"
-5105         If stem <> CStr(mirroredPart) Then text = text & path & ": made from " & FileLeaf(CStr(component.GetPathName())) & ", expected the new part " & CStr(mirroredPart) & "; "
+5102         If stem <> CStr(mirroredPart) Then text = text & path & ": made from " & FileLeaf(CStr(component.GetPathName())) & ", expected the new part " & CStr(mirroredPart) & "; "
     End If
-5107     If Err.Number <> 0 Then text = text & path & ": cannot read its state (" & Err.Description & "); "
-5108     On Error GoTo 0
-5109     If Len(text) > 0 Then
+5104     If Err.Number <> 0 Then text = text & path & ": cannot read its state (" & Err.Description & "); "
+5105     On Error GoTo 0
+5106     If Len(text) > 0 Then
         ' Each problem of the instance counts once (the text holds "; " between them).
-5111         Do While Len(text) > 0
-5112             If InStr(text, "; ") > 0 Then
-5113                 AddPlacementProblem Left$(text, InStr(text, "; ") - 1)
-5114                 text = Mid$(text, InStr(text, "; ") + 2)
+5108         Do While Len(text) > 0
+5109             If InStr(text, "; ") > 0 Then
+5110                 AddPlacementProblem Left$(text, InStr(text, "; ") - 1)
+5111                 text = Mid$(text, InStr(text, "; ") + 2)
             Else
-5116                 AddPlacementProblem text
-5117                 text = ""
+5113                 AddPlacementProblem text
+5114                 text = ""
             End If
         Loop
     End If
@@ -5124,126 +5121,126 @@ Private Sub CheckBox(ByVal wanted As Variant)
     ' The union of the top-level components' boxes against expect.json's bbox (mm) (A20, where t and R are not scored). IComponent2.GetBox is
     ' padded by about 0.44 mm on every side, so the tolerance is 0.6 mm.
     Dim keyName As Variant, box As Variant, got(5) As Double, i As Long, first As Boolean, worst As Double, component As Object, reason As String
-5127     first = True
-5128     On Error Resume Next
+5124     first = True
+5125     On Error Resume Next
     stepLabel = currentIdentity & ": CheckBox Keys"
-5130     For Each keyName In components.Keys
-5131         Set component = components(keyName)
+5127     For Each keyName In components.Keys
+5128         Set component = components(keyName)
     stepLabel = currentIdentity & ": CheckBox IsSuppressed"
-5133         If Not component.IsSuppressed() Then
+5130         If Not component.IsSuppressed() Then
     stepLabel = currentIdentity & ": CheckBox GetBox"
-5135             box = component.GetBox(False, False)
-5136             If IsArray(box) Then
-5137                 For i = 0 To 2
-5138                     If first Or CDbl(box(i)) * 1000# < got(i) Then got(i) = CDbl(box(i)) * 1000#
-5139                     If first Or CDbl(box(i + 3)) * 1000# > got(i + 3) Then got(i + 3) = CDbl(box(i + 3)) * 1000#
+5132             box = component.GetBox(False, False)
+5133             If IsArray(box) Then
+5134                 For i = 0 To 2
+5135                     If first Or CDbl(box(i)) * 1000# < got(i) Then got(i) = CDbl(box(i)) * 1000#
+5136                     If first Or CDbl(box(i + 3)) * 1000# > got(i + 3) Then got(i + 3) = CDbl(box(i + 3)) * 1000#
                 Next i
-5141                 first = False
+5138                 first = False
             Else
-5143                 reason = "component box unavailable"
+5140                 reason = "component box unavailable"
             End If
         End If
     Next keyName
-5147     If Err.Number <> 0 Then reason = Err.Description
-5148     On Error GoTo 0
-5149     If Len(reason) > 0 Or first Then
-5150         AddPlacementProblem "bbox: cannot read it (" & reason & ")"
-5151         Exit Sub
+5144     If Err.Number <> 0 Then reason = Err.Description
+5145     On Error GoTo 0
+5146     If Len(reason) > 0 Or first Then
+5147         AddPlacementProblem "bbox: cannot read it (" & reason & ")"
+5148         Exit Sub
     End If
-5153     For i = 0 To 5
-5154         If Abs(got(i) - CDbl(wanted(i))) > worst Then worst = Abs(got(i) - CDbl(wanted(i)))
+5150     For i = 0 To 5
+5151         If Abs(got(i) - CDbl(wanted(i))) > worst Then worst = Abs(got(i) - CDbl(wanted(i)))
     Next i
-5156     If worst > 0.6 Then AddPlacementProblem "bbox (" & NoteList(got) & ") mm, expected (" & NoteList(wanted) & ") (box padded about 0.44 mm)"
+5153     If worst > 0.6 Then AddPlacementProblem "bbox (" & NoteList(got) & ") mm, expected (" & NoteList(wanted) & ") (box padded about 0.44 mm)"
 End Sub
 
 Private Sub BeginSubassembly(ByVal file As String)
     ' The subassembly is built first, in a document of its own; the top assembly's state is put aside until EndSubassembly.
     stepLabel = currentIdentity & ": BeginSubassembly Add"
-5162     subStack.Add Array(doc, components, loadedDocs, currentScope)
-5163     Set components = CreateObject("Scripting.Dictionary")
-5164     Set loadedDocs = New Collection
-5165     currentScope = file
+5159     subStack.Add Array(doc, components, loadedDocs, currentScope)
+5160     Set components = CreateObject("Scripting.Dictionary")
+5161     Set loadedDocs = New Collection
+5162     currentScope = file
     stepLabel = currentIdentity & ": BeginSubassembly NewDocument"
-5167     Set doc = app.NewDocument(ResolveTemplate("assembly"), 0, 0#, 0#)
-5168     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the subassembly " & file
+5164     Set doc = app.NewDocument(ResolveTemplate("assembly"), 0, 0#, 0#)
+5165     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the subassembly " & file
     stepLabel = currentIdentity & ": BeginSubassembly ShowFeatureErrorDialog"
-5170     doc.ShowFeatureErrorDialog = False
+5167     doc.ShowFeatureErrorDialog = False
 End Sub
 
 Private Sub EndSubassembly(ByVal file As String)
     ' Save the subassembly under its recipe name beside the top file, close it, and activate the top assembly again.
     Dim saved As Variant, itemName As Variant, title As Variant, errors As Long, active As Object
     stepLabel = currentIdentity & ": EndSubassembly EditRebuild3"
-5177     If Not doc.EditRebuild3() Then Err.Raise 5, , "Subassembly rebuild failed"
+5174     If Not doc.EditRebuild3() Then Err.Raise 5, , "Subassembly rebuild failed"
     stepLabel = currentIdentity & ": EndSubassembly Keys"
-5179     For Each itemName In components.Keys
+5176     For Each itemName In components.Keys
     stepLabel = currentIdentity & ": EndSubassembly Name2"
-5181         localNames(file & "|" & CStr(itemName)) = CStr(components(itemName).Name2)
+5178         localNames(file & "|" & CStr(itemName)) = CStr(components(itemName).Name2)
     Next itemName
-5183     BlankProperties
-5184     SaveFile currentFolder & "\" & file & ".sldasm"
+5180     BlankProperties
+5181     SaveFile currentFolder & "\" & file & ".sldasm"
     stepLabel = currentIdentity & ": EndSubassembly CloseDoc"
-5186     app.CloseDoc doc.GetTitle()
-5187     For Each title In loadedDocs
+5183     app.CloseDoc doc.GetTitle()
+5184     For Each title In loadedDocs
     stepLabel = currentIdentity & ": EndSubassembly CloseDoc"
-5189         app.CloseDoc CStr(title)
+5186         app.CloseDoc CStr(title)
     Next title
     stepLabel = currentIdentity & ": EndSubassembly Count"
-5192     saved = subStack(subStack.Count)
+5189     saved = subStack(subStack.Count)
     stepLabel = currentIdentity & ": EndSubassembly Remove"
-5194     subStack.Remove subStack.Count
-5195     Set doc = saved(0)
-5196     Set components = saved(1)
-5197     Set loadedDocs = saved(2)
-5198     currentScope = CStr(saved(3))
-5199     If InStr(extraFiles, Quote(file & ".sldasm")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldasm")
+5191     subStack.Remove subStack.Count
+5192     Set doc = saved(0)
+5193     Set components = saved(1)
+5194     Set loadedDocs = saved(2)
+5195     currentScope = CStr(saved(3))
+5196     If InStr(extraFiles, Quote(file & ".sldasm")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldasm")
     stepLabel = currentIdentity & ": EndSubassembly ActivateDoc3"
-5201     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
-5202     Require active, "Assembly activation failed"
-5203     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+5198     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+5199     Require active, "Assembly activation failed"
+5200     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
 End Sub
 
 Private Sub BeginPart(ByVal file As String)
     ' F10a: a component made inside the recipe is built first, in a part document of its own; the assembly's state is put aside until EndPart.
     stepLabel = currentIdentity & ": BeginPart Add"
-5209     subStack.Add Array(doc, components, loadedDocs, currentScope)
-5210     Set components = CreateObject("Scripting.Dictionary")
-5211     Set loadedDocs = New Collection
-5212     currentScope = file
+5206     subStack.Add Array(doc, components, loadedDocs, currentScope)
+5207     Set components = CreateObject("Scripting.Dictionary")
+5208     Set loadedDocs = New Collection
+5209     currentScope = file
     stepLabel = currentIdentity & ": BeginPart NewDocument"
-5214     Set doc = app.NewDocument(ResolveTemplate("part"), 0, 0#, 0#)
-5215     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the component " & file
+5211     Set doc = app.NewDocument(ResolveTemplate("part"), 0, 0#, 0#)
+5212     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the component " & file
     stepLabel = currentIdentity & ": BeginPart ShowFeatureErrorDialog"
-5217     doc.ShowFeatureErrorDialog = False
+5214     doc.ShowFeatureErrorDialog = False
 End Sub
 
 Private Sub EndPart(ByVal file As String)
     ' Save the component under its name beside the assembly, close it, and activate the assembly again.
     Dim saved As Variant, title As Variant, errors As Long, active As Object
     stepLabel = currentIdentity & ": EndPart EditRebuild3"
-5224     If Not doc.EditRebuild3() Then Err.Raise 5, , "Component rebuild failed"
-5225     BlankProperties
-5226     SaveFile currentFolder & "\" & file & ".sldprt"
+5221     If Not doc.EditRebuild3() Then Err.Raise 5, , "Component rebuild failed"
+5222     BlankProperties
+5223     SaveFile currentFolder & "\" & file & ".sldprt"
     stepLabel = currentIdentity & ": EndPart CloseDoc"
-5228     app.CloseDoc doc.GetTitle()
-5229     For Each title In loadedDocs
+5225     app.CloseDoc doc.GetTitle()
+5226     For Each title In loadedDocs
     stepLabel = currentIdentity & ": EndPart CloseDoc"
-5231         app.CloseDoc CStr(title)
+5228         app.CloseDoc CStr(title)
     Next title
     stepLabel = currentIdentity & ": EndPart Count"
-5234     saved = subStack(subStack.Count)
+5231     saved = subStack(subStack.Count)
     stepLabel = currentIdentity & ": EndPart Remove"
-5236     subStack.Remove subStack.Count
-5237     Set doc = saved(0)
-5238     Set components = saved(1)
-5239     Set loadedDocs = saved(2)
-5240     currentScope = CStr(saved(3))
-5241     If InStr(extraFiles, Quote(file & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldprt")
-5242     NoteOption file & ".sldprt is the component " & file & " of this assembly, made from its own operations and saved beside it"
+5233     subStack.Remove subStack.Count
+5234     Set doc = saved(0)
+5235     Set components = saved(1)
+5236     Set loadedDocs = saved(2)
+5237     currentScope = CStr(saved(3))
+5238     If InStr(extraFiles, Quote(file & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldprt")
+5239     NoteOption file & ".sldprt is the component " & file & " of this assembly, made from its own operations and saved beside it"
     stepLabel = currentIdentity & ": EndPart ActivateDoc3"
-5244     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
-5245     Require active, "Assembly activation failed"
-5246     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+5241     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+5242     Require active, "Assembly activation failed"
+5243     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
 End Sub
 
 Private Sub PickReference(ByVal componentName As String, ByVal which As String, ByVal appendSelection As Boolean)
@@ -5253,81 +5250,81 @@ Private Sub PickReference(ByVal componentName As String, ByVal which As String, 
     Dim model As Object, component As Object, feature As Object, planes(2) As String, origin As String, count As Long
     Dim baseName As String, kind As String, title As String, fullName As String, returned As Boolean
     Dim before As Long, after As Long, attempts As Long, i As Long
-5256     pickCount = -1
-5257     If Len(componentName) > 0 Then
-5258         Set component = components(componentName)
+5253     pickCount = -1
+5254     If Len(componentName) > 0 Then
+5255         Set component = components(componentName)
     stepLabel = currentIdentity & ": PickReference GetModelDoc2"
-5260         Set model = component.GetModelDoc2()
-5261         Require model, "Component model is not loaded"
+5257         Set model = component.GetModelDoc2()
+5258         Require model, "Component model is not loaded"
     Else
-5263         Set model = doc
+5260         Set model = doc
     End If
-5265     origin = "Origin"
+5262     origin = "Origin"
     stepLabel = currentIdentity & ": PickReference FirstFeature"
-5267     Set feature = model.FirstFeature()
-5268     Do While Not feature Is Nothing
+5264     Set feature = model.FirstFeature()
+5265     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": PickReference GetTypeName2"
-5270         If feature.GetTypeName2() = "RefPlane" And count < 3 Then
+5267         If feature.GetTypeName2() = "RefPlane" And count < 3 Then
     stepLabel = currentIdentity & ": PickReference Name"
-5272             planes(count) = CStr(feature.Name)
-5273             count = count + 1
+5269             planes(count) = CStr(feature.Name)
+5270             count = count + 1
         ElseIf feature.GetTypeName2() = "OriginProfileFeature" Then
     stepLabel = currentIdentity & ": PickReference Name"
-5276             origin = CStr(feature.Name)
+5273             origin = CStr(feature.Name)
         End If
     stepLabel = currentIdentity & ": PickReference GetNextFeature"
-5279         Set feature = feature.GetNextFeature()
+5276         Set feature = feature.GetNextFeature()
     Loop
-5281     If count <> 3 Then Err.Raise 5, , "The document has " & CStr(count) & " default reference planes, not 3"
-5282     If which = "Origin" Then
-5283         baseName = "Point1@" & origin
-5284         kind = "EXTSKETCHPOINT"
+5278     If count <> 3 Then Err.Raise 5, , "The document has " & CStr(count) & " default reference planes, not 3"
+5279     If which = "Origin" Then
+5280         baseName = "Point1@" & origin
+5281         kind = "EXTSKETCHPOINT"
     Else
-5286         baseName = planes(IIf(which = "Front", 0, IIf(which = "Top", 1, 2)))
-5287         kind = "PLANE"
+5283         baseName = planes(IIf(which = "Front", 0, IIf(which = "Top", 1, 2)))
+5284         kind = "PLANE"
     End If
     stepLabel = currentIdentity & ": PickReference GetTitle"
-5290     title = doc.GetTitle()
-5291     If LCase$(Right$(title, 7)) = ".sldasm" Then title = Left$(title, Len(title) - 7)
-5292     attempts = 1
-5293     If Len(componentName) > 0 Then attempts = 2
+5287     title = doc.GetTitle()
+5288     If LCase$(Right$(title, 7)) = ".sldasm" Then title = Left$(title, Len(title) - 7)
+5289     attempts = 1
+5290     If Len(componentName) > 0 Then attempts = 2
     stepLabel = currentIdentity & ": PickReference GetSelectedObjectCount2"
-5295     before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-5296     For i = 0 To attempts - 1
-5297         If Len(componentName) = 0 Then
-5298             fullName = baseName
+5292     before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+5293     For i = 0 To attempts - 1
+5294         If Len(componentName) = 0 Then
+5295             fullName = baseName
         ElseIf i = 0 Then
     stepLabel = currentIdentity & ": PickReference Name2"
-5301             fullName = baseName & "@" & component.Name2 & "@" & title
+5298             fullName = baseName & "@" & component.Name2 & "@" & title
         Else
     stepLabel = currentIdentity & ": PickReference Name2"
-5304             fullName = baseName & "@" & component.Name2
+5301             fullName = baseName & "@" & component.Name2
         End If
     stepLabel = currentIdentity & ": PickReference SelectByID2" & " " & apiInputs & " " & callInputs
-5307         returned = doc.Extension.SelectByID2(fullName, kind, 0#, 0#, 0#, appendSelection, 1, Nothing, 0)
+5304         returned = doc.Extension.SelectByID2(fullName, kind, 0#, 0#, 0#, appendSelection, 1, Nothing, 0)
     stepLabel = currentIdentity & ": PickReference GetSelectedObjectCount2"
-5309         after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-5310         If after = before + 1 Then
-5311             If i > 0 Then
-5312                 RecordMitigation "reference-select-without-assembly-name", True, True
-5313                 fallbackSuccesses("reference-select-without-assembly-name") = fallbackSuccesses("reference-select-without-assembly-name") + 1
+5306         after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+5307         If after = before + 1 Then
+5308             If i > 0 Then
+5309                 RecordMitigation "reference-select-without-assembly-name", True, True
+5310                 fallbackSuccesses("reference-select-without-assembly-name") = fallbackSuccesses("reference-select-without-assembly-name") + 1
             End If
-5315             Exit Sub
+5312             Exit Sub
         End If
     Next i
-5318     Err.Raise 5, , "Selecting " & kind & " " & which & " of " & componentName & " in the assembly did not select it: SelectByID2 returned " & CStr(returned) & ", " & CStr(before) & " selected before and " & CStr(after) & " after (last name tried: " & fullName & ")"
+5315     Err.Raise 5, , "Selecting " & kind & " " & which & " of " & componentName & " in the assembly did not select it: SelectByID2 returned " & CStr(returned) & ", " & CStr(before) & " selected before and " & CStr(after) & " after (last name tried: " & fullName & ")"
 End Sub
 
 Private Function TryMate(ByVal mateName As String, ByVal number As Long, ByVal planLabel As String, ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal widthValue As Long) As Object
     ' One AddMate5 attempt of a coincident, distance or angle limit mate: its inputs and its error code go to the log. Nothing when refused.
     Dim errors As Long, made As Object, selected As Long
     stepLabel = currentIdentity & ": TryMate GetSelectedObjectCount2"
-5325     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
-5326     If selected <> 2 Then Err.Raise 5, , "Mate " & mateName & ": " & CStr(selected) & " objects selected, not 2" & SelectionSummary()
+5322     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+5323     If selected <> 2 Then Err.Raise 5, , "Mate " & mateName & ": " & CStr(selected) & " objects selected, not 2" & SelectionSummary()
     stepLabel = currentIdentity & ": TryMate AddMate5"
-5328     Set made = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
-5329     AppendLog currentFolder, currentIdentity, "option", 0, 0, "mate " & mateName & " plan " & CStr(number) & " (" & planLabel & "): AddMate5" & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, angle, angleUpper, angleLower)) & " -> error " & CStr(errors) & ", " & IIf(made Is Nothing, "no mate", "a mate")
-5330     If errors = swAddMateError_NoError Then Set TryMate = made
+5325     Set made = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
+5326     AppendLog currentFolder, currentIdentity, "option", 0, 0, "mate " & mateName & " plan " & CStr(number) & " (" & planLabel & "): AddMate5" & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, angle, angleUpper, angleLower)) & " -> error " & CStr(errors) & ", " & IIf(made Is Nothing, "no mate", "a mate")
+5327     If errors = swAddMateError_NoError Then Set TryMate = made
 End Function
 
 Private Function MateOffPose(ByVal label As String, ByVal wantedT As Variant, ByVal wantedR As Variant, ByVal isFinal As Boolean, ByRef description As String) As Boolean
@@ -5336,96 +5333,96 @@ Private Function MateOffPose(ByVal label As String, ByVal wantedT As Variant, By
     ' the component was inserted at its pose (the mates must not move it); a component inserted elsewhere is judged after the last mate of its composition.
     Dim inserted As Variant, values As Variant, key As String, i As Long, j As Long, moved As Double, turned As Double, drift As Double, spin As Double
     Dim t(2) As Double, r(8) As Double, current(2) As Double, haveR As Boolean, strict As Boolean
-5339     key = currentScope & "|" & label
+5336     key = currentScope & "|" & label
     stepLabel = currentIdentity & ": MateOffPose Exists"
-5341     If Not poses.Exists(key) Then Exit Function
+5338     If Not poses.Exists(key) Then Exit Function
     stepLabel = currentIdentity & ": MateOffPose Exists"
-5343     If Not components.Exists(label) Then Exit Function
-5344     inserted = poses(key)
-5345     If IsEmpty(wantedT) Then
-5346         For i = 0 To 2
-5347             t(i) = CDbl(inserted(9 + i)) * 1000#
-5348             For j = 0 To 2
-5349                 r(3 * i + j) = CDbl(inserted(3 * j + i))
+5340     If Not components.Exists(label) Then Exit Function
+5341     inserted = poses(key)
+5342     If IsEmpty(wantedT) Then
+5343         For i = 0 To 2
+5344             t(i) = CDbl(inserted(9 + i)) * 1000#
+5345             For j = 0 To 2
+5346                 r(3 * i + j) = CDbl(inserted(3 * j + i))
             Next j
         Next i
-5352         haveR = True
-5353         strict = True
+5349         haveR = True
+5350         strict = True
     Else
-5355         For i = 0 To 2
-5356             t(i) = CDbl(wantedT(i))
+5352         For i = 0 To 2
+5353             t(i) = CDbl(wantedT(i))
         Next i
-5358         haveR = Not IsEmpty(wantedR)
-5359         If haveR Then
-5360             For i = 0 To 8
-5361                 r(i) = CDbl(wantedR(i))
+5355         haveR = Not IsEmpty(wantedR)
+5356         If haveR Then
+5357             For i = 0 To 8
+5358                 r(i) = CDbl(wantedR(i))
             Next i
         End If
-5364         For i = 0 To 2
-5365             If Abs(CDbl(inserted(9 + i)) * 1000# - t(i)) > drift Then drift = Abs(CDbl(inserted(9 + i)) * 1000# - t(i))
-5366             If haveR Then
-5367                 For j = 0 To 2
-5368                     If Abs(CDbl(inserted(3 * j + i)) - r(3 * i + j)) > spin Then spin = Abs(CDbl(inserted(3 * j + i)) - r(3 * i + j))
+5361         For i = 0 To 2
+5362             If Abs(CDbl(inserted(9 + i)) * 1000# - t(i)) > drift Then drift = Abs(CDbl(inserted(9 + i)) * 1000# - t(i))
+5363             If haveR Then
+5364                 For j = 0 To 2
+5365                     If Abs(CDbl(inserted(3 * j + i)) - r(3 * i + j)) > spin Then spin = Abs(CDbl(inserted(3 * j + i)) - r(3 * i + j))
                 Next j
             End If
         Next i
-5372         strict = (drift <= 0.01 And spin <= 0.0001)
+5369         strict = (drift <= 0.01 And spin <= 0.0001)
     End If
-5374     If Not (isFinal Or strict) Then Exit Function
+5371     If Not (isFinal Or strict) Then Exit Function
     stepLabel = currentIdentity & ": MateOffPose GetTotalTransform"
-5376     values = components(label).GetTotalTransform(True).ArrayData
-5377     For i = 0 To 2
-5378         current(i) = CDbl(values(9 + i)) * 1000#
-5379         If Abs(current(i) - t(i)) > moved Then moved = Abs(current(i) - t(i))
-5380         If haveR Then
-5381             For j = 0 To 2
-5382                 If Abs(CDbl(values(3 * j + i)) - r(3 * i + j)) > turned Then turned = Abs(CDbl(values(3 * j + i)) - r(3 * i + j))
+5373     values = components(label).GetTotalTransform(True).ArrayData
+5374     For i = 0 To 2
+5375         current(i) = CDbl(values(9 + i)) * 1000#
+5376         If Abs(current(i) - t(i)) > moved Then moved = Abs(current(i) - t(i))
+5377         If haveR Then
+5378             For j = 0 To 2
+5379                 If Abs(CDbl(values(3 * j + i)) - r(3 * i + j)) > turned Then turned = Abs(CDbl(values(3 * j + i)) - r(3 * i + j))
             Next j
         End If
     Next i
-5386     description = "at (" & NoteList(current) & ") mm, wanted (" & NoteList(t) & ")"
-5387     If haveR Then description = description & ", the turn differs by " & NoteNumber(turned)
-5388     MateOffPose = (moved > 0.01 Or turned > 0.0001)
+5383     description = "at (" & NoteList(current) & ") mm, wanted (" & NoteList(t) & ")"
+5384     If haveR Then description = description & ", the turn differs by " & NoteNumber(turned)
+5385     MateOffPose = (moved > 0.01 Or turned > 0.0001)
 End Function
 
 Private Function NewestMate() As Object
     ' The newest mate feature is the last sub-feature of the assembly's MateGroup.
     Dim group As Object, feature As Object, newest As Object
     stepLabel = currentIdentity & ": NewestMate FirstFeature"
-5395     Set feature = doc.FirstFeature()
-5396     Do While Not feature Is Nothing
+5392     Set feature = doc.FirstFeature()
+5393     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": NewestMate GetTypeName2"
-5398         If feature.GetTypeName2() = "MateGroup" Then Set group = feature
+5395         If feature.GetTypeName2() = "MateGroup" Then Set group = feature
     stepLabel = currentIdentity & ": NewestMate GetNextFeature"
-5400         Set feature = feature.GetNextFeature()
+5397         Set feature = feature.GetNextFeature()
     Loop
-5402     Require group, "The assembly has no MateGroup feature"
+5399     Require group, "The assembly has no MateGroup feature"
     stepLabel = currentIdentity & ": NewestMate GetFirstSubFeature"
-5404     Set feature = group.GetFirstSubFeature()
-5405     Do While Not feature Is Nothing
-5406         Set newest = feature
+5401     Set feature = group.GetFirstSubFeature()
+5402     Do While Not feature Is Nothing
+5403         Set newest = feature
     stepLabel = currentIdentity & ": NewestMate GetNextSubFeature"
-5408         Set feature = feature.GetNextSubFeature()
+5405         Set feature = feature.GetNextSubFeature()
     Loop
-5410     Require newest, "The MateGroup has no mate"
-5411     Set NewestMate = newest
+5407     Require newest, "The MateGroup has no mate"
+5408     Set NewestMate = newest
 End Function
 
 Private Sub RememberMate(ByVal mateName As String)
-5415     Set mateFeatures(mateName) = NewestMate()
+5412     Set mateFeatures(mateName) = NewestMate()
 End Sub
 
 Private Sub AddLimitNote(ByVal text As String)
-5419     If Len(limitNotes) > 0 Then limitNotes = limitNotes & "; "
-5420     limitNotes = limitNotes & text
+5416     If Len(limitNotes) > 0 Then limitNotes = limitNotes & "; "
+5417     limitNotes = limitNotes & text
 End Sub
 
 Private Sub LimitNotStored(ByVal mateName As String, ByVal limitText As String)
     ' SolidWorks refused the limits. No plain mate is made (it would drive and lock the motion): the motion stays free at the saved pose and the
     ' row says the limits are not stored.
-5426     limitDegraded = True
-5427     AddLimitNote mateName & ": limits " & limitText & " not stored, the motion is left free at the saved pose (no limit)"
-5428     NoteOption "mate " & mateName & ": SolidWorks refused the limits; no plain mate is made (it would lock the motion): limits not stored"
+5423     limitDegraded = True
+5424     AddLimitNote mateName & ": limits " & limitText & " not stored, the motion is left free at the saved pose (no limit)"
+5425     NoteOption "mate " & mateName & ": SolidWorks refused the limits; no plain mate is made (it would lock the motion): limits not stored"
 End Sub
 
 Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, ByVal wantedLow As Double, ByVal wantedHigh As Double, ByVal limitText As String, ByVal poseValue As Double, ByVal flipped As Boolean, ByVal poseText As String)
@@ -5433,74 +5430,74 @@ Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, B
     ' in meters or radians, RELATIVE to the mate's own value (field 2026.11.24.3): poseValue (mm or degrees, the value passed to AddMate5) is added back.
     ' wantedLow / wantedHigh are in the frame the mate was asked in (flipped: a negative distance passed as |value| with Flip toggled, limits [-max, -min]).
     Dim info As Object, low As Double, high As Double, haveLimits As Boolean, storedText As String, unitName As String, shownLow As Double, shownHigh As Double
-5436     On Error Resume Next
+5433     On Error Resume Next
     stepLabel = currentIdentity & ": ReadBackLimits GetSpecificFeature2"
-5438     Set info = NewestMate().GetSpecificFeature2()
-5439     If Err.Number = 0 Then
-5440         If Not info Is Nothing Then
+5435     Set info = NewestMate().GetSpecificFeature2()
+5436     If Err.Number = 0 Then
+5437         If Not info Is Nothing Then
     stepLabel = currentIdentity & ": ReadBackLimits MinimumVariation"
-5442             low = CDbl(info.MinimumVariation)
+5439             low = CDbl(info.MinimumVariation)
     stepLabel = currentIdentity & ": ReadBackLimits MaximumVariation"
-5444             high = CDbl(info.MaximumVariation)
-5445             If Err.Number = 0 Then haveLimits = True
+5441             high = CDbl(info.MaximumVariation)
+5442             If Err.Number = 0 Then haveLimits = True
         End If
     End If
-5448     If Err.Number <> 0 Then NoteOption "mate " & mateName & ": IMate2 read-back failed (" & Err.Description & ")"
-5449     On Error GoTo 0
-5450     If Not haveLimits Then
-5451         AddLimitNote mateName & ": limits " & limitText & " requested, limits not read back"
-5452         Exit Sub
+5445     If Err.Number <> 0 Then NoteOption "mate " & mateName & ": IMate2 read-back failed (" & Err.Description & ")"
+5446     On Error GoTo 0
+5447     If Not haveLimits Then
+5448         AddLimitNote mateName & ": limits " & limitText & " requested, limits not read back"
+5449         Exit Sub
     End If
-5454     unitName = "mm"
-5455     If angular Then
-5456         low = low * 180# / 3.14159265358979
-5457         high = high * 180# / 3.14159265358979
-5458         unitName = "deg"
+5451     unitName = "mm"
+5452     If angular Then
+5453         low = low * 180# / 3.14159265358979
+5454         high = high * 180# / 3.14159265358979
+5455         unitName = "deg"
     Else
-5460         low = low * 1000#
-5461         high = high * 1000#
+5457         low = low * 1000#
+5458         high = high * 1000#
     End If
-5463     low = low + poseValue
-5464     high = high + poseValue
-5465     shownLow = low
-5466     shownHigh = high
-5467     If flipped Then
-5468         shownLow = -high
-5469         shownHigh = -low
+5460     low = low + poseValue
+5461     high = high + poseValue
+5462     shownLow = low
+5463     shownHigh = high
+5464     If flipped Then
+5465         shownLow = -high
+5466         shownHigh = -low
     End If
-5471     storedText = NoteNumber(shownLow) & ".." & NoteNumber(shownHigh) & " " & unitName
-5472     If Abs(low - wantedLow) > 0.000001 Or Abs(high - wantedHigh) > 0.000001 Then
-5473         limitDegraded = True
-5474         AddLimitNote mateName & ": limits " & limitText & " requested but " & storedText & " stored (read back relative to the pose " & poseText & ")"
-5475         Exit Sub
+5468     storedText = NoteNumber(shownLow) & ".." & NoteNumber(shownHigh) & " " & unitName
+5469     If Abs(low - wantedLow) > 0.000001 Or Abs(high - wantedHigh) > 0.000001 Then
+5470         limitDegraded = True
+5471         AddLimitNote mateName & ": limits " & limitText & " requested but " & storedText & " stored (read back relative to the pose " & poseText & ")"
+5472         Exit Sub
     End If
-5477     AddLimitNote mateName & ": limits " & storedText & " stored (read back relative to the pose " & poseText & ")"
+5474     AddLimitNote mateName & ": limits " & storedText & " stored (read back relative to the pose " & poseText & ")"
 End Sub
 
 Private Sub SuppressMate(ByVal mateName As String)
     Dim feature As Object, states As Variant
     stepLabel = currentIdentity & ": SuppressMate Exists"
-5483     If Not mateFeatures.Exists(mateName) Then Err.Raise 5, , "No mate named " & mateName & " was made before this step"
-5484     Set feature = mateFeatures(mateName)
+5480     If Not mateFeatures.Exists(mateName) Then Err.Raise 5, , "No mate named " & mateName & " was made before this step"
+5481     Set feature = mateFeatures(mateName)
     stepLabel = currentIdentity & ": SuppressMate SetSuppression2"
-5486     If Not feature.SetSuppression2(swSuppressFeature, swThisConfiguration, Empty) Then Err.Raise 5, , "Suppressing mate " & mateName & " failed"
+5483     If Not feature.SetSuppression2(swSuppressFeature, swThisConfiguration, Empty) Then Err.Raise 5, , "Suppressing mate " & mateName & " failed"
     stepLabel = currentIdentity & ": SuppressMate IsSuppressed2"
-5488     states = feature.IsSuppressed2(swThisConfiguration, Empty)
-5489     If Not IsArray(states) Then Err.Raise 5, , "Mate " & mateName & ": IsSuppressed2 returned no array after SetSuppression2"
-5490     If Not states(LBound(states)) Then Err.Raise 5, , "Mate " & mateName & " is not suppressed after SetSuppression2"
+5485     states = feature.IsSuppressed2(swThisConfiguration, Empty)
+5486     If Not IsArray(states) Then Err.Raise 5, , "Mate " & mateName & ": IsSuppressed2 returned no array after SetSuppression2"
+5487     If Not states(LBound(states)) Then Err.Raise 5, , "Mate " & mateName & " is not suppressed after SetSuppression2"
 End Sub
 
 Private Function RouteText(ByVal route As Long) As String
     ' The ways a dragged part of a flexible subassembly is found in the top assembly (FindChild).
-5495     Select Case route
+5492     Select Case route
         Case 0
-5497             RouteText = "GetChildren of the instance from the build"
+5494             RouteText = "GetChildren of the instance from the build"
         Case 1
-5499             RouteText = "GetChildren of the top-level instance found again by name"
+5496             RouteText = "GetChildren of the top-level instance found again by name"
         Case 2
-5501             RouteText = "GetComponentByName with the path form"
+5498             RouteText = "GetComponentByName with the path form"
         Case Else
-5503             RouteText = "the top assembly's component tree"
+5500             RouteText = "the top assembly's component tree"
     End Select
 End Function
 
@@ -5511,49 +5508,49 @@ Private Function FindChild(ByVal component As Object, ByVal localName As String,
     ' transform and box, so moving them moved nothing in the top assembly. matches is how many children carry the name.
     Dim children As Variant, child As Variant, suffix As String, found As Object, topInstance As Object, parentName As String
     Dim i As Long, lower As Long, upper As Long, nameText As String
-5514     matches = 0
+5511     matches = 0
     stepLabel = currentIdentity & ": FindChild Name2"
-5516     parentName = CStr(component.Name2)
-5517     If route = 2 Then
+5513     parentName = CStr(component.Name2)
+5514     If route = 2 Then
     stepLabel = currentIdentity & ": FindChild GetComponentByName"
-5519         Set found = AssemblyDocument(doc).GetComponentByName(parentName & "/" & localName)
-5520         If Not found Is Nothing Then matches = 1
-5521         Set FindChild = found
-5522         Exit Function
+5516         Set found = AssemblyDocument(doc).GetComponentByName(parentName & "/" & localName)
+5517         If Not found Is Nothing Then matches = 1
+5518         Set FindChild = found
+5519         Exit Function
     End If
-5524     If route = 0 Then
+5521     If route = 0 Then
     stepLabel = currentIdentity & ": FindChild GetChildren"
-5526         children = component.GetChildren()
+5523         children = component.GetChildren()
     ElseIf route = 1 Then
     stepLabel = currentIdentity & ": FindChild GetComponentByName"
-5529         Set topInstance = AssemblyDocument(doc).GetComponentByName(parentName)
+5526         Set topInstance = AssemblyDocument(doc).GetComponentByName(parentName)
     stepLabel = currentIdentity & ": FindChild GetChildren"
-5531         If Not topInstance Is Nothing Then children = topInstance.GetChildren()
+5528         If Not topInstance Is Nothing Then children = topInstance.GetChildren()
     Else
     stepLabel = currentIdentity & ": FindChild GetComponents"
-5534         children = AssemblyDocument(doc).GetComponents(False)
+5531         children = AssemblyDocument(doc).GetComponents(False)
     End If
-5536     If ArrayItems(children, lower, upper) Then
-5537         For i = lower To upper
-5538             Set child = children(i)
-5539             If ReadName2(child, nameText) Then
-5540                 If route = 3 Then
-5541                     If nameText = parentName & "/" & localName Then
-5542                         matches = matches + 1
-5543                         Set found = child
+5533     If ArrayItems(children, lower, upper) Then
+5534         For i = lower To upper
+5535             Set child = children(i)
+5536             If ReadName2(child, nameText) Then
+5537                 If route = 3 Then
+5538                     If nameText = parentName & "/" & localName Then
+5539                         matches = matches + 1
+5540                         Set found = child
                     End If
                 Else
-5546                     suffix = nameText
-5547                     If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
-5548                     If suffix = localName Then
-5549                         matches = matches + 1
-5550                         Set found = child
+5543                     suffix = nameText
+5544                     If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
+5545                     If suffix = localName Then
+5546                         matches = matches + 1
+5547                         Set found = child
                     End If
                 End If
             End If
         Next i
     End If
-5556     Set FindChild = found
+5553     Set FindChild = found
 End Function
 
 Private Function LocateComponent(ByVal path As String, Optional ByVal route As Long = -1) As Object
@@ -5561,43 +5558,43 @@ Private Function LocateComponent(ByVal path As String, Optional ByVal route As L
     ' its children by a route (FindChild): by default the route a dragged part was found by (childRoutes), else 0.
     Dim labels As Variant, i As Long, component As Object, file As String, localName As String
     Dim matches As Long, found As Object, topLabel As String, instanceNumber As Long, instances As Variant
-5564     If route < 0 Then
-5565         route = 0
+5561     If route < 0 Then
+5562         route = 0
     stepLabel = currentIdentity & ": LocateComponent Exists"
-5567         If childRoutes.Exists(path) Then route = childRoutes(path)
+5564         If childRoutes.Exists(path) Then route = childRoutes(path)
     End If
-5569     labels = Split(path, "/")
-5570     topLabel = CStr(labels(0))
-5571     instanceNumber = 1
-5572     If InStr(topLabel, "#") > 0 Then
+5566     labels = Split(path, "/")
+5567     topLabel = CStr(labels(0))
+5568     instanceNumber = 1
+5569     If InStr(topLabel, "#") > 0 Then
         ' pair#2 is the second instance of a component pattern (the seed is #1)
-5574         instanceNumber = CLng(Mid$(topLabel, InStr(topLabel, "#") + 1))
-5575         topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
+5571         instanceNumber = CLng(Mid$(topLabel, InStr(topLabel, "#") + 1))
+5572         topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
     End If
     stepLabel = currentIdentity & ": LocateComponent Exists"
-5578     If Not components.Exists(topLabel) Then Err.Raise 5, , "No component " & topLabel & " in the assembly"
-5579     Set component = components(topLabel)
-5580     If instanceNumber > 1 Then
+5575     If Not components.Exists(topLabel) Then Err.Raise 5, , "No component " & topLabel & " in the assembly"
+5576     Set component = components(topLabel)
+5577     If instanceNumber > 1 Then
     stepLabel = currentIdentity & ": LocateComponent Exists"
-5582         If Not patternInstances.Exists(topLabel) Then Err.Raise 5, , "Component " & topLabel & " has no pattern instance " & CStr(instanceNumber)
-5583         instances = patternInstances(topLabel)
-5584         If instanceNumber - 2 > UBound(instances) Then Err.Raise 5, , "Component " & topLabel & " has no pattern instance " & CStr(instanceNumber)
-5585         Set component = instances(instanceNumber - 2)
+5579         If Not patternInstances.Exists(topLabel) Then Err.Raise 5, , "Component " & topLabel & " has no pattern instance " & CStr(instanceNumber)
+5580         instances = patternInstances(topLabel)
+5581         If instanceNumber - 2 > UBound(instances) Then Err.Raise 5, , "Component " & topLabel & " has no pattern instance " & CStr(instanceNumber)
+5582         Set component = instances(instanceNumber - 2)
     End If
     stepLabel = currentIdentity & ": LocateComponent Exists"
-5588     If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
-5589     For i = 1 To UBound(labels)
+5585     If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
+5586     For i = 1 To UBound(labels)
     stepLabel = currentIdentity & ": LocateComponent Exists"
-5591         If Not localNames.Exists(file & "|" & CStr(labels(i))) Then Err.Raise 5, , "Subassembly " & file & " has no component " & CStr(labels(i))
-5592         localName = localNames(file & "|" & CStr(labels(i)))
-5593         Set found = FindChild(component, localName, route, matches)
+5588         If Not localNames.Exists(file & "|" & CStr(labels(i))) Then Err.Raise 5, , "Subassembly " & file & " has no component " & CStr(labels(i))
+5589         localName = localNames(file & "|" & CStr(labels(i)))
+5590         Set found = FindChild(component, localName, route, matches)
     stepLabel = currentIdentity & ": LocateComponent Name2"
-5595         If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & localName
-5596         Set component = found
+5592         If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & localName
+5593         Set component = found
     stepLabel = currentIdentity & ": LocateComponent Exists"
-5598         If fileOfLabel.Exists(file & "|" & CStr(labels(i))) Then file = fileOfLabel(file & "|" & CStr(labels(i))) Else file = ""
+5595         If fileOfLabel.Exists(file & "|" & CStr(labels(i))) Then file = fileOfLabel(file & "|" & CStr(labels(i))) Else file = ""
     Next i
-5600     Set LocateComponent = component
+5597     Set LocateComponent = component
 End Function
 
 Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByRef position As Variant)
@@ -5605,57 +5602,57 @@ Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, B
     ' more than 0.01 mm with t0 + (box center now - b0), X/Y are judged by that, Z stays (placement-flexible-box). position is in mm.
     Dim saved As Variant, t0 As Variant, b0 As Variant, centre As Variant, expected As Variant
     stepLabel = currentIdentity & ": NoteFlexibleChild Exists"
-5608     If Not movedParts.Exists(path) Then Exit Sub
-5609     saved = movedParts(path)
-5610     t0 = saved(0)
-5611     b0 = saved(1)
-5612     On Error Resume Next
-5613     centre = BoxCentre(component)
-5614     If Err.Number <> 0 Then Exit Sub
-5615     If Not IsArray(centre) Then Exit Sub
-5616     expected = Array(CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0)), CDbl(t0(1)) + CDbl(centre(1)) - CDbl(b0(1)), CDbl(t0(2)) + CDbl(centre(2)) - CDbl(b0(2)))
-5617     NoteOption "placement " & path & " (moved part): GetTotalTransform (" & NoteList(position) & ") mm, box center (" & NoteList(centre) & ") mm, before the move (" & NoteList(t0) & ") and (" & NoteList(b0) & "), so the part is at (" & NoteList(expected) & ")"
-5618     If Abs(CDbl(expected(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(expected(1)) - CDbl(position(1))) > 0.01 Then
-5619         RecordMitigation "placement-flexible-box"
-5620         NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box center"
-5621         position = Array(CDbl(expected(0)), CDbl(expected(1)), CDbl(position(2)))
+5605     If Not movedParts.Exists(path) Then Exit Sub
+5606     saved = movedParts(path)
+5607     t0 = saved(0)
+5608     b0 = saved(1)
+5609     On Error Resume Next
+5610     centre = BoxCentre(component)
+5611     If Err.Number <> 0 Then Exit Sub
+5612     If Not IsArray(centre) Then Exit Sub
+5613     expected = Array(CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0)), CDbl(t0(1)) + CDbl(centre(1)) - CDbl(b0(1)), CDbl(t0(2)) + CDbl(centre(2)) - CDbl(b0(2)))
+5614     NoteOption "placement " & path & " (moved part): GetTotalTransform (" & NoteList(position) & ") mm, box center (" & NoteList(centre) & ") mm, before the move (" & NoteList(t0) & ") and (" & NoteList(b0) & "), so the part is at (" & NoteList(expected) & ")"
+5615     If Abs(CDbl(expected(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(expected(1)) - CDbl(position(1))) > 0.01 Then
+5616         RecordMitigation "placement-flexible-box"
+5617         NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box center"
+5618         position = Array(CDbl(expected(0)), CDbl(expected(1)), CDbl(position(2)))
     End If
-5623     Err.Clear
+5620     Err.Clear
 End Sub
 
 Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotation As Variant, ByVal scoreT As Boolean, ByVal scoreR As Boolean)
     ' Round 19: the world transform of one leaf instance against expect.json (t 0.01 mm, R 1e-4). ArrayData is row-vector: array row i is
     ' the world image of local axis i, so R(i, j) = values(3 * j + i). A mismatch is a problem for the report, never an error.
     Dim component As Object, values As Variant, position As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
-5630     On Error Resume Next
-5631     SettleRoute path
-5632     Err.Clear
-5633     Set component = LocateComponent(path)
+5627     On Error Resume Next
+5628     SettleRoute path
+5629     Err.Clear
+5630     Set component = LocateComponent(path)
     stepLabel = currentIdentity & ": CheckPlacement GetTotalTransform"
-5635     If Err.Number = 0 Then values = component.GetTotalTransform(True).ArrayData
-5636     If Err.Number <> 0 Then reason = Err.Description
-5637     On Error GoTo 0
-5638     If Len(reason) > 0 Or component Is Nothing Then
-5639         AddPlacementProblem path & ": cannot read it (" & reason & ")"
-5640         Exit Sub
+5632     If Err.Number = 0 Then values = component.GetTotalTransform(True).ArrayData
+5633     If Err.Number <> 0 Then reason = Err.Description
+5634     On Error GoTo 0
+5635     If Len(reason) > 0 Or component Is Nothing Then
+5636         AddPlacementProblem path & ": cannot read it (" & reason & ")"
+5637         Exit Sub
     End If
-5642     placementChecked = placementChecked + 1
-5643     position = Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)
-5644     NoteFlexibleChild path, component, position
-5645     If scoreT Then
-5646         For i = 0 To 2
-5647             If Abs(CDbl(position(i)) - CDbl(t(i))) > worst Then worst = Abs(CDbl(position(i)) - CDbl(t(i)))
+5639     placementChecked = placementChecked + 1
+5640     position = Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)
+5641     NoteFlexibleChild path, component, position
+5642     If scoreT Then
+5643         For i = 0 To 2
+5644             If Abs(CDbl(position(i)) - CDbl(t(i))) > worst Then worst = Abs(CDbl(position(i)) - CDbl(t(i)))
         Next i
-5649         If worst > 0.01 Then AddPlacementProblem path & ": t = (" & NoteList(position) & ") mm, expected (" & NoteList(t) & ")"
+5646         If worst > 0.01 Then AddPlacementProblem path & ": t = (" & NoteList(position) & ") mm, expected (" & NoteList(t) & ")"
     End If
-5651     If scoreR Then
-5652         For i = 0 To 2
-5653             For j = 0 To 2
-5654                 If Abs(CDbl(values(3 * j + i)) - CDbl(rotation(3 * i + j))) > worstSame Then worstSame = Abs(CDbl(values(3 * j + i)) - CDbl(rotation(3 * i + j)))
-5655                 If Abs(CDbl(values(3 * i + j)) - CDbl(rotation(3 * i + j))) > worstFlipped Then worstFlipped = Abs(CDbl(values(3 * i + j)) - CDbl(rotation(3 * i + j)))
+5648     If scoreR Then
+5649         For i = 0 To 2
+5650             For j = 0 To 2
+5651                 If Abs(CDbl(values(3 * j + i)) - CDbl(rotation(3 * i + j))) > worstSame Then worstSame = Abs(CDbl(values(3 * j + i)) - CDbl(rotation(3 * i + j)))
+5652                 If Abs(CDbl(values(3 * i + j)) - CDbl(rotation(3 * i + j))) > worstFlipped Then worstFlipped = Abs(CDbl(values(3 * i + j)) - CDbl(rotation(3 * i + j)))
             Next j
         Next i
-5658         If worstSame > 0.0001 Then AddPlacementProblem path & ": R differs from expect.json by " & NoteNumber(worstSame) & IIf(worstFlipped <= 0.0001, " (it matches when read the other way round)", "")
+5655         If worstSame > 0.0001 Then AddPlacementProblem path & ": R differs from expect.json by " & NoteNumber(worstSame) & IIf(worstFlipped <= 0.0001, " (it matches when read the other way round)", "")
     End If
 End Sub
 
@@ -5664,73 +5661,73 @@ Private Sub RefreshComponents()
     Dim keys As Variant, key As Variant, fresh As Object
     Dim instances As Variant, i As Long
     stepLabel = currentIdentity & ": RefreshComponents Keys"
-5667     keys = components.Keys
-5668     For Each key In keys
+5664     keys = components.Keys
+5665     For Each key In keys
     stepLabel = currentIdentity & ": RefreshComponents GetComponentByName"
-5670         Set fresh = AssemblyDocument(doc).GetComponentByName(CStr(components(key).Name2))
-5671         If Not fresh Is Nothing Then Set components(key) = fresh
+5667         Set fresh = AssemblyDocument(doc).GetComponentByName(CStr(components(key).Name2))
+5668         If Not fresh Is Nothing Then Set components(key) = fresh
     Next key
     stepLabel = currentIdentity & ": RefreshComponents Keys"
-5674     keys = patternInstances.Keys
-5675     For Each key In keys
-5676         instances = patternInstances(key)
-5677         For i = 0 To UBound(instances)
+5671     keys = patternInstances.Keys
+5672     For Each key In keys
+5673         instances = patternInstances(key)
+5674         For i = 0 To UBound(instances)
     stepLabel = currentIdentity & ": RefreshComponents GetComponentByName"
-5679             Set fresh = AssemblyDocument(doc).GetComponentByName(CStr(instances(i).Name2))
-5680             If Not fresh Is Nothing Then Set instances(i) = fresh
+5676             Set fresh = AssemblyDocument(doc).GetComponentByName(CStr(instances(i).Name2))
+5677             If Not fresh Is Nothing Then Set instances(i) = fresh
         Next i
-5682         patternInstances(key) = instances
+5679         patternInstances(key) = instances
     Next key
 End Sub
 
 Private Sub AddPlacementProblem(ByVal text As String)
     ' One problem, counted as one (a text may hold "; ", so the count is not read from the text).
-5688     If Len(placementProblems) > 0 Then placementProblems = placementProblems & "; "
-5689     placementProblems = placementProblems & text
-5690     placementProblemCount = placementProblemCount + 1
+5685     If Len(placementProblems) > 0 Then placementProblems = placementProblems & "; "
+5686     placementProblems = placementProblems & text
+5687     placementProblemCount = placementProblemCount + 1
 End Sub
 
 Private Sub FinishPlacements()
     ' N problems of the M instances read: the same text and counts as the Python twin. File names only, no folders or users.
-5695     If placementChecked + placementSkipped = 0 And placementProblemCount = 0 Then Exit Sub
-5696     If placementProblemCount = 0 Then
-5697         placementReport = "pass (" & CStr(placementChecked) & " instances read back, " & CStr(placementSkipped) & " suppressed not read)"
+5692     If placementChecked + placementSkipped = 0 And placementProblemCount = 0 Then Exit Sub
+5693     If placementProblemCount = 0 Then
+5694         placementReport = "pass (" & CStr(placementChecked) & " instances read back, " & CStr(placementSkipped) & " suppressed not read)"
     Else
-5699         placementReport = "fail (" & CStr(placementProblemCount) & " of " & CStr(placementChecked) & "): " & placementProblems
+5696         placementReport = "fail (" & CStr(placementProblemCount) & " of " & CStr(placementChecked) & "): " & placementProblems
     End If
-5701     placementReport = CleanError(placementReport)
-5702     AppendLog currentFolder, currentIdentity, "placement check", 0, 0, placementReport
+5698     placementReport = CleanError(placementReport)
+5699     AppendLog currentFolder, currentIdentity, "placement check", 0, 0, placementReport
 End Sub
 
 Private Function FileLeaf(ByVal path As String) As String
     ' The file name of a path (either separator).
     Dim position As Long
-5708     position = InStrRev(path, "\")
-5709     If InStrRev(path, "/") > position Then position = InStrRev(path, "/")
-5710     FileLeaf = Mid$(path, position + 1)
+5705     position = InStrRev(path, "\")
+5706     If InStrRev(path, "/") > position Then position = InStrRev(path, "/")
+5707     FileLeaf = Mid$(path, position + 1)
 End Function
 
 Private Function ComponentGeom(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim assemblyDoc As Object, component As Object, entity As Object, message As String
-5715     Set assemblyDoc = doc
-5716     On Error GoTo Failed
-5717     Set component = components(componentName)
+5712     Set assemblyDoc = doc
+5713     On Error GoTo Failed
+5714     Set component = components(componentName)
     stepLabel = currentIdentity & ": ComponentGeom GetModelDoc2"
-5719     Set doc = component.GetModelDoc2()
-5720     Require doc, "Component model is not loaded"
+5716     Set doc = component.GetModelDoc2()
+5717     Require doc, "Component model is not loaded"
     ' The part's own geometry is that of its active configuration: show the one this component references first.
     stepLabel = currentIdentity & ": ComponentGeom Exists"
-5723     If configOfLabel.Exists(componentName) Then ActivateConfiguration doc, CStr(configOfLabel(componentName)), "the part configuration"
-5724     Set entity = Geom(kind, x, y, z, nx, ny, nz)
-5725     Set doc = assemblyDoc
+5720     If configOfLabel.Exists(componentName) Then ActivateConfiguration doc, CStr(configOfLabel(componentName)), "the part configuration"
+5721     Set entity = Geom(kind, x, y, z, nx, ny, nz)
+5722     Set doc = assemblyDoc
     stepLabel = currentIdentity & ": ComponentGeom GetCorrespondingEntity"
-5727     Set ComponentGeom = component.GetCorrespondingEntity(entity)
-5728     Require ComponentGeom, "Component entity mapping failed"
-5729     Exit Function
+5724     Set ComponentGeom = component.GetCorrespondingEntity(entity)
+5725     Require ComponentGeom, "Component entity mapping failed"
+5726     Exit Function
 Failed:
-5731     message = "(line " & CStr(Erl) & "): " & Err.Description
-5732     Set doc = assemblyDoc
-5733     Err.Raise 5, , message
+5728     message = "(line " & CStr(Erl) & "): " & Err.Description
+5729     Set doc = assemblyDoc
+5730     Err.Raise 5, , message
 End Function
 
 Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
@@ -5738,98 +5735,98 @@ Private Function ProbeMateEntity(ByVal componentName As String, ByVal kind As St
     ' the circular edge whose normal is along the circleData's axis (candidates face-*), mapped into the assembly.
     Dim assemblyDoc As Object, component As Object, edge As Object, faces As Variant, face As Object, circleData As Variant, normal As Variant
     Dim i As Long, dotValue As Double, circleLength As Double, normalLength As Double, message As String
-5741     If Left$(probeCandidate, 4) <> "face" Then
-5742         Set ProbeMateEntity = ComponentGeom(componentName, kind, x, y, z, nx, ny, nz)
-5743         Exit Function
+5738     If Left$(probeCandidate, 4) <> "face" Then
+5739         Set ProbeMateEntity = ComponentGeom(componentName, kind, x, y, z, nx, ny, nz)
+5740         Exit Function
     End If
-5745     Set assemblyDoc = doc
-5746     On Error GoTo Failed
-5747     Set component = components(componentName)
+5742     Set assemblyDoc = doc
+5743     On Error GoTo Failed
+5744     Set component = components(componentName)
     stepLabel = currentIdentity & ": ProbeMateEntity GetModelDoc2"
-5749     Set doc = component.GetModelDoc2()
-5750     Require doc, "Component model is not loaded"
-5751     Set edge = Geom(kind, x, y, z, nx, ny, nz)
-5752     Set doc = assemblyDoc
+5746     Set doc = component.GetModelDoc2()
+5747     Require doc, "Component model is not loaded"
+5748     Set edge = Geom(kind, x, y, z, nx, ny, nz)
+5749     Set doc = assemblyDoc
     stepLabel = currentIdentity & ": ProbeMateEntity CircleParams"
-5754     circleData = edge.GetCurve().CircleParams
+5751     circleData = edge.GetCurve().CircleParams
     stepLabel = currentIdentity & ": ProbeMateEntity GetTwoAdjacentFaces2"
-5756     faces = edge.GetTwoAdjacentFaces2()
-5757     circleLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
-5758     For i = LBound(faces) To UBound(faces)
-5759         Set face = faces(i)
+5753     faces = edge.GetTwoAdjacentFaces2()
+5754     circleLength = Sqr(circleData(3) * circleData(3) + circleData(4) * circleData(4) + circleData(5) * circleData(5))
+5755     For i = LBound(faces) To UBound(faces)
+5756         Set face = faces(i)
     stepLabel = currentIdentity & ": ProbeMateEntity Normal"
-5761         normal = face.Normal
-5762         normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
+5758         normal = face.Normal
+5759         normalLength = Sqr(normal(0) * normal(0) + normal(1) * normal(1) + normal(2) * normal(2))
     stepLabel = currentIdentity & ": ProbeMateEntity IsPlane"
-5764         If face.GetSurface().IsPlane() And circleLength > 0 And normalLength > 0 Then
-5765             dotValue = Abs(circleData(3) * normal(0) + circleData(4) * normal(1) + circleData(5) * normal(2)) / (circleLength * normalLength)
-5766             If dotValue >= 0.999999 Then
+5761         If face.GetSurface().IsPlane() And circleLength > 0 And normalLength > 0 Then
+5762             dotValue = Abs(circleData(3) * normal(0) + circleData(4) * normal(1) + circleData(5) * normal(2)) / (circleLength * normalLength)
+5763             If dotValue >= 0.999999 Then
     stepLabel = currentIdentity & ": ProbeMateEntity GetCorrespondingEntity"
-5768                 Set ProbeMateEntity = component.GetCorrespondingEntity(face)
-5769                 Exit For
+5765                 Set ProbeMateEntity = component.GetCorrespondingEntity(face)
+5766                 Exit For
             End If
         End If
     Next i
-5773     If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
-5774     Exit Function
+5770     If ProbeMateEntity Is Nothing Then Err.Raise 5, , "No planar face with a normal along the circleData axis is bounded by the edge at " & NumberList(Array(x, y, z)) & " m of " & componentName
+5771     Exit Function
 Failed:
-5776     message = "(line " & CStr(Erl) & "): " & Err.Description
-5777     Set doc = assemblyDoc
-5778     Err.Raise 5, , message
+5773     message = "(line " & CStr(Erl) & "): " & Err.Description
+5774     Set doc = assemblyDoc
+5775     Err.Raise 5, , message
 End Function
 
 Private Function ProbeMateAlign() As Long
     ' swMateAlign_e Aligned 0, AntiAligned 1, Closest 2: the candidate names Align 1 or Align 2; outside probe mode Align 1.
-5783     ProbeMateAlign = IIf(InStr(probeCandidate, "align2") > 0, 2, 1)
+5780     ProbeMateAlign = IIf(InStr(probeCandidate, "align2") > 0, 2, 1)
 End Function
 
 Private Function ProbeMateFlip() As Boolean
-5787     ProbeMateFlip = (Right$(probeCandidate, 4) = "flip")
+5784     ProbeMateFlip = (Right$(probeCandidate, 4) = "flip")
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal widthValue As Long) As Object
     Dim errors As Long, kept As Long, retried As String, alignOrder As Variant, alignNow As Long, retryNumber As Long, i As Long
     stepLabel = currentIdentity & ": CreateMate AddMate5"
-5793     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
-5794     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
+5790     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
+5791     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
         ' Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
         ' swAddMateError_ErrorUknown (0). Those two arguments are the limits of a limit-distance mate; for a plain
         ' distance mate they are 0. Once more with the limits 0, the same selections, alignment and flip.
-5798         RecordMitigation "distance-mate-no-limits", True, True
+5795         RecordMitigation "distance-mate-no-limits", True, True
     stepLabel = currentIdentity & ": CreateMate GetSelectedObjectCount2"
-5800         kept = doc.SelectionManager.GetSelectedObjectCount2(-1)
-5801         If kept <> 2 Then Err.Raise 5, , "SolidWorks AddMate5 error 0 (distance mate) and the failed call left " & CStr(kept) & " objects selected, not 2; no retry with limits 0: arguments " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
-5802         retried = "; the same call with DistUpper = DistLower = 0 was tried after error 0 for " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
-5803         upper = 0#
-5804         lower = 0#
+5797         kept = doc.SelectionManager.GetSelectedObjectCount2(-1)
+5798         If kept <> 2 Then Err.Raise 5, , "SolidWorks AddMate5 error 0 (distance mate) and the failed call left " & CStr(kept) & " objects selected, not 2; no retry with limits 0: arguments " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
+5799         retried = "; the same call with DistUpper = DistLower = 0 was tried after error 0 for " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower))
+5800         upper = 0#
+5801         lower = 0#
     stepLabel = currentIdentity & ": CreateMate AddMate5"
-5806         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
-5807         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
+5803         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
+5804         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
     End If
-5809     If kind = swMateCOINCIDENT And (errors = 3 Or errors = 4 Or errors = 5) Then
+5806     If kind = swMateCOINCIDENT And (errors = 3 Or errors = 4 Or errors = 5) Then
         ' Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on 2026).
         ' The other alignments are asked in turn, Closest (2) then Aligned (0), each with the same entities selected again; every answer is logged (mate-align-retry).
-5812         alignOrder = Array(swMateAlignCLOSEST, swMateAlignALIGNED)
-5813         For i = 0 To 1
-5814             alignNow = CLng(alignOrder(i))
-5815             If alignNow <> alignment Then
-5816                 If retryNumber = 0 Then RecordMitigation "mate-align-retry", True, True
-5817                 retryNumber = retryNumber + 1
-5818                 If Not ReplayPicks() Then Exit For
+5809         alignOrder = Array(swMateAlignCLOSEST, swMateAlignALIGNED)
+5810         For i = 0 To 1
+5811             alignNow = CLng(alignOrder(i))
+5812             If alignNow <> alignment Then
+5813                 If retryNumber = 0 Then RecordMitigation "mate-align-retry", True, True
+5814                 retryNumber = retryNumber + 1
+5815                 If Not ReplayPicks() Then Exit For
     stepLabel = currentIdentity & ": CreateMate AddMate5"
-5820                 Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignNow, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
-5821                 NoteOption "mate-align-retry: AddMate5 with Align " & CStr(alignNow) & " answered error " & CStr(errors)
-5822                 retried = retried & "; Align " & CStr(alignNow) & " answered error " & CStr(errors)
-5823                 If errors = swAddMateError_NoError Then
-5824                     fallbackSuccesses("mate-align-retry") = fallbackSuccesses("mate-align-retry") + 1
-5825                     Exit For
+5817                 Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignNow, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, widthValue, errors)
+5818                 NoteOption "mate-align-retry: AddMate5 with Align " & CStr(alignNow) & " answered error " & CStr(errors)
+5819                 retried = retried & "; Align " & CStr(alignNow) & " answered error " & CStr(errors)
+5820                 If errors = swAddMateError_NoError Then
+5821                     fallbackSuccesses("mate-align-retry") = fallbackSuccesses("mate-align-retry") + 1
+5822                     Exit For
                 End If
             End If
         Next i
     End If
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
-5831     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), widthValue)) & "; " & callInputs & SelectionSummary() & retried & ")"
-5832     Require CreateMate, "Mate API returned no mate"
+5828     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), widthValue)) & "; " & callInputs & SelectionSummary() & retried & ")"
+5829     Require CreateMate, "Mate API returned no mate"
 End Function
 
 Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
@@ -5839,35 +5836,35 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
     Dim closeFlag As Variant, params As Variant, surface As Object, count As Long
     Dim length As Double, along As Double, ax As Double, ay As Double, az As Double
     Dim rx As Double, ry As Double, rz As Double, size As Double
-5842     callInputs = "cylindrical face point(m)=" & NumberList(Array(x, y, z)) & " direction=" & NumberList(Array(nx, ny, nz))
+5839     callInputs = "cylindrical face point(m)=" & NumberList(Array(x, y, z)) & " direction=" & NumberList(Array(nx, ny, nz))
     stepLabel = currentIdentity & ": CylinderFace GetBodies2"
-5844     bodies = PartDocument(doc).GetBodies2(0, False)
-5845     If Not IsEmpty(bodies) Then
-5846         For Each body In bodies
+5841     bodies = PartDocument(doc).GetBodies2(0, False)
+5842     If Not IsEmpty(bodies) Then
+5843         For Each body In bodies
     stepLabel = currentIdentity & ": CylinderFace GetFaces"
-5848             entities = body.GetFaces()
-5849             If Not IsEmpty(entities) Then
-5850                 For Each entity In entities
+5845             entities = body.GetFaces()
+5846             If Not IsEmpty(entities) Then
+5847                 For Each entity In entities
     stepLabel = currentIdentity & ": CylinderFace GetClosestPointOn"
-5852                     closeFlag = entity.GetClosestPointOn(x, y, z)
-5853                     If (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
+5849                     closeFlag = entity.GetClosestPointOn(x, y, z)
+5850                     If (closeFlag(0) - x) ^ 2 + (closeFlag(1) - y) ^ 2 + (closeFlag(2) - z) ^ 2 <= 0.0000001 ^ 2 Then
     stepLabel = currentIdentity & ": CylinderFace GetSurface"
-5855                         Set surface = entity.GetSurface()
-5856                         If Not surface Is Nothing Then
+5852                         Set surface = entity.GetSurface()
+5853                         If Not surface Is Nothing Then
     stepLabel = currentIdentity & ": CylinderFace IsCylinder"
-5858                             If surface.IsCylinder() Then
+5855                             If surface.IsCylinder() Then
     stepLabel = currentIdentity & ": CylinderFace CylinderParams"
-5860                                 params = surface.CylinderParams
-5861                                 length = Sqr(params(3) ^ 2 + params(4) ^ 2 + params(5) ^ 2)
-5862                                 If length > 0 Then
-5863                                     ax = params(3) / length: ay = params(4) / length: az = params(5) / length
-5864                                     along = (x - params(0)) * ax + (y - params(1)) * ay + (z - params(2)) * az
-5865                                     rx = x - params(0) - along * ax: ry = y - params(1) - along * ay: rz = z - params(2) - along * az
-5866                                     size = Sqr(rx ^ 2 + ry ^ 2 + rz ^ 2)
-5867                                     If size > 0.000000001 Then
-5868                                         If Abs((rx * nx + ry * ny + rz * nz) / size) >= 0.999999 Then
-5869                                             count = count + 1
-5870                                             Set CylinderFace = entity
+5857                                 params = surface.CylinderParams
+5858                                 length = Sqr(params(3) ^ 2 + params(4) ^ 2 + params(5) ^ 2)
+5859                                 If length > 0 Then
+5860                                     ax = params(3) / length: ay = params(4) / length: az = params(5) / length
+5861                                     along = (x - params(0)) * ax + (y - params(1)) * ay + (z - params(2)) * az
+5862                                     rx = x - params(0) - along * ax: ry = y - params(1) - along * ay: rz = z - params(2) - along * az
+5863                                     size = Sqr(rx ^ 2 + ry ^ 2 + rz ^ 2)
+5864                                     If size > 0.000000001 Then
+5865                                         If Abs((rx * nx + ry * ny + rz * nz) / size) >= 0.999999 Then
+5866                                             count = count + 1
+5867                                             Set CylinderFace = entity
                                         End If
                                     End If
                                 End If
@@ -5878,27 +5875,27 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
             End If
         Next body
     End If
-5881     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
+5878     If count <> 1 Then Err.Raise 5, , "Geometric selector matched " & CStr(count) & " entities (cylindrical faces only)"
 End Function
 
 Private Function ComponentCylinderGeom(ByVal componentName As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
     Dim assemblyDoc As Object, component As Object, entity As Object, message As String
-5886     Set assemblyDoc = doc
-5887     On Error GoTo Failed
-5888     Set component = components(componentName)
+5883     Set assemblyDoc = doc
+5884     On Error GoTo Failed
+5885     Set component = components(componentName)
     stepLabel = currentIdentity & ": ComponentCylinderGeom GetModelDoc2"
-5890     Set doc = component.GetModelDoc2()
-5891     Require doc, "Component model is not loaded"
-5892     Set entity = CylinderFace(x, y, z, nx, ny, nz)
-5893     Set doc = assemblyDoc
+5887     Set doc = component.GetModelDoc2()
+5888     Require doc, "Component model is not loaded"
+5889     Set entity = CylinderFace(x, y, z, nx, ny, nz)
+5890     Set doc = assemblyDoc
     stepLabel = currentIdentity & ": ComponentCylinderGeom GetCorrespondingEntity"
-5895     Set ComponentCylinderGeom = component.GetCorrespondingEntity(entity)
-5896     Require ComponentCylinderGeom, "Component entity mapping failed"
-5897     Exit Function
+5892     Set ComponentCylinderGeom = component.GetCorrespondingEntity(entity)
+5893     Require ComponentCylinderGeom, "Component entity mapping failed"
+5894     Exit Function
 Failed:
-5899     message = "(line " & CStr(Erl) & "): " & Err.Description
-5900     Set doc = assemblyDoc
-5901     Err.Raise 5, , message
+5896     message = "(line " & CStr(Erl) & "): " & Err.Description
+5897     Set doc = assemblyDoc
+5898     Err.Raise 5, , message
 End Function
 
 Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double, ByVal wantOutside As Boolean, ByVal radius As Double, ByRef sideOk As Boolean) As String
@@ -5907,59 +5904,59 @@ Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVa
     Dim box As Variant, index As Long, sign As Double, plane As Double
     Dim a As Double, b As Double, low As Double, high As Double, centre As Double
     stepLabel = currentIdentity & ": TangentSide GetBox"
-5910     box = component.GetBox(False, False)
-5911     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the tangent mate"
-5912     If nx <> 0 Then
-5913         index = 0: sign = nx: plane = px
+5907     box = component.GetBox(False, False)
+5908     If Not IsArray(box) Then Err.Raise 5, , "Component box unavailable after the tangent mate"
+5909     If nx <> 0 Then
+5910         index = 0: sign = nx: plane = px
     ElseIf ny <> 0 Then
-5915         index = 1: sign = ny: plane = py
+5912         index = 1: sign = ny: plane = py
     Else
-5917         index = 2: sign = nz: plane = pz
+5914         index = 2: sign = nz: plane = pz
     End If
-5919     a = sign * (box(index) - plane)
-5920     b = sign * (box(index + 3) - plane)
-5921     low = a: high = b
-5922     If b < a Then
-5923         low = b: high = a
+5916     a = sign * (box(index) - plane)
+5917     b = sign * (box(index + 3) - plane)
+5918     low = a: high = b
+5919     If b < a Then
+5920         low = b: high = a
     End If
-5925     centre = (low + high) / 2
-5926     If wantOutside Then
-5927         sideOk = Abs(centre - radius) <= SIDE_TOL
+5922     centre = (low + high) / 2
+5923     If wantOutside Then
+5924         sideOk = Abs(centre - radius) <= SIDE_TOL
     Else
-5929         sideOk = Abs(centre + radius) <= SIDE_TOL
+5926         sideOk = Abs(centre + radius) <= SIDE_TOL
     End If
-5931     TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, center " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: center at +radius", "inside: center at -radius") & ")"
+5928     TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, center " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: center at +radius", "inside: center at -radius") & ")"
 End Function
 
 Private Function CylinderRadius(ByVal entity As Object) As Double
     ' IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius (meters).
     Dim surface As Object, params As Variant
     stepLabel = currentIdentity & ": CylinderRadius GetSurface"
-5938     Set surface = entity.GetSurface()
-5939     Require surface, "The cylindrical face has no surface"
+5935     Set surface = entity.GetSurface()
+5936     Require surface, "The cylindrical face has no surface"
     stepLabel = currentIdentity & ": CylinderRadius CylinderParams"
-5941     params = surface.CylinderParams
-5942     If Not IsArray(params) Then Err.Raise 5, , "The cylindrical face surface has no CylinderParams"
-5943     CylinderRadius = CDbl(params(6))
+5938     params = surface.CylinderParams
+5939     If Not IsArray(params) Then Err.Raise 5, , "The cylindrical face surface has no CylinderParams"
+5940     CylinderRadius = CDbl(params(6))
 End Function
 
 Private Function ArrayHas(ByVal values As Variant, ByVal wanted As String) As Boolean
     Dim item As Variant
-5948     For Each item In values
-5949         If CStr(item) = wanted Then ArrayHas = True
+5945     For Each item In values
+5946         If CStr(item) = wanted Then ArrayHas = True
     Next item
 End Function
 
 Private Function ComponentInstances() As Object
     Dim map As Object, key As Variant, component As Object
-5955     Set map = CreateObject("Scripting.Dictionary")
+5952     Set map = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": ComponentInstances Keys"
-5957     For Each key In components.Keys
-5958         Set component = components(key)
+5954     For Each key In components.Keys
+5955         Set component = components(key)
     stepLabel = currentIdentity & ": ComponentInstances Name2"
-5960         map(CStr(key)) = CStr(component.Name2)
+5957         map(CStr(key)) = CStr(component.Name2)
     Next key
-5962     Set ComponentInstances = map
+5959     Set ComponentInstances = map
 End Function
 
 Private Sub ActivateConfiguration(ByVal model As Object, ByVal configName As String, ByVal what As String)
@@ -5970,22 +5967,22 @@ Private Sub ActivateConfiguration(ByVal model As Object, ByVal configName As Str
     ' configuration is not the wanted one afterwards.
     Dim shown As Boolean, nowActive As String
     stepLabel = currentIdentity & ": ActivateConfiguration Name"
-5973     If model.ConfigurationManager.ActiveConfiguration.Name = configName Then
-5974         RecordMitigation "showconfiguration-already-active", False, True
-5975         Exit Sub
+5970     If model.ConfigurationManager.ActiveConfiguration.Name = configName Then
+5971         RecordMitigation "showconfiguration-already-active", False, True
+5972         Exit Sub
     End If
     stepLabel = currentIdentity & ": ActivateConfiguration ShowConfiguration2"
-5978     shown = model.ShowConfiguration2(configName)
+5975     shown = model.ShowConfiguration2(configName)
     stepLabel = currentIdentity & ": ActivateConfiguration Name"
-5980     nowActive = model.ConfigurationManager.ActiveConfiguration.Name
-5981     If nowActive = configName Then
-5982         If Not shown Then
-5983             RecordMitigation "showconfiguration-false-but-active", True, True
-5984             fallbackSuccesses("showconfiguration-false-but-active") = fallbackSuccesses("showconfiguration-false-but-active") + 1
+5977     nowActive = model.ConfigurationManager.ActiveConfiguration.Name
+5978     If nowActive = configName Then
+5979         If Not shown Then
+5980             RecordMitigation "showconfiguration-false-but-active", True, True
+5981             fallbackSuccesses("showconfiguration-false-but-active") = fallbackSuccesses("showconfiguration-false-but-active") + 1
         End If
-5986         Exit Sub
+5983         Exit Sub
     End If
-5988     Err.Raise 5, , "Cannot activate " & what & " " & configName & ": ShowConfiguration2 returned " & CStr(shown) & " and the active configuration is " & nowActive
+5985     Err.Raise 5, , "Cannot activate " & what & " " & configName & ": ShowConfiguration2 returned " & CStr(shown) & " and the active configuration is " & nowActive
 End Sub
 
 Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As Variant, ByVal requestedActive As String)
@@ -5994,78 +5991,78 @@ Private Sub AddConfigurationState(ByVal configName As String, ByVal targets As V
     Dim master As String, wanted As String, entry As Object, component As Object
     Dim instance As String, statuses As String, attempt As Long, status As Long
     stepLabel = currentIdentity & ": AddConfigurationState ConfigurationManager"
-5997     Set configManager = doc.ConfigurationManager
-5998     Require configManager, "Configuration manager unavailable"
+5994     Set configManager = doc.ConfigurationManager
+5995     Require configManager, "Configuration manager unavailable"
     stepLabel = currentIdentity & ": AddConfigurationState GetConfigurationNames"
-6000     existing = doc.GetConfigurationNames()
-6001     If Not IsEmpty(existing) Then
-6002         For Each item In existing
-6003             If Len(names) > 0 Then names = names & ", "
-6004             names = names & CStr(item)
-6005             If CStr(item) = configName Then Err.Raise 5, , "Configuration " & configName & " already exists (existing: " & names & ")"
+5997     existing = doc.GetConfigurationNames()
+5998     If Not IsEmpty(existing) Then
+5999         For Each item In existing
+6000             If Len(names) > 0 Then names = names & ", "
+6001             names = names & CStr(item)
+6002             If CStr(item) = configName Then Err.Raise 5, , "Configuration " & configName & " already exists (existing: " & names & ")"
         Next item
     End If
     stepLabel = currentIdentity & ": AddConfigurationState ActiveConfiguration"
-6009     Set config = configManager.ActiveConfiguration
-6010     Require config, "No active configuration"
+6006     Set config = configManager.ActiveConfiguration
+6007     Require config, "No active configuration"
     stepLabel = currentIdentity & ": AddConfigurationState Name"
-6012     master = config.Name
+6009     master = config.Name
     ' Options 0: no alternate name, BOM, suppress-by-default or hide-by-default flags.
     stepLabel = currentIdentity & ": AddConfigurationState AddConfiguration"
-6015     Set config = configManager.AddConfiguration(configName, "", "", 0, "", "")
-6016     Require config, "AddConfiguration returned no configuration: name=" & configName & " existing=" & names
+6012     Set config = configManager.AddConfiguration(configName, "", "", 0, "", "")
+6013     Require config, "AddConfiguration returned no configuration: name=" & configName & " existing=" & names
     stepLabel = currentIdentity & ": AddConfigurationState ActiveConfiguration"
-6018     Set config = configManager.ActiveConfiguration
+6015     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": AddConfigurationState Name"
-6020     If config.Name <> configName Then
-6021         RecordMitigation "configuration-activate-after-add", True, True
-6022         ActivateConfiguration doc, configName, "the new configuration"
-6023         fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
+6017     If config.Name <> configName Then
+6018         RecordMitigation "configuration-activate-after-add", True, True
+6019         ActivateConfiguration doc, configName, "the new configuration"
+6020         fallbackSuccesses("configuration-activate-after-add") = fallbackSuccesses("configuration-activate-after-add") + 1
     End If
-6025     For Each item In targets
+6022     For Each item In targets
         ' Round 7: fetch the component again in the now-active configuration (the object from before the
         ' switch can be stale); if SetSuppression2 still fails, rebuild once and try again.
-6028         instance = CStr(components(CStr(item)).Name2)
-6029         statuses = ""
-6030         For attempt = 0 To 1
-6031             If attempt = 1 Then
-6032                 RecordMitigation "configuration-suppress-rebuild", True, True
+6025         instance = CStr(components(CStr(item)).Name2)
+6026         statuses = ""
+6027         For attempt = 0 To 1
+6028             If attempt = 1 Then
+6029                 RecordMitigation "configuration-suppress-rebuild", True, True
     stepLabel = currentIdentity & ": AddConfigurationState EditRebuild3"
-6034                 statuses = statuses & "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & "; "
+6031                 statuses = statuses & "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & "; "
             End If
     stepLabel = currentIdentity & ": AddConfigurationState ClearSelection2"
-6037             doc.ClearSelection2 True
+6034             doc.ClearSelection2 True
     stepLabel = currentIdentity & ": AddConfigurationState GetComponentByName"
-6039             Set component = AssemblyDocument(doc).GetComponentByName(instance)
-6040             Require component, "GetComponentByName(" & instance & ") returned nothing in configuration " & configName
-6041             Set components(CStr(item)) = component
+6036             Set component = AssemblyDocument(doc).GetComponentByName(instance)
+6037             Require component, "GetComponentByName(" & instance & ") returned nothing in configuration " & configName
+6038             Set components(CStr(item)) = component
     stepLabel = currentIdentity & ": AddConfigurationState SetSuppression2"
-6043             status = component.SetSuppression2(0)
-6044             statuses = statuses & "SetSuppression2(0) on " & instance & " in configuration " & configName & " returned " & CStr(status) & "; "
-6045             If status = swSuppressionChangeOk Then
-6046                 If attempt = 1 Then fallbackSuccesses("configuration-suppress-rebuild") = fallbackSuccesses("configuration-suppress-rebuild") + 1
-6047                 AppendLog currentFolder, currentIdentity, "option", 0, 0, "configuration suppression: " & statuses
-6048                 Exit For
+6040             status = component.SetSuppression2(0)
+6041             statuses = statuses & "SetSuppression2(0) on " & instance & " in configuration " & configName & " returned " & CStr(status) & "; "
+6042             If status = swSuppressionChangeOk Then
+6043                 If attempt = 1 Then fallbackSuccesses("configuration-suppress-rebuild") = fallbackSuccesses("configuration-suppress-rebuild") + 1
+6044                 AppendLog currentFolder, currentIdentity, "option", 0, 0, "configuration suppression: " & statuses
+6045                 Exit For
             End If
         Next attempt
-6051         If status <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: " & statuses & "(swSuppressionError_e: 0 bad component, 1 bad state, 2 ok, 3 change failed)"
+6048         If status <> swSuppressionChangeOk Then Err.Raise 5, , "Component suppression failed: " & statuses & "(swSuppressionError_e: 0 bad component, 1 bad state, 2 ok, 3 change failed)"
     Next item
-6053     wanted = master
-6054     If requestedActive <> "master" Then wanted = configName
-6055     ActivateConfiguration doc, wanted, "configuration (configurations: " & names & ", " & configName & ")"
+6050     wanted = master
+6051     If requestedActive <> "master" Then wanted = configName
+6052     ActivateConfiguration doc, wanted, "configuration (configurations: " & names & ", " & configName & ")"
     stepLabel = currentIdentity & ": AddConfigurationState ActiveConfiguration"
-6057     Set config = configManager.ActiveConfiguration
+6054     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": AddConfigurationState Name"
-6059     If config.Name <> wanted Then Err.Raise 5, , "Active configuration is " & config.Name & ", expected " & wanted
-6060     Set entry = CreateObject("Scripting.Dictionary")
-6061     entry("kind") = "configuration"
-6062     entry("master") = master
-6063     entry("name") = configName
-6064     entry("active") = wanted
-6065     entry("targets") = targets
-6066     Set entry("components") = ComponentInstances()
+6056     If config.Name <> wanted Then Err.Raise 5, , "Active configuration is " & config.Name & ", expected " & wanted
+6057     Set entry = CreateObject("Scripting.Dictionary")
+6058     entry("kind") = "configuration"
+6059     entry("master") = master
+6060     entry("name") = configName
+6061     entry("active") = wanted
+6062     entry("targets") = targets
+6063     Set entry("components") = ComponentInstances()
     stepLabel = currentIdentity & ": AddConfigurationState Add"
-6068     stateChecks.Add entry
+6065     stateChecks.Add entry
 End Sub
 
 Private Sub AddDisplayStateState(ByVal stateName As String, ByVal targets As Variant, ByVal requestedActive As String)
@@ -6073,70 +6070,70 @@ Private Sub AddDisplayStateState(ByVal stateName As String, ByVal targets As Var
     Dim configManager As Object, config As Object, states As Variant, item As Variant, names As String
     Dim defaultState As String, wanted As String, entry As Object, component As Object, count As Long
     stepLabel = currentIdentity & ": AddDisplayStateState ConfigurationManager"
-6076     Set configManager = doc.ConfigurationManager
-6077     Require configManager, "Configuration manager unavailable"
+6073     Set configManager = doc.ConfigurationManager
+6074     Require configManager, "Configuration manager unavailable"
     stepLabel = currentIdentity & ": AddDisplayStateState ActiveConfiguration"
-6079     Set config = configManager.ActiveConfiguration
-6080     Require config, "No active configuration"
+6076     Set config = configManager.ActiveConfiguration
+6077     Require config, "No active configuration"
     stepLabel = currentIdentity & ": AddDisplayStateState GetDisplayStates"
-6082     states = config.GetDisplayStates()
-6083     If Not IsEmpty(states) Then
-6084         For Each item In states
-6085             If Len(names) > 0 Then names = names & ", "
-6086             names = names & CStr(item)
-6087             defaultState = CStr(item)
-6088             count = count + 1
+6079     states = config.GetDisplayStates()
+6080     If Not IsEmpty(states) Then
+6081         For Each item In states
+6082             If Len(names) > 0 Then names = names & ", "
+6083             names = names & CStr(item)
+6084             defaultState = CStr(item)
+6085             count = count + 1
         Next item
     End If
-6091     If count <> 1 Then Err.Raise 5, , "Expected the one default display state in the new assembly, found " & CStr(count) & ": " & names
-6092     If defaultState = stateName Then Err.Raise 5, , "Display state " & stateName & " already exists (existing: " & names & ")"
+6088     If count <> 1 Then Err.Raise 5, , "Expected the one default display state in the new assembly, found " & CStr(count) & ": " & names
+6089     If defaultState = stateName Then Err.Raise 5, , "Display state " & stateName & " already exists (existing: " & names & ")"
     stepLabel = currentIdentity & ": AddDisplayStateState CreateDisplayState" & " " & apiInputs & " " & callInputs
-6094     If Not config.CreateDisplayState(stateName) Then Err.Raise 5, , "CreateDisplayState(" & stateName & ") failed (existing: " & names & ")"
+6091     If Not config.CreateDisplayState(stateName) Then Err.Raise 5, , "CreateDisplayState(" & stateName & ") failed (existing: " & names & ")"
     stepLabel = currentIdentity & ": AddDisplayStateState ApplyDisplayState"
-6096     If Not config.ApplyDisplayState(stateName) Then Err.Raise 5, , "ApplyDisplayState(" & stateName & ") failed"
-6097     For Each item In targets
-6098         Set component = components(CStr(item))
+6093     If Not config.ApplyDisplayState(stateName) Then Err.Raise 5, , "ApplyDisplayState(" & stateName & ") failed"
+6094     For Each item In targets
+6095         Set component = components(CStr(item))
     stepLabel = currentIdentity & ": AddDisplayStateState Visible"
-6100         component.Visible = swComponentHidden
+6097         component.Visible = swComponentHidden
     stepLabel = currentIdentity & ": AddDisplayStateState Visible"
-6102         If component.Visible <> swComponentHidden Then
+6099         If component.Visible <> swComponentHidden Then
             ' The property put was ignored: name the display state explicitly.
-6104             RecordMitigation "displaystate-setvisibility", True, True
+6101             RecordMitigation "displaystate-setvisibility", True, True
     stepLabel = currentIdentity & ": AddDisplayStateState SetVisibility"
-6106             component.SetVisibility swComponentHidden, swSpecifyDisplayState, Array(stateName)
+6103             component.SetVisibility swComponentHidden, swSpecifyDisplayState, Array(stateName)
     stepLabel = currentIdentity & ": AddDisplayStateState Visible"
-6108             If component.Visible <> swComponentHidden Then Err.Raise 5, , "Component " & CStr(item) & " is still visible in display state " & stateName & " after Visible = 0 and SetVisibility(0, 3, [name])"
-6109             fallbackSuccesses("displaystate-setvisibility") = fallbackSuccesses("displaystate-setvisibility") + 1
+6105             If component.Visible <> swComponentHidden Then Err.Raise 5, , "Component " & CStr(item) & " is still visible in display state " & stateName & " after Visible = 0 and SetVisibility(0, 3, [name])"
+6106             fallbackSuccesses("displaystate-setvisibility") = fallbackSuccesses("displaystate-setvisibility") + 1
         End If
     Next item
-6112     wanted = defaultState
-6113     If requestedActive <> "Default" Then wanted = stateName
+6109     wanted = defaultState
+6110     If requestedActive <> "Default" Then wanted = stateName
     stepLabel = currentIdentity & ": AddDisplayStateState ApplyDisplayState"
-6115     If Not config.ApplyDisplayState(wanted) Then Err.Raise 5, , "ApplyDisplayState(" & wanted & ") failed"
-6116     Set entry = CreateObject("Scripting.Dictionary")
-6117     entry("kind") = "display_state"
-6118     entry("default") = defaultState
-6119     entry("name") = stateName
-6120     entry("active") = wanted
-6121     entry("targets") = targets
-6122     Set entry("components") = ComponentInstances()
+6112     If Not config.ApplyDisplayState(wanted) Then Err.Raise 5, , "ApplyDisplayState(" & wanted & ") failed"
+6113     Set entry = CreateObject("Scripting.Dictionary")
+6114     entry("kind") = "display_state"
+6115     entry("default") = defaultState
+6116     entry("name") = stateName
+6117     entry("active") = wanted
+6118     entry("targets") = targets
+6119     Set entry("components") = ComponentInstances()
     stepLabel = currentIdentity & ": AddDisplayStateState Add"
-6124     stateChecks.Add entry
+6121     stateChecks.Add entry
 End Sub
 
 Private Function SavedComponents(ByVal model As Object) As Object
     Dim parts As Object, everyComponent As Variant, item As Variant, component As Object
-6129     Set parts = CreateObject("Scripting.Dictionary")
+6126     Set parts = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": SavedComponents GetComponents"
-6131     everyComponent = AssemblyDocument(model).GetComponents(True)
-6132     If Not IsEmpty(everyComponent) Then
-6133         For Each item In everyComponent
-6134             Set component = item
+6128     everyComponent = AssemblyDocument(model).GetComponents(True)
+6129     If Not IsEmpty(everyComponent) Then
+6130         For Each item In everyComponent
+6131             Set component = item
     stepLabel = currentIdentity & ": SavedComponents Name2"
-6136             Set parts(CStr(component.Name2)) = component
+6133             Set parts(CStr(component.Name2)) = component
         Next item
     End If
-6139     Set SavedComponents = parts
+6136     Set SavedComponents = parts
 End Function
 
 Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Object) As String
@@ -6144,52 +6141,52 @@ Private Function ReadBackConfiguration(ByVal model As Object, ByVal entry As Obj
     Dim configManager As Object, config As Object, active As String, parts As Object, component As Object
     Dim instanceMap As Object, expected As Boolean
     stepLabel = currentIdentity & ": ReadBackConfiguration GetConfigurationNames"
-6147     existing = model.GetConfigurationNames()
-6148     For Each item In existing
-6149         If Len(names) > 0 Then names = names & ", "
-6150         names = names & CStr(item)
-6151         count = count + 1
-6152         If CStr(item) = CStr(entry("master")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
+6144     existing = model.GetConfigurationNames()
+6145     For Each item In existing
+6146         If Len(names) > 0 Then names = names & ", "
+6147         names = names & CStr(item)
+6148         count = count + 1
+6149         If CStr(item) = CStr(entry("master")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
     Next item
-6154     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has configurations " & names & ", expected " & CStr(entry("master")) & " and " & CStr(entry("name"))
+6151     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has configurations " & names & ", expected " & CStr(entry("master")) & " and " & CStr(entry("name"))
     stepLabel = currentIdentity & ": ReadBackConfiguration ConfigurationManager"
-6156     Set configManager = model.ConfigurationManager
+6153     Set configManager = model.ConfigurationManager
     stepLabel = currentIdentity & ": ReadBackConfiguration ActiveConfiguration"
-6158     Set config = configManager.ActiveConfiguration
+6155     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": ReadBackConfiguration Name"
-6160     active = config.Name
-6161     If active <> CStr(entry("active")) Then Err.Raise 5, , "Saved file has configuration " & active & " active, expected " & CStr(entry("active"))
-6162     Set instanceMap = entry("components")
-6163     For Each item In existing
-6164         ActivateConfiguration model, CStr(item), "saved configuration"
-6165         Set parts = SavedComponents(model)
+6157     active = config.Name
+6158     If active <> CStr(entry("active")) Then Err.Raise 5, , "Saved file has configuration " & active & " active, expected " & CStr(entry("active"))
+6159     Set instanceMap = entry("components")
+6160     For Each item In existing
+6161         ActivateConfiguration model, CStr(item), "saved configuration"
+6162         Set parts = SavedComponents(model)
     stepLabel = currentIdentity & ": ReadBackConfiguration Keys"
-6167         For Each label In instanceMap.Keys
+6164         For Each label In instanceMap.Keys
     stepLabel = currentIdentity & ": ReadBackConfiguration Exists"
-6169             If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found in configuration " & CStr(item)
-6170             Set component = parts(CStr(instanceMap(label)))
-6171             expected = (CStr(item) = CStr(entry("name"))) And ArrayHas(entry("targets"), CStr(label))
+6166             If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found in configuration " & CStr(item)
+6167             Set component = parts(CStr(instanceMap(label)))
+6168             expected = (CStr(item) = CStr(entry("name"))) And ArrayHas(entry("targets"), CStr(label))
     stepLabel = currentIdentity & ": ReadBackConfiguration IsSuppressed"
-6173             If CBool(component.IsSuppressed()) <> expected Then Err.Raise 5, , "Saved configuration " & CStr(item) & ": component " & CStr(label) & " suppressed=" & CStr(Not expected) & ", expected " & CStr(expected)
+6170             If CBool(component.IsSuppressed()) <> expected Then Err.Raise 5, , "Saved configuration " & CStr(item) & ": component " & CStr(label) & " suppressed=" & CStr(Not expected) & ", expected " & CStr(expected)
         Next label
     Next item
-6176     ActivateConfiguration model, active, "saved configuration (reactivating)"
-6177     ReadBackConfiguration = "configurations=" & names & " active=" & active & " suppressed-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/")
+6173     ActivateConfiguration model, active, "saved configuration (reactivating)"
+6174     ReadBackConfiguration = "configurations=" & names & " active=" & active & " suppressed-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/")
 End Function
 
 Private Sub CheckVisibility(ByVal model As Object, ByVal entry As Object, ByVal state As String)
     Dim parts As Object, label As Variant, component As Object, instanceMap As Object, expected As Long
-6182     Set parts = SavedComponents(model)
-6183     Set instanceMap = entry("components")
+6179     Set parts = SavedComponents(model)
+6180     Set instanceMap = entry("components")
     stepLabel = currentIdentity & ": CheckVisibility Keys"
-6185     For Each label In instanceMap.Keys
+6182     For Each label In instanceMap.Keys
     stepLabel = currentIdentity & ": CheckVisibility Exists"
-6187         If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found"
-6188         Set component = parts(CStr(instanceMap(label)))
-6189         expected = swComponentVisible
-6190         If state = CStr(entry("name")) And ArrayHas(entry("targets"), CStr(label)) Then expected = swComponentHidden
+6184         If Not parts.Exists(CStr(instanceMap(label))) Then Err.Raise 5, , "Saved component " & CStr(label) & " (" & CStr(instanceMap(label)) & ") not found"
+6185         Set component = parts(CStr(instanceMap(label)))
+6186         expected = swComponentVisible
+6187         If state = CStr(entry("name")) And ArrayHas(entry("targets"), CStr(label)) Then expected = swComponentHidden
     stepLabel = currentIdentity & ": CheckVisibility Visible"
-6192         If component.Visible <> expected Then Err.Raise 5, , "Saved display state " & state & ": component " & CStr(label) & " visible=" & CStr(component.Visible) & ", expected " & CStr(expected)
+6189         If component.Visible <> expected Then Err.Raise 5, , "Saved display state " & state & ": component " & CStr(label) & " visible=" & CStr(component.Visible) & ", expected " & CStr(expected)
     Next label
 End Sub
 
@@ -6197,189 +6194,189 @@ Private Function ReadBackDisplayState(ByVal model As Object, ByVal entry As Obje
     Dim configManager As Object, config As Object, states As Variant, item As Variant
     Dim names As String, count As Long, found As Long
     stepLabel = currentIdentity & ": ReadBackDisplayState ConfigurationManager"
-6200     Set configManager = model.ConfigurationManager
+6197     Set configManager = model.ConfigurationManager
     stepLabel = currentIdentity & ": ReadBackDisplayState ActiveConfiguration"
-6202     Set config = configManager.ActiveConfiguration
+6199     Set config = configManager.ActiveConfiguration
     stepLabel = currentIdentity & ": ReadBackDisplayState GetDisplayStates"
-6204     states = config.GetDisplayStates()
-6205     For Each item In states
-6206         If Len(names) > 0 Then names = names & ", "
-6207         names = names & CStr(item)
-6208         count = count + 1
-6209         If CStr(item) = CStr(entry("default")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
+6201     states = config.GetDisplayStates()
+6202     For Each item In states
+6203         If Len(names) > 0 Then names = names & ", "
+6204         names = names & CStr(item)
+6205         count = count + 1
+6206         If CStr(item) = CStr(entry("default")) Or CStr(item) = CStr(entry("name")) Then found = found + 1
     Next item
-6211     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has display states " & names & ", expected " & CStr(entry("default")) & " and " & CStr(entry("name"))
+6208     If count <> 2 Or found <> 2 Then Err.Raise 5, , "Saved file has display states " & names & ", expected " & CStr(entry("default")) & " and " & CStr(entry("name"))
     ' As opened, the active display state is the one that was saved.
-6213     CheckVisibility model, entry, CStr(entry("active"))
-6214     For Each item In states
+6210     CheckVisibility model, entry, CStr(entry("active"))
+6211     For Each item In states
     stepLabel = currentIdentity & ": ReadBackDisplayState ApplyDisplayState"
-6216         If Not config.ApplyDisplayState(CStr(item)) Then Err.Raise 5, , "Cannot apply saved display state " & CStr(item)
-6217         CheckVisibility model, entry, CStr(item)
+6213         If Not config.ApplyDisplayState(CStr(item)) Then Err.Raise 5, , "Cannot apply saved display state " & CStr(item)
+6214         CheckVisibility model, entry, CStr(item)
     Next item
-6219     ReadBackDisplayState = "display states=" & names & " hidden-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/") & " saved-active=" & CStr(entry("active"))
+6216     ReadBackDisplayState = "display states=" & names & " hidden-in-" & CStr(entry("name")) & "=" & Join(entry("targets"), "/") & " saved-active=" & CStr(entry("active"))
 End Function
 
 Private Function CheckSavedStates(ByVal path As String) As String
     ' Reopen the saved assembly and read its configurations / display states back.
     Dim model As Object, errors As Long, warnings As Long, entry As Variant, report As String, message As String, others As Boolean
-6225     For Each entry In stateChecks
-6226         If CStr(entry("kind")) = "part" Then
-6227             If Len(report) > 0 Then report = report & "; "
-6228             report = report & ReadBackPart(entry)
+6222     For Each entry In stateChecks
+6223         If CStr(entry("kind")) = "part" Then
+6224             If Len(report) > 0 Then report = report & "; "
+6225             report = report & ReadBackPart(entry)
         Else
-6230             others = True
+6227             others = True
         End If
     Next entry
-6233     If Not others Then
-6234         CheckSavedStates = "saved file read back: " & report
-6235         Exit Function
+6230     If Not others Then
+6231         CheckSavedStates = "saved file read back: " & report
+6232         Exit Function
     End If
     stepLabel = currentIdentity & ": CheckSavedStates OpenDoc6"
-6238     Set model = app.OpenDoc6(path, swDocASSEMBLY, swOpenDocOptions_Silent, "", errors, warnings)
-6239     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening the saved assembly to read its states back"
-6240     Require model, "The saved assembly could not be reopened to read its states back"
-6241     On Error GoTo Failed
-6242     For Each entry In stateChecks
-6243         If CStr(entry("kind")) <> "part" Then
-6244             If Len(report) > 0 Then report = report & "; "
-6245             If CStr(entry("kind")) = "configuration" Then
-6246                 report = report & ReadBackConfiguration(model, entry)
+6235     Set model = app.OpenDoc6(path, swDocASSEMBLY, swOpenDocOptions_Silent, "", errors, warnings)
+6236     If errors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(errors) & " reopening the saved assembly to read its states back"
+6237     Require model, "The saved assembly could not be reopened to read its states back"
+6238     On Error GoTo Failed
+6239     For Each entry In stateChecks
+6240         If CStr(entry("kind")) <> "part" Then
+6241             If Len(report) > 0 Then report = report & "; "
+6242             If CStr(entry("kind")) = "configuration" Then
+6243                 report = report & ReadBackConfiguration(model, entry)
             Else
-6248                 report = report & ReadBackDisplayState(model, entry)
+6245                 report = report & ReadBackDisplayState(model, entry)
             End If
         End If
     Next entry
     stepLabel = currentIdentity & ": CheckSavedStates CloseDoc"
-6253     app.CloseDoc model.GetTitle()
-6254     CheckSavedStates = "saved file read back: " & report
-6255     Exit Function
+6250     app.CloseDoc model.GetTitle()
+6251     CheckSavedStates = "saved file read back: " & report
+6252     Exit Function
 Failed:
-6257     message = "(line " & CStr(Erl) & "): " & Err.Description
+6254     message = "(line " & CStr(Erl) & "): " & Err.Description
     stepLabel = currentIdentity & ": CheckSavedStates CloseDoc"
-6259     app.CloseDoc model.GetTitle()
-6260     Err.Raise 5, , message
+6256     app.CloseDoc model.GetTitle()
+6257     Err.Raise 5, , message
 End Function
 
 Private Function ReferencePlane(ByVal plane As String, ByVal offset As Double) As Object
     Dim feature As Object, count As Long, wanted As Long
-6265     wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
+6262     wanted = InStr(1, "XY XZ YZ", plane, vbBinaryCompare) \ 3
     stepLabel = currentIdentity & ": ReferencePlane FirstFeature"
-6267     Set feature = doc.FirstFeature()
-6268     Do While Not feature Is Nothing
+6264     Set feature = doc.FirstFeature()
+6265     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": ReferencePlane GetTypeName2"
-6270         If feature.GetTypeName2() = "RefPlane" Then
-6271             If count = wanted Then Exit Do
-6272             count = count + 1
+6267         If feature.GetTypeName2() = "RefPlane" Then
+6268             If count = wanted Then Exit Do
+6269             count = count + 1
         End If
     stepLabel = currentIdentity & ": ReferencePlane GetNextFeature"
-6275         Set feature = feature.GetNextFeature()
+6272         Set feature = feature.GetNextFeature()
     Loop
-6277     Require feature, "Principal plane missing"
+6274     Require feature, "Principal plane missing"
     stepLabel = currentIdentity & ": ReferencePlane ClearSelection2"
-6279     doc.ClearSelection2 True
+6276     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": ReferencePlane Select2" & " " & apiInputs & " " & callInputs
-6281     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
-6282     If offset <> 0 Then
+6278     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Plane selection failed"
+6279     If offset <> 0 Then
     stepLabel = currentIdentity & ": ReferencePlane InsertRefPlane"
-6284         Set feature = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
-6285         Require feature, "Reference plane failed"
+6281         Set feature = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
+6282         Require feature, "Reference plane failed"
         ' Not NewestFeature: an assembly keeps its Mates folder last (field 2026.11.25.1, A20), as in ReferencePlaneAt and the Python reference_plane.
-6287         Set feature = NewestOfType("RefPlane")
+6284         Set feature = NewestOfType("RefPlane")
     End If
-6289     Require feature, "Reference plane failed"
-6290     Set ReferencePlane = feature
+6286     Require feature, "Reference plane failed"
+6287     Set ReferencePlane = feature
 End Function
 
 Private Function WorldAxis(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
     Dim segment As Object
     stepLabel = currentIdentity & ": WorldAxis ClearSelection2"
-6296     doc.ClearSelection2 True
+6293     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": WorldAxis Insert3DSketch" & " " & apiInputs & " " & callInputs
-6298     doc.SketchManager.Insert3DSketch True
+6295     doc.SketchManager.Insert3DSketch True
     stepLabel = currentIdentity & ": WorldAxis CreateLine" & " " & apiInputs & " " & callInputs
-6300     Set segment = doc.SketchManager.CreateLine(0#, 0#, 0#, x * 0.01, y * 0.01, z * 0.01)
-6301     Require segment, "Axis line failed"
+6297     Set segment = doc.SketchManager.CreateLine(0#, 0#, 0#, x * 0.01, y * 0.01, z * 0.01)
+6298     Require segment, "Axis line failed"
     stepLabel = currentIdentity & ": WorldAxis ConstructionGeometry"
-6303     segment.ConstructionGeometry = True
+6300     segment.ConstructionGeometry = True
     stepLabel = currentIdentity & ": WorldAxis Insert3DSketch" & " " & apiInputs & " " & callInputs
-6305     doc.SketchManager.Insert3DSketch True
+6302     doc.SketchManager.Insert3DSketch True
     stepLabel = currentIdentity & ": WorldAxis ClearSelection2"
-6307     doc.ClearSelection2 True
-6308     Pick segment, False, 0
+6304     doc.ClearSelection2 True
+6305     Pick segment, False, 0
     stepLabel = currentIdentity & ": WorldAxis InsertAxis2"
-6310     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
-6311     Set WorldAxis = NewestFeature()
-6312     Require WorldAxis, "Reference axis missing"
+6307     If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
+6308     Set WorldAxis = NewestFeature()
+6309     Require WorldAxis, "Reference axis missing"
 End Function
 
 Private Function EndpointRadii(ByVal edge As Object, ByVal startPoint As Variant, ByVal startRadius As Double, ByVal endPoint As Variant, ByVal endRadius As Double) As Variant
     Dim vertices As Variant, vertex As Object, point As Variant, radii(1) As Double, i As Long
     stepLabel = currentIdentity & ": EndpointRadii GetStartVertex"
-6318     Set vertex = edge.GetStartVertex()
-6319     Require vertex, "Variable fillet start vertex missing"
+6315     Set vertex = edge.GetStartVertex()
+6316     Require vertex, "Variable fillet start vertex missing"
     stepLabel = currentIdentity & ": EndpointRadii GetPoint"
-6321     point = vertex.GetPoint()
+6318     point = vertex.GetPoint()
     stepLabel = currentIdentity & ": EndpointRadii GetStartVertex"
-6323     vertices = Array(edge.GetStartVertex(), edge.GetEndVertex())
-6324     For i = 0 To 1
-6325         Set vertex = vertices(i)
-6326         Require vertex, "Variable fillet endpoint missing"
+6320     vertices = Array(edge.GetStartVertex(), edge.GetEndVertex())
+6321     For i = 0 To 1
+6322         Set vertex = vertices(i)
+6323         Require vertex, "Variable fillet endpoint missing"
     stepLabel = currentIdentity & ": EndpointRadii GetPoint"
-6328         point = vertex.GetPoint()
-6329         If PointDistance(point, startPoint) <= 0.0000001 Then
-6330             radii(i) = startRadius
+6325         point = vertex.GetPoint()
+6326         If PointDistance(point, startPoint) <= 0.0000001 Then
+6327             radii(i) = startRadius
         ElseIf PointDistance(point, endPoint) <= 0.0000001 Then
-6332             radii(i) = endRadius
+6329             radii(i) = endRadius
         Else
-6334             Err.Raise 5, , "Variable fillet radius position must match an edge endpoint"
+6331             Err.Raise 5, , "Variable fillet radius position must match an edge endpoint"
         End If
     Next i
-6337     If PointDistance(startPoint, endPoint) <= 0.0000001 Then Err.Raise 5, , "Variable fillet needs distinct endpoints"
-6338     EndpointRadii = radii
+6334     If PointDistance(startPoint, endPoint) <= 0.0000001 Then Err.Raise 5, , "Variable fillet needs distinct endpoints"
+6335     EndpointRadii = radii
 End Function
 
 Private Function PointDistance(ByVal a As Variant, ByVal b As Variant) As Double
-6342     PointDistance = Sqr((a(0)-b(0))^2 + (a(1)-b(1))^2 + (a(2)-b(2))^2)
+6339     PointDistance = Sqr((a(0)-b(0))^2 + (a(1)-b(1))^2 + (a(2)-b(2))^2)
 End Function
 
 Private Sub HolePosition(ByVal face As Object, ByVal point As Variant, ByVal normal As Variant, ByVal appendSelection As Boolean)
     Dim closeFlag As Variant
     stepLabel = currentIdentity & ": HolePosition GetClosestPointOn"
-6348     closeFlag = face.GetClosestPointOn(point(0), point(1), point(2))
-6349     If PointDistance(closeFlag, point) > 0.0000001 Then Err.Raise 5, , "Hole position is not on support face"
+6345     closeFlag = face.GetClosestPointOn(point(0), point(1), point(2))
+6346     If PointDistance(closeFlag, point) > 0.0000001 Then Err.Raise 5, , "Hole position is not on support face"
     stepLabel = currentIdentity & ": HolePosition SelectByRay" & " " & apiInputs & " " & callInputs
-6351     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, appendSelection, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
+6348     If Not doc.Extension.SelectByRay(point(0)+normal(0)*0.000001, point(1)+normal(1)*0.000001, point(2)+normal(2)*0.000001, -normal(0), -normal(1), -normal(2), 0.0000001, 2, appendSelection, 0, 0) Then Err.Raise 5, , "Hole position selection failed"
 End Sub
 
 Private Function DoubleValues(ByVal values As Variant) As Variant
     Dim result() As Double, i As Long
-6356     ReDim result(LBound(values) To UBound(values))
-6357     For i = LBound(values) To UBound(values)
-6358         result(i) = CDbl(values(i))
+6353     ReDim result(LBound(values) To UBound(values))
+6354     For i = LBound(values) To UBound(values)
+6355         result(i) = CDbl(values(i))
     Next i
-6360     DoubleValues = result
+6357     DoubleValues = result
 End Function
 
 Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     Dim point As Object, coordinates(2) As Double, values As Variant, sketchTransform As Object
-6365     coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
+6362     coordinates(0) = x: coordinates(1) = y: coordinates(2) = z
     stepLabel = currentIdentity & ": LocalPoint CreatePoint" & " " & apiInputs & " " & callInputs
-6367     Set point = app.GetMathUtility().CreatePoint(coordinates)
-6368     Require point, "Math point creation failed"
+6364     Set point = app.GetMathUtility().CreatePoint(coordinates)
+6365     Require point, "Math point creation failed"
     stepLabel = currentIdentity & ": LocalPoint ModelToSketchTransform"
-6370     Set sketchTransform = doc.SketchManager.ActiveSketch.ModelToSketchTransform
+6367     Set sketchTransform = doc.SketchManager.ActiveSketch.ModelToSketchTransform
     stepLabel = currentIdentity & ": LocalPoint MultiplyTransform" & " " & apiInputs & " " & callInputs
-6372     Set point = point.MultiplyTransform(sketchTransform)
-6373     Require point, "Math point transform failed"
+6369     Set point = point.MultiplyTransform(sketchTransform)
+6370     Require point, "Math point transform failed"
     ' Revisions 34.4.0 and 31.5.0 (SolidWorks 2023) both returned (0,0,0) off the XY plane.
     ' Own the coordinates before another COM math call; do not retain its array.
     stepLabel = currentIdentity & ": LocalPoint ArrayData"
-6377     values = point.ArrayData
-6378     RecordMitigation "arraydata-copy-always"
-6379     If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
-6380         LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
+6374     values = point.ArrayData
+6375     RecordMitigation "arraydata-copy-always"
+6376     If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
+6377         LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
     Else
-6382         LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
+6379         LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
     End If
 End Function
 
@@ -6390,17 +6387,17 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     ' The matrix path was right for all 28 recovered points, so cross-check
     ' every point against it and trust the matrix when they disagree.
     Dim matrix As Variant, localValues As Variant
-6393     CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
-6394     matrix = TransformValues(sketchTransform)
-6395     If Not MatrixUsable(matrix) Then Exit Function
-6396     localValues = MatrixPoint(matrix, x, y, z)
+6390     CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))
+6391     matrix = TransformValues(sketchTransform)
+6392     If Not MatrixUsable(matrix) Then Exit Function
+6393     localValues = MatrixPoint(matrix, x, y, z)
     ' All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
-6398     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
-6399     RecordMitigation "localpoint-arraydata-mismatch"
-6400     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
+6395     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
+6396     RecordMitigation "localpoint-arraydata-mismatch"
+6397     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
         " plane=" & sketchPlane & " arraydata=" & NumberList(Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))) & _
         " matrix-result=" & NumberList(localValues) & " matrix=" & NumberList(matrix)
-6403     CheckedLocalPoint = localValues
+6400     CheckedLocalPoint = localValues
 End Function
 
 Private Function RecoverLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal sketchTransform As Object) As Variant
@@ -6409,65 +6406,65 @@ Private Function RecoverLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     ' Otherwise use the transform's own matrix, then the exact default-plane
     ' mapping; never draw a face sketch at its origin.
     Dim mapped As Variant, matrix As Variant, localValues As Variant, planar As Boolean, note As String
-6412     planar = (sketchPlane = "XY" Or sketchPlane = "XZ" Or sketchPlane = "YZ")
-6413     If planar Then
-6414         mapped = PlaneMap(x, y, z)
-6415         If Abs(mapped(0)) <= 0.000000000001 And Abs(mapped(1)) <= 0.000000000001 Then
-6416             RecoverLocalPoint = mapped
-6417             Exit Function
+6409     planar = (sketchPlane = "XY" Or sketchPlane = "XZ" Or sketchPlane = "YZ")
+6410     If planar Then
+6411         mapped = PlaneMap(x, y, z)
+6412         If Abs(mapped(0)) <= 0.000000000001 And Abs(mapped(1)) <= 0.000000000001 Then
+6413             RecoverLocalPoint = mapped
+6414             Exit Function
         End If
     End If
-6420     RecordMitigation "localpoint-zero-detected"
-6421     note = "model(m)=" & NumberList(Array(x, y, z)) & " plane=" & sketchPlane
-6422     If Not sketchTransform Is Nothing Then matrix = TransformValues(sketchTransform)
-6423     If Not matrixLogged Then
-6424         If IsArray(matrix) Then
-6425             note = note & " matrix=" & NumberList(matrix)
+6417     RecordMitigation "localpoint-zero-detected"
+6418     note = "model(m)=" & NumberList(Array(x, y, z)) & " plane=" & sketchPlane
+6419     If Not sketchTransform Is Nothing Then matrix = TransformValues(sketchTransform)
+6420     If Not matrixLogged Then
+6421         If IsArray(matrix) Then
+6422             note = note & " matrix=" & NumberList(matrix)
         Else
-6427             note = note & " matrix=unavailable"
+6424             note = note & " matrix=unavailable"
         End If
-6429         matrixLogged = True
+6426         matrixLogged = True
     End If
-6431     If MatrixUsable(matrix) Then
-6432         localValues = MatrixPoint(matrix, x, y, z)
-6433         If planar Then
-6434             If Sqr((localValues(0) - mapped(0)) ^ 2 + (localValues(1) - mapped(1)) ^ 2) > 0.000000001 Then
-6435                 RecordMitigation "localpoint-matrix-mismatch"
-6436                 note = note & " matrix-result=" & NumberList(localValues) & " planemap=" & NumberList(mapped)
-6437                 localValues = Empty
+6428     If MatrixUsable(matrix) Then
+6429         localValues = MatrixPoint(matrix, x, y, z)
+6430         If planar Then
+6431             If Sqr((localValues(0) - mapped(0)) ^ 2 + (localValues(1) - mapped(1)) ^ 2) > 0.000000001 Then
+6432                 RecordMitigation "localpoint-matrix-mismatch"
+6433                 note = note & " matrix-result=" & NumberList(localValues) & " planemap=" & NumberList(mapped)
+6434                 localValues = Empty
             End If
         End If
-6440         If IsArray(localValues) Then
-6441             RecordMitigation "localpoint-matrix"
-6442             AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-matrix " & note
-6443             RecoverLocalPoint = localValues
-6444             Exit Function
+6437         If IsArray(localValues) Then
+6438             RecordMitigation "localpoint-matrix"
+6439             AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-matrix " & note
+6440             RecoverLocalPoint = localValues
+6441             Exit Function
         End If
     End If
-6447     If planar Then
-6448         RecordMitigation "localpoint-planemap"
-6449         AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-planemap " & note
-6450         RecoverLocalPoint = mapped
-6451         Exit Function
+6444     If planar Then
+6445         RecordMitigation "localpoint-planemap"
+6446         AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-planemap " & note
+6447         RecoverLocalPoint = mapped
+6448         Exit Function
     End If
-6453     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-refused " & note
-6454     Err.Raise 5, , "Sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point " & _
+6450     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-refused " & note
+6451     Err.Raise 5, , "Sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point " & _
         NumberList(Array(x, y, z)) & " m and its ModelToSketchTransform matrix is unusable; refusing to draw at the sketch origin"
 End Function
 
 Private Function TransformValues(ByVal sketchTransform As Object) As Variant
     ' A failing getter is the same evidence as an unusable matrix.
-6460     On Error GoTo Failed
-6461     TransformValues = sketchTransform.ArrayData
-6462     Exit Function
+6457     On Error GoTo Failed
+6458     TransformValues = sketchTransform.ArrayData
+6459     Exit Function
 Failed:
-6464     TransformValues = Empty
+6461     TransformValues = Empty
 End Function
 
 Private Function PlaneMap(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     ' Sketch (x, y) on a default plane or a plane offset from it: XY = Front
     ' (x=X, y=Y), XZ = Top (x=X, y=-Z), YZ = Right (x=-Z, y=Y). Sketch z is 0.
-6470     Select Case sketchPlane
+6467     Select Case sketchPlane
         Case "XY": PlaneMap = Array(x, y, 0#)
         Case "XZ": PlaneMap = Array(x, -z, 0#)
         Case "YZ": PlaneMap = Array(-z, y, 0#)
@@ -6477,108 +6474,108 @@ End Function
 Private Function MatrixUsable(ByVal matrix As Variant) As Boolean
     ' IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12.
     Dim i As Long, j As Long, k As Long, first As Long, dot As Double, expected As Double
-6480     If Not IsArray(matrix) Then Exit Function
-6481     first = LBound(matrix)
-6482     If UBound(matrix) - first < 12 Then Exit Function
-6483     For i = 0 To 12
-6484         If Not IsNumeric(matrix(first + i)) Then Exit Function
+6477     If Not IsArray(matrix) Then Exit Function
+6478     first = LBound(matrix)
+6479     If UBound(matrix) - first < 12 Then Exit Function
+6480     For i = 0 To 12
+6481         If Not IsNumeric(matrix(first + i)) Then Exit Function
     Next i
-6486     For i = 0 To 2
-6487         For j = 0 To 2
-6488             dot = 0#
-6489             For k = 0 To 2
-6490                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
+6483     For i = 0 To 2
+6484         For j = 0 To 2
+6485             dot = 0#
+6486             For k = 0 To 2
+6487                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
             Next k
-6492             expected = 0#
-6493             If i = j Then expected = 1#
-6494             If Abs(dot - expected) > 0.000001 Then Exit Function
+6489             expected = 0#
+6490             If i = j Then expected = 1#
+6491             If Abs(dot - expected) > 0.000001 Then Exit Function
         Next j
     Next i
-6497     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
+6494     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
 End Function
 
 Private Function MatrixPoint(ByVal matrix As Variant, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     ' Row-vector convention: local = (p x R) * scale + translation.
     Dim first As Long, scaleFactor As Double, result(2) As Double, j As Long
-6503     first = LBound(matrix)
-6504     scaleFactor = CDbl(matrix(first + 12))
-6505     For j = 0 To 2
-6506         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
+6500     first = LBound(matrix)
+6501     scaleFactor = CDbl(matrix(first + 12))
+6502     For j = 0 To 2
+6503         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
     Next j
-6508     MatrixPoint = Array(result(0), result(1), result(2))
+6505     MatrixPoint = Array(result(0), result(1), result(2))
 End Function
 
 Private Function NumberList(ByVal values As Variant) As String
     Dim i As Long, text As String
-6513     For i = LBound(values) To UBound(values)
-6514         If i > LBound(values) Then text = text & ","
-6515         text = text & Replace(CStr(values(i)), ",", ".")
+6510     For i = LBound(values) To UBound(values)
+6511         If i > LBound(values) Then text = text & ","
+6512         text = text & Replace(CStr(values(i)), ",", ".")
     Next i
-6517     NumberList = text
+6514     NumberList = text
 End Function
 
 Private Sub BeginEntity()
-6521     oldAddToDB = doc.SketchManager.AddToDB
-6522     entityModeSaved = True
-6523     doc.SketchManager.AddToDB = True
-6524     RecordMitigation "addtodb-always"
-6525     callInputs = callInputs & " AddToDB=True previous=" & CStr(oldAddToDB)
+6518     oldAddToDB = doc.SketchManager.AddToDB
+6519     entityModeSaved = True
+6520     doc.SketchManager.AddToDB = True
+6521     RecordMitigation "addtodb-always"
+6522     callInputs = callInputs & " AddToDB=True previous=" & CStr(oldAddToDB)
 End Sub
 
 Private Sub EndEntity()
-6529     If Not entityModeSaved Then Exit Sub
-6530     doc.SketchManager.AddToDB = oldAddToDB
-6531     entityModeSaved = False
+6526     If Not entityModeSaved Then Exit Sub
+6527     doc.SketchManager.AddToDB = oldAddToDB
+6528     entityModeSaved = False
 End Sub
 
 Private Sub Dimension(ByVal segment As Object, ByVal size As Double, ByVal x As Double, ByVal y As Double, ByVal z As Double)
     Dim display As Object, value As Object
     stepLabel = currentIdentity & ": Dimension ClearSelection2"
-6537     doc.ClearSelection2 True
+6534     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": Dimension Select4" & " " & apiInputs & " " & callInputs
-6539     If Not segment.Select4(False, Nothing) Then Err.Raise 5, , "Dimension selection failed"
+6536     If Not segment.Select4(False, Nothing) Then Err.Raise 5, , "Dimension selection failed"
     stepLabel = currentIdentity & ": Dimension AddDimension2"
-6541     Set display = doc.AddDimension2(x, y, z)
-6542     Require display, "Dimension creation failed"
+6538     Set display = doc.AddDimension2(x, y, z)
+6539     Require display, "Dimension creation failed"
     stepLabel = currentIdentity & ": Dimension GetDimension2"
-6544     Set value = display.GetDimension2(0)
-6545     Require value, "Dimension value unavailable"
+6541     Set value = display.GetDimension2(0)
+6542     Require value, "Dimension value unavailable"
     stepLabel = currentIdentity & ": Dimension SystemValue"
-6547     value.SystemValue = size
-6548     Set lastDimension = value
+6544     value.SystemValue = size
+6545     Set lastDimension = value
 End Sub
 
 Private Sub AddEquation(ByVal text As String)
     ' IEquationMgr.Add2(Index, Equation, Solve) -> index, -1 on failure.
     Dim equations As Object, index As Long
     stepLabel = currentIdentity & ": AddEquation GetEquationMgr"
-6555     Set equations = doc.GetEquationMgr()
-6556     Require equations, "GetEquationMgr returned nothing"
+6552     Set equations = doc.GetEquationMgr()
+6553     Require equations, "GetEquationMgr returned nothing"
     stepLabel = currentIdentity & ": AddEquation Add2"
-6558     index = equations.Add2(equations.GetCount(), text, True)
-6559     If index < 0 Then Err.Raise 5, , "IEquationMgr.Add2 rejected the equation " & text
+6555     index = equations.Add2(equations.GetCount(), text, True)
+6556     If index < 0 Then Err.Raise 5, , "IEquationMgr.Add2 rejected the equation " & text
 End Sub
 
 Private Sub DriveDimension(ByVal target As Object, ByVal rightSide As String, ByVal expected As Double, ByVal label As String)
     ' Link a dimension to a global-variable expression; VerifyEquations checks it after the rebuild.
     Dim text As String
-6565     Require target, "Nothing to drive for " & label
+6562     Require target, "Nothing to drive for " & label
     stepLabel = currentIdentity & ": DriveDimension FullName"
-6567     text = """" & target.FullName & """ = " & rightSide
-6568     AddEquation text
-6569     If drivenCount > 15 Then Err.Raise 5, , "Too many driven dimensions"
-6570     Set drivenDimensions(drivenCount) = target
-6571     drivenExpected(drivenCount) = expected
-6572     drivenLabels(drivenCount) = label & ": " & text
-6573     drivenCount = drivenCount + 1
+6564     text = """" & target.FullName & """ = " & rightSide
+6565     AddEquation text
+6566     If drivenCount > 15 Then Err.Raise 5, , "Too many driven dimensions"
+6567     Set drivenDimensions(drivenCount) = target
+6568     drivenExpected(drivenCount) = expected
+6569     drivenLabels(drivenCount) = label & ": " & text
+6570     drivenCount = drivenCount + 1
 End Sub
 
 Private Sub VerifyEquations()
     Dim i As Long, measured As Double
-6578     For i = 0 To drivenCount - 1
+6575     For i = 0 To drivenCount - 1
     stepLabel = currentIdentity & ": VerifyEquations SystemValue"
-6580         measured = drivenDimensions(i).SystemValue
-6581         If Abs(measured - drivenExpected(i)) > 0.000000001 Then Err.Raise 5, , "Equation did not drive its dimension: " & drivenLabels(i) & "; dimension is " & NumberList(Array(measured)) & " m, expected " & NumberList(Array(drivenExpected(i))) & " m"
+6577         measured = drivenDimensions(i).SystemValue
+6578         If Abs(measured - drivenExpected(i)) > 0.000000001 Then Err.Raise 5, , "Equation did not drive its dimension: " & drivenLabels(i) & "; dimension is " & NumberList(Array(measured)) & " m, expected " & NumberList(Array(drivenExpected(i))) & " m"
     Next i
 End Sub
 
@@ -6586,438 +6583,438 @@ Private Function NewestFeature() As Object
     ' A sheet-metal part keeps Flat-Pattern last and inserts features above it.
     Dim feature As Object
     stepLabel = currentIdentity & ": NewestFeature FeatureByPositionReverse"
-6589     Set feature = doc.FeatureByPositionReverse(0)
-6590     If Not feature Is Nothing Then
+6586     Set feature = doc.FeatureByPositionReverse(0)
+6587     If Not feature Is Nothing Then
     stepLabel = currentIdentity & ": NewestFeature GetTypeName2"
-6592         If feature.GetTypeName2() = "FlatPattern" Then Set feature = doc.FeatureByPositionReverse(1)
+6589         If feature.GetTypeName2() = "FlatPattern" Then Set feature = doc.FeatureByPositionReverse(1)
     End If
-6594     Set NewestFeature = feature
+6591     Set NewestFeature = feature
 End Function
 
 Private Function NewestOfType(ByVal wanted As String) As Object
     ' The last feature of this type in the tree (see ReferencePlaneAt).
     Dim feature As Object
     stepLabel = currentIdentity & ": NewestOfType FirstFeature"
-6601     Set feature = doc.FirstFeature()
-6602     Do While Not feature Is Nothing
+6598     Set feature = doc.FirstFeature()
+6599     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": NewestOfType GetTypeName2"
-6604         If feature.GetTypeName2() = wanted Then Set NewestOfType = feature
+6601         If feature.GetTypeName2() = wanted Then Set NewestOfType = feature
     stepLabel = currentIdentity & ": NewestOfType GetNextFeature"
-6606         Set feature = feature.GetNextFeature()
+6603         Set feature = feature.GetNextFeature()
     Loop
 End Function
 
 Private Function FindFeature(ByVal wanted As String) As Object
     Dim feature As Object
     stepLabel = currentIdentity & ": FindFeature FirstFeature"
-6613     Set feature = doc.FirstFeature()
-6614     Do While Not feature Is Nothing
+6610     Set feature = doc.FirstFeature()
+6611     Do While Not feature Is Nothing
     stepLabel = currentIdentity & ": FindFeature GetTypeName2"
-6616         If feature.GetTypeName2() = wanted Then
-6617             Set FindFeature = feature
-6618             Exit Function
+6613         If feature.GetTypeName2() = wanted Then
+6614             Set FindFeature = feature
+6615             Exit Function
         End If
     stepLabel = currentIdentity & ": FindFeature GetNextFeature"
-6621         Set feature = feature.GetNextFeature()
+6618         Set feature = feature.GetNextFeature()
     Loop
 End Function
 
 Private Function SolidBodies() As Variant
     stepLabel = currentIdentity & ": SolidBodies GetBodies2"
-6627     SolidBodies = PartDocument(doc).GetBodies2(swSolidBody, False)
-6628     If IsEmpty(SolidBodies) Then Err.Raise 5, , "No solid body to check"
+6624     SolidBodies = PartDocument(doc).GetBodies2(swSolidBody, False)
+6625     If IsEmpty(SolidBodies) Then Err.Raise 5, , "No solid body to check"
 End Function
 
 Private Function AccurateVolume(ByRef failure As String) As Double
     ' Round 15, mm3 or 0 when the route gave nothing, never fatal. IModelDocExtension.CreateMassProperty2() -> IMassProperty2 with
     ' AccuracyLevel at the maximum (swMassPropertyAccuracyLevel_Higher = 2; Lower 0, Medium 1) and UseSystemUnits True (Volume in m3).
     Dim massProperty As Object, value As Double
-6635     On Error Resume Next
+6632     On Error Resume Next
     stepLabel = currentIdentity & ": AccurateVolume CreateMassProperty2" & " " & apiInputs & " " & callInputs
-6637     Set massProperty = doc.Extension.CreateMassProperty2()
-6638     If massProperty Is Nothing Or Err.Number <> 0 Then GoTo Finish
+6634     Set massProperty = doc.Extension.CreateMassProperty2()
+6635     If massProperty Is Nothing Or Err.Number <> 0 Then GoTo Finish
     stepLabel = currentIdentity & ": AccurateVolume UseSystemUnits"
-6640     massProperty.UseSystemUnits = True
-6641     If Err.Number <> 0 Then GoTo Finish
+6637     massProperty.UseSystemUnits = True
+6638     If Err.Number <> 0 Then GoTo Finish
     stepLabel = currentIdentity & ": AccurateVolume AccuracyLevel"
-6643     massProperty.AccuracyLevel = 2
-6644     If Err.Number <> 0 Then GoTo Finish
+6640     massProperty.AccuracyLevel = 2
+6641     If Err.Number <> 0 Then GoTo Finish
     stepLabel = currentIdentity & ": AccurateVolume IncludeHiddenBodiesOrComponents"
-6646     massProperty.IncludeHiddenBodiesOrComponents = True
-6647     Err.Clear
+6643     massProperty.IncludeHiddenBodiesOrComponents = True
+6644     Err.Clear
     stepLabel = currentIdentity & ": AccurateVolume Recalculate"
-6649     massProperty.Recalculate
-6650     If Err.Number <> 0 Then GoTo Finish
+6646     massProperty.Recalculate
+6647     If Err.Number <> 0 Then GoTo Finish
     stepLabel = currentIdentity & ": AccurateVolume Volume"
-6652     value = CDbl(massProperty.Volume) * 1000000000#
-6653     If Err.Number <> 0 Then GoTo Finish
-6654     If value > 0 Then AccurateVolume = value
+6649     value = CDbl(massProperty.Volume) * 1000000000#
+6650     If Err.Number <> 0 Then GoTo Finish
+6651     If value > 0 Then AccurateVolume = value
 Finish:
-6656     If Err.Number <> 0 Then failure = CleanError(Err.Description)
-6657     Err.Clear
+6653     If Err.Number <> 0 Then failure = CleanError(Err.Description)
+6654     Err.Clear
 End Function
 
 Private Function MeasuredVolume() As Double
     ' mm3. The most accurate route first (AccurateVolume); failing that IBody2.GetMassProperties: index 3 is a solid body's volume (m3).
     Dim bodies As Variant, body As Variant, properties As Variant, total As Double, accurate As Double, failure As String
-6663     bodies = SolidBodies()
-6664     For Each body In bodies
+6660     bodies = SolidBodies()
+6661     For Each body In bodies
     stepLabel = currentIdentity & ": MeasuredVolume GetMassProperties"
-6666         properties = body.GetMassProperties(1#)
-6667         total = total + CDbl(properties(LBound(properties) + 3))
+6663         properties = body.GetMassProperties(1#)
+6664         total = total + CDbl(properties(LBound(properties) + 3))
     Next body
-6669     volumeBodySum = total * 1000000000#
-6670     accurate = AccurateVolume(failure)
-6671     volumeFailure = failure
-6672     If accurate > 0 Then
-6673         volumeRoute = "IMassProperty2.AccuracyLevel=2"
-6674         MeasuredVolume = accurate
+6666     volumeBodySum = total * 1000000000#
+6667     accurate = AccurateVolume(failure)
+6668     volumeFailure = failure
+6669     If accurate > 0 Then
+6670         volumeRoute = "IMassProperty2.AccuracyLevel=2"
+6671         MeasuredVolume = accurate
     Else
-6676         volumeRoute = "body-sum"
-6677         MeasuredVolume = volumeBodySum
+6673         volumeRoute = "body-sum"
+6674         MeasuredVolume = volumeBodySum
     End If
-6679     volumeValue = MeasuredVolume
+6676     volumeValue = MeasuredVolume
 End Function
 
 Private Function MeasuredCenter() As Variant
     ' mm, Array(x, y, z). Volume-weighted center of mass of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the center (m), 3 the volume.
     Dim bodies As Variant, body As Variant, properties As Variant, total As Double, weighted(2) As Double, i As Long
-6685     bodies = SolidBodies()
-6686     For Each body In bodies
+6682     bodies = SolidBodies()
+6683     For Each body In bodies
     stepLabel = currentIdentity & ": MeasuredCenter GetMassProperties"
-6688         properties = body.GetMassProperties(1#)
-6689         total = total + CDbl(properties(LBound(properties) + 3))
-6690         For i = 0 To 2
-6691             weighted(i) = weighted(i) + CDbl(properties(LBound(properties) + i)) * CDbl(properties(LBound(properties) + 3))
+6685         properties = body.GetMassProperties(1#)
+6686         total = total + CDbl(properties(LBound(properties) + 3))
+6687         For i = 0 To 2
+6688             weighted(i) = weighted(i) + CDbl(properties(LBound(properties) + i)) * CDbl(properties(LBound(properties) + 3))
         Next i
     Next body
-6694     If total <= 0 Then Err.Raise 5, , "No volume to take a center of mass of"
-6695     MeasuredCenter = Array(weighted(0) / total * 1000#, weighted(1) / total * 1000#, weighted(2) / total * 1000#)
+6691     If total <= 0 Then Err.Raise 5, , "No volume to take a center of mass of"
+6692     MeasuredCenter = Array(weighted(0) / total * 1000#, weighted(1) / total * 1000#, weighted(2) / total * 1000#)
 End Function
 
 Private Function MeasuredExtreme(ByVal axisIndex As Long, ByVal side As Long) As Double
     ' mm. Exact extreme of all solid bodies along +/- a world axis.
     Dim bodies As Variant, body As Variant, direction(2) As Double
     Dim ox As Double, oy As Double, oz As Double, value As Double, first As Boolean
-6702     direction(axisIndex) = side
-6703     bodies = SolidBodies()
-6704     first = True
-6705     For Each body In bodies
+6699     direction(axisIndex) = side
+6700     bodies = SolidBodies()
+6701     first = True
+6702     For Each body In bodies
     stepLabel = currentIdentity & ": MeasuredExtreme GetExtremePoint"
-6707         If Not body.GetExtremePoint(direction(0), direction(1), direction(2), ox, oy, oz) Then Err.Raise 5, , "GetExtremePoint found no point along axis " & CStr(axisIndex) & " side " & CStr(side)
-6708         Select Case axisIndex
+6704         If Not body.GetExtremePoint(direction(0), direction(1), direction(2), ox, oy, oz) Then Err.Raise 5, , "GetExtremePoint found no point along axis " & CStr(axisIndex) & " side " & CStr(side)
+6705         Select Case axisIndex
             Case 0: value = ox * 1000#
             Case 1: value = oy * 1000#
             Case Else: value = oz * 1000#
         End Select
-6713         If first Or value * side > MeasuredExtreme * side Then MeasuredExtreme = value
-6714         first = False
+6710         If first Or value * side > MeasuredExtreme * side Then MeasuredExtreme = value
+6711         first = False
     Next body
 End Function
 
 Private Sub ExpectVolume(ByVal expected As Double)
     Dim measured As Double, tolerance As Double
-6720     measured = MeasuredVolume()
-6721     tolerance = 0.0001 * Abs(expected)
-6722     If tolerance < 0.05 Then tolerance = 0.05
-6723     AppendLog currentFolder, currentIdentity, "volume", 0, 0, "volume route=" & volumeRoute & " value=" & NumberList(Array(volumeValue)) & " body-sum=" & NumberList(Array(volumeBodySum)) & IIf(Len(volumeFailure) > 0, " (accurate route failed: " & volumeFailure & ")", "")
-6724     checkReport = checkReport & " volume=" & NumberList(Array(measured))
-6725     If Abs(measured - expected) > tolerance Then checkFailures = checkFailures & "; volume " & NumberList(Array(measured)) & " mm3, expected " & NumberList(Array(expected)) & " (tolerance " & NumberList(Array(tolerance)) & ")"
+6717     measured = MeasuredVolume()
+6718     tolerance = 0.0001 * Abs(expected)
+6719     If tolerance < 0.05 Then tolerance = 0.05
+6720     AppendLog currentFolder, currentIdentity, "volume", 0, 0, "volume route=" & volumeRoute & " value=" & NumberList(Array(volumeValue)) & " body-sum=" & NumberList(Array(volumeBodySum)) & IIf(Len(volumeFailure) > 0, " (accurate route failed: " & volumeFailure & ")", "")
+6721     checkReport = checkReport & " volume=" & NumberList(Array(measured))
+6722     If Abs(measured - expected) > tolerance Then checkFailures = checkFailures & "; volume " & NumberList(Array(measured)) & " mm3, expected " & NumberList(Array(expected)) & " (tolerance " & NumberList(Array(tolerance)) & ")"
 End Sub
 
 Private Sub ExpectBound(ByVal axisIndex As Long, ByVal side As Long, ByVal expected As Double)
     Dim measured As Double, label As String
-6730     measured = MeasuredExtreme(axisIndex, side)
-6731     label = IIf(side < 0, "min ", "max ") & Mid$("XYZ", axisIndex + 1, 1)
-6732     checkReport = checkReport & " " & Replace(label, " ", "") & "=" & NumberList(Array(measured))
-6733     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; bbox " & label & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
+6727     measured = MeasuredExtreme(axisIndex, side)
+6728     label = IIf(side < 0, "min ", "max ") & Mid$("XYZ", axisIndex + 1, 1)
+6729     checkReport = checkReport & " " & Replace(label, " ", "") & "=" & NumberList(Array(measured))
+6730     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; bbox " & label & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
 End Sub
 
 Private Sub ExpectSize(ByVal axisIndex As Long, ByVal expected As Double)
     Dim measured As Double
-6738     measured = MeasuredExtreme(axisIndex, 1) - MeasuredExtreme(axisIndex, -1)
-6739     checkReport = checkReport & " size" & Mid$("XYZ", axisIndex + 1, 1) & "=" & NumberList(Array(measured))
-6740     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; size " & Mid$("XYZ", axisIndex + 1, 1) & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
+6735     measured = MeasuredExtreme(axisIndex, 1) - MeasuredExtreme(axisIndex, -1)
+6736     checkReport = checkReport & " size" & Mid$("XYZ", axisIndex + 1, 1) & "=" & NumberList(Array(measured))
+6737     If Abs(measured - expected) > 0.01 Then checkFailures = checkFailures & "; size " & Mid$("XYZ", axisIndex + 1, 1) & " " & NumberList(Array(measured)) & " mm, expected " & NumberList(Array(expected))
 End Sub
 
 Private Sub ExpectSheet(ByVal key As String, ByVal expected As Double)
     Dim feature As Object, sheetData As Object, allowance As Object, measured As Double
     Dim flangeFeature As Object, flangeData As Object
-6746     Set feature = FindFeature("SheetMetal")
-6747     Require feature, "No Sheet-Metal feature in the part"
+6743     Set feature = FindFeature("SheetMetal")
+6744     Require feature, "No Sheet-Metal feature in the part"
     stepLabel = currentIdentity & ": ExpectSheet GetDefinition"
-6749     Set sheetData = feature.GetDefinition()
-6750     Require sheetData, "Sheet-Metal feature data unavailable"
+6746     Set sheetData = feature.GetDefinition()
+6747     Require sheetData, "Sheet-Metal feature data unavailable"
     ' S02j: an Edge-Flange with its own bend radius / bend allowance is what the portal reads, so it is what is checked.
-6752     Set flangeFeature = FindFeature("EdgeFlange")
+6749     Set flangeFeature = FindFeature("EdgeFlange")
     stepLabel = currentIdentity & ": ExpectSheet GetDefinition"
-6754     If Not flangeFeature Is Nothing Then Set flangeData = flangeFeature.GetDefinition()
-6755     Select Case key
+6751     If Not flangeFeature Is Nothing Then Set flangeData = flangeFeature.GetDefinition()
+6752     Select Case key
         Case "thickness": measured = sheetData.Thickness * 1000#
         Case "bend_radius"
     stepLabel = currentIdentity & ": ExpectSheet BendRadius"
-6759             measured = sheetData.BendRadius * 1000#
-6760             If Not flangeData Is Nothing Then
+6756             measured = sheetData.BendRadius * 1000#
+6757             If Not flangeData Is Nothing Then
     stepLabel = currentIdentity & ": ExpectSheet UseDefaultBendRadius"
-6762                 If Not flangeData.UseDefaultBendRadius Then measured = flangeData.BendRadius * 1000#
+6759                 If Not flangeData.UseDefaultBendRadius Then measured = flangeData.BendRadius * 1000#
             End If
         Case Else
     stepLabel = currentIdentity & ": ExpectSheet GetCustomBendAllowance"
-6766             Set allowance = sheetData.GetCustomBendAllowance()
-6767             If Not flangeData Is Nothing Then
+6763             Set allowance = sheetData.GetCustomBendAllowance()
+6764             If Not flangeData Is Nothing Then
     stepLabel = currentIdentity & ": ExpectSheet UseDefaultBendAllowance"
-6769                 If Not flangeData.UseDefaultBendAllowance Then Set allowance = flangeData.GetCustomBendAllowance()
+6766                 If Not flangeData.UseDefaultBendAllowance Then Set allowance = flangeData.GetCustomBendAllowance()
             End If
-6771             Require allowance, "Sheet-Metal bend allowance unavailable"
+6768             Require allowance, "Sheet-Metal bend allowance unavailable"
     stepLabel = currentIdentity & ": ExpectSheet Type"
-6773             If allowance.Type <> swBendAllowanceKFactor Then checkFailures = checkFailures & "; bend allowance type " & CStr(allowance.Type) & ", expected K-factor (" & CStr(swBendAllowanceKFactor) & ")"
+6770             If allowance.Type <> swBendAllowanceKFactor Then checkFailures = checkFailures & "; bend allowance type " & CStr(allowance.Type) & ", expected K-factor (" & CStr(swBendAllowanceKFactor) & ")"
     stepLabel = currentIdentity & ": ExpectSheet KFactor"
-6775             measured = allowance.KFactor
+6772             measured = allowance.KFactor
     End Select
-6777     checkReport = checkReport & " " & key & "=" & NumberList(Array(measured))
-6778     If Abs(measured - expected) > 0.0001 Then checkFailures = checkFailures & "; sheet " & key & " " & NumberList(Array(measured)) & ", expected " & NumberList(Array(expected))
+6774     checkReport = checkReport & " " & key & "=" & NumberList(Array(measured))
+6775     If Abs(measured - expected) > 0.0001 Then checkFailures = checkFailures & "; sheet " & key & " " & NumberList(Array(measured)) & ", expected " & NumberList(Array(expected))
 End Sub
 
 Private Sub FinishChecks()
-6782     If Len(checkFailures) > 0 Then Err.Raise 5, , "Result differs from expect.json:" & Mid$(checkFailures, 2)
-6783     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
+6779     If Len(checkFailures) > 0 Then Err.Raise 5, , "Result differs from expect.json:" & Mid$(checkFailures, 2)
+6780     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
 End Sub
 
 Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean, Optional ByVal byId As Boolean = False) As Object
     ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0: with IFeature.Select2, or (byId, SolidWorks 2021) by name
     ' with SelectByID2.
     Dim allowance As Object
-6790     If withAllowance Then
+6787     If withAllowance Then
     stepLabel = currentIdentity & ": PrepareBaseFlange CreateCustomBendAllowance" & " " & apiInputs & " " & callInputs
-6792         Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
-6793         Require allowance, "CreateCustomBendAllowance returned nothing"
+6789         Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
+6790         Require allowance, "CreateCustomBendAllowance returned nothing"
     stepLabel = currentIdentity & ": PrepareBaseFlange Type"
-6795         allowance.Type = swBendAllowanceKFactor
+6792         allowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": PrepareBaseFlange KFactor"
-6797         allowance.KFactor = kFactor
+6794         allowance.KFactor = kFactor
     End If
     stepLabel = currentIdentity & ": PrepareBaseFlange ClearSelection2"
-6800     doc.ClearSelection2 True
-6801     If byId Then
+6797     doc.ClearSelection2 True
+6798     If byId Then
     stepLabel = currentIdentity & ": PrepareBaseFlange SelectByID2" & " " & apiInputs & " " & callInputs
-6803         If Not doc.Extension.SelectByID2(profileFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "Base flange profile selection by SelectByID2 failed"
+6800         If Not doc.Extension.SelectByID2(profileFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "Base flange profile selection by SelectByID2 failed"
     Else
     stepLabel = currentIdentity & ": PrepareBaseFlange Select2" & " " & apiInputs & " " & callInputs
-6806         If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+6803         If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
     End If
-6808     Set PrepareBaseFlange = allowance
+6805     Set PrepareBaseFlange = allowance
 End Function
 
 Private Function ProfileNote(ByVal profileFeature As Object) As String
     ' What is selected as the base flange profile, for the log: the feature's type and name, and the sketch's segment count when readable.
     Dim text As String, profileSketch As Object, segments As Variant
-6814     On Error Resume Next
+6811     On Error Resume Next
     stepLabel = currentIdentity & ": ProfileNote GetTypeName2"
-6816     text = " [profile feature type=" & profileFeature.GetTypeName2() & " name=" & profileFeature.Name
-6817     If Err.Number <> 0 Then
-6818         text = " [profile feature unreadable: " & Err.Description
-6819         Err.Clear
+6813     text = " [profile feature type=" & profileFeature.GetTypeName2() & " name=" & profileFeature.Name
+6814     If Err.Number <> 0 Then
+6815         text = " [profile feature unreadable: " & Err.Description
+6816         Err.Clear
     End If
     stepLabel = currentIdentity & ": ProfileNote GetSpecificFeature2"
-6822     Set profileSketch = profileFeature.GetSpecificFeature2()
+6819     Set profileSketch = profileFeature.GetSpecificFeature2()
     stepLabel = currentIdentity & ": ProfileNote GetSketchSegments"
-6824     segments = profileSketch.GetSketchSegments()
-6825     If Err.Number = 0 And IsArray(segments) Then
-6826         text = text & " segments=" & CStr(UBound(segments) + 1)
+6821     segments = profileSketch.GetSketchSegments()
+6822     If Err.Number = 0 And IsArray(segments) Then
+6823         text = text & " segments=" & CStr(UBound(segments) + 1)
     Else
-6828         text = text & " segments=unreadable"
+6825         text = text & " segments=unreadable"
     End If
-6830     Err.Clear
-6831     On Error GoTo 0
-6832     ProfileNote = text & "]"
+6827     Err.Clear
+6828     On Error GoTo 0
+6829     ProfileNote = text & "]"
 End Function
 
 Private Sub NoteBaseFlangeAttempt(ByRef failures As String, ByVal text As String)
     ' One failed base flange attempt: kept for the final error and written to the log at once (revision 29 lost them in an Err 438).
-6837     If Len(failures) > 0 Then failures = failures & "; "
-6838     failures = failures & text
-6839     AppendLog currentFolder, currentIdentity, "base flange attempt failed", 0, 0, text
+6834     If Len(failures) > 0 Then failures = failures & "; "
+6835     failures = failures & text
+6836     AppendLog currentFolder, currentIdentity, "base flange attempt failed", 0, 0, text
 End Sub
 
 Private Sub KNote(ByVal text As String)
     ' One K-factor step, written to the log at once (revision 29 lost the result of the Sheet-Metal ModifyDefinition: nothing was logged).
-6844     AppendLog currentFolder, currentIdentity, "k-factor", 0, 0, text
+6841     AppendLog currentFolder, currentIdentity, "k-factor", 0, 0, text
 End Sub
 
 Private Function ReadSheetK(ByVal kFactor As Double, ByRef text As String) As Boolean
     ' True when the Sheet-Metal feature holds the K-factor: ISheetMetalFeatureData.GetCustomBendAllowance().Type and .KFactor straight from IFeature.GetDefinition.
     Dim sheet As Object, sheetData As Object, allowance As Object
-6850     On Error Resume Next
-6851     Set sheet = FindFeature("SheetMetal")
+6847     On Error Resume Next
+6848     Set sheet = FindFeature("SheetMetal")
     stepLabel = currentIdentity & ": ReadSheetK GetDefinition"
-6853     Set sheetData = sheet.GetDefinition()
+6850     Set sheetData = sheet.GetDefinition()
     stepLabel = currentIdentity & ": ReadSheetK GetCustomBendAllowance"
-6855     Set allowance = sheetData.GetCustomBendAllowance()
-6856     If Err.Number <> 0 Or allowance Is Nothing Then
-6857         text = "unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-6858         ReadSheetK = False
+6852     Set allowance = sheetData.GetCustomBendAllowance()
+6853     If Err.Number <> 0 Or allowance Is Nothing Then
+6854         text = "unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+6855         ReadSheetK = False
     Else
     stepLabel = currentIdentity & ": ReadSheetK Type"
-6861         text = "Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+6858         text = "Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
     stepLabel = currentIdentity & ": ReadSheetK Type"
-6863         ReadSheetK = (allowance.Type = swBendAllowanceKFactor And Abs(allowance.KFactor - kFactor) <= 0.000001)
+6860         ReadSheetK = (allowance.Type = swBendAllowanceKFactor And Abs(allowance.KFactor - kFactor) <= 0.000001)
     End If
-6865     Err.Clear
-6866     On Error GoTo 0
+6862     Err.Clear
+6863     On Error GoTo 0
 End Function
 
 Private Sub NoteK(ByRef tried As String, ByVal text As String)
-6870     If Len(tried) > 0 Then tried = tried & "; "
-6871     tried = tried & text
+6867     If Len(tried) > 0 Then tried = tried & "; "
+6868     tried = tried & text
 End Sub
 
 Private Function ModifySheetK(ByRef tried As String, ByVal label As String, ByVal kFactor As Double, ByVal viaAllowance As Boolean) As Boolean
     ' One try on the Sheet-Metal feature: GetDefinition, AccessSelections, the K-factor (the two members, or the allowance object from
     ' GetCustomBendAllowance put back with SetCustomBendAllowance), ModifyDefinition, ReleaseSelectionAccess. Every return is logged and the K-factor is read back at once.
     Dim sheet As Object, sheetData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String
-6878     On Error GoTo Failed
-6879     Set sheet = FindFeature("SheetMetal")
-6880     Require sheet, "No Sheet-Metal feature"
+6875     On Error GoTo Failed
+6876     Set sheet = FindFeature("SheetMetal")
+6877     Require sheet, "No Sheet-Metal feature"
     stepLabel = currentIdentity & ": ModifySheetK GetDefinition"
-6882     Set sheetData = sheet.GetDefinition()
-6883     Require sheetData, "Sheet-Metal feature data unavailable"
+6879     Set sheetData = sheet.GetDefinition()
+6880     Require sheetData, "Sheet-Metal feature data unavailable"
     stepLabel = currentIdentity & ": ModifySheetK AccessSelections"
-6885     accessed = sheetData.AccessSelections(doc, Nothing)
-6886     KNote label & ": AccessSelections returned " & CStr(accessed)
-6887     If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
-6888     If viaAllowance Then
+6882     accessed = sheetData.AccessSelections(doc, Nothing)
+6883     KNote label & ": AccessSelections returned " & CStr(accessed)
+6884     If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+6885     If viaAllowance Then
     stepLabel = currentIdentity & ": ModifySheetK GetCustomBendAllowance"
-6890         Set allowance = sheetData.GetCustomBendAllowance()
-6891         Require allowance, "GetCustomBendAllowance returned nothing"
+6887         Set allowance = sheetData.GetCustomBendAllowance()
+6888         Require allowance, "GetCustomBendAllowance returned nothing"
     stepLabel = currentIdentity & ": ModifySheetK Type"
-6893         allowance.Type = swBendAllowanceKFactor
+6890         allowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": ModifySheetK KFactor"
-6895         allowance.KFactor = kFactor
+6892         allowance.KFactor = kFactor
     stepLabel = currentIdentity & ": ModifySheetK Type"
-6897         KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+6894         KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
     stepLabel = currentIdentity & ": ModifySheetK SetCustomBendAllowance"
-6899         sheetData.SetCustomBendAllowance allowance
+6896         sheetData.SetCustomBendAllowance allowance
     Else
     stepLabel = currentIdentity & ": ModifySheetK BendAllowanceType"
-6902         sheetData.BendAllowanceType = swBendAllowanceKFactor
+6899         sheetData.BendAllowanceType = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": ModifySheetK KFactor"
-6904         sheetData.KFactor = kFactor
+6901         sheetData.KFactor = kFactor
     End If
     stepLabel = currentIdentity & ": ModifySheetK ModifyDefinition"
-6907     modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+6904     modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
     stepLabel = currentIdentity & ": ModifySheetK ReleaseSelectionAccess"
-6909     sheetData.ReleaseSelectionAccess
-6910     KNote label & ": ModifyDefinition returned " & CStr(modified)
-6911     ModifySheetK = ReadSheetK(kFactor, text)
-6912     KNote label & ": read back " & text
-6913     NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
-6914     Exit Function
+6906     sheetData.ReleaseSelectionAccess
+6907     KNote label & ": ModifyDefinition returned " & CStr(modified)
+6908     ModifySheetK = ReadSheetK(kFactor, text)
+6909     KNote label & ": read back " & text
+6910     NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
+6911     Exit Function
 Failed:
-6916     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
-6917     Err.Clear
-6918     On Error Resume Next
+6913     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+6914     Err.Clear
+6915     On Error Resume Next
     stepLabel = currentIdentity & ": ModifySheetK ReleaseSelectionAccess"
-6920     sheetData.ReleaseSelectionAccess
-6921     Err.Clear
-6922     On Error GoTo 0
-6923     NoteK tried, text
-6924     KNote text
-6925     ModifySheetK = False
+6917     sheetData.ReleaseSelectionAccess
+6918     Err.Clear
+6919     On Error GoTo 0
+6920     NoteK tried, text
+6921     KNote text
+6922     ModifySheetK = False
 End Function
 
 Private Function ModifyFlangeK(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
     ' The base flange feature's own definition (IFeature.GetDefinition of the SMBaseFlange feature; on SolidWorks 2021 it may hold the allowance):
     ' the allowance put on it, IFeature.ModifyDefinition, the K-factor read back from the Sheet-Metal feature.
     Dim flange As Object, baseFlangeData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String, putText As String
-6932     On Error GoTo Failed
-6933     Set flange = FindFeature("SMBaseFlange")
-6934     Require flange, "No base flange feature"
+6929     On Error GoTo Failed
+6930     Set flange = FindFeature("SMBaseFlange")
+6931     Require flange, "No base flange feature"
     stepLabel = currentIdentity & ": ModifyFlangeK GetDefinition"
-6936     Set baseFlangeData = flange.GetDefinition()
-6937     Require baseFlangeData, "Base flange feature data unavailable"
+6933     Set baseFlangeData = flange.GetDefinition()
+6934     Require baseFlangeData, "Base flange feature data unavailable"
     stepLabel = currentIdentity & ": ModifyFlangeK AccessSelections"
-6939     accessed = baseFlangeData.AccessSelections(doc, Nothing)
-6940     KNote label & ": AccessSelections returned " & CStr(accessed)
-6941     If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+6936     accessed = baseFlangeData.AccessSelections(doc, Nothing)
+6937     KNote label & ": AccessSelections returned " & CStr(accessed)
+6938     If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
     stepLabel = currentIdentity & ": ModifyFlangeK CreateCustomBendAllowance" & " " & apiInputs & " " & callInputs
-6943     Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
-6944     Require allowance, "CreateCustomBendAllowance returned nothing"
+6940     Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
+6941     Require allowance, "CreateCustomBendAllowance returned nothing"
     stepLabel = currentIdentity & ": ModifyFlangeK Type"
-6946     allowance.Type = swBendAllowanceKFactor
+6943     allowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": ModifyFlangeK KFactor"
-6948     allowance.KFactor = kFactor
-6949     On Error Resume Next
+6945     allowance.KFactor = kFactor
+6946     On Error Resume Next
     stepLabel = currentIdentity & ": ModifyFlangeK SetCustomBendAllowance"
-6951     baseFlangeData.SetCustomBendAllowance allowance
-6952     If Err.Number <> 0 Then
-6953         putText = "refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+6948     baseFlangeData.SetCustomBendAllowance allowance
+6949     If Err.Number <> 0 Then
+6950         putText = "refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
     Else
-6955         putText = "accepted"
+6952         putText = "accepted"
     End If
-6957     Err.Clear
-6958     On Error GoTo Failed
-6959     KNote label & ": SetCustomBendAllowance " & putText
+6954     Err.Clear
+6955     On Error GoTo Failed
+6956     KNote label & ": SetCustomBendAllowance " & putText
     stepLabel = currentIdentity & ": ModifyFlangeK ModifyDefinition"
-6961     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+6958     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
     stepLabel = currentIdentity & ": ModifyFlangeK ReleaseSelectionAccess"
-6963     baseFlangeData.ReleaseSelectionAccess
-6964     KNote label & ": ModifyDefinition returned " & CStr(modified)
-6965     ModifyFlangeK = ReadSheetK(kFactor, text)
-6966     KNote label & ": read back " & text
-6967     NoteK tried, label & ": SetCustomBendAllowance " & putText & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
-6968     Exit Function
+6960     baseFlangeData.ReleaseSelectionAccess
+6961     KNote label & ": ModifyDefinition returned " & CStr(modified)
+6962     ModifyFlangeK = ReadSheetK(kFactor, text)
+6963     KNote label & ": read back " & text
+6964     NoteK tried, label & ": SetCustomBendAllowance " & putText & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
+6965     Exit Function
 Failed:
-6970     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
-6971     Err.Clear
-6972     On Error Resume Next
+6967     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+6968     Err.Clear
+6969     On Error Resume Next
     stepLabel = currentIdentity & ": ModifyFlangeK ReleaseSelectionAccess"
-6974     baseFlangeData.ReleaseSelectionAccess
-6975     Err.Clear
-6976     On Error GoTo 0
-6977     NoteK tried, text
-6978     KNote text
-6979     ModifyFlangeK = False
+6971     baseFlangeData.ReleaseSelectionAccess
+6972     Err.Clear
+6973     On Error GoTo 0
+6974     NoteK tried, text
+6975     KNote text
+6976     ModifyFlangeK = False
 End Function
 
 Private Function GaugeState(ByVal sheetData As Object) As String
     ' Round 23: the gauge table and the sheet-metal parameters in force on the Sheet-Metal feature, each read under its own guard and logged.
     ' ISheetMetalFeatureData.GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) is a method pair (Help), not a property.
     Dim useGauge As Boolean, gaugeFile As String, answer As Long, text As String, memberValue As Variant
-6986     On Error Resume Next
+6983     On Error Resume Next
     stepLabel = currentIdentity & ": GaugeState GetUseGaugeTable"
-6988     answer = sheetData.GetUseGaugeTable(useGauge, gaugeFile)
-6989     If Err.Number <> 0 Then
-6990         text = "GetUseGaugeTable raised Err " & CStr(Err.Number) & " " & Err.Description
+6985     answer = sheetData.GetUseGaugeTable(useGauge, gaugeFile)
+6986     If Err.Number <> 0 Then
+6987         text = "GetUseGaugeTable raised Err " & CStr(Err.Number) & " " & Err.Description
     Else
-6992         text = "UseGaugeTable=" & CStr(useGauge) & " GaugeTableFile=" & IIf(Len(gaugeFile) = 0, "none", gaugeFile) & " (GetUseGaugeTable returned " & CStr(answer) & ")"
+6989         text = "UseGaugeTable=" & CStr(useGauge) & " GaugeTableFile=" & IIf(Len(gaugeFile) = 0, "none", gaugeFile) & " (GetUseGaugeTable returned " & CStr(answer) & ")"
     End If
-6994     Err.Clear
+6991     Err.Clear
     stepLabel = currentIdentity & ": GaugeState UseMaterialSheetMetalParameters"
-6996     memberValue = sheetData.UseMaterialSheetMetalParameters
-6997     If Err.Number <> 0 Then
-6998         text = text & " UseMaterialSheetMetalParameters raised Err " & CStr(Err.Number) & " " & Err.Description
+6993     memberValue = sheetData.UseMaterialSheetMetalParameters
+6994     If Err.Number <> 0 Then
+6995         text = text & " UseMaterialSheetMetalParameters raised Err " & CStr(Err.Number) & " " & Err.Description
     Else
-7000         text = text & " UseMaterialSheetMetalParameters=" & CStr(memberValue)
+6997         text = text & " UseMaterialSheetMetalParameters=" & CStr(memberValue)
     End If
-7002     Err.Clear
+6999     Err.Clear
     stepLabel = currentIdentity & ": GaugeState BendRadius"
-7004     memberValue = sheetData.BendRadius
-7005     If Err.Number <> 0 Then
-7006         text = text & " BendRadius raised Err " & CStr(Err.Number) & " " & Err.Description
+7001     memberValue = sheetData.BendRadius
+7002     If Err.Number <> 0 Then
+7003         text = text & " BendRadius raised Err " & CStr(Err.Number) & " " & Err.Description
     Else
-7008         text = text & " BendRadius=" & NumberList(Array(memberValue))
+7005         text = text & " BendRadius=" & NumberList(Array(memberValue))
     End If
-7010     Err.Clear
+7007     Err.Clear
     stepLabel = currentIdentity & ": GaugeState Thickness"
-7012     memberValue = sheetData.Thickness
-7013     If Err.Number <> 0 Then
-7014         text = text & " Thickness raised Err " & CStr(Err.Number) & " " & Err.Description
+7009     memberValue = sheetData.Thickness
+7010     If Err.Number <> 0 Then
+7011         text = text & " Thickness raised Err " & CStr(Err.Number) & " " & Err.Description
     Else
-7016         text = text & " Thickness=" & NumberList(Array(memberValue))
+7013         text = text & " Thickness=" & NumberList(Array(memberValue))
     End If
-7018     Err.Clear
-7019     On Error GoTo 0
-7020     GaugeState = text
+7015     Err.Clear
+7016     On Error GoTo 0
+7017     GaugeState = text
 End Function
 
 Private Function ModifySheetGaugeOff(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
@@ -7026,122 +7023,122 @@ Private Function ModifySheetGaugeOff(ByRef tried As String, ByVal label As Strin
     ' SetUseGaugeTable(False), UseMaterialSheetMetalParameters False and the K-factor allowance object put back (the Help's
     ' ISheetMetalFeatureData.GetCustomBendAllowance / SetCustomBendAllowance; the KFactor and BendAllowanceType members are obsolete).
     Dim sheet As Object, sheetData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String, answer As Long
-7029     On Error GoTo Failed
-7030     Set sheet = FindFeature("SheetMetal")
-7031     Require sheet, "No Sheet-Metal feature"
+7026     On Error GoTo Failed
+7027     Set sheet = FindFeature("SheetMetal")
+7028     Require sheet, "No Sheet-Metal feature"
     stepLabel = currentIdentity & ": ModifySheetGaugeOff GetDefinition"
-7033     Set sheetData = sheet.GetDefinition()
-7034     Require sheetData, "Sheet-Metal feature data unavailable"
+7030     Set sheetData = sheet.GetDefinition()
+7031     Require sheetData, "Sheet-Metal feature data unavailable"
     stepLabel = currentIdentity & ": ModifySheetGaugeOff AccessSelections"
-7036     accessed = sheetData.AccessSelections(doc, Nothing)
-7037     KNote label & ": AccessSelections returned " & CStr(accessed)
-7038     If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
-7039     KNote "Sheet-Metal feature state: " & GaugeState(sheetData)
-7040     On Error Resume Next
+7033     accessed = sheetData.AccessSelections(doc, Nothing)
+7034     KNote label & ": AccessSelections returned " & CStr(accessed)
+7035     If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+7036     KNote "Sheet-Metal feature state: " & GaugeState(sheetData)
+7037     On Error Resume Next
     stepLabel = currentIdentity & ": ModifySheetGaugeOff SetUseGaugeTable"
-7042     answer = sheetData.SetUseGaugeTable(False, "")
-7043     If Err.Number <> 0 Then
-7044         text = label & ": SetUseGaugeTable(False) raised Err " & CStr(Err.Number) & " " & Err.Description
-7045         NoteK tried, text
+7039     answer = sheetData.SetUseGaugeTable(False, "")
+7040     If Err.Number <> 0 Then
+7041         text = label & ": SetUseGaugeTable(False) raised Err " & CStr(Err.Number) & " " & Err.Description
+7042         NoteK tried, text
     Else
-7047         text = label & ": SetUseGaugeTable(False) returned " & CStr(answer)
+7044         text = label & ": SetUseGaugeTable(False) returned " & CStr(answer)
     End If
-7049     KNote text
-7050     Err.Clear
+7046     KNote text
+7047     Err.Clear
     stepLabel = currentIdentity & ": ModifySheetGaugeOff UseMaterialSheetMetalParameters"
-7052     sheetData.UseMaterialSheetMetalParameters = False
-7053     If Err.Number <> 0 Then
-7054         text = label & ": UseMaterialSheetMetalParameters=False raised Err " & CStr(Err.Number) & " " & Err.Description
-7055         NoteK tried, text
+7049     sheetData.UseMaterialSheetMetalParameters = False
+7050     If Err.Number <> 0 Then
+7051         text = label & ": UseMaterialSheetMetalParameters=False raised Err " & CStr(Err.Number) & " " & Err.Description
+7052         NoteK tried, text
     Else
-7057         text = label & ": UseMaterialSheetMetalParameters=False returned"
+7054         text = label & ": UseMaterialSheetMetalParameters=False returned"
     End If
-7059     KNote text
-7060     Err.Clear
-7061     On Error GoTo Failed
+7056     KNote text
+7057     Err.Clear
+7058     On Error GoTo Failed
     stepLabel = currentIdentity & ": ModifySheetGaugeOff GetCustomBendAllowance"
-7063     Set allowance = sheetData.GetCustomBendAllowance()
-7064     Require allowance, "GetCustomBendAllowance returned nothing"
+7060     Set allowance = sheetData.GetCustomBendAllowance()
+7061     Require allowance, "GetCustomBendAllowance returned nothing"
     stepLabel = currentIdentity & ": ModifySheetGaugeOff Type"
-7066     allowance.Type = swBendAllowanceKFactor
+7063     allowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": ModifySheetGaugeOff KFactor"
-7068     allowance.KFactor = kFactor
+7065     allowance.KFactor = kFactor
     stepLabel = currentIdentity & ": ModifySheetGaugeOff Type"
-7070     KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+7067     KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
     stepLabel = currentIdentity & ": ModifySheetGaugeOff SetCustomBendAllowance"
-7072     sheetData.SetCustomBendAllowance allowance
+7069     sheetData.SetCustomBendAllowance allowance
     stepLabel = currentIdentity & ": ModifySheetGaugeOff ModifyDefinition"
-7074     modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+7071     modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
     stepLabel = currentIdentity & ": ModifySheetGaugeOff ReleaseSelectionAccess"
-7076     sheetData.ReleaseSelectionAccess
-7077     KNote label & ": ModifyDefinition returned " & CStr(modified)
-7078     ModifySheetGaugeOff = ReadSheetK(kFactor, text)
-7079     KNote label & ": read back " & text
-7080     NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
-7081     Exit Function
+7073     sheetData.ReleaseSelectionAccess
+7074     KNote label & ": ModifyDefinition returned " & CStr(modified)
+7075     ModifySheetGaugeOff = ReadSheetK(kFactor, text)
+7076     KNote label & ": read back " & text
+7077     NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
+7078     Exit Function
 Failed:
-7083     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
-7084     Err.Clear
-7085     On Error Resume Next
+7080     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+7081     Err.Clear
+7082     On Error Resume Next
     stepLabel = currentIdentity & ": ModifySheetGaugeOff ReleaseSelectionAccess"
-7087     sheetData.ReleaseSelectionAccess
-7088     Err.Clear
-7089     On Error GoTo 0
-7090     NoteK tried, text
-7091     KNote text
-7092     ModifySheetGaugeOff = False
+7084     sheetData.ReleaseSelectionAccess
+7085     Err.Clear
+7086     On Error GoTo 0
+7087     NoteK tried, text
+7088     KNote text
+7089     ModifySheetGaugeOff = False
 End Function
 
 Private Function ModifyFlangeMembers(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
     ' Round 23 (baseflange-kfactor-members-modify): the base flange's own K-factor members of the releases before 2022 (IBaseFlangeFeatureData
     ' OverrideKFactor and KFactor, with its UseGaugeTable off), set on the built flange and put back with IFeature.ModifyDefinition.
     Dim flange As Object, baseFlangeData As Object, modified As Boolean, accessed As Boolean, text As String, putText As String
-7099     On Error GoTo Failed
-7100     Set flange = FindFeature("SMBaseFlange")
-7101     Require flange, "No base flange feature"
+7096     On Error GoTo Failed
+7097     Set flange = FindFeature("SMBaseFlange")
+7098     Require flange, "No base flange feature"
     stepLabel = currentIdentity & ": ModifyFlangeMembers GetDefinition"
-7103     Set baseFlangeData = flange.GetDefinition()
-7104     Require baseFlangeData, "Base flange feature data unavailable"
+7100     Set baseFlangeData = flange.GetDefinition()
+7101     Require baseFlangeData, "Base flange feature data unavailable"
     stepLabel = currentIdentity & ": ModifyFlangeMembers AccessSelections"
-7106     accessed = baseFlangeData.AccessSelections(doc, Nothing)
-7107     KNote label & ": AccessSelections returned " & CStr(accessed)
-7108     If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
-7109     On Error Resume Next
+7103     accessed = baseFlangeData.AccessSelections(doc, Nothing)
+7104     KNote label & ": AccessSelections returned " & CStr(accessed)
+7105     If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+7106     On Error Resume Next
     stepLabel = currentIdentity & ": ModifyFlangeMembers UseGaugeTable"
-7111     baseFlangeData.UseGaugeTable = False
-7112     If Err.Number <> 0 Then putText = putText & " UseGaugeTable refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-7113     Err.Clear
+7108     baseFlangeData.UseGaugeTable = False
+7109     If Err.Number <> 0 Then putText = putText & " UseGaugeTable refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+7110     Err.Clear
     stepLabel = currentIdentity & ": ModifyFlangeMembers OverrideKFactor"
-7115     baseFlangeData.OverrideKFactor = True
-7116     If Err.Number <> 0 Then putText = putText & " OverrideKFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-7117     Err.Clear
+7112     baseFlangeData.OverrideKFactor = True
+7113     If Err.Number <> 0 Then putText = putText & " OverrideKFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+7114     Err.Clear
     stepLabel = currentIdentity & ": ModifyFlangeMembers KFactor"
-7119     baseFlangeData.KFactor = kFactor
-7120     If Err.Number <> 0 Then putText = putText & " KFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
-7121     Err.Clear
-7122     On Error GoTo Failed
-7123     If Len(putText) = 0 Then putText = "accepted"
-7124     KNote label & ": members " & Trim$(putText)
+7116     baseFlangeData.KFactor = kFactor
+7117     If Err.Number <> 0 Then putText = putText & " KFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+7118     Err.Clear
+7119     On Error GoTo Failed
+7120     If Len(putText) = 0 Then putText = "accepted"
+7121     KNote label & ": members " & Trim$(putText)
     stepLabel = currentIdentity & ": ModifyFlangeMembers ModifyDefinition"
-7126     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+7123     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
     stepLabel = currentIdentity & ": ModifyFlangeMembers ReleaseSelectionAccess"
-7128     baseFlangeData.ReleaseSelectionAccess
-7129     KNote label & ": ModifyDefinition returned " & CStr(modified)
-7130     ModifyFlangeMembers = ReadSheetK(kFactor, text)
-7131     KNote label & ": read back " & text
-7132     NoteK tried, label & ": members " & Trim$(putText) & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
-7133     Exit Function
+7125     baseFlangeData.ReleaseSelectionAccess
+7126     KNote label & ": ModifyDefinition returned " & CStr(modified)
+7127     ModifyFlangeMembers = ReadSheetK(kFactor, text)
+7128     KNote label & ": read back " & text
+7129     NoteK tried, label & ": members " & Trim$(putText) & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
+7130     Exit Function
 Failed:
-7135     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
-7136     Err.Clear
-7137     On Error Resume Next
+7132     text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+7133     Err.Clear
+7134     On Error Resume Next
     stepLabel = currentIdentity & ": ModifyFlangeMembers ReleaseSelectionAccess"
-7139     baseFlangeData.ReleaseSelectionAccess
-7140     Err.Clear
-7141     On Error GoTo 0
-7142     NoteK tried, text
-7143     KNote text
-7144     ModifyFlangeMembers = False
+7136     baseFlangeData.ReleaseSelectionAccess
+7137     Err.Clear
+7138     On Error GoTo 0
+7139     NoteK tried, text
+7140     KNote text
+7141     ModifyFlangeMembers = False
 End Function
 
 Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
@@ -7152,183 +7149,183 @@ Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
     ' (sheetmetal-kfactor-allowance-object), (c) the base flange feature's own definition (baseflange-kfactor-modify). When all fail the error says
     ' which were tried and what each read back.
     Dim tried As String, text As String
-7155     If ReadSheetK(kFactor, text) Then
-7156         KNote what & ": the Sheet-Metal feature reads " & text & ", wanted K-factor " & NumberList(Array(kFactor))
-7157         Exit Sub
+7152     If ReadSheetK(kFactor, text) Then
+7153         KNote what & ": the Sheet-Metal feature reads " & text & ", wanted K-factor " & NumberList(Array(kFactor))
+7154         Exit Sub
     End If
-7159     KNote what & ": the Sheet-Metal feature reads " & text & ", wanted K-factor " & NumberList(Array(kFactor))
-7160     If ModifySheetK(tried, "members of the Sheet-Metal data", kFactor, False) Then Exit Sub
-7161     RecordMitigation "sheetmetal-kfactor-allowance-object", True, True
-7162     If ModifySheetK(tried, "sheetmetal-kfactor-allowance-object", kFactor, True) Then
-7163         fallbackSuccesses("sheetmetal-kfactor-allowance-object") = fallbackSuccesses("sheetmetal-kfactor-allowance-object") + 1
-7164         Exit Sub
+7156     KNote what & ": the Sheet-Metal feature reads " & text & ", wanted K-factor " & NumberList(Array(kFactor))
+7157     If ModifySheetK(tried, "members of the Sheet-Metal data", kFactor, False) Then Exit Sub
+7158     RecordMitigation "sheetmetal-kfactor-allowance-object", True, True
+7159     If ModifySheetK(tried, "sheetmetal-kfactor-allowance-object", kFactor, True) Then
+7160         fallbackSuccesses("sheetmetal-kfactor-allowance-object") = fallbackSuccesses("sheetmetal-kfactor-allowance-object") + 1
+7161         Exit Sub
     End If
-7166     RecordMitigation "baseflange-kfactor-modify", True, True
-7167     If ModifyFlangeK(tried, "baseflange-kfactor-modify", kFactor) Then
-7168         fallbackSuccesses("baseflange-kfactor-modify") = fallbackSuccesses("baseflange-kfactor-modify") + 1
-7169         Exit Sub
+7163     RecordMitigation "baseflange-kfactor-modify", True, True
+7164     If ModifyFlangeK(tried, "baseflange-kfactor-modify", kFactor) Then
+7165         fallbackSuccesses("baseflange-kfactor-modify") = fallbackSuccesses("baseflange-kfactor-modify") + 1
+7166         Exit Sub
     End If
     ' Round 23: the two steps for a revision before 30 (a revision of 30 or more runs the steps it ran before).
-7172     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
-7173         RecordMitigation "sheetmetal-kfactor-gauge-off", True, True
-7174         If ModifySheetGaugeOff(tried, "sheetmetal-kfactor-gauge-off", kFactor) Then
-7175             fallbackSuccesses("sheetmetal-kfactor-gauge-off") = fallbackSuccesses("sheetmetal-kfactor-gauge-off") + 1
-7176             KNote "sheetmetal-kfactor-gauge-off: the K-factor " & NumberList(Array(kFactor)) & " took with the gauge table off and UseMaterialSheetMetalParameters False; the part is saved with the gauge table off"
-7177             Exit Sub
+7169     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+7170         RecordMitigation "sheetmetal-kfactor-gauge-off", True, True
+7171         If ModifySheetGaugeOff(tried, "sheetmetal-kfactor-gauge-off", kFactor) Then
+7172             fallbackSuccesses("sheetmetal-kfactor-gauge-off") = fallbackSuccesses("sheetmetal-kfactor-gauge-off") + 1
+7173             KNote "sheetmetal-kfactor-gauge-off: the K-factor " & NumberList(Array(kFactor)) & " took with the gauge table off and UseMaterialSheetMetalParameters False; the part is saved with the gauge table off"
+7174             Exit Sub
         End If
-7179         RecordMitigation "baseflange-kfactor-members-modify", True, True
-7180         If ModifyFlangeMembers(tried, "baseflange-kfactor-members-modify", kFactor) Then
-7181             fallbackSuccesses("baseflange-kfactor-members-modify") = fallbackSuccesses("baseflange-kfactor-members-modify") + 1
-7182             Exit Sub
+7176         RecordMitigation "baseflange-kfactor-members-modify", True, True
+7177         If ModifyFlangeMembers(tried, "baseflange-kfactor-members-modify", kFactor) Then
+7178             fallbackSuccesses("baseflange-kfactor-members-modify") = fallbackSuccesses("baseflange-kfactor-members-modify") + 1
+7179             Exit Sub
         End If
     End If
     ' Round 23, kfactor-continue-diagnostic: the recipe is carried on so that one field run reports the next problem too (edge flanges, hems). The part
     ' is never saved and the row stays failed: AttemptDesign raises after the later features, and the handlers put this text in front of that outcome.
-7187     RecordMitigation "kfactor-continue-diagnostic", True, True
-7188     kFailure = "the K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
-7189     KNote "kfactor-continue-diagnostic: " & kFailure & "; the recipe goes on to its later features and is not saved"
+7184     RecordMitigation "kfactor-continue-diagnostic", True, True
+7185     kFailure = "the K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
+7186     KNote "kfactor-continue-diagnostic: " & kFailure & "; the recipe goes on to its later features and is not saved"
 End Sub
 
 Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object, ByVal kFactor As Double) As Boolean
     ' Rung (a), baseflange-kfactor-on-data: without Initialize the allowance has no way in, so it is put on the feature data itself if the object has a
     ' custom bend allowance member (each call under its own guard; both answers are logged).
     Dim readBack As Object, overrideOk As Boolean
-7196     On Error Resume Next
+7193     On Error Resume Next
     stepLabel = currentIdentity & ": KFactorOnData SetCustomBendAllowance"
-7198     baseData.SetCustomBendAllowance allowance
-7199     If Err.Number <> 0 Then
-7200         KNote "IBaseFlangeFeatureData.SetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
+7195     baseData.SetCustomBendAllowance allowance
+7196     If Err.Number <> 0 Then
+7197         KNote "IBaseFlangeFeatureData.SetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
     Else
-7202         KNote "IBaseFlangeFeatureData.SetCustomBendAllowance returned"
-7203         KFactorOnData = True
+7199         KNote "IBaseFlangeFeatureData.SetCustomBendAllowance returned"
+7200         KFactorOnData = True
     End If
-7205     Err.Clear
+7202     Err.Clear
     stepLabel = currentIdentity & ": KFactorOnData GetCustomBendAllowance"
-7207     Set readBack = baseData.GetCustomBendAllowance()
-7208     If Err.Number <> 0 Then
-7209         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
+7204     Set readBack = baseData.GetCustomBendAllowance()
+7205     If Err.Number <> 0 Then
+7206         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
     ElseIf readBack Is Nothing Then
-7211         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned nothing"
+7208         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned nothing"
     Else
     stepLabel = currentIdentity & ": KFactorOnData Type"
-7214         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=" & CStr(readBack.Type) & " KFactor=" & NumberList(Array(readBack.KFactor))
+7211         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=" & CStr(readBack.Type) & " KFactor=" & NumberList(Array(readBack.KFactor))
     End If
-7216     Err.Clear
+7213     Err.Clear
     ' Round 23: before 2022 the K-factor is a member of the base flange data itself (Help, 2017 member list: OverrideKFactor, KFactor);
     ' SetCustomBendAllowance is not in its member list at all (Err 438 is the Help's answer, not a binding fault).
-7219     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+7216     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
     stepLabel = currentIdentity & ": KFactorOnData OverrideKFactor"
-7221         baseData.OverrideKFactor = True
-7222         If Err.Number <> 0 Then
-7223             KNote "IBaseFlangeFeatureData.OverrideKFactor raised Err " & CStr(Err.Number) & " " & Err.Description
-7224             overrideOk = False
+7218         baseData.OverrideKFactor = True
+7219         If Err.Number <> 0 Then
+7220             KNote "IBaseFlangeFeatureData.OverrideKFactor raised Err " & CStr(Err.Number) & " " & Err.Description
+7221             overrideOk = False
         Else
-7226             KNote "IBaseFlangeFeatureData.OverrideKFactor returned"
-7227             overrideOk = True
+7223             KNote "IBaseFlangeFeatureData.OverrideKFactor returned"
+7224             overrideOk = True
         End If
-7229         Err.Clear
+7226         Err.Clear
     stepLabel = currentIdentity & ": KFactorOnData KFactor"
-7231         baseData.KFactor = kFactor
-7232         If Err.Number <> 0 Then
-7233             KNote "IBaseFlangeFeatureData.KFactor raised Err " & CStr(Err.Number) & " " & Err.Description
+7228         baseData.KFactor = kFactor
+7229         If Err.Number <> 0 Then
+7230             KNote "IBaseFlangeFeatureData.KFactor raised Err " & CStr(Err.Number) & " " & Err.Description
         Else
-7235             KNote "IBaseFlangeFeatureData.KFactor returned"
-7236             If overrideOk Then KFactorOnData = True
+7232             KNote "IBaseFlangeFeatureData.KFactor returned"
+7233             If overrideOk Then KFactorOnData = True
         End If
     End If
-7239     Err.Clear
-7240     On Error GoTo 0
+7236     Err.Clear
+7237     On Error GoTo 0
 End Function
 
 Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean, ByRef onDataOk As Boolean) As Object
     ' Attempt 3: IBaseFlangeFeatureData. SolidWorks 2021 has no Initialize on it (Err 438): then the members are set directly and the caller
     ' sets the K-factor on the Sheet-Metal feature afterwards. Any error is logged and kept, and the answer is Nothing.
     Dim allowance As Object, baseData As Object, initError As String, errText As String
-7247     On Error GoTo Failed
-7248     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
-7249     callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
+7244     On Error GoTo Failed
+7245     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+7246     callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
     stepLabel = currentIdentity & ": BaseFlangeByData CreateDefinition" & " " & apiInputs & " " & callInputs
-7251     Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
-7252     Require baseData, "CreateDefinition(swFmBaseFlange) returned nothing"
-7253     On Error Resume Next
+7248     Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
+7249     Require baseData, "CreateDefinition(swFmBaseFlange) returned nothing"
+7250     On Error Resume Next
     stepLabel = currentIdentity & ": BaseFlangeByData Initialize"
-7255     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
-7256     If Err.Number <> 0 Then
-7257         initError = "Err " & CStr(Err.Number) & " " & Err.Description
-7258         Err.Clear
+7252     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
+7253     If Err.Number <> 0 Then
+7254         initError = "Err " & CStr(Err.Number) & " " & Err.Description
+7255         Err.Clear
     End If
-7260     On Error GoTo Failed
-7261     If Len(initError) > 0 Then
-7262         noInitialize = True
-7263         RecordMitigation "baseflange-featuredata-no-initialize", True, True
-7264         NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData.Initialize raised " & initError
-7265         callInputs = baseInputs & " feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature"
+7257     On Error GoTo Failed
+7258     If Len(initError) > 0 Then
+7259         noInitialize = True
+7260         RecordMitigation "baseflange-featuredata-no-initialize", True, True
+7261         NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData.Initialize raised " & initError
+7262         callInputs = baseInputs & " feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature"
     End If
     stepLabel = currentIdentity & ": BaseFlangeByData Thickness"
-7268     baseData.Thickness = thickness
+7265     baseData.Thickness = thickness
     ' Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side. The
     ' member named by the caller (ReverseThickness first, then ReverseDirection) is set after Initialize and Thickness.
-7271     If reverseMember = "ReverseDirection" Then
+7268     If reverseMember = "ReverseDirection" Then
     stepLabel = currentIdentity & ": BaseFlangeByData ReverseThickness"
-7273         baseData.ReverseThickness = False
+7270         baseData.ReverseThickness = False
     stepLabel = currentIdentity & ": BaseFlangeByData ReverseDirection"
-7275         baseData.ReverseDirection = reverseSide
+7272         baseData.ReverseDirection = reverseSide
     Else
     stepLabel = currentIdentity & ": BaseFlangeByData ReverseThickness"
-7278         baseData.ReverseThickness = reverseSide
+7275         baseData.ReverseThickness = reverseSide
     End If
     stepLabel = currentIdentity & ": BaseFlangeByData BendRadius"
-7281     baseData.BendRadius = radius
+7278     baseData.BendRadius = radius
     stepLabel = currentIdentity & ": BaseFlangeByData UseGaugeTable"
-7283     baseData.UseGaugeTable = False
-7284     If noInitialize Then
-7285         RecordMitigation "baseflange-kfactor-on-data", True, True
-7286         onDataOk = KFactorOnData(baseData, allowance, kFactor)
+7280     baseData.UseGaugeTable = False
+7281     If noInitialize Then
+7282         RecordMitigation "baseflange-kfactor-on-data", True, True
+7283         onDataOk = KFactorOnData(baseData, allowance, kFactor)
     End If
     stepLabel = currentIdentity & ": BaseFlangeByData ReverseThickness"
-7289     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
+7286     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     stepLabel = currentIdentity & ": BaseFlangeByData CreateFeature" & " " & apiInputs & " " & callInputs
-7291     Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
-7292     If BaseFlangeByData Is Nothing Then NoteBaseFlangeAttempt failures, "CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
-7293     Exit Function
+7288     Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
+7289     If BaseFlangeByData Is Nothing Then NoteBaseFlangeAttempt failures, "CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+7290     Exit Function
 Failed:
-7295     errText = "Err " & CStr(Err.Number) & " " & Err.Description
-7296     Err.Clear
-7297     NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
-7298     Set BaseFlangeByData = Nothing
+7292     errText = "Err " & CStr(Err.Number) & " " & Err.Description
+7293     Err.Clear
+7294     NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+7295     Set BaseFlangeByData = Nothing
 End Function
 
 Private Function BaseFlangeVerifiedForm(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String, ByVal withAllowance As Boolean) As Object
     ' Round 23 (SolidWorks 2021): the form of the Help example and of the calls verified in the wild; see BaseFlangeFeature. The K-factor is read back at
     ' once and the K-factor rungs run only when it is wrong. An error in the call is noted and the ladder goes on (the feature-data route built the flange).
     Dim allowance As Object, rungName As String, errText As String, feature As Object
-7305     rungName = IIf(withAllowance, "baseflange-insert-verified-form", "baseflange-insert-verified-form-no-allowance")
-7306     RecordMitigation rungName, True, True
-7307     callInputs = baseInputs & " verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=" & IIf(withAllowance, "K-factor allowance", "Nothing") & " UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True"
-7308     On Error GoTo Failed
-7309     Set allowance = PrepareBaseFlange(profileFeature, kFactor, withAllowance)
-7310     If withAllowance Then
+7302     rungName = IIf(withAllowance, "baseflange-insert-verified-form", "baseflange-insert-verified-form-no-allowance")
+7303     RecordMitigation rungName, True, True
+7304     callInputs = baseInputs & " verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=" & IIf(withAllowance, "K-factor allowance", "Nothing") & " UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True"
+7305     On Error GoTo Failed
+7306     Set allowance = PrepareBaseFlange(profileFeature, kFactor, withAllowance)
+7307     If withAllowance Then
     stepLabel = currentIdentity & ": BaseFlangeVerifiedForm InsertSheetMetalBaseFlange2"
-7312         Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+7309         Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
     Else
     stepLabel = currentIdentity & ": BaseFlangeVerifiedForm InsertSheetMetalBaseFlange2"
-7315         Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, Nothing, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+7312         Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, Nothing, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
     End If
-7317     On Error GoTo 0
-7318     If feature Is Nothing Then
-7319         NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+7314     On Error GoTo 0
+7315     If feature Is Nothing Then
+7316         NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
     Else
-7321         fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
-7322         Set BaseFlangeVerifiedForm = feature
-7323         SetSheetKFactor kFactor, rungName & " base flange"
+7318         fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
+7319         Set BaseFlangeVerifiedForm = feature
+7320         SetSheetKFactor kFactor, rungName & " base flange"
     End If
-7325     Exit Function
+7322     Exit Function
 Failed:
-7327     errText = "Err " & CStr(Err.Number) & " " & Err.Description
-7328     Err.Clear
-7329     On Error GoTo 0
-7330     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") raised " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
-7331     Set BaseFlangeVerifiedForm = Nothing
+7324     errText = "Err " & CStr(Err.Number) & " " & Err.Description
+7325     Err.Clear
+7326     On Error GoTo 0
+7327     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") raised " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+7328     Set BaseFlangeVerifiedForm = Nothing
 End Function
 
 Private Function BaseFlangeOlderMethod(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
@@ -7336,44 +7333,44 @@ Private Function BaseFlangeOlderMethod(ByVal profileFeature As Object, ByVal thi
     ' (CADapter, solidworks/docs/SHEET_METAL.md) says the 19-argument call did nothing there and this 16-argument one built the flange. It has never run
     ' on real SolidWorks here: an error in the call is noted and the ladder goes on.
     Dim allowance As Object, errText As String, feature As Object
-7339     RecordMitigation "baseflange-insert-v1", True, True
-7340     callInputs = baseInputs & " older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True"
-7341     On Error GoTo Failed
-7342     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+7336     RecordMitigation "baseflange-insert-v1", True, True
+7337     callInputs = baseInputs & " older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True"
+7338     On Error GoTo Failed
+7339     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
     stepLabel = currentIdentity & ": BaseFlangeOlderMethod InsertSheetMetalBaseFlange"
-7344     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
-7345     On Error GoTo 0
-7346     If feature Is Nothing Then
-7347         NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+7341     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+7342     On Error GoTo 0
+7343     If feature Is Nothing Then
+7344         NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
     Else
-7349         fallbackSuccesses("baseflange-insert-v1") = fallbackSuccesses("baseflange-insert-v1") + 1
-7350         Set BaseFlangeOlderMethod = feature
-7351         SetSheetKFactor kFactor, "baseflange-insert-v1 base flange"
+7346         fallbackSuccesses("baseflange-insert-v1") = fallbackSuccesses("baseflange-insert-v1") + 1
+7347         Set BaseFlangeOlderMethod = feature
+7348         SetSheetKFactor kFactor, "baseflange-insert-v1 base flange"
     End If
-7353     Exit Function
+7350     Exit Function
 Failed:
-7355     errText = "Err " & CStr(Err.Number) & " " & Err.Description
-7356     Err.Clear
-7357     On Error GoTo 0
-7358     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) raised " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
-7359     Set BaseFlangeOlderMethod = Nothing
+7352     errText = "Err " & CStr(Err.Number) & " " & Err.Description
+7353     Err.Clear
+7354     On Error GoTo 0
+7355     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) raised " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+7356     Set BaseFlangeOlderMethod = Nothing
 End Function
 
 Private Function BaseFlangeBySelectId(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
     ' Attempt 4 (SolidWorks 2021): the profile sketch selected by name with SelectByID2 instead of IFeature.Select2, then the corrected call once more.
     Dim allowance As Object, errText As String
-7365     On Error GoTo Failed
-7366     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True, True)
-7367     callInputs = baseInputs & " SelectByID2 selection: corrected call"
+7362     On Error GoTo Failed
+7363     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True, True)
+7364     callInputs = baseInputs & " SelectByID2 selection: corrected call"
     stepLabel = currentIdentity & ": BaseFlangeBySelectId InsertSheetMetalBaseFlange2"
-7369     Set BaseFlangeBySelectId = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
-7370     If BaseFlangeBySelectId Is Nothing Then NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
-7371     Exit Function
+7366     Set BaseFlangeBySelectId = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+7367     If BaseFlangeBySelectId Is Nothing Then NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+7368     Exit Function
 Failed:
-7373     errText = "Err " & CStr(Err.Number) & " " & Err.Description
-7374     Err.Clear
-7375     NoteBaseFlangeAttempt failures, "SelectByID2 route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
-7376     Set BaseFlangeBySelectId = Nothing
+7370     errText = "Err " & CStr(Err.Number) & " " & Err.Description
+7371     Err.Clear
+7372     NoteBaseFlangeAttempt failures, "SelectByID2 route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+7373     Set BaseFlangeBySelectId = Nothing
 End Function
 
 Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
@@ -7384,139 +7381,139 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' InsertSheetMetalBaseFlange (the older, non-2 method; round 23: its sixteen arguments are the first sixteen of the 2 method, from the Help) is tried
     ' on revisions before 30 only.
     Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String, ways As String
-7387     baseRoute = ""
-7388     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
-7389     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
-7390     callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
+7384     baseRoute = ""
+7385     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
+7386     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+7387     callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
     stepLabel = currentIdentity & ": BaseFlangeFeature InsertSheetMetalBaseFlange2"
-7392     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
-7393     If Not feature Is Nothing Then
-7394         baseRoute = "insert"
-7395         Set BaseFlangeFeature = feature
-7396         Exit Function
+7389     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+7390     If Not feature Is Nothing Then
+7391         baseRoute = "insert"
+7392         Set BaseFlangeFeature = feature
+7393         Exit Function
     End If
-7398     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
-7399     ways = "four"
-7400     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
-7401         ways = "seven"
+7395     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+7396     ways = "four"
+7397     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+7398         ways = "seven"
         ' Round 23. SolidWorks 2021 (revision 29): the corrected call and the doc-example shape both returned Nothing. Every call of this method that is
         ' known to build (the Help's "Insert Sheet Metal Base Flange" example, 2016 and later, and calls verified in the wild) has the opposite flags:
         ' UseDefaultRelief False with explicit relief values (type Tear, 0.0001 and 0.0001, ratio 0.5), Merge False, UseFeatScope True and UseAutoSelect
         ' True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real ICustomBendAllowance as PCBA, so a K-factor allowance
         ' goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor set on the Sheet-Metal feature afterwards
         ' (baseflange-insert-verified-form-no-allowance).
-7408         Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, True)
-7409         If feature Is Nothing Then Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)
-7410         If feature Is Nothing Then Set feature = BaseFlangeOlderMethod(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
-7411         If Not feature Is Nothing Then
-7412             baseRoute = "insert"
-7413             Set BaseFlangeFeature = feature
-7414             Exit Function
+7405         Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, True)
+7406         If feature Is Nothing Then Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)
+7407         If feature Is Nothing Then Set feature = BaseFlangeOlderMethod(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
+7408         If Not feature Is Nothing Then
+7409             baseRoute = "insert"
+7410             Set BaseFlangeFeature = feature
+7411             Exit Function
         End If
     End If
     ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
     ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
     ' pages were script-rendered and not retrievable; this shape is reconstructed.
-7420     RecordMitigation "baseflange-doc-example", True, True
-7421     PrepareBaseFlange profileFeature, kFactor, False
-7422     callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
+7417     RecordMitigation "baseflange-doc-example", True, True
+7418     PrepareBaseFlange profileFeature, kFactor, False
+7419     callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
     stepLabel = currentIdentity & ": BaseFlangeFeature InsertSheetMetalBaseFlange2"
-7424     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
-7425     If Not feature Is Nothing Then
-7426         fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
-7427         SetSheetKFactor kFactor, "doc-example base flange"
-7428         baseRoute = "insert"
-7429         Set BaseFlangeFeature = feature
-7430         Exit Function
+7421     Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
+7422     If Not feature Is Nothing Then
+7423         fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
+7424         SetSheetKFactor kFactor, "doc-example base flange"
+7425         baseRoute = "insert"
+7426         Set BaseFlangeFeature = feature
+7427         Exit Function
     End If
-7432     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+7429     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
     ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
-7434     RecordMitigation "baseflange-featuredata", True, True
-7435     Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize, onDataOk)
-7436     If Not feature Is Nothing Then
-7437         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
-7438         If noInitialize Then
-7439             If ReadSheetK(kFactor, kText) Then
-7440                 If Abs(kFactor - 0.5) <= 0.000000001 Then
+7431     RecordMitigation "baseflange-featuredata", True, True
+7432     Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize, onDataOk)
+7433     If Not feature Is Nothing Then
+7434         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
+7435         If noInitialize Then
+7436             If ReadSheetK(kFactor, kText) Then
+7437                 If Abs(kFactor - 0.5) <= 0.000000001 Then
                     ' The default is 0.5: the read-back proves nothing about the allowance put on the data.
-7442                     KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right but is unverified (k equals the default 0.5)"
+7439                     KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right but is unverified (k equals the default 0.5)"
                 ElseIf onDataOk Then
-7444                     fallbackSuccesses("baseflange-kfactor-on-data") = fallbackSuccesses("baseflange-kfactor-on-data") + 1
-7445                     KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " was taken from the allowance put on the feature data"
+7441                     fallbackSuccesses("baseflange-kfactor-on-data") = fallbackSuccesses("baseflange-kfactor-on-data") + 1
+7442                     KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " was taken from the allowance put on the feature data"
                 Else
-7447                     KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right although SetCustomBendAllowance on the data did not return"
+7444                     KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right although SetCustomBendAllowance on the data did not return"
                 End If
             Else
-7450                 SetSheetKFactor kFactor, "base flange built without Initialize"
+7447                 SetSheetKFactor kFactor, "base flange built without Initialize"
             End If
-7452             fallbackSuccesses("baseflange-featuredata-no-initialize") = fallbackSuccesses("baseflange-featuredata-no-initialize") + 1
+7449             fallbackSuccesses("baseflange-featuredata-no-initialize") = fallbackSuccesses("baseflange-featuredata-no-initialize") + 1
         End If
-7454         baseRoute = "featuredata"
-7455         Set BaseFlangeFeature = feature
-7456         Exit Function
+7451         baseRoute = "featuredata"
+7452         Set BaseFlangeFeature = feature
+7453         Exit Function
     End If
     ' Attempt 4: the profile sketch selected with SelectByID2.
-7459     RecordMitigation "baseflange-selectbyid", True, True
-7460     Set feature = BaseFlangeBySelectId(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
-7461     If Not feature Is Nothing Then
-7462         fallbackSuccesses("baseflange-selectbyid") = fallbackSuccesses("baseflange-selectbyid") + 1
-7463         baseRoute = "insert"
-7464         Set BaseFlangeFeature = feature
-7465         Exit Function
+7456     RecordMitigation "baseflange-selectbyid", True, True
+7457     Set feature = BaseFlangeBySelectId(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
+7458     If Not feature Is Nothing Then
+7459         fallbackSuccesses("baseflange-selectbyid") = fallbackSuccesses("baseflange-selectbyid") + 1
+7460         baseRoute = "insert"
+7461         Set BaseFlangeFeature = feature
+7462         Exit Function
     End If
-7467     Err.Raise 5, , "Base flange failed " & ways & " ways: " & failures
+7464     Err.Raise 5, , "Base flange failed " & ways & " ways: " & failures
 End Function
 
 Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)
     ' IFeature.GetDefinition -> IBaseFlangeFeatureData.AccessSelections, toggle the member, IFeature.ModifyDefinition.
     Dim flange As Object, baseFlangeData As Object, before As Boolean, modified As Boolean
-7473     Set flange = FindFeature("SMBaseFlange")
-7474     Require flange, "No base-flange feature to modify"
+7470     Set flange = FindFeature("SMBaseFlange")
+7471     Require flange, "No base-flange feature to modify"
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange GetDefinition"
-7476     Set baseFlangeData = flange.GetDefinition()
-7477     Require baseFlangeData, "Base flange feature data unavailable"
+7473     Set baseFlangeData = flange.GetDefinition()
+7474     Require baseFlangeData, "Base flange feature data unavailable"
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange AccessSelections"
-7479     If Not baseFlangeData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
-7480     If member = "ReverseDirection" Then
+7476     If Not baseFlangeData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+7477     If member = "ReverseDirection" Then
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange ReverseDirection"
-7482         before = baseFlangeData.ReverseDirection
+7479         before = baseFlangeData.ReverseDirection
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange ReverseDirection"
-7484         baseFlangeData.ReverseDirection = Not before
+7481         baseFlangeData.ReverseDirection = Not before
     Else
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange ReverseThickness"
-7487         before = baseFlangeData.ReverseThickness
+7484         before = baseFlangeData.ReverseThickness
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange ReverseThickness"
-7489         baseFlangeData.ReverseThickness = Not before
+7486         baseFlangeData.ReverseThickness = Not before
     End If
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange ModifyDefinition"
-7492     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+7489     modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
     stepLabel = currentIdentity & ": FlipBuiltBaseFlange ReleaseSelectionAccess"
-7494     baseFlangeData.ReleaseSelectionAccess
-7495     tried = tried & member & " " & CStr(before) & " -> " & CStr(Not before) & ", ModifyDefinition returned " & CStr(modified) & "; "
-7496     If Not modified Then Err.Raise 5, , "ModifyDefinition could not toggle " & member & " on the base flange (" & tried & ")"
+7491     baseFlangeData.ReleaseSelectionAccess
+7492     tried = tried & member & " " & CStr(before) & " -> " & CStr(Not before) & ", ModifyDefinition returned " & CStr(modified) & "; "
+7493     If Not modified Then Err.Raise 5, , "ModifyDefinition could not toggle " & member & " on the base flange (" & tried & ")"
 End Sub
 
 Private Function BaseFlangeSide(ByVal axisIndex As Long, ByVal side As Long, ByVal origin As Double, ByVal depth As Double, ByRef near As Double, ByRef far As Double) As String
     ' "ok", "wrong" (the thickness is on the other side of the sketch) or "other", with the measured extent in mm.
-7501     near = MeasuredExtreme(axisIndex, -side)
-7502     far = MeasuredExtreme(axisIndex, side)
-7503     If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then
-7504         BaseFlangeSide = "ok"
+7498     near = MeasuredExtreme(axisIndex, -side)
+7499     far = MeasuredExtreme(axisIndex, side)
+7500     If Abs(near - origin) <= 0.001 And Abs(far - (origin + side * depth)) <= 0.001 Then
+7501         BaseFlangeSide = "ok"
     ElseIf Abs(far - origin) <= 0.001 And Abs(near - (origin - side * depth)) <= 0.001 Then
-7506         BaseFlangeSide = "wrong"
+7503         BaseFlangeSide = "wrong"
     Else
-7508         BaseFlangeSide = "other"
+7505         BaseFlangeSide = "other"
     End If
 End Function
 
 Private Sub BaseFlangeRefuse(ByVal near As Double, ByVal far As Double, ByVal origin As Double)
-7513     Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
+7510     Err.Raise 5, , "Base flange thickness is not on the requested side of its sketch: extent " & NumberList(Array(near, far)) & " mm, sketch plane at " & NumberList(Array(origin)) & " mm (" & callInputs & ")"
 End Sub
 
 Private Sub BaseFlangeUndo()
     stepLabel = currentIdentity & ": BaseFlangeUndo EditUndo2"
-7518     doc.EditUndo2 1
-7519     If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
+7515     doc.EditUndo2 1
+7516     If Not FindFeature("SheetMetal") Is Nothing Then Err.Raise 5, , "EditUndo2 did not remove the base flange built on the wrong side (" & callInputs & ")"
 End Sub
 
 Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal planeOffset As Double) As Object
@@ -7525,63 +7522,63 @@ Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, B
     ' the built feature is flipped with ModifyDefinition. Never accepts the wrong side.
     Dim profileFeature As Object, feature As Object, tried As String, member As Variant
     Dim near As Double, far As Double, origin As Double, depth As Double, verdict As String
-7528     Set profileFeature = lastFeature
-7529     Require profileFeature, "Base flange profileFeature sketch missing"
-7530     origin = planeOffset * 1000#
-7531     depth = thickness * 1000#
+7525     Set profileFeature = lastFeature
+7526     Require profileFeature, "Base flange profileFeature sketch missing"
+7527     origin = planeOffset * 1000#
+7528     depth = thickness * 1000#
     ' Step 0: the recipe's side.
-7533     Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
-7534     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-7535     If verdict = "other" Then BaseFlangeRefuse near, far, origin
-7536     If verdict = "wrong" Then
+7530     Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
+7531     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+7532     If verdict = "other" Then BaseFlangeRefuse near, far, origin
+7533     If verdict = "wrong" Then
         ' Step 1: undo and rebuild with the reverse flag.
-7538         RecordMitigation "baseflange-thicken-reverse", True, True
-7539         BaseFlangeUndo
-7540         Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseThickness")
-7541         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-7542         If verdict = "ok" Then
-7543             fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
+7535         RecordMitigation "baseflange-thicken-reverse", True, True
+7536         BaseFlangeUndo
+7537         Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseThickness")
+7538         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+7539         If verdict = "ok" Then
+7540             fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
         ElseIf verdict = "other" Or (baseRoute <> "featuredata" And swMajor >= BASEFLANGE_INITIALIZE_FROM) Then
-7545             BaseFlangeRefuse near, far, origin
+7542             BaseFlangeRefuse near, far, origin
         Else
-7547             If baseRoute = "featuredata" Then
+7544             If baseRoute = "featuredata" Then
                 ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
-7549                 RecordMitigation "baseflange-reverse-direction", True, True
-7550                 BaseFlangeUndo
-7551                 Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
-7552                 verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-7553                 If verdict = "ok" Then
-7554                     fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
+7546                 RecordMitigation "baseflange-reverse-direction", True, True
+7547                 BaseFlangeUndo
+7548                 Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
+7549                 verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+7550                 If verdict = "ok" Then
+7551                     fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
                 ElseIf verdict = "other" Then
-7556                     BaseFlangeRefuse near, far, origin
+7553                     BaseFlangeRefuse near, far, origin
                 End If
             End If
             ' Round 23, revisions before 30 only (a revision of 30 or more refuses as before): the insert route has no ReverseDirection step (it is
             ' a feature-data member), but a flange built by the insert call is an IBaseFlangeFeatureData too, so it goes straight to step 3.
-7561             If verdict = "wrong" Then
+7558             If verdict = "wrong" Then
                 ' Step 3: build it as the recipe says, then flip the BUILT feature with ModifyDefinition.
-7563                 RecordMitigation "baseflange-modify-reverse", True, True
-7564                 BaseFlangeUndo
-7565                 Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
-7566                 verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-7567                 For Each member In Array("ReverseThickness", "ReverseDirection")
-7568                     If verdict = "ok" Then Exit For
-7569                     If verdict = "other" Then BaseFlangeRefuse near, far, origin
-7570                     FlipBuiltBaseFlange CStr(member), tried
-7571                     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-7572                     tried = tried & CStr(member) & " -> extent " & NumberList(Array(near, far)) & " mm; "
-7573                     If verdict = "wrong" And CStr(member) = "ReverseThickness" Then
-7574                         FlipBuiltBaseFlange CStr(member), tried
-7575                         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+7560                 RecordMitigation "baseflange-modify-reverse", True, True
+7561                 BaseFlangeUndo
+7562                 Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, False, "ReverseThickness")
+7563                 verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+7564                 For Each member In Array("ReverseThickness", "ReverseDirection")
+7565                     If verdict = "ok" Then Exit For
+7566                     If verdict = "other" Then BaseFlangeRefuse near, far, origin
+7567                     FlipBuiltBaseFlange CStr(member), tried
+7568                     verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+7569                     tried = tried & CStr(member) & " -> extent " & NumberList(Array(near, far)) & " mm; "
+7570                     If verdict = "wrong" And CStr(member) = "ReverseThickness" Then
+7571                         FlipBuiltBaseFlange CStr(member), tried
+7572                         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
                     End If
                 Next member
-7578                 If verdict <> "ok" Then Err.Raise 5, , "Base flange thickness stays on the wrong side of its sketch after the reverse flag before CreateFeature, ReverseDirection and a ModifyDefinition toggle of each (" & callInputs & "; " & tried & ")"
-7579                 fallbackSuccesses("baseflange-modify-reverse") = fallbackSuccesses("baseflange-modify-reverse") + 1
+7575                 If verdict <> "ok" Then Err.Raise 5, , "Base flange thickness stays on the wrong side of its sketch after the reverse flag before CreateFeature, ReverseDirection and a ModifyDefinition toggle of each (" & callInputs & "; " & tried & ")"
+7576                 fallbackSuccesses("baseflange-modify-reverse") = fallbackSuccesses("baseflange-modify-reverse") + 1
             End If
         End If
     End If
-7583     AppendLog currentFolder, currentIdentity, "option", 0, 0, "base flange: corner_relief and corner_gap have no Sheet-Metal setting in SolidWorks; they belong to Corner Relief features and a flat base flange has no corners"
-7584     Set BaseFlange = feature
+7580     AppendLog currentFolder, currentIdentity, "option", 0, 0, "base flange: corner_relief and corner_gap have no Sheet-Metal setting in SolidWorks; they belong to Corner Relief features and a flat base flange has no corners"
+7581     Set BaseFlange = feature
 End Function
 
 Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant) As Object
@@ -7590,186 +7587,186 @@ Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVa
     Dim sketchFeature As Object, profileSketch As Object, matrix As Variant, segments As Variant, profileLine As SldWorks.SketchLine
     Dim startPoint As Object, endPoint As Object, pa As Variant, pb As Variant, offsets As Variant
     Dim corners(4, 1) As Double, count As Long, i As Long, segment As Object
-7593     callInputs = "DAngle(rad)=" & NumberList(Array(angle)) & " FlipDir=False"
+7590     callInputs = "DAngle(rad)=" & NumberList(Array(angle)) & " FlipDir=False"
     stepLabel = currentIdentity & ": FlangeProfile InsertSketchForEdgeFlange" & " " & apiInputs & " " & callInputs
-7595     Set sketchFeature = doc.InsertSketchForEdgeFlange(edge, angle, False)
-7596     Require sketchFeature, "InsertSketchForEdgeFlange returned no sketch: " & callInputs
+7592     Set sketchFeature = doc.InsertSketchForEdgeFlange(edge, angle, False)
+7593     Require sketchFeature, "InsertSketchForEdgeFlange returned no sketch: " & callInputs
     stepLabel = currentIdentity & ": FlangeProfile ClearSelection2"
-7598     doc.ClearSelection2 True
+7595     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": FlangeProfile Select2" & " " & apiInputs & " " & callInputs
-7600     If Not sketchFeature.Select2(False, 0) Then Err.Raise 5, , "Edge flange sketch selection failed"
+7597     If Not sketchFeature.Select2(False, 0) Then Err.Raise 5, , "Edge flange sketch selection failed"
     stepLabel = currentIdentity & ": FlangeProfile EditSketch"
-7602     doc.EditSketch
+7599     doc.EditSketch
     stepLabel = currentIdentity & ": FlangeProfile ActiveSketch" & " " & apiInputs & " " & callInputs
-7604     Set profileSketch = doc.SketchManager.ActiveSketch
-7605     Require profileSketch, "Edge flange profileSketch sketch is not active"
+7601     Set profileSketch = doc.SketchManager.ActiveSketch
+7602     Require profileSketch, "Edge flange profileSketch sketch is not active"
     stepLabel = currentIdentity & ": FlangeProfile ModelToSketchTransform"
-7607     matrix = TransformValues(profileSketch.ModelToSketchTransform)
-7608     If Not MatrixUsable(matrix) Then Err.Raise 5, , "Edge flange profileSketch sketch: ModelToSketchTransform matrix unusable"
-7609     If IsArray(spanStart) Then
-7610         pa = MatrixPoint(matrix, spanStart(0), spanStart(1), spanStart(2))
-7611         pb = MatrixPoint(matrix, spanEnd(0), spanEnd(1), spanEnd(2))
-7612         count = 5
+7604     matrix = TransformValues(profileSketch.ModelToSketchTransform)
+7605     If Not MatrixUsable(matrix) Then Err.Raise 5, , "Edge flange profileSketch sketch: ModelToSketchTransform matrix unusable"
+7606     If IsArray(spanStart) Then
+7607         pa = MatrixPoint(matrix, spanStart(0), spanStart(1), spanStart(2))
+7608         pb = MatrixPoint(matrix, spanEnd(0), spanEnd(1), spanEnd(2))
+7609         count = 5
     Else
         ' The API Help's edge-flange example: convert the edge, then draw the other sides.
     stepLabel = currentIdentity & ": FlangeProfile ClearSelection2"
-7616         doc.ClearSelection2 True
-7617         Pick edge, False, 0
+7613         doc.ClearSelection2 True
+7614         Pick edge, False, 0
     stepLabel = currentIdentity & ": FlangeProfile SketchUseEdge3"
-7619         If Not doc.SketchManager.SketchUseEdge3(False, False) Then Err.Raise 5, , "SketchUseEdge3 did not convert the flange edge"
+7616         If Not doc.SketchManager.SketchUseEdge3(False, False) Then Err.Raise 5, , "SketchUseEdge3 did not convert the flange edge"
     stepLabel = currentIdentity & ": FlangeProfile GetSketchSegments"
-7621         segments = profileSketch.GetSketchSegments()
-7622         If Not IsArray(segments) Then Err.Raise 5, , "Converted flange edge missing from the profileSketch sketch"
-7623         Set profileLine = segments(LBound(segments))
+7618         segments = profileSketch.GetSketchSegments()
+7619         If Not IsArray(segments) Then Err.Raise 5, , "Converted flange edge missing from the profileSketch sketch"
+7620         Set profileLine = segments(LBound(segments))
     stepLabel = currentIdentity & ": FlangeProfile GetStartPoint2"
-7625         Set startPoint = profileLine.GetStartPoint2()
+7622         Set startPoint = profileLine.GetStartPoint2()
     stepLabel = currentIdentity & ": FlangeProfile GetEndPoint2"
-7627         Set endPoint = profileLine.GetEndPoint2()
-7628         Require startPoint, "Converted flange edge has no start point"
-7629         Require endPoint, "Converted flange edge has no end point"
+7624         Set endPoint = profileLine.GetEndPoint2()
+7625         Require startPoint, "Converted flange edge has no start point"
+7626         Require endPoint, "Converted flange edge has no end point"
     stepLabel = currentIdentity & ": FlangeProfile X"
-7631         pa = Array(startPoint.X, startPoint.Y, 0#)
+7628         pa = Array(startPoint.X, startPoint.Y, 0#)
     stepLabel = currentIdentity & ": FlangeProfile X"
-7633         pb = Array(endPoint.X, endPoint.Y, 0#)
-7634         count = 4
+7630         pb = Array(endPoint.X, endPoint.Y, 0#)
+7631         count = 4
     End If
-7636     offsets = ProfileOffset(matrix, pa, pb, height, axisIndex, side)
-7637     corners(0, 0) = pa(0): corners(0, 1) = pa(1)
-7638     corners(1, 0) = pa(0) + offsets(0): corners(1, 1) = pa(1) + offsets(1)
-7639     corners(2, 0) = pb(0) + offsets(0): corners(2, 1) = pb(1) + offsets(1)
-7640     corners(3, 0) = pb(0): corners(3, 1) = pb(1)
-7641     corners(4, 0) = pa(0): corners(4, 1) = pa(1)
-7642     For i = 0 To count - 2
-7643         callInputs = "coordinates(m)=" & NumberList(Array(corners(i, 0), corners(i, 1), corners(i + 1, 0), corners(i + 1, 1)))
-7644         BeginEntity
+7633     offsets = ProfileOffset(matrix, pa, pb, height, axisIndex, side)
+7634     corners(0, 0) = pa(0): corners(0, 1) = pa(1)
+7635     corners(1, 0) = pa(0) + offsets(0): corners(1, 1) = pa(1) + offsets(1)
+7636     corners(2, 0) = pb(0) + offsets(0): corners(2, 1) = pb(1) + offsets(1)
+7637     corners(3, 0) = pb(0): corners(3, 1) = pb(1)
+7638     corners(4, 0) = pa(0): corners(4, 1) = pa(1)
+7639     For i = 0 To count - 2
+7640         callInputs = "coordinates(m)=" & NumberList(Array(corners(i, 0), corners(i, 1), corners(i + 1, 0), corners(i + 1, 1)))
+7641         BeginEntity
     stepLabel = currentIdentity & ": FlangeProfile CreateLine" & " " & apiInputs & " " & callInputs
-7646         Set segment = doc.SketchManager.CreateLine(corners(i, 0), corners(i, 1), 0#, corners(i + 1, 0), corners(i + 1, 1), 0#)
-7647         EndEntity
-7648         Require segment, "Edge flange profileSketch line failed"
+7643         Set segment = doc.SketchManager.CreateLine(corners(i, 0), corners(i, 1), 0#, corners(i + 1, 0), corners(i + 1, 1), 0#)
+7644         EndEntity
+7645         Require segment, "Edge flange profileSketch line failed"
     Next i
     stepLabel = currentIdentity & ": FlangeProfile ClearSelection2"
-7651     doc.ClearSelection2 True
+7648     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": FlangeProfile InsertSketch" & " " & apiInputs & " " & callInputs
-7653     doc.SketchManager.InsertSketch True
-7654     Set FlangeProfile = profileSketch
+7650     doc.SketchManager.InsertSketch True
+7651     Set FlangeProfile = profileSketch
 End Function
 
 Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal kFactor As Double) As Object
-7658     Set flangeEdges(0) = edge
-7659     Set flangeSketches(0) = FlangeProfile(edge, angle, height, axisIndex, side, spanStart, spanEnd)
-7660     Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#, kFactor)
+7655     Set flangeEdges(0) = edge
+7656     Set flangeSketches(0) = FlangeProfile(edge, angle, height, axisIndex, side, spanStart, spanEnd)
+7657     Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#, kFactor)
 End Function
 
 Private Sub EdgeNote(ByVal text As String)
     ' One edge-flange step, written to the log at once (revision 29: CreateFeature answered Nothing and the data setup was not in the log).
-7665     AppendLog currentFolder, currentIdentity, "edge flange", 0, 0, text
+7662     AppendLog currentFolder, currentIdentity, "edge flange", 0, 0, text
 End Sub
 
 Private Sub FlangeNoteErr(ByRef notes As String, ByVal what As String)
     ' A member put that raised (an Err 438, a refusal): kept in notes and logged; the error is cleared and the setup carries on.
-7670     If Err.Number <> 0 Then
-7671         If Len(notes) > 0 Then notes = notes & "; "
-7672         notes = notes & what & " raised Err " & CStr(Err.Number) & " " & Err.Description
-7673         EdgeNote what & " raised Err " & CStr(Err.Number) & " " & Err.Description
-7674         Err.Clear
+7667     If Err.Number <> 0 Then
+7668         If Len(notes) > 0 Then notes = notes & "; "
+7669         notes = notes & what & " raised Err " & CStr(Err.Number) & " " & Err.Description
+7670         EdgeNote what & " raised Err " & CStr(Err.Number) & " " & Err.Description
+7671         Err.Clear
     End If
 End Sub
 
 Private Sub FlangeRadiusSteps(ByVal flangeData As Object, ByVal radius As Double, ByRef notes As String)
-7679     On Error Resume Next
+7676     On Error Resume Next
     stepLabel = currentIdentity & ": FlangeRadiusSteps UseDefaultBendRadius"
-7681     flangeData.UseDefaultBendRadius = (radius <= 0#)
-7682     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendRadius"
-7683     If radius > 0# Then
+7678     flangeData.UseDefaultBendRadius = (radius <= 0#)
+7679     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendRadius"
+7680     If radius > 0# Then
     stepLabel = currentIdentity & ": FlangeRadiusSteps BendRadius"
-7685         flangeData.BendRadius = radius
-7686         FlangeNoteErr notes, "IEdgeFlangeFeatureData.BendRadius"
+7682         flangeData.BendRadius = radius
+7683         FlangeNoteErr notes, "IEdgeFlangeFeatureData.BendRadius"
     End If
 End Sub
 
 Private Sub FlangeSizeSteps(ByVal flangeData As Object, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByRef notes As String)
-7691     On Error Resume Next
+7688     On Error Resume Next
     stepLabel = currentIdentity & ": FlangeSizeSteps BendAngle"
-7693     flangeData.BendAngle = angle
-7694     FlangeNoteErr notes, "IEdgeFlangeFeatureData.BendAngle"
+7690     flangeData.BendAngle = angle
+7691     FlangeNoteErr notes, "IEdgeFlangeFeatureData.BendAngle"
     stepLabel = currentIdentity & ": FlangeSizeSteps OffsetType"
-7696     flangeData.OffsetType = swFlangeOffsetBlind
-7697     FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetType"
+7693     flangeData.OffsetType = swFlangeOffsetBlind
+7694     FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetType"
     stepLabel = currentIdentity & ": FlangeSizeSteps OffsetDistance"
-7699     flangeData.OffsetDistance = height
-7700     FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetDistance"
+7696     flangeData.OffsetDistance = height
+7697     FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetDistance"
     stepLabel = currentIdentity & ": FlangeSizeSteps OffsetDimType"
-7702     flangeData.OffsetDimType = dimType
-7703     FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetDimType"
+7699     flangeData.OffsetDimType = dimType
+7700     FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetDimType"
     stepLabel = currentIdentity & ": FlangeSizeSteps PositionType"
-7705     flangeData.PositionType = positionType
-7706     FlangeNoteErr notes, "IEdgeFlangeFeatureData.PositionType"
+7702     flangeData.PositionType = positionType
+7703     FlangeNoteErr notes, "IEdgeFlangeFeatureData.PositionType"
     stepLabel = currentIdentity & ": FlangeSizeSteps UsePositionOffset"
-7708     flangeData.UsePositionOffset = False
-7709     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UsePositionOffset"
+7705     flangeData.UsePositionOffset = False
+7706     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UsePositionOffset"
 End Sub
 
 Private Sub FlangeAllowanceSteps(ByVal flangeData As Object, ByVal kFactor As Double, ByVal exampleOrder As Boolean, ByRef notes As String)
     ' S02j: the flange's own K-factor (ICustomBendAllowance, SetCustomBendAllowance: both in the 25.5.0 interop, SolidWorks 2017+). The example order
     ' fetches the allowance from the data with GetCustomBendAllowance, the first order makes it with CreateCustomBendAllowance.
     Dim flangeAllowance As Object
-7716     On Error Resume Next
+7713     On Error Resume Next
     stepLabel = currentIdentity & ": FlangeAllowanceSteps UseDefaultBendAllowance"
-7718     flangeData.UseDefaultBendAllowance = (kFactor <= 0#)
-7719     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendAllowance"
-7720     If kFactor > 0# Then
-7721         If exampleOrder Then
+7715     flangeData.UseDefaultBendAllowance = (kFactor <= 0#)
+7716     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendAllowance"
+7717     If kFactor > 0# Then
+7718         If exampleOrder Then
     stepLabel = currentIdentity & ": FlangeAllowanceSteps GetCustomBendAllowance"
-7723             Set flangeAllowance = flangeData.GetCustomBendAllowance()
+7720             Set flangeAllowance = flangeData.GetCustomBendAllowance()
         Else
     stepLabel = currentIdentity & ": FlangeAllowanceSteps CreateCustomBendAllowance" & " " & apiInputs & " " & callInputs
-7726             Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
+7723             Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
         End If
-7728         If Err.Number = 0 And flangeAllowance Is Nothing Then Err.Raise 5, , "no allowance object"
-7729         If Err.Number = 0 Then
+7725         If Err.Number = 0 And flangeAllowance Is Nothing Then Err.Raise 5, , "no allowance object"
+7726         If Err.Number = 0 Then
     stepLabel = currentIdentity & ": FlangeAllowanceSteps Type"
-7731             flangeAllowance.Type = swBendAllowanceKFactor
+7728             flangeAllowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": FlangeAllowanceSteps KFactor"
-7733             flangeAllowance.KFactor = kFactor
+7730             flangeAllowance.KFactor = kFactor
     stepLabel = currentIdentity & ": FlangeAllowanceSteps SetCustomBendAllowance"
-7735             flangeData.SetCustomBendAllowance flangeAllowance
+7732             flangeData.SetCustomBendAllowance flangeAllowance
         End If
-7737         FlangeNoteErr notes, "the flange allowance"
+7734         FlangeNoteErr notes, "the flange allowance"
     End If
 End Sub
 
 Private Sub FlangeReliefSteps(ByVal flangeData As Object, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByRef notes As String)
-7742     On Error Resume Next
+7739     On Error Resume Next
     stepLabel = currentIdentity & ": FlangeReliefSteps UseDefaultBendRelief"
-7744     flangeData.UseDefaultBendRelief = (reliefMode = 0)
-7745     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendRelief"
-7746     If reliefMode <> 0 Then
+7741     flangeData.UseDefaultBendRelief = (reliefMode = 0)
+7742     FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendRelief"
+7743     If reliefMode <> 0 Then
     stepLabel = currentIdentity & ": FlangeReliefSteps AutoReliefType"
-7748         flangeData.AutoReliefType = reliefType
-7749         FlangeNoteErr notes, "IEdgeFlangeFeatureData.AutoReliefType"
+7745         flangeData.AutoReliefType = reliefType
+7746         FlangeNoteErr notes, "IEdgeFlangeFeatureData.AutoReliefType"
     stepLabel = currentIdentity & ": FlangeReliefSteps UseReliefRatio"
-7751         flangeData.UseReliefRatio = (reliefMode = 1)
-7752         FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseReliefRatio"
-7753         If reliefMode = 1 Then
+7748         flangeData.UseReliefRatio = (reliefMode = 1)
+7749         FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseReliefRatio"
+7750         If reliefMode = 1 Then
     stepLabel = currentIdentity & ": FlangeReliefSteps ReliefRatio"
-7755             flangeData.ReliefRatio = 0.5
-7756             FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefRatio"
+7752             flangeData.ReliefRatio = 0.5
+7753             FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefRatio"
         Else
     stepLabel = currentIdentity & ": FlangeReliefSteps ReliefWidth"
-7759             flangeData.ReliefWidth = reliefWidth
-7760             FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefWidth"
+7756             flangeData.ReliefWidth = reliefWidth
+7757             FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefWidth"
     stepLabel = currentIdentity & ": FlangeReliefSteps ReliefDepth"
-7762             flangeData.ReliefDepth = reliefDepth
-7763             FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefDepth"
+7759             flangeData.ReliefDepth = reliefDepth
+7760             FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefDepth"
         End If
     End If
 End Sub
 
 Private Sub FlangeGapStep(ByVal flangeData As Object, ByVal cornerGap As Double, ByRef notes As String)
-7769     On Error Resume Next
+7766     On Error Resume Next
     stepLabel = currentIdentity & ": FlangeGapStep GapDistance"
-7771     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
-7772     FlangeNoteErr notes, "IEdgeFlangeFeatureData.GapDistance"
+7768     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
+7769     FlangeNoteErr notes, "IEdgeFlangeFeatureData.GapDistance"
 End Sub
 
 Private Function BuildFlangeData(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double, ByVal kFactor As Double, ByVal exampleOrder As Boolean, ByRef notes As String) As Object
@@ -7780,45 +7777,45 @@ Private Function BuildFlangeData(ByVal count As Long, ByVal angle As Double, ByV
     ' wants dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges).
     Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
     Dim result As Long, flangeData As Object
-7783     notes = ""
-7784     ReDim edges(count - 1)
-7785     ReDim sketches(count - 1)
-7786     For i = 0 To count - 1
-7787         Set edges(i) = flangeEdges(i)
-7788         Set sketches(i) = flangeSketches(i)
+7780     notes = ""
+7781     ReDim edges(count - 1)
+7782     ReDim sketches(count - 1)
+7783     For i = 0 To count - 1
+7784         Set edges(i) = flangeEdges(i)
+7785         Set sketches(i) = flangeSketches(i)
     Next i
     stepLabel = currentIdentity & ": BuildFlangeData CreateDefinition" & " " & apiInputs & " " & callInputs
-7791     Set flangeData = doc.FeatureManager.CreateDefinition(swFmEdgeFlange)
-7792     Require flangeData, "CreateDefinition(swFmEdgeFlange) returned nothing"
-7793     edgeList = edges
-7794     sketchList = sketches
+7788     Set flangeData = doc.FeatureManager.CreateDefinition(swFmEdgeFlange)
+7789     Require flangeData, "CreateDefinition(swFmEdgeFlange) returned nothing"
+7790     edgeList = edges
+7791     sketchList = sketches
     stepLabel = currentIdentity & ": BuildFlangeData AddEdges"
-7796     result = flangeData.AddEdges(edgeList, sketchList)
-7797     EdgeNote "IEdgeFlangeFeatureData.AddEdges returned " & CStr(result) & " for " & CStr(count) & " edge(s)"
-7798     If result <> 0 Then Err.Raise 5, , "IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e " & CStr(result)
-7799     If exampleOrder Then
-7800         FlangeRadiusSteps flangeData, radius, notes
-7801         FlangeGapStep flangeData, cornerGap, notes
-7802         FlangeSizeSteps flangeData, angle, height, dimType, positionType, notes
-7803         FlangeAllowanceSteps flangeData, kFactor, True, notes
-7804         FlangeReliefSteps flangeData, reliefMode, reliefType, reliefWidth, reliefDepth, notes
+7793     result = flangeData.AddEdges(edgeList, sketchList)
+7794     EdgeNote "IEdgeFlangeFeatureData.AddEdges returned " & CStr(result) & " for " & CStr(count) & " edge(s)"
+7795     If result <> 0 Then Err.Raise 5, , "IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e " & CStr(result)
+7796     If exampleOrder Then
+7797         FlangeRadiusSteps flangeData, radius, notes
+7798         FlangeGapStep flangeData, cornerGap, notes
+7799         FlangeSizeSteps flangeData, angle, height, dimType, positionType, notes
+7800         FlangeAllowanceSteps flangeData, kFactor, True, notes
+7801         FlangeReliefSteps flangeData, reliefMode, reliefType, reliefWidth, reliefDepth, notes
     Else
-7806         FlangeSizeSteps flangeData, angle, height, dimType, positionType, notes
-7807         FlangeAllowanceSteps flangeData, kFactor, False, notes
-7808         FlangeRadiusSteps flangeData, radius, notes
-7809         FlangeReliefSteps flangeData, reliefMode, reliefType, reliefWidth, reliefDepth, notes
-7810         FlangeGapStep flangeData, cornerGap, notes
+7803         FlangeSizeSteps flangeData, angle, height, dimType, positionType, notes
+7804         FlangeAllowanceSteps flangeData, kFactor, False, notes
+7805         FlangeRadiusSteps flangeData, radius, notes
+7806         FlangeReliefSteps flangeData, reliefMode, reliefType, reliefWidth, reliefDepth, notes
+7807         FlangeGapStep flangeData, cornerGap, notes
     End If
-7812     Set BuildFlangeData = flangeData
+7809     Set BuildFlangeData = flangeData
 End Function
 
 Private Sub FlangeRefused(ByRef failures As String, ByVal label As String, ByVal inputs As String, ByVal notes As String)
     ' One failed edge flange attempt: kept for the final error and written to the log at once.
     Dim text As String
-7818     text = label & " returned no feature: " & inputs & IIf(Len(notes) > 0, " (" & notes & ")", "") & SelectionSummary()
-7819     If Len(failures) > 0 Then failures = failures & "; "
-7820     failures = failures & text
-7821     EdgeNote "attempt failed: " & text
+7815     text = label & " returned no feature: " & inputs & IIf(Len(notes) > 0, " (" & notes & ")", "") & SelectionSummary()
+7816     If Len(failures) > 0 Then failures = failures & "; "
+7817     failures = failures & text
+7818     EdgeNote "attempt failed: " & text
 End Sub
 
 Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double, ByVal kFactor As Double) As Object
@@ -7831,143 +7828,143 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     ' "InsertSheetMetalEdgeFlange2 Method (IFeatureManager)", obsolete since it was superseded by CreateDefinition and CreateFeature, available since 2007).
     Dim feature As Object, flangeData As Object, notes As String, failures As String, inputs As String, options As Long, flangeAllowance As Object
     Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
-7834     inputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " k_factor=" & NumberList(Array(kFactor)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
-7835     callInputs = inputs
-7836     Set flangeData = BuildFlangeData(count, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, cornerGap, kFactor, False, notes)
+7831     inputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " k_factor=" & NumberList(Array(kFactor)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
+7832     callInputs = inputs
+7833     Set flangeData = BuildFlangeData(count, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, cornerGap, kFactor, False, notes)
     stepLabel = currentIdentity & ": FlangeFeature ClearSelection2"
-7838     doc.ClearSelection2 True
+7835     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": FlangeFeature CreateFeature" & " " & apiInputs & " " & callInputs
-7840     Set feature = doc.FeatureManager.CreateFeature(flangeData)
-7841     If feature Is Nothing Then
-7842         FlangeRefused failures, "CreateFeature(edge flange)", inputs, notes
-7843         RecordMitigation "edgeflange-featuredata-no-initialize", True, True
+7837     Set feature = doc.FeatureManager.CreateFeature(flangeData)
+7838     If feature Is Nothing Then
+7839         FlangeRefused failures, "CreateFeature(edge flange)", inputs, notes
+7840         RecordMitigation "edgeflange-featuredata-no-initialize", True, True
     stepLabel = currentIdentity & ": FlangeFeature EditRebuild3"
-7845         EdgeNote "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & " before the second try"
-7846         Set flangeData = BuildFlangeData(count, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, cornerGap, kFactor, True, notes)
+7842         EdgeNote "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & " before the second try"
+7843         Set flangeData = BuildFlangeData(count, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, cornerGap, kFactor, True, notes)
     stepLabel = currentIdentity & ": FlangeFeature ClearSelection2"
-7848         doc.ClearSelection2 True
+7845         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": FlangeFeature CreateFeature" & " " & apiInputs & " " & callInputs
-7850         Set feature = doc.FeatureManager.CreateFeature(flangeData)
-7851         If feature Is Nothing Then
-7852             FlangeRefused failures, "CreateFeature(edge flange, members set directly in the API Help example order)", inputs, notes
-7853             RecordMitigation "edgeflange-legacy-insert", True, True
-7854             If count > 1 Then
-7855                 failures = failures & "; InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges"
-7856                 EdgeNote "attempt skipped: InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges"
+7847         Set feature = doc.FeatureManager.CreateFeature(flangeData)
+7848         If feature Is Nothing Then
+7849             FlangeRefused failures, "CreateFeature(edge flange, members set directly in the API Help example order)", inputs, notes
+7850             RecordMitigation "edgeflange-legacy-insert", True, True
+7851             If count > 1 Then
+7852                 failures = failures & "; InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges"
+7853                 EdgeNote "attempt skipped: InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges"
             Else
                 ' swInsertEdgeFlangeOptions_e is a bitmask: UseDefaultRadius 0x1, UseReliefRatio 0x40, UseDefaultRelief 0x80.
-7859                 If radius <= 0# Then options = options + 1
-7860                 If reliefMode = 0 Then options = options + 128
-7861                 If reliefMode = 1 Then options = options + 64
-7862                 If kFactor > 0# Then
+7856                 If radius <= 0# Then options = options + 1
+7857                 If reliefMode = 0 Then options = options + 128
+7858                 If reliefMode = 1 Then options = options + 64
+7859                 If kFactor > 0# Then
     stepLabel = currentIdentity & ": FlangeFeature CreateCustomBendAllowance" & " " & apiInputs & " " & callInputs
-7864                     Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
-7865                     Require flangeAllowance, "CreateCustomBendAllowance returned nothing"
+7861                     Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
+7862                     Require flangeAllowance, "CreateCustomBendAllowance returned nothing"
     stepLabel = currentIdentity & ": FlangeFeature Type"
-7867                     flangeAllowance.Type = swBendAllowanceKFactor
+7864                     flangeAllowance.Type = swBendAllowanceKFactor
     stepLabel = currentIdentity & ": FlangeFeature KFactor"
-7869                     flangeAllowance.KFactor = kFactor
+7866                     flangeAllowance.KFactor = kFactor
                 End If
-7871                 ReDim edges(count - 1)
-7872                 ReDim sketches(count - 1)
-7873                 For i = 0 To count - 1
-7874                     Set edges(i) = flangeEdges(i)
-7875                     Set sketches(i) = flangeSketches(i)
+7868                 ReDim edges(count - 1)
+7869                 ReDim sketches(count - 1)
+7870                 For i = 0 To count - 1
+7871                     Set edges(i) = flangeEdges(i)
+7872                     Set sketches(i) = flangeSketches(i)
                 Next i
-7877                 edgeList = edges
-7878                 sketchList = sketches
+7874                 edgeList = edges
+7875                 sketchList = sketches
     stepLabel = currentIdentity & ": FlangeFeature ClearSelection2"
-7880                 doc.ClearSelection2 True
-7881                 inputs = inputs & " InsertSheetMetalEdgeFlange2 options=" & CStr(options) & " radius(m)=" & NumberList(Array(radius)) & " ratio=0.5 width(m)=" & NumberList(Array(reliefWidth)) & " depth(m)=" & NumberList(Array(reliefDepth))
+7877                 doc.ClearSelection2 True
+7878                 inputs = inputs & " InsertSheetMetalEdgeFlange2 options=" & CStr(options) & " radius(m)=" & NumberList(Array(radius)) & " ratio=0.5 width(m)=" & NumberList(Array(reliefWidth)) & " depth(m)=" & NumberList(Array(reliefDepth))
     stepLabel = currentIdentity & ": FlangeFeature InsertSheetMetalEdgeFlange2"
-7883                 Set feature = doc.FeatureManager.InsertSheetMetalEdgeFlange2((edgeList), (sketchList), options, angle, radius, positionType, height, reliefType, 0.5, reliefWidth, reliefDepth, dimType, flangeAllowance)
-7884                 If feature Is Nothing Then
-7885                     FlangeRefused failures, "InsertSheetMetalEdgeFlange2", inputs, ""
+7880                 Set feature = doc.FeatureManager.InsertSheetMetalEdgeFlange2((edgeList), (sketchList), options, angle, radius, positionType, height, reliefType, 0.5, reliefWidth, reliefDepth, dimType, flangeAllowance)
+7881                 If feature Is Nothing Then
+7882                     FlangeRefused failures, "InsertSheetMetalEdgeFlange2", inputs, ""
                 Else
-7887                     fallbackSuccesses("edgeflange-legacy-insert") = fallbackSuccesses("edgeflange-legacy-insert") + 1
+7884                     fallbackSuccesses("edgeflange-legacy-insert") = fallbackSuccesses("edgeflange-legacy-insert") + 1
                 End If
             End If
         Else
-7891             fallbackSuccesses("edgeflange-featuredata-no-initialize") = fallbackSuccesses("edgeflange-featuredata-no-initialize") + 1
+7888             fallbackSuccesses("edgeflange-featuredata-no-initialize") = fallbackSuccesses("edgeflange-featuredata-no-initialize") + 1
         End If
     End If
-7894     If feature Is Nothing Then
-7895         callInputs = inputs
-7896         Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & inputs & "; " & failures
+7891     If feature Is Nothing Then
+7892         callInputs = inputs
+7893         Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & inputs & "; " & failures
     End If
     stepLabel = currentIdentity & ": FlangeFeature GetTypeName2"
-7899     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
-7900     If radius > 0# Or kFactor > 0# Then FlangeBendReadBack feature, radius, kFactor
-7901     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
-7902         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
+7896     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
+7897     If radius > 0# Or kFactor > 0# Then FlangeBendReadBack feature, radius, kFactor
+7898     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
+7899         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
     End If
-7904     Set FlangeFeature = feature
+7901     Set FlangeFeature = feature
 End Function
 
 Private Sub FlangeBendReadBack(ByVal feature As Object, ByVal radius As Double, ByVal kFactor As Double)
     ' S02j: IFeature.GetDefinition on the built flange; its own bend radius and K-factor must have stuck.
     Dim readData As Object, readAllowance As Object, readText As String, readFailures As String, readK As Double
     stepLabel = currentIdentity & ": FlangeBendReadBack GetDefinition"
-7911     Set readData = feature.GetDefinition()
-7912     Require readData, "Edge flange feature data unavailable for the bend read-back"
+7908     Set readData = feature.GetDefinition()
+7909     Require readData, "Edge flange feature data unavailable for the bend read-back"
     stepLabel = currentIdentity & ": FlangeBendReadBack UseDefaultBendRadius"
-7914     readText = "edge flange bend read-back: UseDefaultBendRadius=" & CStr(readData.UseDefaultBendRadius) & " BendRadius(mm)=" & NumberList(Array(readData.BendRadius * 1000#))
-7915     If radius > 0# Then
+7911     readText = "edge flange bend read-back: UseDefaultBendRadius=" & CStr(readData.UseDefaultBendRadius) & " BendRadius(mm)=" & NumberList(Array(readData.BendRadius * 1000#))
+7912     If radius > 0# Then
     stepLabel = currentIdentity & ": FlangeBendReadBack UseDefaultBendRadius"
-7917         If readData.UseDefaultBendRadius Or Abs(readData.BendRadius - radius) > 0.0000001 Then readFailures = readFailures & " bend radius " & NumberList(Array(readData.BendRadius * 1000#)) & " mm (default " & CStr(readData.UseDefaultBendRadius) & "), wanted " & NumberList(Array(radius * 1000#))
+7914         If readData.UseDefaultBendRadius Or Abs(readData.BendRadius - radius) > 0.0000001 Then readFailures = readFailures & " bend radius " & NumberList(Array(readData.BendRadius * 1000#)) & " mm (default " & CStr(readData.UseDefaultBendRadius) & "), wanted " & NumberList(Array(radius * 1000#))
     End If
     stepLabel = currentIdentity & ": FlangeBendReadBack GetCustomBendAllowance"
-7920     Set readAllowance = readData.GetCustomBendAllowance()
+7917     Set readAllowance = readData.GetCustomBendAllowance()
     stepLabel = currentIdentity & ": FlangeBendReadBack UseDefaultBendAllowance"
-7922     readText = readText & "; UseDefaultBendAllowance=" & CStr(readData.UseDefaultBendAllowance)
-7923     If readAllowance Is Nothing Then
-7924         readText = readText & " allowance=unavailable"
+7919     readText = readText & "; UseDefaultBendAllowance=" & CStr(readData.UseDefaultBendAllowance)
+7920     If readAllowance Is Nothing Then
+7921         readText = readText & " allowance=unavailable"
     Else
     stepLabel = currentIdentity & ": FlangeBendReadBack KFactor"
-7927         readK = readAllowance.KFactor
+7924         readK = readAllowance.KFactor
     stepLabel = currentIdentity & ": FlangeBendReadBack Type"
-7929         readText = readText & " allowance type=" & CStr(readAllowance.Type) & " KFactor=" & NumberList(Array(readK))
+7926         readText = readText & " allowance type=" & CStr(readAllowance.Type) & " KFactor=" & NumberList(Array(readK))
     End If
-7931     If kFactor > 0# Then
+7928     If kFactor > 0# Then
     stepLabel = currentIdentity & ": FlangeBendReadBack UseDefaultBendAllowance"
-7933         If readData.UseDefaultBendAllowance Or readAllowance Is Nothing Then
-7934             readFailures = readFailures & " K-factor from the default allowance, wanted " & NumberList(Array(kFactor))
+7930         If readData.UseDefaultBendAllowance Or readAllowance Is Nothing Then
+7931             readFailures = readFailures & " K-factor from the default allowance, wanted " & NumberList(Array(kFactor))
         ElseIf readAllowance.Type <> swBendAllowanceKFactor Or Abs(readK - kFactor) > 0.000001 Then
     stepLabel = currentIdentity & ": FlangeBendReadBack Type"
-7937             readFailures = readFailures & " K-factor " & NumberList(Array(readK)) & " type " & CStr(readAllowance.Type) & ", wanted " & NumberList(Array(kFactor))
+7934             readFailures = readFailures & " K-factor " & NumberList(Array(readK)) & " type " & CStr(readAllowance.Type) & ", wanted " & NumberList(Array(kFactor))
         End If
     End If
-7940     AppendLog currentFolder, currentIdentity, "option", 0, 0, readText
-7941     If Len(readFailures) > 0 Then Err.Raise 5, , "The flange kept" & readFailures & ": " & readText
+7937     AppendLog currentFolder, currentIdentity, "option", 0, 0, readText
+7938     If Len(readFailures) > 0 Then Err.Raise 5, , "The flange kept" & readFailures & ": " & readText
 End Sub
 
 Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
     ' Round 10 (field, 34.4.0): a corner keeps only the one slot dimension its relief type uses (round SlotWidth, square SlotLength, tear none).
     Dim kept As Double, memberName As String
-7947     If reliefType = swCornerCircularRelief Then
-7948         memberName = "SlotWidth"
+7944     If reliefType = swCornerCircularRelief Then
+7945         memberName = "SlotWidth"
     stepLabel = currentIdentity & ": CheckCornerSize SlotWidth"
-7950         kept = cornerItem.SlotWidth
+7947         kept = cornerItem.SlotWidth
     ElseIf reliefType = swCornerSquareRelief Then
-7952         memberName = "SlotLength"
+7949         memberName = "SlotLength"
     stepLabel = currentIdentity & ": CheckCornerSize SlotLength"
-7954         kept = cornerItem.SlotLength
+7951         kept = cornerItem.SlotLength
     Else
-7956         Exit Sub
+7953         Exit Sub
     End If
-7958     If Abs(kept - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept " & memberName & "=" & NumberList(Array(kept)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
+7955     If Abs(kept - sizeValue) > 0.000000001 Then Err.Raise 5, , "Corner " & CStr(index) & " kept " & memberName & "=" & NumberList(Array(kept)) & ", not the requested " & NumberList(Array(sizeValue)) & " m: " & callInputs
 End Sub
 
 Private Function MultiEdgeLength(ByVal height As Double, ByVal thickness As Double, ByVal forOffset As Boolean) As Double
     ' Round 10: the several-edge flange came out one thickness too tall (22 mm for 20). The probe candidates vary which of the profile sketch
     ' height and IEdgeFlangeFeatureData.OffsetDistance is reduced by the sheet thickness.
     Dim lengthMode As String
-7965     lengthMode = probeCandidate
-7966     If Len(lengthMode) = 0 Then lengthMode = "length-less-thickness"
-7967     MultiEdgeLength = height
-7968     If lengthMode = "length-less-thickness" Then MultiEdgeLength = height - thickness
-7969     If lengthMode = "profile-less-thickness" And Not forOffset Then MultiEdgeLength = height - thickness
-7970     If lengthMode = "offset-less-thickness" And forOffset Then MultiEdgeLength = height - thickness
+7962     lengthMode = probeCandidate
+7963     If Len(lengthMode) = 0 Then lengthMode = "length-less-thickness"
+7964     MultiEdgeLength = height
+7965     If lengthMode = "length-less-thickness" Then MultiEdgeLength = height - thickness
+7966     If lengthMode = "profile-less-thickness" And Not forOffset Then MultiEdgeLength = height - thickness
+7967     If lengthMode = "offset-less-thickness" And forOffset Then MultiEdgeLength = height - thickness
 End Function
 
 Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue As Double, ByVal reliefName As String, ByVal gapValue As Double) As Object
@@ -7977,66 +7974,66 @@ Private Function CornerReliefFeature(ByVal reliefType As Long, ByVal sizeValue A
     ' is undocumented) and is read back so a size that did not stick fails.
     Dim cornerData As Object, corners As Variant, cornerItem As Object, reliefError As Long, index As Long
     Dim bodyList As Variant, scopeBefore As Object, scopeError As Long
-7980     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
+7977     callInputs = "Initialize(TwoBend) CollectAllCorners(ReliefType=" & CStr(reliefType) & ") size(m)=" & NumberList(Array(sizeValue)) & " relief=" & reliefName
     stepLabel = currentIdentity & ": CornerReliefFeature ClearSelection2"
-7982     doc.ClearSelection2 True
+7979     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": CornerReliefFeature CreateDefinition" & " " & apiInputs & " " & callInputs
-7984     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
-7985     If cornerData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmCornerRelief) returned nothing"
+7981     Set cornerData = doc.FeatureManager.CreateDefinition(swFmCornerRelief)
+7982     If cornerData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmCornerRelief) returned nothing"
     stepLabel = currentIdentity & ": CornerReliefFeature Initialize"
-7987     If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False: " & callInputs
+7984     If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False: " & callInputs
     stepLabel = currentIdentity & ": CornerReliefFeature CollectAllCorners"
-7989     reliefError = cornerData.CollectAllCorners(reliefType, corners)
-7990     If reliefError = swCornerReliefError_InvalidBody Then
+7986     reliefError = cornerData.CollectAllCorners(reliefType, corners)
+7987     If reliefError = swCornerReliefError_InvalidBody Then
         ' Round 8 (field, 34.4.0, S03a-f/S05a): swCornerReliefError_e 2 is InvalidBody. The feature data has no body to
         ' look for corners in until SetBodyScope names the sheet-metal body; scope it to the part's one solid body and
         ' collect again, then once more after Initialize again if it is still InvalidBody.
-7994         RecordMitigation "corner-relief-body-scope", True, True
-7995         bodyList = SolidBodies()
-7996         callInputs = callInputs & "; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: " & CStr(UBound(bodyList) - LBound(bodyList) + 1)
-7997         If UBound(bodyList) <> LBound(bodyList) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has " & CStr(UBound(bodyList) - LBound(bodyList) + 1) & " solid bodies, so there is no one body to pass to SetBodyScope: " & callInputs
+7991         RecordMitigation "corner-relief-body-scope", True, True
+7992         bodyList = SolidBodies()
+7993         callInputs = callInputs & "; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: " & CStr(UBound(bodyList) - LBound(bodyList) + 1)
+7994         If UBound(bodyList) <> LBound(bodyList) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has " & CStr(UBound(bodyList) - LBound(bodyList) + 1) & " solid bodies, so there is no one body to pass to SetBodyScope: " & callInputs
     stepLabel = currentIdentity & ": CornerReliefFeature GetBodyScope"
-7999         Set scopeBefore = cornerData.GetBodyScope()
+7996         Set scopeBefore = cornerData.GetBodyScope()
     stepLabel = currentIdentity & ": CornerReliefFeature SetBodyScope"
-8001         scopeError = cornerData.SetBodyScope(bodyList(LBound(bodyList)))
-8002         callInputs = callInputs & "; GetBodyScope before=" & IIf(scopeBefore Is Nothing, "Nothing", "a body") & "; SetBodyScope(the solid body) returned " & CStr(scopeError)
-8003         If scopeError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e " & CStr(scopeError) & ": " & callInputs
-8004         corners = Empty
+7998         scopeError = cornerData.SetBodyScope(bodyList(LBound(bodyList)))
+7999         callInputs = callInputs & "; GetBodyScope before=" & IIf(scopeBefore Is Nothing, "Nothing", "a body") & "; SetBodyScope(the solid body) returned " & CStr(scopeError)
+8000         If scopeError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e " & CStr(scopeError) & ": " & callInputs
+8001         corners = Empty
     stepLabel = currentIdentity & ": CornerReliefFeature CollectAllCorners"
-8006         reliefError = cornerData.CollectAllCorners(reliefType, corners)
-8007         If reliefError = swCornerReliefError_InvalidBody Then
-8008             callInputs = callInputs & "; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more"
+8003         reliefError = cornerData.CollectAllCorners(reliefType, corners)
+8004         If reliefError = swCornerReliefError_InvalidBody Then
+8005             callInputs = callInputs & "; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more"
     stepLabel = currentIdentity & ": CornerReliefFeature Initialize"
-8010             If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: " & callInputs
-8011             corners = Empty
+8007             If Not cornerData.Initialize(swCornerReliefBendType_TwoBend) Then Err.Raise 5, , "ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: " & callInputs
+8008             corners = Empty
     stepLabel = currentIdentity & ": CornerReliefFeature CollectAllCorners"
-8013             reliefError = cornerData.CollectAllCorners(reliefType, corners)
+8010             reliefError = cornerData.CollectAllCorners(reliefType, corners)
         End If
-8015         If reliefError = 0 Then fallbackSuccesses("corner-relief-body-scope") = fallbackSuccesses("corner-relief-body-scope") + 1
+8012         If reliefError = 0 Then fallbackSuccesses("corner-relief-body-scope") = fallbackSuccesses("corner-relief-body-scope") + 1
     End If
-8017     If reliefError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
-8018     If Not IsArray(corners) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: " & callInputs
-8019     For index = LBound(corners) To UBound(corners)
-8020         Set cornerItem = corners(index)
-8021         If reliefType <> swCornerTearRelief Then
+8014     If reliefError <> 0 Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e " & CStr(reliefError) & ": " & callInputs
+8015     If Not IsArray(corners) Then Err.Raise 5, , "ICornerReliefFeatureData.CollectAllCorners found no corners after the multi-edge flange: " & callInputs
+8016     For index = LBound(corners) To UBound(corners)
+8017         Set cornerItem = corners(index)
+8018         If reliefType <> swCornerTearRelief Then
     stepLabel = currentIdentity & ": CornerReliefFeature RatioToThickness"
-8023             cornerItem.RatioToThickness = False
+8020             cornerItem.RatioToThickness = False
     stepLabel = currentIdentity & ": CornerReliefFeature SlotWidth"
-8025             If reliefType = swCornerCircularRelief Then cornerItem.SlotWidth = sizeValue
+8022             If reliefType = swCornerCircularRelief Then cornerItem.SlotWidth = sizeValue
     stepLabel = currentIdentity & ": CornerReliefFeature SlotLength"
-8027             If reliefType = swCornerSquareRelief Then cornerItem.SlotLength = sizeValue
+8024             If reliefType = swCornerSquareRelief Then cornerItem.SlotLength = sizeValue
         End If
     Next index
     ' Round 10: the read-back is the size on the collected corner objects (GetCornerAtIndex returns swCornerReliefError_IndexNotAvailable there),
     ' and only the one dimension the relief type keeps.
-8032     For index = LBound(corners) To UBound(corners)
-8033         Set cornerItem = corners(index)
-8034         CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
+8029     For index = LBound(corners) To UBound(corners)
+8030         Set cornerItem = corners(index)
+8031         CheckCornerSize cornerItem, index - LBound(corners), reliefType, sizeValue
     Next index
     stepLabel = currentIdentity & ": CornerReliefFeature CreateFeature" & " " & apiInputs & " " & callInputs
-8037     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
-8038     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
-8039     AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as " & IIf(reliefType = swCornerCircularRelief, "SlotWidth", IIf(reliefType = swCornerSquareRelief, "SlotLength", "nothing")) & " of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "the one slot dimension this relief type keeps") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
+8034     Set CornerReliefFeature = doc.FeatureManager.CreateFeature(cornerData)
+8035     If CornerReliefFeature Is Nothing Then Err.Raise 5, , "CreateFeature(corner relief) returned no feature: " & callInputs
+8036     AppendLog currentFolder, currentIdentity, "option", 0, 0, "corner relief " & reliefName & ": type mapped to swCornerReliefType_e " & CStr(reliefType) & "; corner_relief_size set as " & IIf(reliefType = swCornerCircularRelief, "SlotWidth", IIf(reliefType = swCornerSquareRelief, "SlotLength", "nothing")) & " of each corner (" & IIf(reliefType = swCornerTearRelief, "tear relief has no size", "the one slot dimension this relief type keeps") & "); corner_gap set as IEdgeFlangeFeatureData.GapDistance"
 End Function
 
 Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal corner As Variant, ByVal firstValue As Double, ByVal secondValue As Double) As Variant
@@ -8046,51 +8043,51 @@ Private Function FlangeSpan(ByVal edge As Object, ByVal kind As String, ByVal co
     Dim a As Variant, b As Variant, swap As Variant, length As Double, unit(2) As Double
     Dim startAt As Double, endAt As Double, i As Long, k As Long, startPoint(2) As Double, endPoint(2) As Double
     stepLabel = currentIdentity & ": FlangeSpan GetPoint"
-8049     a = edge.GetStartVertex().GetPoint()
+8046     a = edge.GetStartVertex().GetPoint()
     stepLabel = currentIdentity & ": FlangeSpan GetPoint"
-8051     b = edge.GetEndVertex().GetPoint()
-8052     length = PointDistance(a, b)
-8053     If kind = "width" Then
-8054         If PointDistance(corner, b) < 0.000000001 Then
-8055             swap = a: a = b: b = swap
+8048     b = edge.GetEndVertex().GetPoint()
+8049     length = PointDistance(a, b)
+8050     If kind = "width" Then
+8051         If PointDistance(corner, b) < 0.000000001 Then
+8052             swap = a: a = b: b = swap
         ElseIf PointDistance(corner, a) >= 0.000000001 Then
-8057             Err.Raise 5, , "Flange width: from_corner is not an end of the flange edge"
+8054             Err.Raise 5, , "Flange width: from_corner is not an end of the flange edge"
         End If
-8059         startAt = firstValue: endAt = firstValue + secondValue
+8056         startAt = firstValue: endAt = firstValue + secondValue
     Else
-8061         k = 0
-8062         For i = 1 To 2
-8063             If Abs(b(i) - a(i)) > Abs(b(k) - a(k)) Then k = i
+8058         k = 0
+8059         For i = 1 To 2
+8060             If Abs(b(i) - a(i)) > Abs(b(k) - a(k)) Then k = i
         Next i
-8065         If b(k) < a(k) Then
-8066             swap = a: a = b: b = swap
+8062         If b(k) < a(k) Then
+8063             swap = a: a = b: b = swap
         End If
-8068         startAt = firstValue: endAt = length - secondValue
+8065         startAt = firstValue: endAt = length - secondValue
     End If
-8070     If startAt < 0 Or endAt <= startAt Or endAt > length + 0.000000001 Then Err.Raise 5, , "Flange width: span " & NumberList(Array(startAt, endAt)) & " m is outside the " & NumberList(Array(length)) & " m edge"
-8071     For i = 0 To 2
-8072         unit(i) = (b(i) - a(i)) / length
-8073         startPoint(i) = a(i) + unit(i) * startAt
-8074         endPoint(i) = a(i) + unit(i) * endAt
+8067     If startAt < 0 Or endAt <= startAt Or endAt > length + 0.000000001 Then Err.Raise 5, , "Flange width: span " & NumberList(Array(startAt, endAt)) & " m is outside the " & NumberList(Array(length)) & " m edge"
+8068     For i = 0 To 2
+8069         unit(i) = (b(i) - a(i)) / length
+8070         startPoint(i) = a(i) + unit(i) * startAt
+8071         endPoint(i) = a(i) + unit(i) * endAt
     Next i
-8076     FlangeSpan = Array(Array(startPoint(0), startPoint(1), startPoint(2)), Array(endPoint(0), endPoint(1), endPoint(2)))
+8073     FlangeSpan = Array(Array(startPoint(0), startPoint(1), startPoint(2)), Array(endPoint(0), endPoint(1), endPoint(2)))
 End Function
 
 Private Function ProfileOffset(ByVal matrix As Variant, ByVal pa As Variant, ByVal pb As Variant, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long) As Variant
     ' A sketch vector (u, v) is the model vector u * column 0 + v * column 1 of
     ' the transform's rotation; take the perpendicular of pa-pb along the axis.
     Dim first As Long, du As Double, dv As Double, length As Double, nu As Double, nv As Double, component As Double
-8083     first = LBound(matrix)
-8084     du = pb(0) - pa(0): dv = pb(1) - pa(1)
-8085     length = Sqr(du * du + dv * dv)
-8086     If length < 0.000000001 Then Err.Raise 5, , "Edge flange base line has zero length in the profile sketch"
-8087     nu = -dv / length: nv = du / length
-8088     component = nu * CDbl(matrix(first + 3 * axisIndex)) + nv * CDbl(matrix(first + 3 * axisIndex + 1))
-8089     If component * side < 0 Then
-8090         nu = -nu: nv = -nv: component = -component
+8080     first = LBound(matrix)
+8081     du = pb(0) - pa(0): dv = pb(1) - pa(1)
+8082     length = Sqr(du * du + dv * dv)
+8083     If length < 0.000000001 Then Err.Raise 5, , "Edge flange base line has zero length in the profile sketch"
+8084     nu = -dv / length: nv = du / length
+8085     component = nu * CDbl(matrix(first + 3 * axisIndex)) + nv * CDbl(matrix(first + 3 * axisIndex + 1))
+8086     If component * side < 0 Then
+8087         nu = -nu: nv = -nv: component = -component
     End If
-8092     If component * side < 0.000001 Then Err.Raise 5, , "Edge flange profile plane has no component along the requested direction"
-8093     ProfileOffset = Array(nu * height, nv * height)
+8089     If component * side < 0.000001 Then Err.Raise 5, , "Edge flange profile plane has no component along the requested direction"
+8090     ProfileOffset = Array(nu * height, nv * height)
 End Function
 
 Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
@@ -8101,53 +8098,53 @@ Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Dou
     ' and after) against the flange mid-plane, which is one half sheet thickness below the + extreme.
     Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
     Dim comBefore As Variant, comAfter As Variant, volumeBefore As Double, volumeAfter As Double, added As Double, centroid As Double, middle As Double, delta As Double
-8104     candidate = probeCandidate
-8105     If Len(candidate) = 0 Then candidate = "reverse-false"
-8106     reverseSide = (Right$(candidate, 12) = "reverse-true")
-8107     before = MeasuredExtreme(hemAxis, 1)
-8108     volumeBefore = MeasuredVolume(): comBefore = MeasuredCenter()
-8109     target(0) = x: target(1) = y: target(2) = z
-8110     If Left$(candidate, 15) = "edge-other-face" Then
-8111         If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
+8101     candidate = probeCandidate
+8102     If Len(candidate) = 0 Then candidate = "reverse-false"
+8103     reverseSide = (Right$(candidate, 12) = "reverse-true")
+8104     before = MeasuredExtreme(hemAxis, 1)
+8105     volumeBefore = MeasuredVolume(): comBefore = MeasuredCenter()
+8106     target(0) = x: target(1) = y: target(2) = z
+8107     If Left$(candidate, 15) = "edge-other-face" Then
+8108         If Abs(target(hemAxis) - before / 1000#) < 0.000000001 Then target(hemAxis) = target(hemAxis) - thickness Else target(hemAxis) = target(hemAxis) + thickness
     End If
     stepLabel = currentIdentity & ": HemFeature ClearSelection2"
-8114     doc.ClearSelection2 True
-8115     Pick Geom("edge", target(0), target(1), target(2), dx, dy, dz), False, 0
-8116     callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap)) & " edge(m)=" & NumberList(Array(target(0), target(1), target(2))) & " candidate=" & candidate
+8111     doc.ClearSelection2 True
+8112     Pick Geom("edge", target(0), target(1), target(2), dx, dy, dz), False, 0
+8113     callInputs = "Type=" & CStr(hemType) & " Position=Inside(" & CStr(swHemPositionTypeInside) & ") Reverse=" & CStr(reverseSide) & " DLength(m)=" & NumberList(Array(length)) & " DGap(m)=" & NumberList(Array(gap)) & " edge(m)=" & NumberList(Array(target(0), target(1), target(2))) & " candidate=" & candidate
     stepLabel = currentIdentity & ": HemFeature InsertSheetMetalHem2"
-8118     Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
-8119     If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
+8115     Set feature = doc.FeatureManager.InsertSheetMetalHem2(hemType, swHemPositionTypeInside, reverseSide, length, gap, 0#, 0#, 0#, Nothing, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0#, 0#)
+8116     If feature Is Nothing Then Err.Raise 5, , "InsertSheetMetalHem2 returned no feature: " & callInputs
     stepLabel = currentIdentity & ": HemFeature GetTypeName2"
-8121     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
-8122     after = MeasuredExtreme(hemAxis, 1)
-8123     volumeAfter = MeasuredVolume(): comAfter = MeasuredCenter()
-8124     added = volumeAfter - volumeBefore
-8125     noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-") & "; COM " & NumberList(Array(comBefore(0), comBefore(1), comBefore(2))) & " -> " & NumberList(Array(comAfter(0), comAfter(1), comAfter(2))) & " mm, added volume " & NumberList(Array(added)) & " mm3"
-8126     If added < 0.001 Then
-8127         AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
-8128         Err.Raise 5, , "The hem added no material (" & noteText & "): " & callInputs
+8118     If feature.GetTypeName2() <> "Hem" Then Err.Raise 5, , "InsertSheetMetalHem2 returned a " & feature.GetTypeName2() & " feature"
+8119     after = MeasuredExtreme(hemAxis, 1)
+8120     volumeAfter = MeasuredVolume(): comAfter = MeasuredCenter()
+8121     added = volumeAfter - volumeBefore
+8122     noteText = Mid$("XYZ", hemAxis + 1, 1) & "+ extreme " & Replace(Format$(before, "0.0000"), ",", ".") & " -> " & Replace(Format$(after, "0.0000"), ",", ".") & " mm, recipe side " & IIf(hemSide > 0, "+", "-") & "; COM " & NumberList(Array(comBefore(0), comBefore(1), comBefore(2))) & " -> " & NumberList(Array(comAfter(0), comAfter(1), comAfter(2))) & " mm, added volume " & NumberList(Array(added)) & " mm3"
+8123     If added < 0.001 Then
+8124         AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
+8125         Err.Raise 5, , "The hem added no material (" & noteText & "): " & callInputs
     End If
-8130     centroid = (volumeAfter * comAfter(hemAxis) - volumeBefore * comBefore(hemAxis)) / added
-8131     middle = before - thickness * 1000# / 2#
-8132     delta = centroid - middle
-8133     noteText = noteText & "; added material centroid " & Mid$("XYZ", hemAxis + 1, 1) & "=" & Replace(Format$(centroid, "0.0000"), ",", ".") & " vs flange mid-plane " & Replace(Format$(middle, "0.0000"), ",", ".")
-8134     AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
-8135     If delta * hemSide <= 0.001 Then Err.Raise 5, , "Hem folded to the wrong side of the flange (" & noteText & "): " & callInputs
-8136     probeNote = noteText
-8137     Set HemFeature = feature
+8127     centroid = (volumeAfter * comAfter(hemAxis) - volumeBefore * comBefore(hemAxis)) / added
+8128     middle = before - thickness * 1000# / 2#
+8129     delta = centroid - middle
+8130     noteText = noteText & "; added material centroid " & Mid$("XYZ", hemAxis + 1, 1) & "=" & Replace(Format$(centroid, "0.0000"), ",", ".") & " vs flange mid-plane " & Replace(Format$(middle, "0.0000"), ",", ".")
+8131     AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem side: " & noteText & "; " & callInputs
+8132     If delta * hemSide <= 0.001 Then Err.Raise 5, , "Hem folded to the wrong side of the flange (" & noteText & "): " & callInputs
+8133     probeNote = noteText
+8134     Set HemFeature = feature
 End Function
 
 Private Function FlangeTop(ByVal recipeValue As Double, ByVal axisIndex As Long, ByVal side As Long) As Double
     ' meters. The flange's free edge is at its measured far end.
-8142     FlangeTop = MeasuredExtreme(axisIndex, side) / 1000#
-8143     If Abs(FlangeTop - recipeValue) > 0.000000001 Then
-8144         RecordMitigation "hem-edge-at-flange-top", False, True
-8145         AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem edge: recipe coordinate " & NumberList(Array(recipeValue)) & " m, flange free edge at " & NumberList(Array(FlangeTop)) & " m"
+8139     FlangeTop = MeasuredExtreme(axisIndex, side) / 1000#
+8140     If Abs(FlangeTop - recipeValue) > 0.000000001 Then
+8141         RecordMitigation "hem-edge-at-flange-top", False, True
+8142         AppendLog currentFolder, currentIdentity, "option", 0, 0, "hem edge: recipe coordinate " & NumberList(Array(recipeValue)) & " m, flange free edge at " & NumberList(Array(FlangeTop)) & " m"
     End If
 End Function
 
 Private Function DrawingDocument(ByVal model As Object) As SldWorks.DrawingDoc
-8150     Set DrawingDocument = model
+8147     Set DrawingDocument = model
 End Function
 
 Private Function ViewDrop(ByVal view As Object) As Long
@@ -8157,57 +8154,57 @@ Private Function ViewDrop(ByVal view As Object) As Long
     ' permutation (one +-1 and two zeros in every row and column, within 1e-9). A tilted view fails.
     Dim matrix As Variant, i As Long, j As Long, first As Long, ones As Long, zeros As Long, value As Double
     stepLabel = currentIdentity & ": ViewDrop ArrayData"
-8160     matrix = view.ModelToViewTransform.ArrayData
-8161     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
-8162     first = LBound(matrix)
-8163     For i = 0 To 5
-8164         ones = 0
-8165         zeros = 0
-8166         For j = 0 To 2
-8167             If i < 3 Then
-8168                 value = CDbl(matrix(first + 3 * i + j))
+8157     matrix = view.ModelToViewTransform.ArrayData
+8158     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
+8159     first = LBound(matrix)
+8160     For i = 0 To 5
+8161         ones = 0
+8162         zeros = 0
+8163         For j = 0 To 2
+8164             If i < 3 Then
+8165                 value = CDbl(matrix(first + 3 * i + j))
             Else
-8170                 value = CDbl(matrix(first + 3 * j + (i - 3)))
+8167                 value = CDbl(matrix(first + 3 * j + (i - 3)))
             End If
-8172             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
-8173             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
+8169             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
+8170             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
         Next j
-8175         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
+8172         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
     Next i
-8177     For i = 0 To 2
-8178         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
+8174     For i = 0 To 2
+8175         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
     Next i
 End Function
 
 Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As Variant
     ' Undo IView.ModelToViewTransform: view = (model x R) * scale + t, R orthonormal.
     Dim first As Long, i As Long, j As Long, v(2) As Double, result(2) As Double
-8185     first = LBound(matrix)
-8186     For j = 0 To 2
-8187         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
+8182     first = LBound(matrix)
+8183     For j = 0 To 2
+8184         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
     Next j
-8189     For i = 0 To 2
-8190         For j = 0 To 2
-8191             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
+8186     For i = 0 To 2
+8187         For j = 0 To 2
+8188             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
         Next j
     Next i
-8194     ViewToModel = Array(result(0), result(1), result(2))
+8191     ViewToModel = Array(result(0), result(1), result(2))
 End Function
 
 Private Function RotateToModel(ByVal matrix As Variant, ByVal axis As Variant) As Variant
     ' A direction from view space to model space: the rotation of ViewToModel only, no scale and no translation.
     Dim first As Long, i As Long, j As Long, result(2) As Double
-8200     first = LBound(matrix)
-8201     For i = 0 To 2
-8202         For j = 0 To 2
-8203             result(i) = result(i) + CDbl(axis(j)) * CDbl(matrix(first + 3 * i + j))
+8197     first = LBound(matrix)
+8198     For i = 0 To 2
+8199         For j = 0 To 2
+8200             result(i) = result(i) + CDbl(axis(j)) * CDbl(matrix(first + 3 * i + j))
         Next j
     Next i
-8206     RotateToModel = Array(result(0), result(1), result(2))
+8203     RotateToModel = Array(result(0), result(1), result(2))
 End Function
 
 Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Variant
-8210     Select Case drop
+8207     Select Case drop
         Case 0: FlatPoint = Array(CDbl(point(1)), CDbl(point(2)))
         Case 1: FlatPoint = Array(CDbl(point(0)), CDbl(point(2)))
         Case Else: FlatPoint = Array(CDbl(point(0)), CDbl(point(1)))
@@ -8215,81 +8212,81 @@ Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Varian
 End Function
 
 Private Function NearFlat(ByVal a As Variant, ByVal b As Variant) As Boolean
-8218     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
+8215     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
 End Function
 
 Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal high As Variant) As Boolean
     Dim i As Long
-8223     For i = 0 To 2
-8224         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
+8220     For i = 0 To 2
+8221         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
     Next i
-8226     InsideBox = True
+8223     InsideBox = True
 End Function
 
 Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
     ' A record's stored point as model meters: as reported (convert = 0) or with the view transform undone (1).
     Dim stored As Variant
-8232     stored = record(key)
-8233     If convert = 0 Then
-8234         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
+8229     stored = record(key)
+8230     If convert = 0 Then
+8231         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
     Else
-8236         RecordPoint = ViewToModel(matrix, stored)
+8233         RecordPoint = ViewToModel(matrix, stored)
     End If
 End Function
 
 Private Sub AddEdgeRecords(ByVal found As Collection, ByVal raw As Variant)
     ' The line and circle records (entity and the points SolidWorks reports) of an array of IEdge.
     Dim entity As Variant, curve As Object, record As Object, parameters As Variant
-8243     For Each entity In raw
+8240     For Each entity In raw
     stepLabel = currentIdentity & ": AddEdgeRecords GetCurve"
-8245         Set curve = entity.GetCurve()
-8246         If Not curve Is Nothing Then
+8242         Set curve = entity.GetCurve()
+8243         If Not curve Is Nothing Then
     stepLabel = currentIdentity & ": AddEdgeRecords IsLine"
-8248             If curve.IsLine() Then
-8249                 Set record = CreateObject("Scripting.Dictionary")
-8250                 record("kind") = "line"
-8251                 Set record("entity") = entity
+8245             If curve.IsLine() Then
+8246                 Set record = CreateObject("Scripting.Dictionary")
+8247                 record("kind") = "line"
+8248                 Set record("entity") = entity
     stepLabel = currentIdentity & ": AddEdgeRecords GetPoint"
-8253                 record("p0") = entity.GetStartVertex().GetPoint()
+8250                 record("p0") = entity.GetStartVertex().GetPoint()
     stepLabel = currentIdentity & ": AddEdgeRecords GetPoint"
-8255                 record("p1") = entity.GetEndVertex().GetPoint()
+8252                 record("p1") = entity.GetEndVertex().GetPoint()
     stepLabel = currentIdentity & ": AddEdgeRecords Add"
-8257                 found.Add record
+8254                 found.Add record
             ElseIf curve.IsCircle() Then
     stepLabel = currentIdentity & ": AddEdgeRecords CircleParams"
-8260                 parameters = curve.CircleParams
-8261                 Set record = CreateObject("Scripting.Dictionary")
-8262                 record("kind") = "circle"
-8263                 Set record("entity") = entity
-8264                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
+8257                 parameters = curve.CircleParams
+8258                 Set record = CreateObject("Scripting.Dictionary")
+8259                 record("kind") = "circle"
+8260                 Set record("entity") = entity
+8261                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
                 ' ICurve.CircleParams: center x, y, z, axis x, y, z, radius.
-8266                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
-8267                 record("radius") = CDbl(parameters(6))
-8268                 record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
+8263                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
+8264                 record("radius") = CDbl(parameters(6))
+8265                 record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
     stepLabel = currentIdentity & ": AddEdgeRecords Add"
-8270                 found.Add record
+8267                 found.Add record
             End If
         End If
     Next entity
 End Sub
 
 Private Function ShiftPoint(ByVal point As Variant, ByVal shift As Variant) As Variant
-8277     ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
+8274     ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
 End Function
 
 Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, ByVal shift As Variant) As Boolean
     ' Do all the points of one component's edges lie in its box (meters, box(1) low, box(2) high) once moved by `shift`?
     Dim record As Object
-8283     For Each record In mine
-8284         If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
-8285         If record("kind") = "line" Then
-8286             If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
+8280     For Each record In mine
+8281         If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
+8282         If record("kind") = "line" Then
+8283             If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
         End If
     Next record
-8289     ComponentFits = True
+8286     ComponentFits = True
 End Function
 
-Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection)
+Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection, ByVal assemblyName As String)
     ' The drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing gives a part's), so each component
     ' the view shows is asked in turn (IView.GetVisibleComponents). components(k) = Array(name, low, high, shift) in meters: the component's box in the assembly
     ' and where its own origin stands there. The reported points are taken as assembly coordinates when they all lie in that box, else as the part's own
@@ -8297,24 +8294,27 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
     Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object
     Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long, shownNames As String, shownCount As Long
     stepLabel = currentIdentity & ": AddAssemblyEdges GetName2"
-8300     viewName = view.GetName2()
+8297     viewName = view.GetName2()
     stepLabel = currentIdentity & ": AddAssemblyEdges GetVisibleComponents"
-8302     shown = view.GetVisibleComponents()
-8303     If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
+8299     shown = view.GetVisibleComponents()
+8300     If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
     ' Once per view (the caller keeps the view's edges): what SolidWorks called the components, names only.
-8305     For Each component In shown
-8306         If shownCount > 0 Then shownNames = shownNames & ", "
+8302     For Each component In shown
+8303         If shownCount > 0 Then shownNames = shownNames & ", "
     stepLabel = currentIdentity & ": AddAssemblyEdges Name2"
-8308         shownNames = shownNames & CStr(component.Name2)
-8309         shownCount = shownCount + 1
+8305         shownNames = shownNames & CStr(component.Name2)
+8306         shownCount = shownCount + 1
     Next component
-8311     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
-8312     seen = ","
-8313     For Each component In shown
+8308     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
+8309     seen = ","
+8310     For Each component In shown
     stepLabel = currentIdentity & ": AddAssemblyEdges Name2"
-8315         label = CStr(component.Name2)
-8316         If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
-8317         If InStrRev(label, "/") > 0 Then label = Mid$(label, InStrRev(label, "/") + 1)
+8312         label = CStr(component.Name2)
+8313         If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
+        ' Only a prefix that is exactly the assembly's own name is removed: a component under any other prefix (sub-1/pin-1) is not top-level and never matches.
+8315         If InStr(label, "/") > 0 Then
+8316             If StrComp(Left$(label, InStr(label, "/") - 1), assemblyName, vbTextCompare) = 0 And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)
+        End If
 8318         size = Len(label)
 8319         Do While size > 0
 8320             If Mid$(label, size, 1) Like "#" Then
@@ -8366,7 +8366,7 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
     Next k
 End Sub
 
-Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant) As Collection
+Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant, Optional ByVal assemblyName As String) As Collection
     ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails. An assembly's view is read component by component (AddAssemblyEdges).
@@ -8379,7 +8379,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
 8379     drop = ViewDrop(view)
 8380     Set found = New Collection
 8381     If IsArray(components) Then
-8382         AddAssemblyEdges view, components, found
+8382         AddAssemblyEdges view, components, found, assemblyName
     Else
     stepLabel = currentIdentity & ": DrawingEdges GetVisibleEntities2"
 8385         raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)

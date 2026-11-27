@@ -377,6 +377,16 @@ def run_folder_reason(run_dir):
     return ''
 
 
+def move_private(folder, names):
+    """Move a private drawing's files out of the zipped output folder into the sibling folder <output folder name>-private (same neutral output root).
+    Returns the row's files list: the names with the note that they are on this computer, not in the zip."""
+    target = folder.parent / (folder.name + '-private')
+    target.mkdir(exist_ok=True)
+    for name in names:
+        (folder / name).replace(target / name)
+    return ['%s (kept in %s on your computer, not in the zip)' % (name, target.name) for name in names]
+
+
 def personal_run_notice(run_dir):
     """(go, option line). When the run folder is personal (the builder's own rule text, never the path) one OK/Cancel box says which rule fired:
     OK draws (the output still goes to the neutral root and stays private), Cancel or an unattended run draws nothing. ('' line: not personal.)"""
@@ -398,6 +408,16 @@ def model_files():
         if name not in names:
             names.append(name)
     return names
+
+
+def is_link(path):
+    """True for a symbolic link, a junction or any other reparse point (never descended into)."""
+    try:
+        if os.path.islink(path) or getattr(os.path, 'isjunction', lambda p: False)(path):
+            return True
+        return bool(getattr(os.lstat(path), 'st_file_attributes', 0) & 0x400)          # FILE_ATTRIBUTE_REPARSE_POINT
+    except OSError:
+        return False
 
 
 def folder_listing(folder):
@@ -423,7 +443,8 @@ def descend_run_folder(run_dir):
     if held_models(run_dir):
         return run_dir, ''
     own = run_dir.name
-    named = [n for n in folder_listing(run_dir)[1] if n.lower() == own.lower() or n.lower().startswith(RUN_PREFIX.lower())]
+    named = [n for n in folder_listing(run_dir)[1]
+             if (n.lower() == own.lower() or n.lower().startswith(RUN_PREFIX.lower())) and not is_link(run_dir / n)]
     if len(named) != 1 or not held_models(run_dir / named[0]):
         return run_dir, ''
     if named[0].lower() == own.lower():
@@ -473,13 +494,17 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     counts = ('%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).'
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped')))
     counts += emptied_line()
-    private = sum(1 for row in rows if row.get('private'))
-    if private:
-        counts += ("\n%d drawing%s %s private: the run folder is a personal folder, so the drawings carry its personal path, as you agreed; keep them private (they are not published)."
-                   % (private, '' if private == 1 else 's', 'is' if private == 1 else 'are'))
+    kept = [row['id'] for row in rows if row.get('private')]
+    if kept:
+        counts += ("\n%d drawing%s (%s) stayed on your computer and %s not in the zip: the run folder is personal, as you agreed, so %s carry a personal name or path. "
+                   "%s in the folder %s-private next to the zip's folder; keep %s private (not published)."
+                   % (len(kept), '' if len(kept) == 1 else 's', ', '.join(kept), 'is' if len(kept) == 1 else 'are', 'they' if len(kept) > 1 else 'it',
+                      'It is' if len(kept) == 1 else 'They are', pathlib.PurePath(str(zip_path)).name[:-4], 'it' if len(kept) == 1 else 'them'))
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+    if zip_made and kept and not any(row['status'] == 'ok' and not row.get('private') for row in rows):
+        return counts + '\nNothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send:\n' + str(zip_path)
     if zip_made:
         return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\n'
@@ -714,7 +739,7 @@ class PackageBuilder:
         for label in self.search:
             view = self.views[label]
             if label not in self.cache:
-                self.cache[label] = drawing_edges(view, self.box, self.components)
+                self.cache[label] = drawing_edges(view, self.box, self.components, pathlib.PureWindowsPath(self.part).stem)
             records, drop, space = self.cache[label]
             try:
                 plan = dimension_plan(records, flat(first, drop), flat(second, drop))
@@ -1087,8 +1112,9 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     builder.export_drawing(folder / dxf_file)
                     row.update(status='ok', files=[native, pdf_file, dxf_file])
                     if len(private_kept) > kept_before:
-                        row['private'] = True          # the PDF carries the run folder's personal name, as agreed at the box: kept, private
-                        log_line(folder, 'option', "kept private: carries the run folder's personal path, as agreed")
+                        # Kept as agreed at the box, but never zipped: the files go to a sibling folder (a move failure fails the row, which removes them).
+                        row.update(files=move_private(folder, [native, pdf_file, dxf_file]), private=True)
+                        log_line(folder, 'option', 'kept private: carries a personal name or path (the run folder is personal, as agreed); moved to %s-private' % folder.name)
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
@@ -1335,7 +1361,7 @@ Public Sub main()
     privateRun = (InStr(personalNote, "drawing anyway on OK") > 0)
     privateKept = False
     privateCount = 0
-    privateKeptNames = ""
+    privateIds = ""
     sweepEmptiedCount = 0
     sweepListFailed = False
     sweepAnsiSkipped = False
@@ -1489,12 +1515,39 @@ Private Function PackageCheckScope(ByVal personalNote As String) As String
     If Len(personalNote) > 0 Then PackageCheckScope = "output folder; the run folder is personal, see its option line"
 End Function
 
+Private Function PackageModelName() As String
+    ' The assembly's own name (its file name without the extension): the one prefix a component name may carry and still be top-level.
+    Dim fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    PackageModelName = fs.GetBaseName(packagePart)
+End Function
+
+Private Function PackageModelFiles() As Variant
+    ' The model file names the drawings need, one each (a model two drawings share counts once).
+    Dim names() As String, total As Long, i As Long, k As Long, fileName As String, seen As Boolean
+    ReDim names(0 To PackageCount() - 1)
+    For i = 0 To PackageCount() - 1
+        fileName = PackageModel(i) & PackageExtension(i)
+        seen = False
+        For k = 0 To total - 1
+            If names(k) = fileName Then seen = True
+        Next k
+        If Not seen Then
+            names(total) = fileName
+            total = total + 1
+        End If
+    Next i
+    ReDim Preserve names(0 To total - 1)
+    PackageModelFiles = names
+End Function
+
 Private Function PackageHeldCount(ByVal folderPath As String) As Long
     ' How many of the model files the drawings need are in the folder (FileExists ignores case).
-    Dim fs As Object, i As Long
+    Dim fs As Object, names As Variant, i As Long
     Set fs = CreateObject("Scripting.FileSystemObject")
-    For i = 0 To PackageCount() - 1
-        If fs.FileExists(folderPath & "\" & PackageModel(i) & PackageExtension(i)) Then PackageHeldCount = PackageHeldCount + 1
+    names = PackageModelFiles()
+    For i = 0 To UBound(names)
+        If fs.FileExists(folderPath & "\" & CStr(names(i))) Then PackageHeldCount = PackageHeldCount + 1
     Next i
 End Function
 
@@ -1509,7 +1562,8 @@ Private Function PackageDescend(ByVal runFolder As String, ByRef note As String)
     Set fs = CreateObject("Scripting.FileSystemObject")
     ownName = fs.GetFileName(runFolder)
     For Each child In fs.GetFolder(runFolder).SubFolders
-        If StrComp(child.Name, ownName, vbTextCompare) = 0 Or InStr(1, child.Name, "FixtureBuilder-SolidWorks-", vbTextCompare) = 1 Then
+        ' A junction or symbolic link (a reparse point) is never descended into.
+        If (child.Attributes And 1024) = 0 And (StrComp(child.Name, ownName, vbTextCompare) = 0 Or InStr(1, child.Name, "FixtureBuilder-SolidWorks-", vbTextCompare) = 1) Then
             matches = matches + 1
             Set found = child
         End If
@@ -1526,11 +1580,12 @@ End Function
 
 Private Function PackageHoldsText(ByVal folderPath As String) As String
     ' What the run folder holds, in counts and model file names only (never a path), for a run with a skipped drawing.
-    Dim fs As Object, held As String, wanted As String, heldCount As Long, i As Long, fileName As String
+    Dim fs As Object, held As String, wanted As String, heldCount As Long, i As Long, fileName As String, names As Variant
     Dim folderCount As Long, otherCount As Long, shown As String, folderNoun As String, fileNoun As String
     Set fs = CreateObject("Scripting.FileSystemObject")
-    For i = 0 To PackageCount() - 1
-        fileName = PackageModel(i) & PackageExtension(i)
+    names = PackageModelFiles()
+    For i = 0 To UBound(names)
+        fileName = CStr(names(i))
         If fs.FileExists(folderPath & "\" & fileName) Then
             heldCount = heldCount + 1
             If Len(held) > 0 Then held = held & ", "
@@ -1546,7 +1601,7 @@ Private Function PackageHoldsText(ByVal folderPath As String) As String
     If folderCount = 1 Then folderNoun = " folder"
     fileNoun = " other files"
     If otherCount = 1 Then fileNoun = " other file"
-    PackageHoldsText = "run folder holds " & CStr(heldCount) & " of the " & CStr(PackageCount()) & " model files (" & shown & "); it holds " & CStr(folderCount) & folderNoun & " and " & CStr(otherCount) & fileNoun
+    PackageHoldsText = "run folder holds " & CStr(heldCount) & " of the " & CStr(UBound(names) + 1) & " model files (" & shown & "); it holds " & CStr(folderCount) & folderNoun & " and " & CStr(otherCount) & fileNoun
 End Function
 
 Private Function PackageTemplateRefusal() As String
@@ -1577,17 +1632,21 @@ Private Function PackageNewestRun(ByVal rootFolder As String) As String
 End Function
 
 Private Function FinishMessage(ByVal total As Long, ByVal made As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal skipped As Long, ByVal zipPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
-    Dim noun As String, counts As String
+    Dim noun As String, counts As String, fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
     noun = "drawings"
     If total = 1 Then noun = "drawing"
     counts = CStr(total) & " " & noun & ": " & CStr(made) & " made, " & CStr(failed) & " failed, " & CStr(notScripted) & _
         " not scripted, " & CStr(skipped) & " skipped (details in FixtureDrawings.log)." & EmptiedLine()
     If privateCount > 0 Then
-        counts = counts & vbLf & CStr(privateCount) & IIf(privateCount = 1, " drawing is", " drawings are") & " private: the run folder is a personal folder, so the drawings carry its personal path, as you agreed; keep them private (they are not published)."
+        counts = counts & vbLf & CStr(privateCount) & IIf(privateCount = 1, " drawing", " drawings") & " (" & privateIds & ") stayed on your computer and " & IIf(privateCount = 1, "is", "are") & " not in the zip: the run folder is personal, as you agreed, so " & IIf(privateCount = 1, "it carries", "they carry") & " a personal name or path. " & _
+            IIf(privateCount = 1, "It is", "They are") & " in the folder " & fs.GetBaseName(zipPath) & "-private next to the zip's folder; keep " & IIf(privateCount = 1, "it", "them") & " private (not published)."
     End If
     counts = counts & vbLf & "The drawings package reads the builder run folder, so keep that folder."
     If sweepListFailed Then
         FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
+    ElseIf zipMade And privateCount > 0 And made = privateCount Then
+        FinishMessage = counts & vbLf & "Nothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send:" & vbLf & zipPath
     ElseIf zipMade Then
         FinishMessage = counts & vbLf & "Next: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:" & vbLf & zipPath
     Else
@@ -1643,11 +1702,14 @@ Private Sub RunPackage(ByVal index As Long, ByVal folder As String, ByVal versio
             Else
                 AttemptPackage index, folder
                 status = "ok"
-                If privateKept Then
-                    privateCount = privateCount + 1
-                    AppendLog folder, identity, "option", 0, 0, "kept private: carries the run folder's personal path, as agreed"
-                End If
                 files = "[" & Quote(identity & ".slddrw") & "," & Quote(identity & ".pdf") & "," & Quote(identity & ".dxf") & "]"
+                If privateKept Then
+                    ' Kept as agreed at the box, but never zipped: the files go to a sibling folder (a failure here fails the row, which removes them).
+                    files = PackageMovePrivate(folder, identity)
+                    privateCount = privateCount + 1
+                    privateIds = privateIds & IIf(Len(privateIds) > 0, ", ", "") & identity
+                    AppendLog folder, identity, "option", 0, 0, "kept private: carries a personal name or path (the run folder is personal, as agreed); moved to " & fs.GetFileName(folder) & "-private"
+                End If
             End If
     End Select
     GoTo Finished
@@ -1690,7 +1752,12 @@ Finished:
 CleanupFailed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
-    message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    ' A row that already has an error keeps it; the close failure is added after it, never in its place.
+    If Len(message) > 0 Then
+        message = message & "; then closing failed: " & failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    Else
+        message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    End If
     status = "failed"
     files = "[]"
     Resume Next
@@ -1710,6 +1777,22 @@ Private Sub PackageRow(ByVal identity As String, ByVal status As String, ByVal m
     resultRows = priorRows & resultRow
     WriteUtf8 currentFolder & "\results.json", "[" & resultRows & "]"
 End Sub
+
+Private Function PackageMovePrivate(ByVal folder As String, ByVal identity As String) As String
+    ' A private drawing's files leave the zipped output folder for the sibling folder <output folder name>-private (same neutral output root). The row's
+    ' files list names them with the note that they are on this computer, not in the zip.
+    Dim fs As Object, target As String, extension As Variant, listing As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    target = folder & "-private"
+    If Not fs.FolderExists(target) Then fs.CreateFolder target
+    For Each extension In Array(".slddrw", ".pdf", ".dxf")
+        If fs.FileExists(fs.BuildPath(target, identity & CStr(extension))) Then fs.DeleteFile fs.BuildPath(target, identity & CStr(extension))
+        fs.MoveFile fs.BuildPath(folder, identity & CStr(extension)), fs.BuildPath(target, identity & CStr(extension))
+        If Len(listing) > 0 Then listing = listing & ","
+        listing = listing & Quote(identity & CStr(extension) & " (kept in " & fs.GetFileName(target) & " on your computer, not in the zip)")
+    Next extension
+    PackageMovePrivate = "[" & listing & "]"
+End Function
 
 Private Function PackageRemoveFiles(ByVal folder As String, ByVal identity As String) As String
     ' A drawing that did not finish leaves no half-made file behind. "" when all are gone, else what failed: the reason and the file name (never a path).
@@ -2202,7 +2285,7 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
         key = CStr(labels(k))
         If Not packageRecords.Exists(key) Then
             Set activeView = packageViews(key)
-            Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName, packageComponents)
+            Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName, packageComponents, PackageModelName())
             packageDrops(key) = drop
             packageSpaces(key) = spaceName
         End If

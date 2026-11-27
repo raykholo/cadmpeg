@@ -4097,9 +4097,9 @@ class VisibleComponent:
     def __init__(self, name, form=''):
         self.name = name
         # form (app.assembly_view_name_form): how SolidWorks may write the name: 'upper' (BLOCK-1), 'prefix' (F10a/block-1), 'suffix' (block-1@F10a),
-        # 'renamed' (a name that is none of the recipe's, ghost-<name>-1).
+        # 'renamed' (a name that is none of the recipe's, ghost-<name>-1), 'subassembly' (inside another subassembly: sub-1/block-1, not top-level).
         self.Name2 = {'': name + '-1', 'upper': name.upper() + '-1', 'prefix': 'F10a/' + name + '-1', 'suffix': name + '-1@F10a',
-                      'renamed': 'ghost-' + name + '-1'}[form]
+                      'renamed': 'ghost-' + name + '-1', 'subassembly': 'sub-1/' + name + '-1'}[form]
 
 
 class BomTableAnnotation:

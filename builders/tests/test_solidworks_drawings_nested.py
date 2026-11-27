@@ -4,6 +4,7 @@ Windows "Extract All" on a zip whose entries are all prefixed with the run folde
 folder. Run with TMPDIR set to this lane's scratch directory; no CAD or pywin32 needed.
 """
 import json
+import os
 from pathlib import Path
 import re
 import unittest
@@ -109,6 +110,20 @@ class NestedExtractTests(NestedBase):
         holds = [t for t in lines if t.startswith('run folder holds')]
         self.assertEqual(holds, ['run folder holds 0 of the 10 model files (F04a.sldprt, D04a.sldprt, ...); it holds 2 folders and 1 other file'])
 
+    def test_a_symlinked_or_junction_subfolder_is_never_descended_into(self):
+        import os
+
+        def arrange(base):
+            real = base / 'elsewhere' / RUN_NAME
+            put_parts(real)
+            (base / 'outer').mkdir()
+            os.symlink(real, base / 'outer' / 'outer', target_is_directory=True)
+            return base / 'outer'
+        rows, out, lines = self.draw(arrange)
+        self.assertEqual({r['status'] for r in rows}, {'skipped'})
+        self.assertFalse([t for t in lines if t.startswith('run folder: ')])
+        self.assertIn('run folder holds 0 of the 10 model files (F04a.sldprt, D04a.sldprt, ...); it holds 1 folder and 0 other files', lines)
+
     def test_one_level_only(self):
         def arrange(base):
             put_parts(base / 'a' / 'a' / 'a')
@@ -160,7 +175,24 @@ class NestedMacroTextTests(PackageBase):
         self.assertEqual(function.count('fs.GetFolder('), 1)           # one level: no recursion
         self.assertNotIn('PackageDescend(', function.split('\n', 1)[1])
         count = vb[vb.index('Private Function PackageHeldCount'):vb.index('Private Function PackageDescend')]
-        self.assertIn('fs.FileExists(folderPath & "\\" & PackageModel(i) & PackageExtension(i))', count)
+        self.assertIn('names = PackageModelFiles()', count)
+        self.assertIn('fs.FileExists(folderPath & "\\" & CStr(names(i)))', count)
+        self.assertIn('If names(k) = fileName Then seen = True', vb[vb.index('Private Function PackageModelFiles'):vb.index('Private Function PackageHeldCount')])
+        self.assertIn('(child.Attributes And 1024) = 0 And (StrComp(child.Name, ownName', function)       # a junction or symlink is never descended into
+
+    def test_a_reparse_point_attribute_counts_as_a_link(self):
+        from unittest.mock import patch
+        scope = self.twin('spec')
+        folder = Path(self.temp.name) / 'plain'
+        folder.mkdir()
+        self.assertFalse(scope['is_link'](folder))
+        real = os.lstat(folder)
+
+        class Reparse:
+            def __getattr__(self, name):
+                return 0x400 if name == 'st_file_attributes' else getattr(real, name)
+        with patch.object(os, 'lstat', lambda path: Reparse()):          # what a Windows junction reports (FILE_ATTRIBUTE_REPARSE_POINT)
+            self.assertTrue(scope['is_link'](folder))
 
     def test_the_macro_text_that_reaches_the_log_names_no_path(self):
         vb = self.macro()

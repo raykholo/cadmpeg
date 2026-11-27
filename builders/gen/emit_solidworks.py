@@ -1401,7 +1401,7 @@ def make_zip(app, folder, results, archive):
     every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
     # Only this run's successful files; stale or failed partial files never enter the zip.
-    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))        # a private row's files were moved out
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
     error_file = folder.parent / (folder.name + '-zip-error.txt')
@@ -2343,14 +2343,18 @@ def view_edge_records(entities):
     return found
 
 
-def view_component_label(name2):
-    """The component name a drawing view's IComponent2.Name2 stands for: any prefix up to the last "/" (F10a/block-1) and any "@..." suffix
-    (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case."""
-    text = str(name2).split('@')[0].rsplit('/', 1)[-1]
+def view_component_label(name2, assembly=''):
+    """The component name a drawing view's IComponent2.Name2 stands for: a prefix that is exactly the assembly's own name (F10a/block-1) and any
+    "@..." suffix (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case. A component under any
+    other prefix (sub-1/pin-1) is not top-level: its label keeps the "/", so it never matches a top-level name."""
+    text = str(name2).split('@')[0]
+    head, slash, tail = text.partition('/')
+    if slash and assembly and head.lower() == str(assembly).lower() and '/' not in tail:
+        text = tail
     return re.sub(r'-\d+$', '', text)
 
 
-def assembly_view_edges(view, components):
+def assembly_view_edges(view, components, assembly=''):
     """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
     gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
     {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
@@ -2366,7 +2370,7 @@ def assembly_view_edges(view, components):
         log_line(run_folder[0], 'option', 'drawing: view %s shows %d component%s: %s' % (name, len(names), '' if len(names) == 1 else 's', ', '.join(names)))
     records, seen = [], set()
     for component in shown:
-        key = view_component_label(component.Name2).lower()
+        key = view_component_label(component.Name2, assembly).lower()
         if key not in wanted:
             continue
         label = wanted[key]['name']
@@ -2398,7 +2402,7 @@ def assembly_view_edges(view, components):
     return records
 
 
-def drawing_edges(view, bbox, components=None):
+def drawing_edges(view, bbox, components=None, assembly=''):
     """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
@@ -2408,7 +2412,7 @@ def drawing_edges(view, bbox, components=None):
     matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
     drop = drawing_axis(matrix)
     if components:
-        found = assembly_view_edges(view, components)
+        found = assembly_view_edges(view, components, assembly)
     else:
         raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
         entities = list(raw or ())
@@ -6997,7 +7001,9 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
     """Close, unsaved, every document a recipe attempt left open; a close that fails turns the row into a failure."""
     def failed(exc):
         log_error(folder, exc)
-        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        reason = diagnostic_error(exc)
+        # A row that already failed keeps its own error; the close failure is added after it, never in its place.
+        row.update(status='failed', error=(row['error'] + '; then closing failed: ' + reason) if row.get('error') else reason, files=[])
         write_results(folder, results)
     if doc is not None:
         try:
@@ -7363,7 +7369,7 @@ def sweep_file(path, expected=None):
             # The builder's own file, by name without regard to case (SolidWorks writes .SLDPRT where the row says .sldprt). A PDF of its own is
             # still scanned (never rewritten); the .sld* files are compressed and are not.
             own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
-            if own and (suffix != '.pdf' or name.lower() in {n.lower() for n in private_kept}):
+            if own and suffix != '.pdf':
                 return ''
             try:
                 hit = sweep_scan(path)
@@ -8103,7 +8109,7 @@ Private sweepEmptiedCount As Long
 Private privateRun As Boolean
 Private privateKept As Boolean
 Private privateCount As Long
-Private privateKeptNames As String
+Private privateIds As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -9283,7 +9289,6 @@ Private Sub ExportGuard(ByVal path As String)
         If privateRun And ext = "pdf" And problem = "carried a personal name" Then
             ' Agreed at the run folder box (drawings package): the drawing stays, private.
             privateKept = True
-            privateKeptNames = privateKeptNames & "|" & LCase$(fs.GetFileName(path)) & "|"
             Exit Sub
         End If
         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
@@ -9792,7 +9797,6 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
         End If
         Exit Sub
     End If
-    If ext = "pdf" And InStr(privateKeptNames, "|" & LCase$(fileName) & "|") > 0 Then Exit Sub        ' kept private on purpose (see ExportGuard)
     If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
         SweepStray fs, path, fileName, ext, notes
         Exit Sub
@@ -15163,7 +15167,7 @@ Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, B
     ComponentFits = True
 End Function
 
-Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection)
+Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection, ByVal assemblyName As String)
     ' The drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing gives a part's), so each component
     ' the view shows is asked in turn (IView.GetVisibleComponents). components(k) = Array(name, low, high, shift) in meters: the component's box in the assembly
     ' and where its own origin stands there. The reported points are taken as assembly coordinates when they all lie in that box, else as the part's own
@@ -15184,7 +15188,10 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
     For Each component In shown
         label = CStr(component.Name2)
         If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
-        If InStrRev(label, "/") > 0 Then label = Mid$(label, InStrRev(label, "/") + 1)
+        ' Only a prefix that is exactly the assembly's own name is removed: a component under any other prefix (sub-1/pin-1) is not top-level and never matches.
+        If InStr(label, "/") > 0 Then
+            If StrComp(Left$(label, InStr(label, "/") - 1), assemblyName, vbTextCompare) = 0 And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)
+        End If
         size = Len(label)
         Do While size > 0
             If Mid$(label, size, 1) Like "#" Then
@@ -15233,7 +15240,7 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
     Next k
 End Sub
 
-Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant) As Collection
+Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant, Optional ByVal assemblyName As String) As Collection
     ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails. An assembly's view is read component by component (AddAssemblyEdges).
@@ -15244,7 +15251,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     drop = ViewDrop(view)
     Set found = New Collection
     If IsArray(components) Then
-        AddAssemblyEdges view, components, found
+        AddAssemblyEdges view, components, found, assemblyName
     Else
         raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
         If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
