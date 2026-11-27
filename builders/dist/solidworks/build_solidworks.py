@@ -105,7 +105,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.26.1'
+BUILDER_VERSION = '2026.11.26.2'
 sw_major = 26
 BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
@@ -1592,6 +1592,16 @@ def int_array(items):
     import pythoncom
     from win32com.client import VARIANT
     return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, tuple(items))
+
+def int16_array(items):
+    import pythoncom
+    from win32com.client import VARIANT
+    return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I2, tuple(items))
+
+def variant_array(items):
+    import pythoncom
+    from win32com.client import VARIANT
+    return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_VARIANT, tuple(items))
 
 def endpoint_radii(edge, op):
     set_step('GetStartVertex', 'endpoint_radii')
@@ -5767,10 +5777,11 @@ class Builder:
             return 'an array of %d item(s), %d object(s)' % (len(result), sum((1 for r in result if self.name2_of(r)[0])))
         return 'an object' if self.name2_of(result)[0] else 'a %s' % type(result).__name__
 
-    def mirror_call(self, assembly, plane, p, source, path, orientation, before):
+    def mirror_call(self, assembly, plane, p, source, path, orientation, before, kind='long', center=None):
         """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
         component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
-        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
+        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component. Round 25: `kind` is the
+        element type of the orientation array ('long' VT_I4, 'int16' VT_I2, 'variant' VT_VARIANT) and `center` overrides OrientAboutCenterOfMass."""
         import pythoncom
         new_part = p.get('mode') == 'new_part'
         start, summaries = (self.mirror_form, [])
@@ -5789,9 +5800,12 @@ class Builder:
             instance = unused('object') if new_part else object_array([source])
             mirrored = object_array([source]) if new_part else unused('object')
             names = string_array([str(path)]) if new_part else unused('string')
-            orientations = unused('int') if new_part else int_array([orientation])
+            orientations = unused('int') if new_part else {'long': int_array, 'int16': int16_array, 'variant': variant_array}[kind]([orientation])
             about_center, import_options = (False, 0) if form == 3 else (True, 1)
-            self.note_option('MirrorComponents3 form %d (%s, orientation %s): calling' % (form, text, orientation))
+            if center is not None:
+                about_center = center
+            shown = 'orientation %s%s%s' % (orientation, {'long': '', 'int16': ', Integer array', 'variant': ', Variant array'}[kind], '' if center is None else ', OrientAboutCenterOfMass %s' % center)
+            self.note_option('MirrorComponents3 form %d (%s, %s): calling' % (form, text, shown))
             set_step('ClearSelection2', 'mirror_call')
             self.doc.ClearSelection2(True)
             if form == 3:
@@ -5820,7 +5834,7 @@ class Builder:
                 now, _ = self.component_names(assembly)
                 made = next((c for name, c in now.items() if name not in before), None)
             summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % self.name2_of(made)[1] if made is not None else 'no new component', self.last_feature_type())
-            self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
+            self.note_option('MirrorComponents3 form %d (%s, %s) %s' % (form, text, shown, summary))
             summaries.append('form %d %s' % (form, summary))
             if made is not None:
                 if form > start:
@@ -5828,6 +5842,153 @@ class Builder:
                 self.mirror_form = form
                 return made
         raise RuntimeError('MirrorComponents3 made no component in %s (orientation %s): %s' % ('any of its forms' if start == 0 else 'the forms from %d on' % start, orientation, '; '.join(summaries)))
+
+    def mirror_check(self, created, source, p, corner, wanted, normal, offset, orientation, path, new_part, label=None):
+        """The corner test of one mirror try, logged: '' when the part's rounded corner (the fillet's axis, read from the part's own geometry) is at the
+        mirror image of the original's, else what was found. The same test for an instance and for a new part."""
+        problem = self.mirror_geometry_problem(created, source, normal, offset)
+        set_step('ArrayData', 'mirror_check')
+        world = pose_of(created.GetTotalTransform(True).ArrayData)
+        point = [sum((world[1][r][c] * corner[c] for c in range(3))) + world[0][r] for r in range(3)]
+        name = label or ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation)
+        if not new_part:
+            self.note_option('%s puts the rounded corner at (%s) mm%s' % (name, mm_list(point), '' if max((abs(a - b) for a, b in zip(point, wanted))) <= 0.5 else ', wanted (%s)' % mm_list(wanted)))
+        if not problem:
+            self.note_option('%s: the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original' % name)
+        else:
+            self.note_option('%s: %s' % (name, problem))
+        return problem
+
+    def mirror_feature(self):
+        """The newest feature of the tree that is a mirror-components feature (GetTypeName2 MirrorCompFeat), or None."""
+        found = None
+        set_step('FirstFeature', 'mirror_feature')
+        feature = self.doc.FirstFeature()
+        for _ in range(5000):
+            if feature is None:
+                break
+            set_step('GetTypeName2', 'mirror_feature')
+            if feature.GetTypeName2() == 'MirrorCompFeat':
+                found = feature
+            set_step('GetNextFeature', 'mirror_feature')
+            feature = feature.GetNextFeature()
+        return found
+
+    def mirror_define(self, orientation):
+        """mirror-orientation-definition: the orientation of the instanced component set through the feature's own definition
+        (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. Returns '' or why it did not work: an error
+        in any step (the tree walk, GetDefinition, the set, ModifyDefinition) is that reason, so the ladder goes on to the next rung."""
+        data, accessed = (None, False)
+        try:
+            feature = self.mirror_feature()
+            if feature is None:
+                return 'no MirrorCompFeat feature in the tree'
+            set_step('GetDefinition', 'mirror_define')
+            data = feature.GetDefinition()
+            if data is None:
+                set_step('Name', 'mirror_define')
+                return 'GetDefinition of %s answered Nothing' % feature.Name
+            set_step('AccessSelections', 'mirror_define')
+            accessed = bool(data.AccessSelections(self.doc, None))
+            if not accessed:
+                self.note_option('IMirrorComponentFeatureData.AccessSelections answered False')
+            set_step('ComponentOrientationsAlignToComponentOrigin', 'mirror_define')
+            data.ComponentOrientationsAlignToComponentOrigin = int_array([orientation])
+            set_step('ModifyDefinition', 'mirror_define')
+            ok = feature.ModifyDefinition(data, self.doc, None)
+            return '' if ok else 'ModifyDefinition answered %s' % ok
+        except Exception as exc:
+            return 'the definition route raised: ' + safe_error(exc)
+        finally:
+            if accessed:
+                try:
+                    set_step('ReleaseSelectionAccess', 'mirror_define')
+                    data.ReleaseSelectionAccess()
+                except Exception:
+                    pass
+
+    def tree_text(self):
+        """The feature tree as 'type:name' items, for comparing before and after a try."""
+        set_step('FirstFeature', 'tree_text')
+        items, feature = ([], self.doc.FirstFeature())
+        for _ in range(5000):
+            if feature is None:
+                break
+            set_step('GetTypeName2', 'tree_text')
+            items.append('%s:%s' % (feature.GetTypeName2(), feature.Name))
+            set_step('GetNextFeature', 'tree_text')
+            feature = feature.GetNextFeature()
+        return items
+
+    def mirror_left(self, assembly, before, tree_before):
+        """What a try left in the assembly: '' when the top-level components and the feature tree are what they were before the first mirror call."""
+        now, _ = self.component_names(assembly)
+        left = []
+        extra = [n for n in now if n not in before]
+        if extra:
+            left.append('%d new component(s) (%s)' % (len(extra), ', '.join(extra[:3])))
+        if len(now) != len(before) and (not extra):
+            left.append('%d top-level component(s) where there were %d' % (len(now), len(before)))
+        tree = self.tree_text()
+        if tree != tree_before:
+            new = [t for t in tree if t not in tree_before]
+            left.append('a changed feature tree (%s)' % (', '.join(new[:3]) or 'features missing'))
+        return ', '.join(left)
+
+    def mirror_restore(self, assembly, rung, before, tree_before):
+        """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
+        undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
+        most 4 times. If they still differ the rung is named and the ladder stops (no further tries on a changed assembly)."""
+        for _ in range(4):
+            if not self.mirror_left(assembly, before, tree_before):
+                return
+            set_step('EditUndo2', 'mirror_restore')
+            self.doc.EditUndo2(1)
+        left = self.mirror_left(assembly, before, tree_before)
+        if left:
+            set_step('the assembly after the try', 'mirror_restore')
+            raise RuntimeError('the mirror rung %s left %s in the assembly' % (rung, left))
+
+    def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before):
+        """Round 25: the rungs after the orientation loop, each logged and judged by the same corner test; stops at the first that is right.
+        a. mirror-orientation-int-array: the orientations as an Integer (VT_I2) array, then as a Variant array;
+        b. mirror-orientation-definition: the mirror made, then its orientation set in IMirrorComponentFeatureData and ModifyDefinition;
+        c. mirror-orientation-center-of-mass-off: OrientAboutCenterOfMass False.
+        The assembly is put back to its snapshot (mirror_restore) before the first try and after every try that fails, made or not.
+        Returns (component, problem, one result text per try); problem is '' when a rung worked."""
+        ladder = []
+        rungs = (('mirror-orientation-int-array', 'Integer array', dict(kind='int16')), ('mirror-orientation-int-array', 'Variant array', dict(kind='variant')), ('mirror-orientation-definition', 'definition', dict(definition=True)), ('mirror-orientation-center-of-mass-off', 'OrientAboutCenterOfMass False', dict(center=False)))
+        recorded, problem, created = (set(), 'no rung ran', None)
+        self.mirror_restore(assembly, 'the orientation loop', before, tree_before)
+        for name, how, options in rungs:
+            if name not in recorded:
+                recorded.add(name)
+                record_mitigation(name, primary_failed=True, always=True)
+            for orientation in tries:
+                label = 'mirror rung %s (%s), orientation %s' % (name, how, orientation)
+                problem = ''
+                try:
+                    if options.get('definition'):
+                        created = self.mirror_call(assembly, plane, p, source, path, tries[0], before)
+                        problem = self.mirror_define(orientation)
+                        if not problem:
+                            self.rebuild_noted(self.doc, 'the mirror definition')
+                            now, _ = self.component_names(assembly)
+                            created = next((c for n, c in now.items() if n not in before), created)
+                    else:
+                        created = self.mirror_call(assembly, plane, p, source, path, orientation, before, **options)
+                except Exception as exc:
+                    problem = safe_error(exc)
+                if problem:
+                    self.note_option('%s: %s' % (label, problem))
+                else:
+                    problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, False, label)
+                if not problem:
+                    mitigations[name]['fallback_ok'] += 1
+                    return (created, '', ladder)
+                ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
+                self.mirror_restore(assembly, name, before, tree_before)
+        return (created, problem, ladder)
 
     def mirror(self, p):
         """A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset, once as a same-file
@@ -5847,6 +6008,7 @@ class Builder:
         wanted = list(corner)
         wanted[axis_index] = 2 * offset - corner[axis_index]
         before, _ = self.component_names(assembly)
+        tree_before = self.tree_text()
         tries = [1] if new_part else list(p['orientations'])
         self.note_option('mirror %s: %s about %s = %s mm, %d top-level component(s) before, %d orientation(s) to try' % (p['name'], p['component'], normal, mm_list([offset]), len(before), len(tries)))
         created, problem = (None, '')
@@ -5856,20 +6018,18 @@ class Builder:
                 set_step('EditUndo2', 'mirror')
                 self.doc.EditUndo2(1)
             created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
-            problem = self.mirror_geometry_problem(created, source, normal, offset)
-            set_step('ArrayData', 'mirror')
-            world = pose_of(created.GetTotalTransform(True).ArrayData)
-            point = [sum((world[1][r][c] * corner[c] for c in range(3))) + world[0][r] for r in range(3)]
-            if not new_part:
-                self.note_option('mirror orientation %s puts the rounded corner at (%s) mm%s' % (orientation, mm_list(point), '' if max((abs(a - b) for a, b in zip(point, wanted))) <= 0.5 else ', wanted (%s)' % mm_list(wanted)))
+            problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
                 if number:
                     mitigations['mirror-orientation-next']['fallback_ok'] += 1
-                self.note_option('%s: the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original' % ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation))
                 break
-            self.note_option('%s: %s' % ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation, problem))
         else:
-            raise RuntimeError('%s the rounded corner at its mirror image about %s = %s mm (%s): %s' % ('the new mirrored part %s does not have' % path.name if new_part else 'no component orientation of MirrorComponents3 puts', normal, offset, 'orientation tried: 1' if new_part else 'orientations tried: %s' % tries, problem))
+            if new_part:
+                raise RuntimeError('the new mirrored part %s does not have the rounded corner at its mirror image about %s = %s mm (orientation tried: 1): %s' % (path.name, normal, offset, problem))
+            created, problem, ladder = self.mirror_orientation_ladder(assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before)
+            if problem:
+                set_step('orientation ladder exhausted', 'mirror')
+                raise RuntimeError('no component orientation of MirrorComponents3 puts the rounded corner at its mirror image about %s = %s mm (orientations tried: %s): %s; then, with the orientation given another way: %s' % (normal, offset, tries, problem, '; '.join(ladder)))
         if new_part and (not path.is_file()):
             record_mitigation('mirror-part-saved', primary_failed=True, always=True)
             set_step('GetModelDoc2', 'mirror')
@@ -6428,7 +6588,7 @@ class PersonalPathError(RuntimeError):
 USERS_EXEMPT = ('public', 'default', 'all users', 'shared')
 COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app', 'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
 NEUTRAL_VALUE = 'Fixture Builder'
-USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
+USER_NAME_NOTICE = "SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account."
 
 def environment_value(name):
     """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
@@ -6438,7 +6598,6 @@ def environment_value(name):
         try:
             import ctypes
             buffer = ctypes.create_unicode_buffer(1024)
-            set_step('SHGetFolderPathW', 'environment_value')
             ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)
             value = buffer.value.strip()
         except Exception:
@@ -7325,6 +7484,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        log_line(folder, 'summary', "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean.")
         swept[:] = [True]
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)

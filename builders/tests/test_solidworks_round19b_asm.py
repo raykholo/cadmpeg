@@ -205,7 +205,10 @@ class AnswerKeyReadBack(Round19bBase):
                 component.transform = sw.MathTransform(document.app, tuple(values))
             return made
         original = sw.Document.MirrorComponents3
-        with patch.object(sw.Document, 'MirrorComponents3', misplace):
+        refuse = sw.Feature.ModifyDefinition
+        def keep_misplaced(feature, data, doc, component):
+            return False if feature.kind == 'MirrorCompFeat' else refuse(feature, data, doc, component)
+        with patch.object(sw.Document, 'MirrorComponents3', misplace), patch.object(sw.Feature, 'ModifyDefinition', keep_misplaced):
             rows, *_ = self.build_asm(('A20a',))
         self.assertEqual(rows['A20a']['status'], 'failed')                     # the orientation search finds no corner at the mirror image
         self.assertIn('No component orientation'.lower(), rows['A20a']['error'].lower())

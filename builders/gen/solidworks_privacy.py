@@ -45,7 +45,7 @@ Private Function DefaultOutputRoot() As String
 End Function
 
 Private Function UserNameNotice() As String
-    UserNameNotice = "SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account."
+    UserNameNotice = "SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account."
 End Function
 
 Private Function NameInsideComponents(ByVal user As String) As Boolean

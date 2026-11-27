@@ -1,4 +1,5 @@
 """Regression tests for real API enum boundaries and filesystem template discovery."""
+from builders.gen.emit_solidworks import BUILDER_VERSION
 import json
 import os
 from pathlib import Path
@@ -190,7 +191,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.26.1' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / f'FixtureBuilder-SolidWorks-{BUILDER_VERSION}' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 

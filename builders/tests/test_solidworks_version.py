@@ -57,3 +57,24 @@ class VersionDateTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class VersionPin(unittest.TestCase):
+    def test_this_release_is_2026_11_26_2(self):
+        # The one literal pin: every other test reads the version from the emitter, so a wrong bump is caught here.
+        self.assertEqual(sw.BUILDER_VERSION, '2026.11.26.2')
+        self.assertEqual(sw.LAST_PUBLISHED, '2026.11.26.1')
+
+
+class TempFolderNotice(unittest.TestCase):
+    NOTICE = "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean."
+
+    def test_every_run_logs_the_notice_and_no_option_is_touched(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        for path in ('gen/emit_solidworks.py', 'gen/emit_solidworks_drawings.py', 'dist/solidworks/FixtureBuilder.bas', 'dist/solidworks/FixtureDrawings.bas',
+                     'dist/solidworks/build_solidworks.py', 'dist/solidworks/build_solidworks_drawings.py'):
+            text = (root / path).read_text(encoding='utf-8')
+            self.assertIn(self.NOTICE, text, path)
+            self.assertNotIn('SetUserPreferenceStringValue', text, path)
+            self.assertNotIn('_swtemp', text, path)
+        self.assertIn(self.NOTICE, (root / 'docs' / 'solidworks.md').read_text(encoding='utf-8'))

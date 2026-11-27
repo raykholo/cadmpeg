@@ -898,6 +898,7 @@ def run_quiet(app, run_dir, root):
         log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped')))
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        log_line(folder, 'summary', "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean.")
         # Before the zip: every file in the output folder, listed or not, is scrubbed (see privacy_sweep); a crash part way is swept by final_sweep.
         swept[:] = [True]
         for note in privacy_sweep(folder, sweep_expected(results)):
@@ -1144,6 +1145,7 @@ Public Sub main()
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped=" & CStr(CountStatus("skipped"))
     AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
     AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks stamps the saving user in each file: not removable by the API"
+    AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean."
     ' Before the zip: every file in the output folder, listed or not, is scrubbed (see PrivacySweep).
     swept = True
     sweepNotes = PrivacySweep(folder)

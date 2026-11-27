@@ -2,6 +2,15 @@
 import ast
 import re
 
+# Round 25 (field 2026.11.25.3, A20b): the row read "A20b: PrivacyScrub Replace (line 971)". A log note written just before an Err.Raise
+# runs the privacy scrub, and the scrub's own step labels replaced the real failing step. Whatever runs while an error is being reported or
+# logged (the privacy scrub and sweep, the log writers, the zip error head, the environment reads they make) sets no step label at all.
+REPORTING_HELPERS = ('AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|'
+                     'SelectionSummary|RecoverLocalPoint|TransformValues|NumberList|NoteOption|PrivacyScrub|ScrubNeedle|RootPattern|EnvText|LeafOf|'
+                     'PrivacySweep|SweepText|SweepReencodes|SweepRead|SweepWrite|SweepDelete|SweepTruncate|SweepNote|SweepStray|SweepFile|SweepListFailure|SweepFolder|ZipErrorHead|PersonalPath\\w*|NoticeStep|EmptiedLine')
+REPORTING_PYTHON = frozenset(('scrub_text', 'scrub_value', 'scrub_needle', 'root_pattern', 'environment_value', 'identity_roots', 'identity_names',
+                              'identity_machines', 'safe_error', 'dump_json', 'log_line', 'scrubbed_traceback', 'diagnostic_error', 'note_option'))
+
 
 def instrument_python(source):
     tree = ast.parse(source)
@@ -18,6 +27,8 @@ def instrument_python(source):
                 if named:
                     procedures.pop()
             if not isinstance(node, ast.stmt) or isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                return node
+            if procedures and procedures[-1] in REPORTING_PYTHON:
                 return node
             # Visit only this statement's expressions, not statements in its body.
             attrs = []
@@ -59,7 +70,7 @@ def instrument_vba(source):
         if re.match(r'(Public|Private) (Sub|Function) ', line):
             in_procedure = True
             procedure = re.match(r'(?:Public|Private) (?:Sub|Function) (\w+)', line)[1]
-            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|SelectionSummary|RecoverLocalPoint|TransformValues|NumberList)\b', line))
+            diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (' + REPORTING_HELPERS + r')\b', line))
         # Ignore strings, comments and continuation lines when finding API statements.
         clean = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
         api_text = re.sub(r'\bErr\.\w+', '', clean)
