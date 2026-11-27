@@ -630,7 +630,9 @@ def expected(ident):
         'X10c': {'volume': coil, 'bbox': [[-11, -1, -11], [11, 21, 11]]},
         'X10d': {'volume': coil, 'bbox': [[-11, -1, -11], [11, 21, 11]]},
         'X10e': {'volume': coil, 'bbox': [[-11, -1, -11], [11, 21, 11]]},
-        'X10f': {'bbox': [[None, -1, None], [None, 1, None]]},
+        # pi * integral of r d(theta): radius 10 growing 5 per turn over 4 turns
+        'X10f': {'volume': math.pi * (10 * 8 * math.pi + 5 / (2 * math.pi) * (8 * math.pi) ** 2 / 2),
+                 'bbox': [[None, -1, None], [None, 1, None]]},
         'X10g': {'volume': coil, 'bbox': coil_bbox_tilted()},
         'X11a': {'volume': post_volume(), 'bbox': [[-10, 0, 0], [10, 30, 30]]},
         'X11b': {'volume': post_volume(), 'bbox': [[-10, 0, 0], [10, 30, 30]]},
