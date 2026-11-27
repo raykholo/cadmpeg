@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.27.1'
+BUILDER_VERSION = '2026.11.27.2'
 LAST_PUBLISHED = '2026.11.25.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -2200,32 +2200,49 @@ def default_template(app, doc_type):
     """Inventor's own default template of that document type (default system of measure), or "" (Documents.Add then takes its built-in default)."""
     try:
         template = app.FileManager.GetTemplateFile(doc_type)
-        return str(template) if template and Path(str(template)).is_file() else ""
+        if not template or not Path(str(template)).is_file():
+            return ""
+        if doc_type == 12292 and not str(template).lower().endswith(".idw"):
+            return ""   # Inventor 2016's default drawing template is a .dwg: a document made from it cannot be saved as .idw (measured), so Documents.Add gets an empty name
+        return str(template)
     except Exception:
         return ""
 
 
+UNITS_TYPE_ENUM = {"kMillimeterLengthUnits": 11269, "kDegreeAngleUnits": 11279, "kKilogramMassUnits": 11283}   # UnitsTypeEnum, Inventor API reference
+
+
+def units_const(name):
+    """The type library's value, else the documented one (a library the late-bound COM client did not generate)."""
+    try:
+        return api_const(name)
+    except RuntimeError:
+        return UNITS_TYPE_ENUM[name]
+
+
 def set_millimeters(doc):
-    """Length mm, angle degrees, mass grams on a document made from a template that is not metric. Parameter expressions in the builder name their
-    unit (AddByExpression "20 mm") and every geometry call is in Inventor's database cm, so only displayed values depend on these."""
+    """Length mm, angle degrees, mass kilograms (the metric template's own baseline) on a document made from a template that is not metric.
+    Parameter expressions in the builder name their unit (AddByExpression "20 mm") and every geometry call is in Inventor's database cm,
+    so only displayed values depend on these."""
     units = doc.UnitsOfMeasure
-    units.LengthUnits = api_const("kMillimeterLengthUnits")
-    units.AngleUnits = api_const("kDegreeAngleUnits")
-    units.MassUnits = api_const("kGramMassUnits")
-    for name, const in (("LengthUnits", "kMillimeterLengthUnits"), ("AngleUnits", "kDegreeAngleUnits"), ("MassUnits", "kGramMassUnits")):
-        if int(getattr(units, name)) != api_const(const):
+    wanted = (("LengthUnits", "kMillimeterLengthUnits"), ("AngleUnits", "kDegreeAngleUnits"), ("MassUnits", "kKilogramMassUnits"))
+    for name, const in wanted:
+        setattr(units, name, units_const(const))
+    for name, const in wanted:
+        if int(getattr(units, name)) != units_const(const):
             raise RuntimeError("%s did not read back as %s" % (name, const))
 
 
-def add_template_document(app, doc_type, visible, notes, template=None):
+def add_template_document(app, doc_type, visible, notes, template=None, fallback=None):
     """Documents.Add from the metric template when it exists, else from Inventor's default template set to millimeters (noted in the row).
-    template: an already chosen metric template of a document type GetTemplateFile cannot name (drawings), "" when there is none."""
+    template: an already chosen metric template of a document type GetTemplateFile cannot name (drawings), "" when there is none;
+    fallback: the template to set to millimeters instead of Inventor's default one."""
     if template is None:
         template = metric_template(app, doc_type)
     if template:
         return app.Documents.Add(doc_type, template, visible)
     try:
-        doc = app.Documents.Add(doc_type, default_template(app, doc_type), visible)
+        doc = app.Documents.Add(doc_type, fallback or default_template(app, doc_type), visible)
     except Exception as exc:
         raise RuntimeError("No template available for document type %s: this Inventor has no metric template and its default template could not make a document (%s)"
                            % (doc_type, str(exc) or type(exc).__name__)) from exc
@@ -2388,6 +2405,18 @@ def drawing_template(app):
     return str(found[0]) if found else ""
 
 
+def any_idw_template(app):
+    """Any .idw of the active project's templates folder (Standard.idw first), or "": the drawing template to set to millimeters when there is no ISO.idw."""
+    try:
+        root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
+        if not str(root).strip() or str(root) == "." or not root.is_dir():
+            return ""
+        found = sorted(root.rglob("*.idw"), key=lambda path: (path.name.lower() != "standard.idw", str(path)))
+    except Exception:
+        return ""
+    return str(found[0]) if found else ""
+
+
 def cm_point(app, x, y):
     return app.TransientGeometry.CreatePoint2d(float(x), float(y))
 
@@ -2429,7 +2458,7 @@ class DrawingBuilder:
 
     def new_drawing(self):
         kind = api_const("kDrawingDocumentObject")
-        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, drawing_template(self.app)), "DrawingDocument")
+        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, drawing_template(self.app), any_idw_template(self.app)), "DrawingDocument")
         return self.doc
 
     def close(self):
@@ -3102,6 +3131,14 @@ def build_drawing(app, design, root):
     try:
         builder.build(op, root)
         names = builder.save(Path(root))
+    except NotScripted:
+        raise
+    except Exception as exc:
+        if FALLBACK_NOTE in builder.notes:
+            args = getattr(exc, "args", ())
+            code = ("0x%08X" % (args[0] & 0xFFFFFFFF)) if args and isinstance(args[0], int) else (str(exc).strip()[:120] or type(exc).__name__)
+            raise RuntimeError("drawing not built: no usable metric drawing template (%s)" % code) from exc
+        raise
     finally:
         builder.close()
     for name in names:
@@ -4648,10 +4685,19 @@ Function UnitsEnum(name As String) As Integer
             Return CInt([Enum].Parse(enumType, name))
         End If
     Next
-    Throw New Exception("Inventor's UnitsTypeEnum is not loaded, so " & name & " cannot be set")
+    ' Interop not loaded: UnitsTypeEnum values from https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/UnitsTypeEnum.htm
+    Select Case name
+        Case "kMillimeterLengthUnits"
+            Return 11269
+        Case "kDegreeAngleUnits"
+            Return 11279
+        Case "kKilogramMassUnits"
+            Return 11283
+    End Select
+    Throw New Exception("Unknown units constant " & name)
 End Function
 
-' The metric template when it exists, else Inventor's default template set to millimeters, degrees and grams (noted in the row).
+' The metric template when it exists, else Inventor's default template set to millimeters, degrees and kilograms (noted in the row).
 Function AddTemplateDocument(docType As Integer, notes As List(Of String)) As Object
     Dim template As String = MetricTemplate(docType)
     If template <> "" Then
@@ -4667,7 +4713,7 @@ Function AddTemplateDocument(docType As Integer, notes As List(Of String)) As Ob
         Dim units As Object = made.UnitsOfMeasure
         units.LengthUnits = UnitsEnum("kMillimeterLengthUnits")
         units.AngleUnits = UnitsEnum("kDegreeAngleUnits")
-        units.MassUnits = UnitsEnum("kGramMassUnits")
+        units.MassUnits = UnitsEnum("kKilogramMassUnits")
         If CInt(units.LengthUnits) <> UnitsEnum("kMillimeterLengthUnits") OrElse CInt(units.AngleUnits) <> UnitsEnum("kDegreeAngleUnits") Then
             Throw New Exception("the units did not read back as millimeters and degrees")
         End If

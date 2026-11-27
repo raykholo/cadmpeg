@@ -24,7 +24,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.27.1"
+Private Const BuilderVersion As String = "2026.11.27.2"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -1079,10 +1079,19 @@ Function UnitsEnum(name As String) As Integer
             Return CInt([Enum].Parse(enumType, name))
         End If
     Next
-    Throw New Exception("Inventor's UnitsTypeEnum is not loaded, so " & name & " cannot be set")
+    ' Interop not loaded: UnitsTypeEnum values from https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/UnitsTypeEnum.htm
+    Select Case name
+        Case "kMillimeterLengthUnits"
+            Return 11269
+        Case "kDegreeAngleUnits"
+            Return 11279
+        Case "kKilogramMassUnits"
+            Return 11283
+    End Select
+    Throw New Exception("Unknown units constant " & name)
 End Function
 
-' The metric template when it exists, else Inventor's default template set to millimeters, degrees and grams (noted in the row).
+' The metric template when it exists, else Inventor's default template set to millimeters, degrees and kilograms (noted in the row).
 Function AddTemplateDocument(docType As Integer, notes As List(Of String)) As Object
     Dim template As String = MetricTemplate(docType)
     If template <> "" Then
@@ -1098,7 +1107,7 @@ Function AddTemplateDocument(docType As Integer, notes As List(Of String)) As Ob
         Dim units As Object = made.UnitsOfMeasure
         units.LengthUnits = UnitsEnum("kMillimeterLengthUnits")
         units.AngleUnits = UnitsEnum("kDegreeAngleUnits")
-        units.MassUnits = UnitsEnum("kGramMassUnits")
+        units.MassUnits = UnitsEnum("kKilogramMassUnits")
         If CInt(units.LengthUnits) <> UnitsEnum("kMillimeterLengthUnits") OrElse CInt(units.AngleUnits) <> UnitsEnum("kDegreeAngleUnits") Then
             Throw New Exception("the units did not read back as millimeters and degrees")
         End If

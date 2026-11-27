@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.27.1"
+BUILDER_VERSION = "2026.11.27.2"
 RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -2059,32 +2059,49 @@ def default_template(app, doc_type):
     """Inventor's own default template of that document type (default system of measure), or "" (Documents.Add then takes its built-in default)."""
     try:
         template = app.FileManager.GetTemplateFile(doc_type)
-        return str(template) if template and Path(str(template)).is_file() else ""
+        if not template or not Path(str(template)).is_file():
+            return ""
+        if doc_type == 12292 and not str(template).lower().endswith(".idw"):
+            return ""   # Inventor 2016's default drawing template is a .dwg: a document made from it cannot be saved as .idw (measured), so Documents.Add gets an empty name
+        return str(template)
     except Exception:
         return ""
 
 
+UNITS_TYPE_ENUM = {"kMillimeterLengthUnits": 11269, "kDegreeAngleUnits": 11279, "kKilogramMassUnits": 11283}   # UnitsTypeEnum, Inventor API reference
+
+
+def units_const(name):
+    """The type library's value, else the documented one (a library the late-bound COM client did not generate)."""
+    try:
+        return api_const(name)
+    except RuntimeError:
+        return UNITS_TYPE_ENUM[name]
+
+
 def set_millimeters(doc):
-    """Length mm, angle degrees, mass grams on a document made from a template that is not metric. Parameter expressions in the builder name their
-    unit (AddByExpression "20 mm") and every geometry call is in Inventor's database cm, so only displayed values depend on these."""
+    """Length mm, angle degrees, mass kilograms (the metric template's own baseline) on a document made from a template that is not metric.
+    Parameter expressions in the builder name their unit (AddByExpression "20 mm") and every geometry call is in Inventor's database cm,
+    so only displayed values depend on these."""
     units = doc.UnitsOfMeasure
-    units.LengthUnits = api_const("kMillimeterLengthUnits")
-    units.AngleUnits = api_const("kDegreeAngleUnits")
-    units.MassUnits = api_const("kGramMassUnits")
-    for name, const in (("LengthUnits", "kMillimeterLengthUnits"), ("AngleUnits", "kDegreeAngleUnits"), ("MassUnits", "kGramMassUnits")):
-        if int(getattr(units, name)) != api_const(const):
+    wanted = (("LengthUnits", "kMillimeterLengthUnits"), ("AngleUnits", "kDegreeAngleUnits"), ("MassUnits", "kKilogramMassUnits"))
+    for name, const in wanted:
+        setattr(units, name, units_const(const))
+    for name, const in wanted:
+        if int(getattr(units, name)) != units_const(const):
             raise RuntimeError("%s did not read back as %s" % (name, const))
 
 
-def add_template_document(app, doc_type, visible, notes, template=None):
+def add_template_document(app, doc_type, visible, notes, template=None, fallback=None):
     """Documents.Add from the metric template when it exists, else from Inventor's default template set to millimeters (noted in the row).
-    template: an already chosen metric template of a document type GetTemplateFile cannot name (drawings), "" when there is none."""
+    template: an already chosen metric template of a document type GetTemplateFile cannot name (drawings), "" when there is none;
+    fallback: the template to set to millimeters instead of Inventor's default one."""
     if template is None:
         template = metric_template(app, doc_type)
     if template:
         return app.Documents.Add(doc_type, template, visible)
     try:
-        doc = app.Documents.Add(doc_type, default_template(app, doc_type), visible)
+        doc = app.Documents.Add(doc_type, fallback or default_template(app, doc_type), visible)
     except Exception as exc:
         raise RuntimeError("No template available for document type %s: this Inventor has no metric template and its default template could not make a document (%s)"
                            % (doc_type, str(exc) or type(exc).__name__)) from exc
@@ -2247,6 +2264,18 @@ def drawing_template(app):
     return str(found[0]) if found else ""
 
 
+def any_idw_template(app):
+    """Any .idw of the active project's templates folder (Standard.idw first), or "": the drawing template to set to millimeters when there is no ISO.idw."""
+    try:
+        root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
+        if not str(root).strip() or str(root) == "." or not root.is_dir():
+            return ""
+        found = sorted(root.rglob("*.idw"), key=lambda path: (path.name.lower() != "standard.idw", str(path)))
+    except Exception:
+        return ""
+    return str(found[0]) if found else ""
+
+
 def cm_point(app, x, y):
     return app.TransientGeometry.CreatePoint2d(float(x), float(y))
 
@@ -2288,7 +2317,7 @@ class DrawingBuilder:
 
     def new_drawing(self):
         kind = api_const("kDrawingDocumentObject")
-        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, drawing_template(self.app)), "DrawingDocument")
+        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, drawing_template(self.app), any_idw_template(self.app)), "DrawingDocument")
         return self.doc
 
     def close(self):
@@ -2961,6 +2990,14 @@ def build_drawing(app, design, root):
     try:
         builder.build(op, root)
         names = builder.save(Path(root))
+    except NotScripted:
+        raise
+    except Exception as exc:
+        if FALLBACK_NOTE in builder.notes:
+            args = getattr(exc, "args", ())
+            code = ("0x%08X" % (args[0] & 0xFFFFFFFF)) if args and isinstance(args[0], int) else (str(exc).strip()[:120] or type(exc).__name__)
+            raise RuntimeError("drawing not built: no usable metric drawing template (%s)" % code) from exc
+        raise
     finally:
         builder.close()
     for name in names:
