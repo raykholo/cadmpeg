@@ -2163,16 +2163,14 @@ Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String
 2163     quotedFolder = Replace(folder, "'", "''")
 2164     quotedZip = Replace(folder & ".zip", "'", "''")
 2165     quotedError = Replace(errorFile, "'", "''")
-    ' A personal run (the drawings package, after OK): only results.json and the log are zipped, by name; every drawing file is private and not in the zip.
-2167     If privateRun Then quotedFolder = quotedFolder & "\results.json','" & quotedFolder & "\FixtureDrawings.log"
-2168     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
+2166     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
         "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
     stepLabel = currentIdentity & ": ZipPowerShell Run"
-2172     code = CreateObject("WScript.Shell").Run(command, 0, True)
-2173     Set fs = CreateObject("Scripting.FileSystemObject")
+2170     code = CreateObject("WScript.Shell").Run(command, 0, True)
+2171     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ZipPowerShell FileExists"
-2175     ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
+2173     ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
 End Function
 
 Private Function ZipWithShell(ByVal folder As String) As Boolean
@@ -2180,70 +2178,94 @@ Private Function ZipWithShell(ByVal folder As String) As Boolean
     ' folder's items are all inside, the zip stops growing, or about 120 seconds pass.
     Dim fs As Object, stream As Object, shellObject As Object, zipSpace As Object, parentSpace As Object, innerSpace As Object
     Dim zipPath As String, wanted As Long, started As Date, size As Double, lastSize As Double, steady As Long, pause As Double, complete As Boolean
-2183     On Error GoTo Failed
-2184     zipPath = folder & ".zip"
-2185     Set fs = CreateObject("Scripting.FileSystemObject")
-2186     ZipRemoveOld folder
+2181     On Error GoTo Failed
+2182     zipPath = folder & ".zip"
+2183     Set fs = CreateObject("Scripting.FileSystemObject")
+2184     ZipRemoveOld folder
     stepLabel = currentIdentity & ": ZipWithShell CreateTextFile" & " " & apiInputs & " " & callInputs
-2188     Set stream = fs.CreateTextFile(zipPath, True)
+2186     Set stream = fs.CreateTextFile(zipPath, True)
     stepLabel = currentIdentity & ": ZipWithShell Write"
-2190     stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
+2188     stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
     stepLabel = currentIdentity & ": ZipWithShell Close"
-2192     stream.Close
-2193     Set shellObject = CreateObject("Shell.Application")
+2190     stream.Close
+2191     Set shellObject = CreateObject("Shell.Application")
     stepLabel = currentIdentity & ": ZipWithShell Namespace"
-2195     Set parentSpace = shellObject.Namespace(CVar(fs.GetParentFolderName(folder)))
+2193     Set parentSpace = shellObject.Namespace(CVar(fs.GetParentFolderName(folder)))
     stepLabel = currentIdentity & ": ZipWithShell Namespace"
-2197     wanted = shellObject.Namespace(CVar(folder)).Items.Count
+2195     wanted = shellObject.Namespace(CVar(folder)).Items.Count
     stepLabel = currentIdentity & ": ZipWithShell Namespace"
-2199     Set zipSpace = shellObject.Namespace(CVar(zipPath))
+2197     Set zipSpace = shellObject.Namespace(CVar(zipPath))
     stepLabel = currentIdentity & ": ZipWithShell CopyHere"
-2201     zipSpace.CopyHere parentSpace.ParseName(fs.GetFileName(folder))
-2202     started = Now
-2203     lastSize = -1
-2204     Do While DateDiff("s", started, Now) < 120
-2205         pause = Timer + 0.25
-2206         Do While Timer >= pause - 0.25 And Timer < pause
-2207             DoEvents
+2199     zipSpace.CopyHere parentSpace.ParseName(fs.GetFileName(folder))
+2200     started = Now
+2201     lastSize = -1
+2202     Do While DateDiff("s", started, Now) < 120
+2203         pause = Timer + 0.25
+2204         Do While Timer >= pause - 0.25 And Timer < pause
+2205             DoEvents
         Loop
-2209         size = 0
+2207         size = 0
     stepLabel = currentIdentity & ": ZipWithShell FileExists"
-2211         If fs.FileExists(zipPath) Then size = fs.GetFile(zipPath).Size
+2209         If fs.FileExists(zipPath) Then size = fs.GetFile(zipPath).Size
     stepLabel = currentIdentity & ": ZipWithShell Count"
-2213         If zipSpace.Items.Count >= 1 Then
+2211         If zipSpace.Items.Count >= 1 Then
     stepLabel = currentIdentity & ": ZipWithShell Item"
-2215             Set innerSpace = zipSpace.Items.Item(0).GetFolder
-2216             If Not innerSpace Is Nothing Then
+2213             Set innerSpace = zipSpace.Items.Item(0).GetFolder
+2214             If Not innerSpace Is Nothing Then
     stepLabel = currentIdentity & ": ZipWithShell Count"
-2218                 If innerSpace.Items.Count >= wanted And size > 22 Then
-2219                     If size = lastSize Then steady = steady + 1 Else steady = 0
-2220                     If steady >= 8 Then
-2221                         complete = True
-2222                         Exit Do
+2216                 If innerSpace.Items.Count >= wanted And size > 22 Then
+2217                     If size = lastSize Then steady = steady + 1 Else steady = 0
+2218                     If steady >= 8 Then
+2219                         complete = True
+2220                         Exit Do
                     End If
                 End If
             End If
         End If
-2227         lastSize = size
+2225         lastSize = size
     Loop
     ' Only if every item arrived and the zip stopped growing; a timeout part way is not a zip.
-2230     ZipWithShell = complete And ZipReady(zipPath)
-2231     Exit Function
+2228     ZipWithShell = complete And ZipReady(zipPath)
+2229     Exit Function
 Failed:
-2233     ZipWithShell = False
+2231     ZipWithShell = False
 End Function
 
 Private Function ZipMitigationLine() As String
     ' A `mitigations:` line of the zip step alone (the recipes' lines are written before the zip).
     Dim itemName As Variant, text As String
-2239     For Each itemName In Array("zip-verify-retry", "zip-shell-application")
+2237     For Each itemName In Array("zip-verify-retry", "zip-shell-application")
     stepLabel = currentIdentity & ": ZipMitigationLine Exists"
-2241         If mitigations.Exists(CStr(itemName)) Then
-2242             If Len(text) > 0 Then text = text & " "
-2243             text = text & CStr(itemName) & "=" & CStr(mitigations(itemName)) & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
+2239         If mitigations.Exists(CStr(itemName)) Then
+2240             If Len(text) > 0 Then text = text & " "
+2241             text = text & CStr(itemName) & "=" & CStr(mitigations(itemName)) & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
         End If
     Next itemName
-2246     ZipMitigationLine = "mitigations: " & text
+2244     ZipMitigationLine = "mitigations: " & text
+End Function
+
+Private Function PrivateRunExtra(ByVal folder As String) As String
+    ' "" when the folder holds exactly the files a personal run may zip (results.json, FixtureDrawings.log) and no subfolder; else the other names
+    ' (names only), or "a folder that could not be listed".
+    Dim fs As Object, item As Object, names As String, leaf As String
+2251     On Error GoTo unreadable
+2252     Set fs = CreateObject("Scripting.FileSystemObject")
+    stepLabel = currentIdentity & ": PrivateRunExtra GetFolder"
+2254     For Each item In fs.GetFolder(folder).Files
+    stepLabel = currentIdentity & ": PrivateRunExtra Name"
+2256         leaf = LCase$(CStr(item.Name))
+    stepLabel = currentIdentity & ": PrivateRunExtra Name"
+2258         If leaf <> "results.json" And leaf <> "fixturedrawings.log" Then names = names & IIf(Len(names) > 0, ", ", "") & CStr(item.Name)
+    Next item
+    stepLabel = currentIdentity & ": PrivateRunExtra GetFolder"
+2261     For Each item In fs.GetFolder(folder).SubFolders
+    stepLabel = currentIdentity & ": PrivateRunExtra Name"
+2263         names = names & IIf(Len(names) > 0, ", ", "") & CStr(item.Name) & " (a folder)"
+    Next item
+2265     PrivateRunExtra = names
+2266     Exit Function
+unreadable:
+2268     PrivateRunExtra = "a folder that could not be listed"
 End Function
 
 Private Function MakeZip(ByVal folder As String) As Boolean
@@ -2251,178 +2273,190 @@ Private Function MakeZip(ByVal folder As String) As Boolean
     ' 2026.11.24.3: exit code 0 and no zip). An old zip or error file is deleted first and before every attempt. Then: all documents closed and a
     ' second Compress-Archive with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
     ' finish message tells the person what to do by hand. The mitigations are logged in a line of their own.
-    Dim zipPath As String, errorFile As String
-2255     zipPath = folder & ".zip"
-2256     errorFile = folder & "-zip-error.txt"
-2257     On Error Resume Next
-2258     ZipRemoveOld folder
-2259     If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
-2260     Err.Clear
-2261     AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
-2262     RecordMitigation "zip-verify-retry", True, True
+    Dim zipPath As String, errorFile As String, extra As String
+2277     zipPath = folder & ".zip"
+2278     errorFile = folder & "-zip-error.txt"
+2279     On Error Resume Next
+2280     ZipRemoveOld folder
+    ' A personal run (the drawings package, after OK): every drawing is private and was moved out, so the folder must hold exactly results.json and
+    ' FixtureDrawings.log. Checked before every zip route (both Compress-Archive tries and the Shell.Application fallback zip the whole folder):
+    ' anything else there, or a folder that cannot be listed, means no zip.
+2284     If privateRun Then
+2285         extra = PrivateRunExtra(folder)
+2286         If Len(extra) > 0 Then
+2287             AppendLog folder, "setup", "zip", 0, 0, "zip: not made: on a personal run the folder may hold only results.json and FixtureDrawings.log; it also holds " & extra
+2288             privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & extra
+2289             MakeZip = False
+2290             Exit Function
+        End If
+    End If
+2293     If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
+2294     Err.Clear
+2295     AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
+2296     RecordMitigation "zip-verify-retry", True, True
     stepLabel = currentIdentity & ": MakeZip CloseAllDocuments"
-2264     app.CloseAllDocuments True
-2265     Err.Clear
-2266     If ZipPowerShell(folder, errorFile) Then
-2267         fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
-2268         AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
-2269         AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
-2270         MakeZip = True: Exit Function
+2298     app.CloseAllDocuments True
+2299     Err.Clear
+2300     If ZipPowerShell(folder, errorFile) Then
+2301         fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
+2302         AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
+2303         AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
+2304         MakeZip = True: Exit Function
     End If
-2272     Err.Clear
-2273     AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip; " & ZipErrorHead(errorFile)
-2274     RecordMitigation "zip-shell-application", True, True
-2275     If ZipWithShell(folder) Then
-2276         fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
-2277         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
-2278         MakeZip = True
+2306     Err.Clear
+2307     AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip; " & ZipErrorHead(errorFile)
+2308     RecordMitigation "zip-shell-application", True, True
+2309     If ZipWithShell(folder) Then
+2310         fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
+2311         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
+2312         MakeZip = True
     Else
-2280         Err.Clear
-2281         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
+2314         Err.Clear
+2315         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
     End If
-2283     AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
+2317     AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
 End Function
 
 Private Function CountStatus(ByVal status As String) As Long
     Dim needle As String
-2288     needle = """status"":" & Quote(status) & ",""error"""
-2289     CountStatus = (Len(resultRows) - Len(Replace(resultRows, needle, ""))) \ Len(needle)
+2322     needle = """status"":" & Quote(status) & ",""error"""
+2323     CountStatus = (Len(resultRows) - Len(Replace(resultRows, needle, ""))) \ Len(needle)
 End Function
 
 Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
     Dim number As Long, lineNumber As Long, description As String, failedStep As String
     lineNumber = Erl: number = Err.Number: description = Err.Description: failedStep = stepLabel
-2295     finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
-2296     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
+2329     finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
+2330     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
 End Sub
 
 Private Function TryTopologySelect(ByVal topology As SldWorks.Entity, ByVal appendSelection As Boolean, ByVal data As Object) As Boolean
     ' Only the original call is trapped; fallback errors retain their own diagnostics.
-2301     On Error GoTo Failed
+2335     On Error GoTo Failed
     stepLabel = currentIdentity & ": TryTopologySelect Select4" & " " & apiInputs & " " & callInputs
-2303     TryTopologySelect = topology.Select4(appendSelection, data)
-2304     Exit Function
+2337     TryTopologySelect = topology.Select4(appendSelection, data)
+2338     Exit Function
 Failed:
-2306     TryTopologySelect = False
+2340     TryTopologySelect = False
 End Function
 
 Private Sub RecordMitigation(ByVal itemName As String, Optional ByVal primaryFailed As Boolean = False, Optional ByVal always As Boolean = False)
     ' Mitigations log on every revision (SolidWorks 2023 hit the 2026 failures too).
-2311     If Not mitigations.Exists(itemName) Then mitigations.Add itemName, 0
-2312     mitigations(itemName) = mitigations(itemName) + 1
-2313     If primaryFailed Then
-2314         If Not primaryFailures.Exists(itemName) Then primaryFailures.Add itemName, 0
-2315         If Not fallbackSuccesses.Exists(itemName) Then fallbackSuccesses.Add itemName, 0
-2316         primaryFailures(itemName) = primaryFailures(itemName) + 1
+2345     If Not mitigations.Exists(itemName) Then mitigations.Add itemName, 0
+2346     mitigations(itemName) = mitigations(itemName) + 1
+2347     If primaryFailed Then
+2348         If Not primaryFailures.Exists(itemName) Then primaryFailures.Add itemName, 0
+2349         If Not fallbackSuccesses.Exists(itemName) Then fallbackSuccesses.Add itemName, 0
+2350         primaryFailures(itemName) = primaryFailures(itemName) + 1
     End If
 End Sub
 
 Private Function MitigationText() As String
     Dim itemName As Variant, entries As String
-2322     For Each itemName In mitigations.Keys
-2323         If Len(entries) > 0 Then entries = entries & " "
-2324         entries = entries & CStr(itemName) & "=" & CStr(mitigations(itemName))
-2325         If primaryFailures.Exists(itemName) Then
-2326             entries = entries & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
+2356     For Each itemName In mitigations.Keys
+2357         If Len(entries) > 0 Then entries = entries & " "
+2358         entries = entries & CStr(itemName) & "=" & CStr(mitigations(itemName))
+2359         If primaryFailures.Exists(itemName) Then
+2360             entries = entries & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
         End If
     Next itemName
-2329     If Len(entries) = 0 Then entries = "none"
-2330     MitigationText = "mitigations: " & entries
+2363     If Len(entries) = 0 Then entries = "none"
+2364     MitigationText = "mitigations: " & entries
 End Function
 
 Private Function MitigationJson() As String
     Dim itemName As Variant, entries As String, counts As String
-2335     For Each itemName In mitigations.Keys
-2336         If Len(entries) > 0 Then entries = entries & ","
-2337         counts = "{""count"":" & CStr(mitigations(itemName))
-2338         If primaryFailures.Exists(itemName) Then
-2339             counts = counts & ",""primary_failed"":" & CStr(primaryFailures(itemName)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(itemName))
+2369     For Each itemName In mitigations.Keys
+2370         If Len(entries) > 0 Then entries = entries & ","
+2371         counts = "{""count"":" & CStr(mitigations(itemName))
+2372         If primaryFailures.Exists(itemName) Then
+2373             counts = counts & ",""primary_failed"":" & CStr(primaryFailures(itemName)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(itemName))
         End If
-2341         entries = entries & Quote(CStr(itemName)) & ":" & counts & "}"
+2375         entries = entries & Quote(CStr(itemName)) & ":" & counts & "}"
     Next itemName
-2343     MitigationJson = "{" & entries & "}"
+2377     MitigationJson = "{" & entries & "}"
 End Function
 
 Private Function TryTemplate(ByVal path As String, ByRef tried As String) As String
     Dim fs As Object
-2348     Set fs = CreateObject("Scripting.FileSystemObject")
-2349     If Len(tried) > 0 Then tried = tried & "; "
-2350     tried = tried & path
+2382     Set fs = CreateObject("Scripting.FileSystemObject")
+2383     If Len(tried) > 0 Then tried = tried & "; "
+2384     tried = tried & path
     stepLabel = currentIdentity & ": TryTemplate FileExists"
-2352     If fs.FileExists(path) Then TryTemplate = path
+2386     If fs.FileExists(path) Then TryTemplate = path
 End Function
 
 Private Function ResolveTemplate(ByVal kind As String) As String
     Dim override As String, preference As Long, filename As String, extension As String
     Dim tried As String, candidate As String, defaultTemplate As String, folders As String
     Dim fs As Object, install As String, language As String, folder As Variant, match As String
-2359     Set fs = CreateObject("Scripting.FileSystemObject")
-2360     Select Case kind
+2393     Set fs = CreateObject("Scripting.FileSystemObject")
+2394     Select Case kind
         Case "part"
-2362             override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
+2396             override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
         Case "assembly"
-2364             override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
+2398             override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
         Case "drawing"
-2366             override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
+2400             override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
     End Select
-2368     If Len(override) > 0 Then
-2369         candidate = TryTemplate(override, tried)
-2370         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+2402     If Len(override) > 0 Then
+2403         candidate = TryTemplate(override, tried)
+2404         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     End If
     stepLabel = currentIdentity & ": ResolveTemplate GetUserPreferenceStringValue"
-2373     defaultTemplate = app.GetUserPreferenceStringValue(preference)
-2374     If Len(defaultTemplate) > 0 Then
-2375         candidate = TryTemplate(defaultTemplate, tried)
-2376         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+2407     defaultTemplate = app.GetUserPreferenceStringValue(preference)
+2408     If Len(defaultTemplate) > 0 Then
+2409         candidate = TryTemplate(defaultTemplate, tried)
+2410         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     End If
     stepLabel = currentIdentity & ": ResolveTemplate GetUserPreferenceStringValue"
-2379     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
+2413     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
     stepLabel = currentIdentity & ": ResolveTemplate GetExecutablePath"
-2381     install = app.GetExecutablePath()
+2415     install = app.GetExecutablePath()
     stepLabel = currentIdentity & ": ResolveTemplate GetExtensionName"
-2383     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+2417     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-2385     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+2419     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-2387     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
+2421     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
     stepLabel = currentIdentity & ": ResolveTemplate GetExtensionName"
-2389     extension = fs.GetExtensionName(filename)
-2390     For Each folder In Split(folders, ";")
-2391         folder = Trim$(CStr(folder))
-2392         If Len(folder) > 0 Then
+2423     extension = fs.GetExtensionName(filename)
+2424     For Each folder In Split(folders, ";")
+2425         folder = Trim$(CStr(folder))
+2426         If Len(folder) > 0 Then
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-2394             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
-2395             If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+2428             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
+2429             If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-2397             match = fs.BuildPath(folder, "*." & extension)
-2398             If Len(tried) > 0 Then tried = tried & "; "
-2399             tried = tried & match
+2431             match = fs.BuildPath(folder, "*." & extension)
+2432             If Len(tried) > 0 Then tried = tried & "; "
+2433             tried = tried & match
     stepLabel = currentIdentity & ": ResolveTemplate FolderExists"
-2401             If fs.FolderExists(folder) Then
-2402                 match = Dir$(match)
-2403                 Do While Len(match) > 0
+2435             If fs.FolderExists(folder) Then
+2436                 match = Dir$(match)
+2437                 Do While Len(match) > 0
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-2405                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
-2406                     If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
-2407                     match = Dir$()
+2439                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
+2440                     If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+2441                     match = Dir$()
                 Loop
             End If
         End If
     Next folder
-2412     Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
+2446     Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
 End Function
 
 Private Sub Require(ByVal value As Object, ByVal message As String)
-2416     If value Is Nothing Then Err.Raise 5, , message
+2450     If value Is Nothing Then Err.Raise 5, , message
 End Sub
 
 Private Sub SaveFile(ByVal path As String)
     Dim errors As Long, warnings As Long, success As Boolean
     stepLabel = currentIdentity & ": SaveFile SaveAs"
-2422     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
-2423     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
-2424     ExportGuard path
-2425     RecordReadback
+2456     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
+2457     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
+2458     ExportGuard path
+2459     RecordReadback
 End Sub
 
 Private Sub ExportGuard(ByVal path As String)
@@ -2430,133 +2464,133 @@ Private Sub ExportGuard(ByVal path As String)
     ' rewritten). A PDF with a name in it, a file over 4 MB (too large to check) or one that cannot be read is deleted and the row fails. The
     ' .sld* files are compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard.
     Dim fs As Object, ext As String, text As String, cleaned As String, problem As String
-2433     Set fs = CreateObject("Scripting.FileSystemObject")
+2467     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ExportGuard GetExtensionName"
-2435     ext = LCase$(fs.GetExtensionName(path))
-2436     If ext <> "dxf" And ext <> "pdf" Then Exit Sub
+2469     ext = LCase$(fs.GetExtensionName(path))
+2470     If ext <> "dxf" And ext <> "pdf" Then Exit Sub
     stepLabel = currentIdentity & ": ExportGuard FileExists"
-2438     If Not fs.FileExists(path) Then Exit Sub
-2439     On Error Resume Next
-2440     If ext = "dxf" Then
-2441         text = SweepRead(path)
-2442         If Err.Number = 0 Then
-2443             cleaned = PrivacyScrub(text)
-2444             If cleaned <> text Then SweepWrite path, cleaned
+2472     If Not fs.FileExists(path) Then Exit Sub
+2473     On Error Resume Next
+2474     If ext = "dxf" Then
+2475         text = SweepRead(path)
+2476         If Err.Number = 0 Then
+2477             cleaned = PrivacyScrub(text)
+2478             If cleaned <> text Then SweepWrite path, cleaned
         End If
     ElseIf StrayHasNeedle(path) Then
-2447         problem = "carried a personal name"
+2481         problem = "carried a personal name"
     End If
-2449     If Err.Number <> 0 Then
-2450         problem = "could not be checked"
-2451         If InStr(Err.Description, "size cap") > 0 Then problem = "too large to check (over 4 MB)"
+2483     If Err.Number <> 0 Then
+2484         problem = "could not be checked"
+2485         If InStr(Err.Description, "size cap") > 0 Then problem = "too large to check (over 4 MB)"
     End If
-2453     Err.Clear
-2454     On Error GoTo 0
-2455     If Len(problem) > 0 Then
-2456         If privateRun And ext = "pdf" And problem = "carried a personal name" Then
+2487     Err.Clear
+2488     On Error GoTo 0
+2489     If Len(problem) > 0 Then
+2490         If privateRun And ext = "pdf" And problem = "carried a personal name" Then
             ' Agreed at the run folder box (drawings package): the drawing stays, private.
-2458             privateKept = True
-2459             Exit Sub
+2492             privateKept = True
+2493             Exit Sub
         End If
-2461         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
-2462         Err.Raise 5, , "privacy: " & ext & " " & problem
+2495         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
+2496         Err.Raise 5, , "privacy: " & ext & " " & problem
     End If
 End Sub
 
 Private Function SummaryStatus(ByVal field As Long) As String
     ' Ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours.
     Dim value As String, result As String
-2469     On Error Resume Next
+2503     On Error Resume Next
     stepLabel = currentIdentity & ": SummaryStatus SummaryInfo"
-2471     value = CStr(doc.SummaryInfo(field))
-2472     If Err.Number <> 0 Then
-2473         Err.Clear
-2474         result = "not read"
+2505     value = CStr(doc.SummaryInfo(field))
+2506     If Err.Number <> 0 Then
+2507         Err.Clear
+2508         result = "not read"
     ElseIf Len(Trim$(value)) = 0 Then
-2476         result = "blank"
+2510         result = "blank"
     ElseIf value = NEUTRAL_VALUE Then
-2478         result = NEUTRAL_VALUE
+2512         result = NEUTRAL_VALUE
     Else
-2480         result = "set by SolidWorks (redacted)"
+2514         result = "set by SolidWorks (redacted)"
     End If
-2482     SummaryStatus = result
+2516     SummaryStatus = result
 End Function
 
 Private Function StatusRank(ByVal status As String) As Long
     Dim rank As Long
-2487     Select Case status
+2521     Select Case status
         Case "blank": rank = 1
         Case NEUTRAL_VALUE: rank = 2
         Case "set by SolidWorks (redacted)": rank = 3
         Case Else: rank = 0
     End Select
-2493     StatusRank = rank
+2527     StatusRank = rank
 End Function
 
 Private Sub RecordReadback()
     Dim field As Long, status As String
-2498     For field = 2 To 5
-2499         status = SummaryStatus(field)
-2500         If StatusRank(status) > StatusRank(rbStatus(field)) Then rbStatus(field) = status
+2532     For field = 2 To 5
+2533         status = SummaryStatus(field)
+2534         If StatusRank(status) > StatusRank(rbStatus(field)) Then rbStatus(field) = status
     Next field
 End Sub
 
 Private Function ReadbackText() As String
     Dim field As Long, labels As Variant, text As String, status As String
-2506     labels = Array("author", "keywords", "comment", "savedby")
-2507     For field = 2 To 5
-2508         status = rbStatus(field)
-2509         If Len(status) = 0 Then status = "not read"
-2510         text = text & " " & CStr(labels(field - 2)) & "=" & status
+2540     labels = Array("author", "keywords", "comment", "savedby")
+2541     For field = 2 To 5
+2542         status = rbStatus(field)
+2543         If Len(status) = 0 Then status = "not read"
+2544         text = text & " " & CStr(labels(field - 2)) & "=" & status
     Next field
-2512     ReadbackText = "summary info read-back after save:" & text
+2546     ReadbackText = "summary info read-back after save:" & text
 End Function
 
 Private Function NoticeStep(ByVal launched As Boolean) As String
     ' "" means Cancel: nothing is built. Otherwise the line for the log: whether the notice was shown, and the answer.
     Dim note As String
-2518     If launched Then
-2519         note = "user name notice: shown by the launcher, answer " & GetSetting("DutchmanFixtures", "SolidWorksBuilder", "NoticeAnswer", "OK")
+2552     If launched Then
+2553         note = "user name notice: shown by the launcher, answer " & GetSetting("DutchmanFixtures", "SolidWorksBuilder", "NoticeAnswer", "OK")
     ElseIf IsUnattended() Then
-2521         note = "user name notice: not shown (unattended run)"
+2555         note = "user name notice: not shown (unattended run)"
     ElseIf MsgBox(UserNameNotice(), vbOKCancel + vbInformation, "SolidWorks fixtures") = vbOK Then
-2523         note = "user name notice: shown, answer OK"
+2557         note = "user name notice: shown, answer OK"
     End If
-2525     NoticeStep = note
+2559     NoticeStep = note
 End Function
 
 Private Function SweepText(ByVal path As String, ByVal charset As String) As String
     Dim stream As Object, text As String
-2530     Set stream = CreateObject("ADODB.Stream")
-2531     stream.Type = 2
-2532     stream.Charset = charset
-2533     stream.Open
-2534     stream.LoadFromFile path
-2535     text = stream.ReadText
-2536     stream.Close
-2537     SweepText = text
+2564     Set stream = CreateObject("ADODB.Stream")
+2565     stream.Type = 2
+2566     stream.Charset = charset
+2567     stream.Open
+2568     stream.LoadFromFile path
+2569     text = stream.ReadText
+2570     stream.Close
+2571     SweepText = text
 End Function
 
 Private Function SweepReencodes(ByVal text As String, ByRef bytes As Variant) As Boolean
     ' True when the text, encoded as UTF-8, is byte for byte the file: the file really was UTF-8.
     Dim stream As Object, again As Variant, i As Long, same As Boolean
-2543     Set stream = CreateObject("ADODB.Stream")
-2544     stream.Type = 2
-2545     stream.Charset = "utf-8"
-2546     stream.Open
-2547     stream.WriteText text
-2548     stream.Position = 0
-2549     stream.Type = 1
-2550     stream.Position = 3
-2551     again = stream.Read
-2552     stream.Close
-2553     same = (UBound(again) = UBound(bytes))
-2554     If same Then
-2555         For i = 0 To UBound(bytes)
-2556             If again(i) <> bytes(i) Then same = False: Exit For
+2577     Set stream = CreateObject("ADODB.Stream")
+2578     stream.Type = 2
+2579     stream.Charset = "utf-8"
+2580     stream.Open
+2581     stream.WriteText text
+2582     stream.Position = 0
+2583     stream.Type = 1
+2584     stream.Position = 3
+2585     again = stream.Read
+2586     stream.Close
+2587     same = (UBound(again) = UBound(bytes))
+2588     If same Then
+2589         For i = 0 To UBound(bytes)
+2590             If again(i) <> bytes(i) Then same = False: Exit For
         Next i
     End If
-2559     SweepReencodes = same
+2593     SweepReencodes = same
 End Function
 
 Private Function SweepRead(ByVal path As String) As String
@@ -2564,161 +2598,161 @@ Private Function SweepRead(ByVal path As String) As String
     ' one, else the ANSI codepage the builder's own log is written in. A file over 4 MB, NUL bytes without a UTF-16 mark, or any decode
     ' error raises: the caller counts that as a hit (truncate or delete), never as clean.
     Dim stream As Object, bytes As Variant, size As Long, text As String, i As Long, channel As Integer
-2567     Set stream = CreateObject("ADODB.Stream")
-2568     stream.Type = 1
-2569     stream.Open
-2570     stream.LoadFromFile path
-2571     size = stream.Size
-2572     If size > 4194304 Then Err.Raise 5, , "over the sweep size cap"
-2573     If size = 0 Then
-2574         stream.Close
-2575         sweepEncoding = "utf-8"
-2576         SweepRead = ""
-2577         Exit Function
+2601     Set stream = CreateObject("ADODB.Stream")
+2602     stream.Type = 1
+2603     stream.Open
+2604     stream.LoadFromFile path
+2605     size = stream.Size
+2606     If size > 4194304 Then Err.Raise 5, , "over the sweep size cap"
+2607     If size = 0 Then
+2608         stream.Close
+2609         sweepEncoding = "utf-8"
+2610         SweepRead = ""
+2611         Exit Function
     End If
-2579     bytes = stream.Read
-2580     stream.Close
-2581     If size >= 2 And bytes(0) = 255 And bytes(1) = 254 Then
-2582         sweepEncoding = "utf-16-le-bom"
-2583         SweepRead = SweepText(path, "unicode")
-2584         Exit Function
+2613     bytes = stream.Read
+2614     stream.Close
+2615     If size >= 2 And bytes(0) = 255 And bytes(1) = 254 Then
+2616         sweepEncoding = "utf-16-le-bom"
+2617         SweepRead = SweepText(path, "unicode")
+2618         Exit Function
     End If
-2586     If size >= 2 And bytes(0) = 254 And bytes(1) = 255 Then
-2587         sweepEncoding = "utf-16-be-bom"
-2588         SweepRead = SweepText(path, "unicodeFFFE")
-2589         Exit Function
+2620     If size >= 2 And bytes(0) = 254 And bytes(1) = 255 Then
+2621         sweepEncoding = "utf-16-be-bom"
+2622         SweepRead = SweepText(path, "unicodeFFFE")
+2623         Exit Function
     End If
-2591     If size >= 3 Then
-2592         If bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191 Then
-2593             sweepEncoding = "utf-8-bom"
-2594             SweepRead = SweepText(path, "utf-8")
-2595             Exit Function
+2625     If size >= 3 Then
+2626         If bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191 Then
+2627             sweepEncoding = "utf-8-bom"
+2628             SweepRead = SweepText(path, "utf-8")
+2629             Exit Function
         End If
     End If
-2598     For i = 0 To UBound(bytes)
-2599         If bytes(i) = 0 Then Err.Raise 5, , "NUL bytes without a UTF-16 byte-order mark"
+2632     For i = 0 To UBound(bytes)
+2633         If bytes(i) = 0 Then Err.Raise 5, , "NUL bytes without a UTF-16 byte-order mark"
     Next i
-2601     text = SweepText(path, "utf-8")
-2602     If SweepReencodes(text, bytes) Then
-2603         sweepEncoding = "utf-8"
-2604         SweepRead = text
-2605         Exit Function
+2635     text = SweepText(path, "utf-8")
+2636     If SweepReencodes(text, bytes) Then
+2637         sweepEncoding = "utf-8"
+2638         SweepRead = text
+2639         Exit Function
     End If
-2607     sweepEncoding = "ansi"
-2608     channel = FreeFile
-2609     Open path For Binary Access Read As #channel
-2610     text = Space$(LOF(channel))
-2611     Get #channel, , text
-2612     Close #channel
-2613     SweepRead = text
+2641     sweepEncoding = "ansi"
+2642     channel = FreeFile
+2643     Open path For Binary Access Read As #channel
+2644     text = Space$(LOF(channel))
+2645     Get #channel, , text
+2646     Close #channel
+2647     SweepRead = text
 End Function
 
 Private Sub SweepWrite(ByVal path As String, ByVal text As String)
     ' Back in the encoding SweepRead found (never a different one).
     Dim stream As Object, channel As Integer, fs As Object
-2619     Select Case sweepEncoding
+2653     Select Case sweepEncoding
         Case "utf-8"
-2621             WriteUtf8 path, text
+2655             WriteUtf8 path, text
         Case "utf-8-bom", "utf-16-le-bom", "utf-16-be-bom"
-2623             Set stream = CreateObject("ADODB.Stream")
-2624             stream.Type = 2
-2625             If sweepEncoding = "utf-16-le-bom" Then
-2626                 stream.Charset = "unicode"
+2657             Set stream = CreateObject("ADODB.Stream")
+2658             stream.Type = 2
+2659             If sweepEncoding = "utf-16-le-bom" Then
+2660                 stream.Charset = "unicode"
             ElseIf sweepEncoding = "utf-16-be-bom" Then
-2628                 stream.Charset = "unicodeFFFE"
+2662                 stream.Charset = "unicodeFFFE"
             Else
-2630                 stream.Charset = "utf-8"
+2664                 stream.Charset = "utf-8"
             End If
-2632             stream.Open
-2633             stream.WriteText text
-2634             stream.SaveToFile path, 2
-2635             stream.Close
+2666             stream.Open
+2667             stream.WriteText text
+2668             stream.SaveToFile path, 2
+2669             stream.Close
         Case Else
-2637             Set fs = CreateObject("Scripting.FileSystemObject")
-2638             If fs.FileExists(path) Then fs.DeleteFile path, True
-2639             channel = FreeFile
-2640             Open path For Binary Access Write As #channel
-2641             Put #channel, , text
-2642             Close #channel
+2671             Set fs = CreateObject("Scripting.FileSystemObject")
+2672             If fs.FileExists(path) Then fs.DeleteFile path, True
+2673             channel = FreeFile
+2674             Open path For Binary Access Write As #channel
+2675             Put #channel, , text
+2676             Close #channel
     End Select
 End Sub
 
 Private Function ReadLatin1(ByVal path As String, ByVal cap As Long) As String
     ' Latin-1 maps one byte to one character: the text is the file's bytes (searched, or rewritten byte for byte). Over the cap raises.
     Dim stream As Object, text As String
-2649     Set stream = CreateObject("ADODB.Stream")
+2683     Set stream = CreateObject("ADODB.Stream")
     stepLabel = currentIdentity & ": ReadLatin1 Type"
-2651     stream.Type = 2
+2685     stream.Type = 2
     stepLabel = currentIdentity & ": ReadLatin1 Charset"
-2653     stream.Charset = "iso-8859-1"
+2687     stream.Charset = "iso-8859-1"
     stepLabel = currentIdentity & ": ReadLatin1 Open"
-2655     stream.Open
+2689     stream.Open
     stepLabel = currentIdentity & ": ReadLatin1 LoadFromFile"
-2657     stream.LoadFromFile path
+2691     stream.LoadFromFile path
     stepLabel = currentIdentity & ": ReadLatin1 Size"
-2659     If stream.Size > cap Then Err.Raise 5, , "over the size cap"
+2693     If stream.Size > cap Then Err.Raise 5, , "over the size cap"
     stepLabel = currentIdentity & ": ReadLatin1 ReadText"
-2661     text = stream.ReadText
+2695     text = stream.ReadText
     stepLabel = currentIdentity & ": ReadLatin1 Close"
-2663     stream.Close
-2664     ReadLatin1 = text
+2697     stream.Close
+2698     ReadLatin1 = text
 End Function
 
 Private Function BytesAsLatin1(ByVal text As String, ByVal charset As String) As String
     ' The text encoded in the charset (utf-8 or unicode = UTF-16-LE), one character per byte; any byte-order mark dropped.
     Dim stream As Object, bytes As Variant, i As Long, skip As Long, result As String
-2670     Set stream = CreateObject("ADODB.Stream")
+2704     Set stream = CreateObject("ADODB.Stream")
     stepLabel = currentIdentity & ": BytesAsLatin1 Type"
-2672     stream.Type = 2
+2706     stream.Type = 2
     stepLabel = currentIdentity & ": BytesAsLatin1 Charset"
-2674     stream.Charset = charset
+2708     stream.Charset = charset
     stepLabel = currentIdentity & ": BytesAsLatin1 Open"
-2676     stream.Open
+2710     stream.Open
     stepLabel = currentIdentity & ": BytesAsLatin1 WriteText"
-2678     stream.WriteText text
+2712     stream.WriteText text
     stepLabel = currentIdentity & ": BytesAsLatin1 Position"
-2680     stream.Position = 0
+2714     stream.Position = 0
     stepLabel = currentIdentity & ": BytesAsLatin1 Type"
-2682     stream.Type = 1
-2683     If charset = "utf-8" Then skip = 3
-2684     If charset = "unicode" Then skip = 2
+2716     stream.Type = 1
+2717     If charset = "utf-8" Then skip = 3
+2718     If charset = "unicode" Then skip = 2
     stepLabel = currentIdentity & ": BytesAsLatin1 Position"
-2686     stream.Position = skip
+2720     stream.Position = skip
     stepLabel = currentIdentity & ": BytesAsLatin1 Size"
-2688     If stream.Size > skip Then
+2722     If stream.Size > skip Then
     stepLabel = currentIdentity & ": BytesAsLatin1 Read"
-2690         bytes = stream.Read
-2691         For i = 0 To UBound(bytes)
-2692             result = result & ChrW(bytes(i))
+2724         bytes = stream.Read
+2725         For i = 0 To UBound(bytes)
+2726             result = result & ChrW(bytes(i))
         Next i
     End If
     stepLabel = currentIdentity & ": BytesAsLatin1 Close"
-2696     stream.Close
-2697     BytesAsLatin1 = result
+2730     stream.Close
+2731     BytesAsLatin1 = result
 End Function
 
 Private Function AnsiAsLatin1(ByVal text As String) As String
     ' The single-byte ANSI form (empty when a character does not fit in one byte).
     Dim i As Long, result As String, ok As Boolean
-2703     ok = True
-2704     For i = 1 To Len(text)
-2705         If AscW(Mid$(text, i, 1)) < 0 Or AscW(Mid$(text, i, 1)) > 255 Then ok = False
+2737     ok = True
+2738     For i = 1 To Len(text)
+2739         If AscW(Mid$(text, i, 1)) < 0 Or AscW(Mid$(text, i, 1)) > 255 Then ok = False
     Next i
-2707     If ok Then
-2708         For i = 1 To Len(text)
-2709             result = result & ChrW(Asc(Mid$(text, i, 1)) And 255)
+2741     If ok Then
+2742         For i = 1 To Len(text)
+2743             result = result & ChrW(Asc(Mid$(text, i, 1)) And 255)
         Next i
     End If
-2712     AnsiAsLatin1 = result
+2746     AnsiAsLatin1 = result
 End Function
 
 Private Function AsciiLower(ByVal text As String) As String
     ' Only A-Z become a-z (LCase$ on the bytes of a file would also change the bytes C0 to DE, which are parts of other characters).
     Dim code As Long
-2718     For code = 65 To 90
-2719         text = Replace(text, Chr$(code), Chr$(code + 32), 1, -1, vbBinaryCompare)
+2752     For code = 65 To 90
+2753         text = Replace(text, Chr$(code), Chr$(code + 32), 1, -1, vbBinaryCompare)
     Next code
-2721     AsciiLower = text
+2755     AsciiLower = text
 End Function
 
 Private Function NeedleInBytes(ByVal data As String, ByVal needle As String, ByVal wide As Boolean, ByVal word As Boolean) As Boolean
@@ -2726,24 +2760,24 @@ Private Function NeedleInBytes(ByVal data As String, ByVal needle As String, ByV
     ' on the DECODED name, never on its encoded bytes) with no ASCII letter or digit next to it, any other with a path separator on both sides.
     ' A UTF-16 character is two bytes, so "next to" is two bytes there.
     Dim pos As Long, unit As Long, before As String, after As String, found As Boolean
-2729     unit = 1
-2730     If wide Then unit = 2
-2731     If Len(needle) > 0 Then
-2732         pos = InStr(1, data, needle, vbBinaryCompare)
-2733         Do While pos > 0 And Not found
-2734             before = ""
-2735             after = ""
-2736             If pos > unit Then before = Mid$(data, pos - unit, 1)
-2737             If pos + Len(needle) <= Len(data) Then after = Mid$(data, pos + Len(needle), 1)
-2738             If word Then
-2739                 If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
+2763     unit = 1
+2764     If wide Then unit = 2
+2765     If Len(needle) > 0 Then
+2766         pos = InStr(1, data, needle, vbBinaryCompare)
+2767         Do While pos > 0 And Not found
+2768             before = ""
+2769             after = ""
+2770             If pos > unit Then before = Mid$(data, pos - unit, 1)
+2771             If pos + Len(needle) <= Len(data) Then after = Mid$(data, pos + Len(needle), 1)
+2772             If word Then
+2773                 If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
             Else
-2741                 If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then found = True
+2775                 If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then found = True
             End If
-2743             pos = InStr(pos + 1, data, needle, vbBinaryCompare)
+2777             pos = InStr(pos + 1, data, needle, vbBinaryCompare)
         Loop
     End If
-2746     NeedleInBytes = found
+2780     NeedleInBytes = found
 End Function
 
 Private Function StrayHasNeedle(ByVal path As String) As Boolean
@@ -2751,66 +2785,66 @@ Private Function StrayHasNeedle(ByVal path As String) As Boolean
     ' UTF-8, UTF-16-LE or ANSI. A file over 4 MB or one that cannot be read raises.
     ' Each name is tried as written, lower-cased and upper-cased (Unicode-aware), so a Cyrillic name in another case is found too.
     Dim data As String, words(0 To 4) As String, k As Long, hit As Boolean, word As String, forms(0 To 2) As String, f As Long, isWord As Boolean
-2754     data = AsciiLower(ReadLatin1(path, 4194304))
-2755     words(0) = EnvText("USERNAME")
-2756     words(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
-2757     words(2) = EnvText("COMPUTERNAME")
-2758     words(3) = EnvText("USERDOMAIN")
-2759     words(4) = Replace(EnvText("LOGONSERVER"), "\", "")
-2760     For k = 0 To 4
-2761         word = words(k)
-2762         If Len(word) > 0 Then
-2763             isWord = NameInsideComponents(LCase$(word))
-2764             forms(0) = word
-2765             forms(1) = LCase$(word)
-2766             forms(2) = UCase$(word)
-2767             For f = 0 To 2
-2768                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "utf-8")), False, isWord) Then hit = True
-2769                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "unicode")), True, isWord) Then hit = True
-2770                 If Len(AnsiAsLatin1(forms(f))) > 0 Then
-2771                     If NeedleInBytes(data, AsciiLower(AnsiAsLatin1(forms(f))), False, isWord) Then hit = True
+2788     data = AsciiLower(ReadLatin1(path, 4194304))
+2789     words(0) = EnvText("USERNAME")
+2790     words(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
+2791     words(2) = EnvText("COMPUTERNAME")
+2792     words(3) = EnvText("USERDOMAIN")
+2793     words(4) = Replace(EnvText("LOGONSERVER"), "\", "")
+2794     For k = 0 To 4
+2795         word = words(k)
+2796         If Len(word) > 0 Then
+2797             isWord = NameInsideComponents(LCase$(word))
+2798             forms(0) = word
+2799             forms(1) = LCase$(word)
+2800             forms(2) = UCase$(word)
+2801             For f = 0 To 2
+2802                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "utf-8")), False, isWord) Then hit = True
+2803                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "unicode")), True, isWord) Then hit = True
+2804                 If Len(AnsiAsLatin1(forms(f))) > 0 Then
+2805                     If NeedleInBytes(data, AsciiLower(AnsiAsLatin1(forms(f))), False, isWord) Then hit = True
                 Else
-2773                     sweepAnsiSkipped = True        ' the codepage cannot hold it: never read as "matches nothing" in silence (PrivacySweep notes it)
+2807                     sweepAnsiSkipped = True        ' the codepage cannot hold it: never read as "matches nothing" in silence (PrivacySweep notes it)
                 End If
             Next f
         End If
     Next k
-2778     StrayHasNeedle = hit
+2812     StrayHasNeedle = hit
 End Function
 
 Private Function SweepDelete(ByVal fs As Object, ByVal path As String) As Boolean
     Dim attempt As Long, done As Boolean
-2783     For attempt = 1 To 3
-2784         If Not done Then
-2785             On Error Resume Next
-2786             Err.Clear
-2787             If fs.FileExists(path) Then fs.DeleteFile path, True
-2788             done = (Err.Number = 0 And Not fs.FileExists(path))
-2789             Err.Clear
-2790             On Error GoTo 0
+2817     For attempt = 1 To 3
+2818         If Not done Then
+2819             On Error Resume Next
+2820             Err.Clear
+2821             If fs.FileExists(path) Then fs.DeleteFile path, True
+2822             done = (Err.Number = 0 And Not fs.FileExists(path))
+2823             Err.Clear
+2824             On Error GoTo 0
         End If
     Next attempt
-2793     SweepDelete = done
+2827     SweepDelete = done
 End Function
 
 Private Function SweepTruncate(ByVal fs As Object, ByVal path As String) As Boolean
     Dim attempt As Long, done As Boolean
-2798     For attempt = 1 To 3
-2799         If Not done Then
-2800             On Error Resume Next
-2801             Err.Clear
-2802             fs.CreateTextFile(path, True).Close
-2803             done = (Err.Number = 0)
-2804             Err.Clear
-2805             On Error GoTo 0
+2832     For attempt = 1 To 3
+2833         If Not done Then
+2834             On Error Resume Next
+2835             Err.Clear
+2836             fs.CreateTextFile(path, True).Close
+2837             done = (Err.Number = 0)
+2838             Err.Clear
+2839             On Error GoTo 0
         End If
     Next attempt
-2808     SweepTruncate = done
+2842     SweepTruncate = done
 End Function
 
 Private Sub SweepNote(ByRef notes As String, ByVal note As String)
-2812     If Len(notes) > 0 Then notes = notes & " | "
-2813     notes = notes & note
+2846     If Len(notes) > 0 Then notes = notes & " | "
+2847     notes = notes & note
 End Sub
 
 Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName As String, ByVal ext As String, ByRef notes As String)
@@ -2819,26 +2853,26 @@ Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName 
     Dim hit As Boolean, why As String
     ' Case-insensitive: SolidWorks writes .SLDPRT where the row says .sldprt, and that is still the builder's own file. Its own PDF is still
     ' scanned (never rewritten); the .sld* files are compressed and are not.
-2822     If InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf" Then Exit Sub
-2823     If InStr("|sldprt|sldasm|slddrw|step|dxf|zip|", "|" & ext & "|") > 0 And Len(resultRows) = 0 Then Exit Sub
-2824     why = "stray file, name found"
-2825     On Error Resume Next
-2826     hit = StrayHasNeedle(path)
-2827     If Err.Number <> 0 Then
-2828         hit = True
-2829         why = "stray file, unreadable"
-2830         If InStr(Err.Description, "size cap") > 0 Then why = "stray file, too large to check (over 4 MB)"
+2856     If InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf" Then Exit Sub
+2857     If InStr("|sldprt|sldasm|slddrw|step|dxf|zip|", "|" & ext & "|") > 0 And Len(resultRows) = 0 Then Exit Sub
+2858     why = "stray file, name found"
+2859     On Error Resume Next
+2860     hit = StrayHasNeedle(path)
+2861     If Err.Number <> 0 Then
+2862         hit = True
+2863         why = "stray file, unreadable"
+2864         If InStr(Err.Description, "size cap") > 0 Then why = "stray file, too large to check (over 4 MB)"
     End If
-2832     Err.Clear
-2833     On Error GoTo 0
-2834     If Not hit Then Exit Sub
-2835     If SweepDelete(fs, path) Then
-2836         SweepNote notes, "privacy sweep: " & fileName & " removed (" & why & ")"
+2866     Err.Clear
+2867     On Error GoTo 0
+2868     If Not hit Then Exit Sub
+2869     If SweepDelete(fs, path) Then
+2870         SweepNote notes, "privacy sweep: " & fileName & " removed (" & why & ")"
     ElseIf SweepTruncate(fs, path) Then
-2838         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
+2872         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
     Else
-2840         sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)
-2841         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+2874         sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)
+2875         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
 
@@ -2846,101 +2880,101 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
     ' Scrub one file. A text file that cannot be read or written (a lock, no permission) is retried, then truncated to zero bytes, then
     ' deleted; the note says which. Lock files (~$*) and temporary files are deleted. Never raises, so the whole list is always finished.
     Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean, reason As String, capped As Boolean
-2849     fileName = fs.GetFileName(path)
-2850     ext = LCase$(fs.GetExtensionName(path))
-2851     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
-2852         If Not SweepDelete(fs, path) Then
-2853             If SweepTruncate(fs, path) Then
-2854                 SweepNote notes, "privacy sweep: " & fileName & " truncated (could not be removed)"
+2883     fileName = fs.GetFileName(path)
+2884     ext = LCase$(fs.GetExtensionName(path))
+2885     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
+2886         If Not SweepDelete(fs, path) Then
+2887             If SweepTruncate(fs, path) Then
+2888                 SweepNote notes, "privacy sweep: " & fileName & " truncated (could not be removed)"
             Else
-2856                 SweepNote notes, "privacy sweep: " & fileName & " could not be removed"
+2890                 SweepNote notes, "privacy sweep: " & fileName & " could not be removed"
             End If
         End If
-2859         Exit Sub
+2893         Exit Sub
     End If
-2861     If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
-2862         SweepStray fs, path, fileName, ext, notes
-2863         Exit Sub
+2895     If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
+2896         SweepStray fs, path, fileName, ext, notes
+2897         Exit Sub
     End If
-2865     For attempt = 1 To 3
-2866         If Not done Then
-2867             On Error Resume Next
-2868             Err.Clear
-2869             text = SweepRead(path)
-2870             If Err.Number = 0 Then
-2871                 cleaned = PrivacyScrub(text)
-2872                 If cleaned <> text Then SweepWrite path, cleaned
+2899     For attempt = 1 To 3
+2900         If Not done Then
+2901             On Error Resume Next
+2902             Err.Clear
+2903             text = SweepRead(path)
+2904             If Err.Number = 0 Then
+2905                 cleaned = PrivacyScrub(text)
+2906                 If cleaned <> text Then SweepWrite path, cleaned
             End If
-2874             done = (Err.Number = 0)
-2875             If InStr(Err.Description, "over the sweep size cap") > 0 Then capped = True
-2876             Err.Clear
-2877             On Error GoTo 0
+2908             done = (Err.Number = 0)
+2909             If InStr(Err.Description, "over the sweep size cap") > 0 Then capped = True
+2910             Err.Clear
+2911             On Error GoTo 0
         End If
     Next attempt
-2880     If done Then Exit Sub
-2881     reason = "unreadable"
-2882     If capped Then reason = "too large to check (over 4 MB)"
-2883     sweepEmptiedCount = sweepEmptiedCount + 1
-2884     If Len(sweepEmptied) > 0 Then sweepEmptied = sweepEmptied & ", "
-2885     sweepEmptied = sweepEmptied & fileName
-2886     If SweepTruncate(fs, path) Then
-2887         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & reason & ")"
+2914     If done Then Exit Sub
+2915     reason = "unreadable"
+2916     If capped Then reason = "too large to check (over 4 MB)"
+2917     sweepEmptiedCount = sweepEmptiedCount + 1
+2918     If Len(sweepEmptied) > 0 Then sweepEmptied = sweepEmptied & ", "
+2919     sweepEmptied = sweepEmptied & fileName
+2920     If SweepTruncate(fs, path) Then
+2921         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & reason & ")"
     ElseIf SweepDelete(fs, path) Then
-2889         SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
+2923         SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
     Else
-2891         sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)
-2892         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+2925         sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)
+2926         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
 
 Private Sub SweepListFailure(ByVal dirPath As String, ByRef notes As String)
     ' Any error listing a folder (access denied, a path too long): noted with the scrubbed folder name, and no zip is made (fail closed).
-2898     sweepListFailed = True
-2899     SweepNote notes, "privacy sweep: could not list " & PrivacyScrub(Mid$(dirPath, InStrRev(dirPath, "\") + 1))
-2900     Err.Clear
+2932     sweepListFailed = True
+2933     SweepNote notes, "privacy sweep: could not list " & PrivacyScrub(Mid$(dirPath, InStrRev(dirPath, "\") + 1))
+2934     Err.Clear
 End Sub
 
 Private Sub SweepFolder(ByVal fs As Object, ByVal dirPath As String, ByRef notes As String)
     Dim item As Object, list As String, entries As Variant, i As Long, here As Object, children As Object
-2905     On Error Resume Next
-2906     Err.Clear
-2907     Set here = fs.GetFolder(dirPath)
-2908     If Err.Number = 0 Then Set children = here.Files
-2909     If Err.Number = 0 Then
-2910         For Each item In children
-2911             list = list & item.Path & vbLf
+2939     On Error Resume Next
+2940     Err.Clear
+2941     Set here = fs.GetFolder(dirPath)
+2942     If Err.Number = 0 Then Set children = here.Files
+2943     If Err.Number = 0 Then
+2944         For Each item In children
+2945             list = list & item.Path & vbLf
         Next item
     End If
-2914     If Err.Number <> 0 Then SweepListFailure dirPath, notes
-2915     entries = Split(list, vbLf)
-2916     For i = 0 To UBound(entries)
-2917         If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
+2948     If Err.Number <> 0 Then SweepListFailure dirPath, notes
+2949     entries = Split(list, vbLf)
+2950     For i = 0 To UBound(entries)
+2951         If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
     Next i
-2919     list = ""
-2920     If Not here Is Nothing Then Set children = here.SubFolders
-2921     If Err.Number = 0 And Not here Is Nothing Then
-2922         For Each item In children
-2923             list = list & item.Path & vbLf
+2953     list = ""
+2954     If Not here Is Nothing Then Set children = here.SubFolders
+2955     If Err.Number = 0 And Not here Is Nothing Then
+2956         For Each item In children
+2957             list = list & item.Path & vbLf
         Next item
     End If
-2926     If Err.Number <> 0 Then SweepListFailure dirPath, notes
-2927     entries = Split(list, vbLf)
-2928     For i = 0 To UBound(entries)
-2929         If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
+2960     If Err.Number <> 0 Then SweepListFailure dirPath, notes
+2961     entries = Split(list, vbLf)
+2962     For i = 0 To UBound(entries)
+2963         If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
     Next i
 End Sub
 
 Private Function PrivacySweep(ByVal folder As String) As String
     ' Before the zip: EVERY file in the output folder, listed in results.json or not. Returns the notes (files truncated or removed).
     Dim fs As Object, notes As String
-2936     Set fs = CreateObject("Scripting.FileSystemObject")
-2937     SweepFolder fs, folder, notes
-2938     If Not fs.FolderExists(folder) Then SweepListFailure folder, notes
-2939     If sweepAnsiSkipped Then
-2940         SweepNote notes, "privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched"
-2941         sweepAnsiSkipped = False
+2970     Set fs = CreateObject("Scripting.FileSystemObject")
+2971     SweepFolder fs, folder, notes
+2972     If Not fs.FolderExists(folder) Then SweepListFailure folder, notes
+2973     If sweepAnsiSkipped Then
+2974         SweepNote notes, "privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched"
+2975         sweepAnsiSkipped = False
     End If
-2943     PrivacySweep = notes
+2977     PrivacySweep = notes
 End Function
 
 Private Sub BlankProperties()
@@ -2948,35 +2982,35 @@ Private Sub BlankProperties()
     ' swSummInfoField_e: author 2, keywords 3, comment 4, saved-by 5. The neutral name goes into author and (if SolidWorks lets a macro
     ' write it) saved-by; keywords and comment are blank. SolidWorks stamps the saving user again at SaveAs: see RecordReadback.
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2951     doc.SummaryInfo(2) = NEUTRAL_VALUE
+2985     doc.SummaryInfo(2) = NEUTRAL_VALUE
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2953     doc.SummaryInfo(3) = ""
+2987     doc.SummaryInfo(3) = ""
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2955     doc.SummaryInfo(4) = ""
-2956     On Error Resume Next
+2989     doc.SummaryInfo(4) = ""
+2990     On Error Resume Next
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-2958     doc.SummaryInfo(5) = NEUTRAL_VALUE
-2959     Err.Clear
-2960     On Error GoTo 0
+2992     doc.SummaryInfo(5) = NEUTRAL_VALUE
+2993     Err.Clear
+2994     On Error GoTo 0
     stepLabel = currentIdentity & ": BlankProperties CustomPropertyManager"
-2962     Set manager = doc.Extension.CustomPropertyManager("")
-2963     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+2996     Set manager = doc.Extension.CustomPropertyManager("")
+2997     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": BlankProperties Delete2"
-2965         manager.Delete2 CStr(itemName)
+2999         manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": BlankProperties Add3"
-2967         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+3001         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
     Next itemName
     stepLabel = currentIdentity & ": BlankProperties GetConfigurationNames"
-2970     configs = doc.GetConfigurationNames()
-2971     If Not IsEmpty(configs) Then
-2972         For Each config In configs
+3004     configs = doc.GetConfigurationNames()
+3005     If Not IsEmpty(configs) Then
+3006         For Each config In configs
     stepLabel = currentIdentity & ": BlankProperties CustomPropertyManager"
-2974             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
-2975             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+3008             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
+3009             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": BlankProperties Delete2"
-2977                 manager.Delete2 CStr(itemName)
+3011                 manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": BlankProperties Add3"
-2979                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+3013                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
             Next itemName
         Next config
     End If
@@ -2984,120 +3018,120 @@ End Sub
 
 Private Function Quote(ByVal text As String) As String
     Dim code As Long
-2987     text = Replace(text, "\", "\\")
-2988     text = Replace(text, Chr$(34), "\" & Chr$(34))
-2989     text = Replace(text, vbCr, "\r")
-2990     text = Replace(text, vbLf, "\n")
-2991     text = Replace(text, vbTab, "\t")
-2992     For code = 0 To 31
-2993         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
+3021     text = Replace(text, "\", "\\")
+3022     text = Replace(text, Chr$(34), "\" & Chr$(34))
+3023     text = Replace(text, vbCr, "\r")
+3024     text = Replace(text, vbLf, "\n")
+3025     text = Replace(text, vbTab, "\t")
+3026     For code = 0 To 31
+3027         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
     Next code
-2995     Quote = Chr$(34) & text & Chr$(34)
+3029     Quote = Chr$(34) & text & Chr$(34)
 End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
-3000     If InStr(text, "Paths tried: ") > 0 Then CleanError = PrivacyScrub(text): Exit Function
-3001     Set regex = CreateObject("VBScript.RegExp")
-3002     regex.Global = True
+3034     If InStr(text, "Paths tried: ") > 0 Then CleanError = PrivacyScrub(text): Exit Function
+3035     Set regex = CreateObject("VBScript.RegExp")
+3036     regex.Global = True
     ' A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
     ' The privacy scrub runs FIRST (it knows where a personal path ends, spaces and all); the generic strip then takes a drive path to the end of
     ' the line or a quote, like the privacy tail.
-3006     text = PrivacyScrub(text)
-3007     regex.Pattern = "[A-Za-z]:[\\/][^""'\r\n]*"
-3008     text = regex.Replace(text, "<path>")
-3009     regex.Pattern = "\\\\[^\s""']+"
-3010     text = regex.Replace(text, "<path>")
-3011     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
-3012     CleanError = PrivacyScrub(regex.Replace(text, "$1<path>"))
+3040     text = PrivacyScrub(text)
+3041     regex.Pattern = "[A-Za-z]:[\\/][^""'\r\n]*"
+3042     text = regex.Replace(text, "<path>")
+3043     regex.Pattern = "\\\\[^\s""']+"
+3044     text = regex.Replace(text, "<path>")
+3045     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
+3046     CleanError = PrivacyScrub(regex.Replace(text, "$1<path>"))
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
     Dim stream As Object, binaryStream As Object
-3017     Set stream = CreateObject("ADODB.Stream")
-3018     stream.Type = 2
-3019     stream.Charset = "utf-8"
-3020     stream.Open
-3021     stream.WriteText text
-3022     stream.Position = 0
-3023     stream.Type = 1
-3024     stream.Position = 3
-3025     Set binaryStream = CreateObject("ADODB.Stream")
-3026     binaryStream.Type = 1
-3027     binaryStream.Open
-3028     stream.CopyTo binaryStream
-3029     binaryStream.SaveToFile path, 2
-3030     binaryStream.Close
-3031     stream.Close
+3051     Set stream = CreateObject("ADODB.Stream")
+3052     stream.Type = 2
+3053     stream.Charset = "utf-8"
+3054     stream.Open
+3055     stream.WriteText text
+3056     stream.Position = 0
+3057     stream.Type = 1
+3058     stream.Position = 3
+3059     Set binaryStream = CreateObject("ADODB.Stream")
+3060     binaryStream.Type = 1
+3061     binaryStream.Open
+3062     stream.CopyTo binaryStream
+3063     binaryStream.SaveToFile path, 2
+3064     binaryStream.Close
+3065     stream.Close
 End Sub
 
 Private Sub Pick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Dim selected As Boolean, before As Long, afterSelect As Long
-3037     If Not replayingPicks Then RememberPick entity, appendSelection, mark
-3038     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
+3071     If Not replayingPicks Then RememberPick entity, appendSelection, mark
+3072     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
     stepLabel = currentIdentity & ": Pick CreateSelectData" & " " & apiInputs & " " & callInputs
-3040     Set data = doc.SelectionManager.CreateSelectData()
+3074     Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Pick Mark"
-3042     data.Mark = mark
+3076     data.Mark = mark
     ' An edge of a drawing view is selected in that view (ISelectData.View).
     stepLabel = currentIdentity & ": Pick View"
-3045     If Not pickView Is Nothing Then Set data.View = pickView
+3079     If Not pickView Is Nothing Then Set data.View = pickView
     stepLabel = currentIdentity & ": Pick SketchSegment"
-3047     If TypeOf entity Is SldWorks.SketchSegment Then
-3048         Set sketchSegment = entity
+3081     If TypeOf entity Is SldWorks.SketchSegment Then
+3082         Set sketchSegment = entity
     stepLabel = currentIdentity & ": Pick Select4" & " " & apiInputs & " " & callInputs
-3050         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
+3084         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
-3052         Set topology = entity
+3086         Set topology = entity
         ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
         ' returned False yet selected, and the fallback then selected twice.
     stepLabel = currentIdentity & ": Pick GetSelectedObjectCount2"
-3056         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-3057         selected = TryTopologySelect(topology, appendSelection, data)
-3058         afterSelect = before
-3059         If Not selected Then
+3090         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3091         selected = TryTopologySelect(topology, appendSelection, data)
+3092         afterSelect = before
+3093         If Not selected Then
     stepLabel = currentIdentity & ": Pick GetSelectedObjectCount2"
-3061             afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
-3062             callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
-3063             If Select4Grew(appendSelection, before, afterSelect) Then
-3064                 RecordMitigation "select4-false-but-selected", True
-3065                 fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
-3066                 selected = True
+3095             afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3096             callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
+3097             If Select4Grew(appendSelection, before, afterSelect) Then
+3098                 RecordMitigation "select4-false-but-selected", True
+3099                 fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
+3100                 selected = True
             End If
         End If
-3069         If Not selected Then
-3070             RecordMitigation "select4->multiselect2", True
+3103         If Not selected Then
+3104             RecordMitigation "select4->multiselect2", True
     stepLabel = currentIdentity & ": Pick MultiSelect2" & " " & apiInputs & " " & callInputs
-3072             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
-3073                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+3106             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
+3107                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
             End If
-3075             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
+3109             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
         End If
     End If
 End Sub
 
 Private Sub RememberPick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     ' Keep what Pick selected, for ReplayPicks. A selection that is not appended to starts a new list; more than four entities cannot be kept.
-3082     If Not appendSelection Then pickCount = 0
-3083     If pickCount < 0 Then Exit Sub
-3084     If pickCount > 3 Then
-3085         pickCount = -1
-3086         Exit Sub
+3116     If Not appendSelection Then pickCount = 0
+3117     If pickCount < 0 Then Exit Sub
+3118     If pickCount > 3 Then
+3119         pickCount = -1
+3120         Exit Sub
     End If
-3088     Set pickEntities(pickCount) = entity
-3089     pickAppends(pickCount) = appendSelection
-3090     pickMarks(pickCount) = mark
-3091     pickCount = pickCount + 1
+3122     Set pickEntities(pickCount) = entity
+3123     pickAppends(pickCount) = appendSelection
+3124     pickMarks(pickCount) = mark
+3125     pickCount = pickCount + 1
 End Sub
 
 Private Function Select4Grew(ByVal appendSelection As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
     ' Did a Select4 that returned False select anyway? Appending: grew by one.
     ' Replacing: only from an empty selection to one; otherwise fall back.
-3097     If appendSelection Then
-3098         Select4Grew = (after = before + 1)
+3131     If appendSelection Then
+3132         Select4Grew = (after = before + 1)
     Else
-3100         Select4Grew = (before = 0 And after = 1)
+3134         Select4Grew = (before = 0 And after = 1)
     End If
 End Function
 
@@ -3106,61 +3140,61 @@ Private Function AppendCountConfirms(ByVal appendSelection As Boolean, ByVal bef
     ' first, non-appended entity did. Accept it if the selection grew by one
     ' since before Select4.
     Dim after As Long
-3109     If Not appendSelection Then Exit Function
-3110     RecordMitigation "multiselect2-append-count", True
-3111     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-3112     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-3113     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-3114     If after <> before + 1 Then Exit Function
-3115     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
-3116     AppendCountConfirms = True
+3143     If Not appendSelection Then Exit Function
+3144     RecordMitigation "multiselect2-append-count", True
+3145     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3146     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+3147     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+3148     If after <> before + 1 Then Exit Function
+3149     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
+3150     AppendCountConfirms = True
 End Function
 
 Private Function MatrixUsable(ByVal matrix As Variant) As Boolean
     ' IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12.
     Dim i As Long, j As Long, k As Long, first As Long, dot As Double, expected As Double
-3122     If Not IsArray(matrix) Then Exit Function
-3123     first = LBound(matrix)
-3124     If UBound(matrix) - first < 12 Then Exit Function
-3125     For i = 0 To 12
-3126         If Not IsNumeric(matrix(first + i)) Then Exit Function
+3156     If Not IsArray(matrix) Then Exit Function
+3157     first = LBound(matrix)
+3158     If UBound(matrix) - first < 12 Then Exit Function
+3159     For i = 0 To 12
+3160         If Not IsNumeric(matrix(first + i)) Then Exit Function
     Next i
-3128     For i = 0 To 2
-3129         For j = 0 To 2
-3130             dot = 0#
-3131             For k = 0 To 2
-3132                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
+3162     For i = 0 To 2
+3163         For j = 0 To 2
+3164             dot = 0#
+3165             For k = 0 To 2
+3166                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
             Next k
-3134             expected = 0#
-3135             If i = j Then expected = 1#
-3136             If Abs(dot - expected) > 0.000001 Then Exit Function
+3168             expected = 0#
+3169             If i = j Then expected = 1#
+3170             If Abs(dot - expected) > 0.000001 Then Exit Function
         Next j
     Next i
-3139     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
+3173     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
 End Function
 
 Private Function MatrixPoint(ByVal matrix As Variant, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     ' Row-vector convention: local = (p x R) * scale + translation.
     Dim first As Long, scaleFactor As Double, result(2) As Double, j As Long
-3145     first = LBound(matrix)
-3146     scaleFactor = CDbl(matrix(first + 12))
-3147     For j = 0 To 2
-3148         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
+3179     first = LBound(matrix)
+3180     scaleFactor = CDbl(matrix(first + 12))
+3181     For j = 0 To 2
+3182         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
     Next j
-3150     MatrixPoint = Array(result(0), result(1), result(2))
+3184     MatrixPoint = Array(result(0), result(1), result(2))
 End Function
 
 Private Function NumberList(ByVal values As Variant) As String
     Dim i As Long, text As String
-3155     For i = LBound(values) To UBound(values)
-3156         If i > LBound(values) Then text = text & ","
-3157         text = text & Replace(CStr(values(i)), ",", ".")
+3189     For i = LBound(values) To UBound(values)
+3190         If i > LBound(values) Then text = text & ","
+3191         text = text & Replace(CStr(values(i)), ",", ".")
     Next i
-3159     NumberList = text
+3193     NumberList = text
 End Function
 
 Private Function DrawingDocument(ByVal model As Object) As SldWorks.DrawingDoc
-3163     Set DrawingDocument = model
+3197     Set DrawingDocument = model
 End Function
 
 Private Function ViewDrop(ByVal view As Object) As Long
@@ -3170,57 +3204,57 @@ Private Function ViewDrop(ByVal view As Object) As Long
     ' permutation (one +-1 and two zeros in every row and column, within 1e-9). A tilted view fails.
     Dim matrix As Variant, i As Long, j As Long, first As Long, ones As Long, zeros As Long, value As Double
     stepLabel = currentIdentity & ": ViewDrop ArrayData"
-3173     matrix = view.ModelToViewTransform.ArrayData
-3174     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
-3175     first = LBound(matrix)
-3176     For i = 0 To 5
-3177         ones = 0
-3178         zeros = 0
-3179         For j = 0 To 2
-3180             If i < 3 Then
-3181                 value = CDbl(matrix(first + 3 * i + j))
+3207     matrix = view.ModelToViewTransform.ArrayData
+3208     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
+3209     first = LBound(matrix)
+3210     For i = 0 To 5
+3211         ones = 0
+3212         zeros = 0
+3213         For j = 0 To 2
+3214             If i < 3 Then
+3215                 value = CDbl(matrix(first + 3 * i + j))
             Else
-3183                 value = CDbl(matrix(first + 3 * j + (i - 3)))
+3217                 value = CDbl(matrix(first + 3 * j + (i - 3)))
             End If
-3185             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
-3186             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
+3219             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
+3220             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
         Next j
-3188         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
+3222         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
     Next i
-3190     For i = 0 To 2
-3191         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
+3224     For i = 0 To 2
+3225         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
     Next i
 End Function
 
 Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As Variant
     ' Undo IView.ModelToViewTransform: view = (model x R) * scale + t, R orthonormal.
     Dim first As Long, i As Long, j As Long, v(2) As Double, result(2) As Double
-3198     first = LBound(matrix)
-3199     For j = 0 To 2
-3200         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
+3232     first = LBound(matrix)
+3233     For j = 0 To 2
+3234         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
     Next j
-3202     For i = 0 To 2
-3203         For j = 0 To 2
-3204             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
+3236     For i = 0 To 2
+3237         For j = 0 To 2
+3238             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
         Next j
     Next i
-3207     ViewToModel = Array(result(0), result(1), result(2))
+3241     ViewToModel = Array(result(0), result(1), result(2))
 End Function
 
 Private Function RotateToModel(ByVal matrix As Variant, ByVal axis As Variant) As Variant
     ' A direction from view space to model space: the rotation of ViewToModel only, no scale and no translation.
     Dim first As Long, i As Long, j As Long, result(2) As Double
-3213     first = LBound(matrix)
-3214     For i = 0 To 2
-3215         For j = 0 To 2
-3216             result(i) = result(i) + CDbl(axis(j)) * CDbl(matrix(first + 3 * i + j))
+3247     first = LBound(matrix)
+3248     For i = 0 To 2
+3249         For j = 0 To 2
+3250             result(i) = result(i) + CDbl(axis(j)) * CDbl(matrix(first + 3 * i + j))
         Next j
     Next i
-3219     RotateToModel = Array(result(0), result(1), result(2))
+3253     RotateToModel = Array(result(0), result(1), result(2))
 End Function
 
 Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Variant
-3223     Select Case drop
+3257     Select Case drop
         Case 0: FlatPoint = Array(CDbl(point(1)), CDbl(point(2)))
         Case 1: FlatPoint = Array(CDbl(point(0)), CDbl(point(2)))
         Case Else: FlatPoint = Array(CDbl(point(0)), CDbl(point(1)))
@@ -3228,78 +3262,78 @@ Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Varian
 End Function
 
 Private Function NearFlat(ByVal a As Variant, ByVal b As Variant) As Boolean
-3231     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
+3265     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
 End Function
 
 Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal high As Variant) As Boolean
     Dim i As Long
-3236     For i = 0 To 2
-3237         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
+3270     For i = 0 To 2
+3271         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
     Next i
-3239     InsideBox = True
+3273     InsideBox = True
 End Function
 
 Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
     ' A record's stored point as model meters: as reported (convert = 0) or with the view transform undone (1).
     Dim stored As Variant
-3245     stored = record(key)
-3246     If convert = 0 Then
-3247         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
+3279     stored = record(key)
+3280     If convert = 0 Then
+3281         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
     Else
-3249         RecordPoint = ViewToModel(matrix, stored)
+3283         RecordPoint = ViewToModel(matrix, stored)
     End If
 End Function
 
 Private Sub AddEdgeRecords(ByVal found As Collection, ByVal raw As Variant)
     ' The line and circle records (entity and the points SolidWorks reports) of an array of IEdge.
     Dim entity As Variant, curve As Object, record As Object, parameters As Variant
-3256     For Each entity In raw
+3290     For Each entity In raw
     stepLabel = currentIdentity & ": AddEdgeRecords GetCurve"
-3258         Set curve = entity.GetCurve()
-3259         If Not curve Is Nothing Then
+3292         Set curve = entity.GetCurve()
+3293         If Not curve Is Nothing Then
     stepLabel = currentIdentity & ": AddEdgeRecords IsLine"
-3261             If curve.IsLine() Then
-3262                 Set record = CreateObject("Scripting.Dictionary")
-3263                 record("kind") = "line"
-3264                 Set record("entity") = entity
+3295             If curve.IsLine() Then
+3296                 Set record = CreateObject("Scripting.Dictionary")
+3297                 record("kind") = "line"
+3298                 Set record("entity") = entity
     stepLabel = currentIdentity & ": AddEdgeRecords GetPoint"
-3266                 record("p0") = entity.GetStartVertex().GetPoint()
+3300                 record("p0") = entity.GetStartVertex().GetPoint()
     stepLabel = currentIdentity & ": AddEdgeRecords GetPoint"
-3268                 record("p1") = entity.GetEndVertex().GetPoint()
+3302                 record("p1") = entity.GetEndVertex().GetPoint()
     stepLabel = currentIdentity & ": AddEdgeRecords Add"
-3270                 found.Add record
+3304                 found.Add record
             ElseIf curve.IsCircle() Then
     stepLabel = currentIdentity & ": AddEdgeRecords CircleParams"
-3273                 parameters = curve.CircleParams
-3274                 Set record = CreateObject("Scripting.Dictionary")
-3275                 record("kind") = "circle"
-3276                 Set record("entity") = entity
-3277                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
+3307                 parameters = curve.CircleParams
+3308                 Set record = CreateObject("Scripting.Dictionary")
+3309                 record("kind") = "circle"
+3310                 Set record("entity") = entity
+3311                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
                 ' ICurve.CircleParams: center x, y, z, axis x, y, z, radius.
-3279                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
-3280                 record("radius") = CDbl(parameters(6))
-3281                 record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
+3313                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
+3314                 record("radius") = CDbl(parameters(6))
+3315                 record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
     stepLabel = currentIdentity & ": AddEdgeRecords Add"
-3283                 found.Add record
+3317                 found.Add record
             End If
         End If
     Next entity
 End Sub
 
 Private Function ShiftPoint(ByVal point As Variant, ByVal shift As Variant) As Variant
-3290     ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
+3324     ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
 End Function
 
 Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, ByVal shift As Variant) As Boolean
     ' Do all the points of one component's edges lie in its box (meters, box(1) low, box(2) high) once moved by `shift`?
     Dim record As Object
-3296     For Each record In mine
-3297         If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
-3298         If record("kind") = "line" Then
-3299             If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
+3330     For Each record In mine
+3331         If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
+3332         If record("kind") = "line" Then
+3333             If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
         End If
     Next record
-3302     ComponentFits = True
+3336     ComponentFits = True
 End Function
 
 Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection, ByVal assemblyName As String)
@@ -3310,75 +3344,75 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
     Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object
     Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long, shownNames As String, shownCount As Long
     stepLabel = currentIdentity & ": AddAssemblyEdges GetName2"
-3313     viewName = view.GetName2()
+3347     viewName = view.GetName2()
     stepLabel = currentIdentity & ": AddAssemblyEdges GetVisibleComponents"
-3315     shown = view.GetVisibleComponents()
-3316     If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
+3349     shown = view.GetVisibleComponents()
+3350     If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
     ' Once per view (the caller keeps the view's edges): what SolidWorks called the components, names only.
-3318     For Each component In shown
-3319         If shownCount > 0 Then shownNames = shownNames & ", "
+3352     For Each component In shown
+3353         If shownCount > 0 Then shownNames = shownNames & ", "
     stepLabel = currentIdentity & ": AddAssemblyEdges Name2"
-3321         shownNames = shownNames & CStr(component.Name2)
-3322         shownCount = shownCount + 1
+3355         shownNames = shownNames & CStr(component.Name2)
+3356         shownCount = shownCount + 1
     Next component
-3324     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
-3325     seen = ","
-3326     For Each component In shown
+3358     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
+3359     seen = ","
+3360     For Each component In shown
     stepLabel = currentIdentity & ": AddAssemblyEdges Name2"
-3328         label = CStr(component.Name2)
-3329         If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
+3362         label = CStr(component.Name2)
+3363         If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
         ' Only a prefix that is exactly the assembly's own name is removed: a component under any other prefix (sub-1/pin-1) is not top-level and never matches.
-3331         If InStr(label, "/") > 0 Then
-3332             If StrComp(Left$(label, InStr(label, "/") - 1), assemblyName, vbTextCompare) = 0 And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)
+3365         If InStr(label, "/") > 0 Then
+3366             If StrComp(Left$(label, InStr(label, "/") - 1), assemblyName, vbTextCompare) = 0 And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)
         End If
-3334         size = Len(label)
-3335         Do While size > 0
-3336             If Mid$(label, size, 1) Like "#" Then
-3337                 size = size - 1
+3368         size = Len(label)
+3369         Do While size > 0
+3370             If Mid$(label, size, 1) Like "#" Then
+3371                 size = size - 1
             Else
-3339                 Exit Do
+3373                 Exit Do
             End If
         Loop
-3342         If size > 0 And size < Len(label) Then
-3343             If Mid$(label, size, 1) = "-" Then label = Left$(label, size - 1)
+3376         If size > 0 And size < Len(label) Then
+3377             If Mid$(label, size, 1) = "-" Then label = Left$(label, size - 1)
         End If
-3345         which = -1
-3346         For k = 0 To UBound(components)
-3347             If StrComp(CStr(components(k)(0)), label, vbTextCompare) = 0 Then which = k
+3379         which = -1
+3380         For k = 0 To UBound(components)
+3381             If StrComp(CStr(components(k)(0)), label, vbTextCompare) = 0 Then which = k
         Next k
-3349         If which >= 0 Then
-3350             box = components(which)
-3351             label = CStr(components(which)(0))
-3352             seen = seen & label & ","
+3383         If which >= 0 Then
+3384             box = components(which)
+3385             label = CStr(components(which)(0))
+3386             seen = seen & label & ","
     stepLabel = currentIdentity & ": AddAssemblyEdges GetVisibleEntities2"
-3354             raw = view.GetVisibleEntities2(component, swViewEntityType_Edge)
-3355             If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
-3356             Set mine = New Collection
-3357             AddEdgeRecords mine, raw
+3388             raw = view.GetVisibleEntities2(component, swViewEntityType_Edge)
+3389             If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
+3390             Set mine = New Collection
+3391             AddEdgeRecords mine, raw
     stepLabel = currentIdentity & ": AddAssemblyEdges Count"
-3359             If mine.Count = 0 Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
-3360             shift = Array(0#, 0#, 0#)
-3361             moved = False
-3362             If Not ComponentFits(mine, box, shift) Then
-3363                 shift = box(3)
-3364                 moved = True
-3365                 If Not ComponentFits(mine, box, shift) Then Err.Raise 5, , viewName & ": the edge points of the component " & label & " lie outside its box in assembly coordinates and in part coordinates moved to its place"
+3393             If mine.Count = 0 Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
+3394             shift = Array(0#, 0#, 0#)
+3395             moved = False
+3396             If Not ComponentFits(mine, box, shift) Then
+3397                 shift = box(3)
+3398                 moved = True
+3399                 If Not ComponentFits(mine, box, shift) Then Err.Raise 5, , viewName & ": the edge points of the component " & label & " lie outside its box in assembly coordinates and in part coordinates moved to its place"
             End If
-3367             If moved Then
-3368                 RecordMitigation "drawing-assembly-edges-part-space", True, True
-3369                 fallbackSuccesses("drawing-assembly-edges-part-space") = fallbackSuccesses("drawing-assembly-edges-part-space") + 1
+3401             If moved Then
+3402                 RecordMitigation "drawing-assembly-edges-part-space", True, True
+3403                 fallbackSuccesses("drawing-assembly-edges-part-space") = fallbackSuccesses("drawing-assembly-edges-part-space") + 1
             End If
-3371             For Each record In mine
-3372                 record("p0") = ShiftPoint(record("p0"), shift)
-3373                 If record("kind") = "line" Then record("p1") = ShiftPoint(record("p1"), shift)
-3374                 If record("kind") = "circle" Then record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(record("raw")(3)), CDbl(record("raw")(4)), CDbl(record("raw")(5)), CDbl(record("raw")(6)))
+3405             For Each record In mine
+3406                 record("p0") = ShiftPoint(record("p0"), shift)
+3407                 If record("kind") = "line" Then record("p1") = ShiftPoint(record("p1"), shift)
+3408                 If record("kind") = "circle" Then record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(record("raw")(3)), CDbl(record("raw")(4)), CDbl(record("raw")(5)), CDbl(record("raw")(6)))
     stepLabel = currentIdentity & ": AddAssemblyEdges Add"
-3376                 found.Add record
+3410                 found.Add record
             Next record
         End If
     Next component
-3380     For k = 0 To UBound(components)
-3381         If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0)) & "; the view showed: " & shownNames
+3414     For k = 0 To UBound(components)
+3415         If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0)) & "; the view showed: " & shownNames
     Next k
 End Sub
 
@@ -3389,70 +3423,70 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     Dim matrix As Variant, raw As Variant, found As Collection, record As Object
     Dim convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
     stepLabel = currentIdentity & ": DrawingEdges GetName2"
-3392     viewName = view.GetName2()
+3426     viewName = view.GetName2()
     stepLabel = currentIdentity & ": DrawingEdges ArrayData"
-3394     matrix = view.ModelToViewTransform.ArrayData
-3395     drop = ViewDrop(view)
-3396     Set found = New Collection
-3397     If IsArray(components) Then
-3398         AddAssemblyEdges view, components, found, assemblyName
+3428     matrix = view.ModelToViewTransform.ArrayData
+3429     drop = ViewDrop(view)
+3430     Set found = New Collection
+3431     If IsArray(components) Then
+3432         AddAssemblyEdges view, components, found, assemblyName
     Else
     stepLabel = currentIdentity & ": DrawingEdges GetVisibleEntities2"
-3401         raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
-3402         If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
-3403         AddEdgeRecords found, raw
+3435         raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
+3436         If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
+3437         AddEdgeRecords found, raw
     End If
     stepLabel = currentIdentity & ": DrawingEdges Count"
-3406     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
-3407     chosen = -1
-3408     For convert = 0 To 1
-3409         ok = True
-3410         For Each record In found
-3411             If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
-3412             If record("kind") = "line" Then
-3413                 If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
+3440     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
+3441     chosen = -1
+3442     For convert = 0 To 1
+3443         ok = True
+3444         For Each record In found
+3445             If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
+3446             If record("kind") = "line" Then
+3447                 If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
             End If
         Next record
-3416         If ok Then
-3417             chosen = convert
-3418             Exit For
+3450         If ok Then
+3451             chosen = convert
+3452             Exit For
         End If
     Next convert
-3421     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
-3422     spaceName = IIf(chosen = 0, "model", "view")
-3423     For Each record In found
-3424         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
-3425         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
-3426         If record("kind") = "circle" Then
+3455     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
+3456     spaceName = IIf(chosen = 0, "model", "view")
+3457     For Each record In found
+3458         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
+3459         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
+3460         If record("kind") = "circle" Then
             ' The circle's axis in model space (a view-space axis is only rotated), and whether the view looks straight down it: then it shows as a
             ' circle; otherwise (edge-on) as a straight line through its center, 2 x radius long.
-3429             axis = record("axis")
-3430             If chosen = 1 Then axis = RotateToModel(matrix, axis)
+3463             axis = record("axis")
+3464             If chosen = 1 Then axis = RotateToModel(matrix, axis)
             ' faceOn: 1 the view looks down the axis, 0 the axis lies across the view, -1 unknown (a zero or non-unit axis, or one at an angle).
-3432             size = Sqr(CDbl(axis(0)) * CDbl(axis(0)) + CDbl(axis(1)) * CDbl(axis(1)) + CDbl(axis(2)) * CDbl(axis(2)))
-3433             If Abs(size - 1#) > 0.000001 Then
-3434                 record("faceOn") = -1
+3466             size = Sqr(CDbl(axis(0)) * CDbl(axis(0)) + CDbl(axis(1)) * CDbl(axis(1)) + CDbl(axis(2)) * CDbl(axis(2)))
+3467             If Abs(size - 1#) > 0.000001 Then
+3468                 record("faceOn") = -1
             ElseIf Abs(Abs(CDbl(axis(drop))) - 1#) <= 0.000001 Then
-3436                 record("faceOn") = 1
+3470                 record("faceOn") = 1
             ElseIf Abs(CDbl(axis(drop))) <= 0.000001 Then
-3438                 record("faceOn") = 0
+3472                 record("faceOn") = 0
             Else
-3440                 record("faceOn") = -1
+3474                 record("faceOn") = -1
             End If
-3442             record("flatAxis") = FlatPoint(axis, drop)
+3476             record("flatAxis") = FlatPoint(axis, drop)
         End If
     Next record
-3445     Set DrawingEdges = found
+3479     Set DrawingEdges = found
 End Function
 
 Private Function PlanSingle(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Object
     ' A line whose two ends are the two points: selecting it alone dimensions its length.
     Dim record As Object
-3451     For Each record In records
-3452         If record("kind") = "line" Then
-3453             If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
-3454                 Set PlanSingle = record
-3455                 Exit Function
+3485     For Each record In records
+3486         If record("kind") = "line" Then
+3487             If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
+3488                 Set PlanSingle = record
+3489                 Exit Function
             End If
         End If
     Next record
@@ -3461,30 +3495,30 @@ End Function
 Private Function CloneRecord(ByVal record As Object, ByVal rung As String) As Object
     ' A copy of an edge record marked with the mitigation name of the plan form that uses it (the cached record itself stays unmarked).
     Dim copy As Object, key As Variant
-3464     Set copy = CreateObject("Scripting.Dictionary")
+3498     Set copy = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": CloneRecord Keys"
-3466     For Each key In record.Keys
-3467         If IsObject(record(key)) Then
-3468             Set copy(key) = record(key)
+3500     For Each key In record.Keys
+3501         If IsObject(record(key)) Then
+3502             Set copy(key) = record(key)
         Else
-3470             copy(key) = record(key)
+3504             copy(key) = record(key)
         End If
     Next key
-3473     copy("rung") = rung
-3474     Set CloneRecord = copy
+3507     copy("rung") = rung
+3508     Set CloneRecord = copy
 End Function
 
 Private Function PlanDiameter(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant, ByVal length As Double) As Object
     ' A circle seen face-on whose diameter the two points are the ends of: selecting it alone makes IModelDoc2.AddDimension2 add a diameter dimension.
     Dim record As Object, centre As Variant
-3480     For Each record In records
-3481         If record("kind") = "circle" Then
-3482             If record("faceOn") = 1 Then
-3483                 centre = record("a")
-3484                 If Abs(2# * CDbl(record("radius")) - length) <= 0.000001 And Abs(CDbl(centre(0)) - (first(0) + second(0)) / 2#) <= 0.000001 _
+3514     For Each record In records
+3515         If record("kind") = "circle" Then
+3516             If record("faceOn") = 1 Then
+3517                 centre = record("a")
+3518                 If Abs(2# * CDbl(record("radius")) - length) <= 0.000001 And Abs(CDbl(centre(0)) - (first(0) + second(0)) / 2#) <= 0.000001 _
                    And Abs(CDbl(centre(1)) - (first(1) + second(1)) / 2#) <= 0.000001 Then
-3486                     Set PlanDiameter = CloneRecord(record, "drawing-dimension-circle-diameter")
-3487                     Exit Function
+3520                     Set PlanDiameter = CloneRecord(record, "drawing-dimension-circle-diameter")
+3521                     Exit Function
                 End If
             End If
         End If
@@ -3494,20 +3528,20 @@ End Function
 Private Function PlanLine(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
     ' A line through the point that is perpendicular to the measuring direction.
     Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
-3497     For Each record In records
-3498         If record("kind") = "line" Then
-3499             a = record("a")
-3500             b = record("b")
-3501             runX = b(0) - a(0)
-3502             runY = b(1) - a(1)
-3503             size = Sqr(runX * runX + runY * runY)
-3504             If size > 0.000000001 Then
-3505                 If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
-3506                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
-3507                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
-3508                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
-3509                         Set PlanLine = record
-3510                         Exit Function
+3531     For Each record In records
+3532         If record("kind") = "line" Then
+3533             a = record("a")
+3534             b = record("b")
+3535             runX = b(0) - a(0)
+3536             runY = b(1) - a(1)
+3537             size = Sqr(runX * runX + runY * runY)
+3538             If size > 0.000000001 Then
+3539                 If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
+3540                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
+3541                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
+3542                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
+3543                         Set PlanLine = record
+3544                         Exit Function
                     End If
                 End If
             End If
@@ -3518,32 +3552,32 @@ End Function
 Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
     ' A circle centered on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
     Dim record As Object
-3521     For Each record In records
-3522         If record("kind") = "circle" Then
-3523             If NearFlat(record("a"), point) Then
-3524                 Set PlanReference = record
-3525                 Exit Function
+3555     For Each record In records
+3556         If record("kind") = "circle" Then
+3557             If NearFlat(record("a"), point) Then
+3558                 Set PlanReference = record
+3559                 Exit Function
             End If
         End If
     Next record
-3529     Set PlanReference = PlanLine(records, point, ux, uy)
+3563     Set PlanReference = PlanLine(records, point, ux, uy)
 End Function
 
 Private Function PlanRim(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
     ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its center, 2 x radius long, perpendicular to its axis: it
     ' is a reference when the point is on that line and the measuring direction is the axis's own.
     Dim record As Object, axisFlat As Variant, centre As Variant, runX As Double, runY As Double
-3536     For Each record In records
-3537         If record("kind") = "circle" Then
-3538             If record("faceOn") = 0 Then
-3539                 centre = record("a")
-3540                 axisFlat = record("flatAxis")
-3541                 runX = point(0) - centre(0)
-3542                 runY = point(1) - centre(1)
-3543                 If Abs(-axisFlat(1) * ux + axisFlat(0) * uy) <= 0.000001 And Abs(runX * axisFlat(0) + runY * axisFlat(1)) <= 0.000001 _
+3570     For Each record In records
+3571         If record("kind") = "circle" Then
+3572             If record("faceOn") = 0 Then
+3573                 centre = record("a")
+3574                 axisFlat = record("flatAxis")
+3575                 runX = point(0) - centre(0)
+3576                 runY = point(1) - centre(1)
+3577                 If Abs(-axisFlat(1) * ux + axisFlat(0) * uy) <= 0.000001 And Abs(runX * axisFlat(0) + runY * axisFlat(1)) <= 0.000001 _
                    And Abs(-runX * axisFlat(1) + runY * axisFlat(0)) <= CDbl(record("radius")) + 0.000000001 Then
-3545                     Set PlanRim = CloneRecord(record, "drawing-dimension-edge-on-circles")
-3546                     Exit Function
+3579                     Set PlanRim = CloneRecord(record, "drawing-dimension-edge-on-circles")
+3580                     Exit Function
                 End If
             End If
         End If
@@ -3554,172 +3588,172 @@ Private Function DimensionPlan(ByVal records As Collection, ByVal first As Varia
     ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened points, or Nothing when the view cannot show
     ' it. D05a's own plan (a line, or two references) is tried first; the diameter and edge-on forms only when it finds nothing.
     Dim lineRecord As Object, one As Object, two As Object, dx As Double, dy As Double, length As Double
-3557     dx = second(0) - first(0)
-3558     dy = second(1) - first(1)
-3559     length = Sqr(dx * dx + dy * dy)
-3560     If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
-3561     Set lineRecord = PlanSingle(records, first, second)
-3562     If Not lineRecord Is Nothing Then
-3563         Set DimensionPlan = New Collection
+3591     dx = second(0) - first(0)
+3592     dy = second(1) - first(1)
+3593     length = Sqr(dx * dx + dy * dy)
+3594     If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
+3595     Set lineRecord = PlanSingle(records, first, second)
+3596     If Not lineRecord Is Nothing Then
+3597         Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": DimensionPlan Add"
-3565         DimensionPlan.Add lineRecord
-3566         Exit Function
+3599         DimensionPlan.Add lineRecord
+3600         Exit Function
     End If
-3568     Set one = PlanReference(records, first, dx / length, dy / length)
-3569     Set two = PlanReference(records, second, dx / length, dy / length)
-3570     If Not one Is Nothing And Not two Is Nothing Then
-3571         If Not one Is two Then
-3572             Set DimensionPlan = New Collection
+3602     Set one = PlanReference(records, first, dx / length, dy / length)
+3603     Set two = PlanReference(records, second, dx / length, dy / length)
+3604     If Not one Is Nothing And Not two Is Nothing Then
+3605         If Not one Is two Then
+3606             Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": DimensionPlan Add"
-3574             DimensionPlan.Add one
+3608             DimensionPlan.Add one
     stepLabel = currentIdentity & ": DimensionPlan Add"
-3576             DimensionPlan.Add two
-3577             Exit Function
+3610             DimensionPlan.Add two
+3611             Exit Function
         End If
     End If
-3580     Set lineRecord = PlanDiameter(records, first, second, length)
-3581     If Not lineRecord Is Nothing Then
-3582         Set DimensionPlan = New Collection
+3614     Set lineRecord = PlanDiameter(records, first, second, length)
+3615     If Not lineRecord Is Nothing Then
+3616         Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": DimensionPlan Add"
-3584         DimensionPlan.Add lineRecord
-3585         Exit Function
+3618         DimensionPlan.Add lineRecord
+3619         Exit Function
     End If
-3587     Set one = PlanRim(records, first, dx / length, dy / length)
-3588     Set two = PlanRim(records, second, dx / length, dy / length)
-3589     If one Is Nothing And two Is Nothing Then Exit Function
-3590     If one Is Nothing Then Set one = PlanReference(records, first, dx / length, dy / length)
-3591     If two Is Nothing Then Set two = PlanReference(records, second, dx / length, dy / length)
-3592     If one Is Nothing Or two Is Nothing Then Exit Function
-3593     If one("entity") Is two("entity") Then Exit Function
-3594     Set DimensionPlan = New Collection
+3621     Set one = PlanRim(records, first, dx / length, dy / length)
+3622     Set two = PlanRim(records, second, dx / length, dy / length)
+3623     If one Is Nothing And two Is Nothing Then Exit Function
+3624     If one Is Nothing Then Set one = PlanReference(records, first, dx / length, dy / length)
+3625     If two Is Nothing Then Set two = PlanReference(records, second, dx / length, dy / length)
+3626     If one Is Nothing Or two Is Nothing Then Exit Function
+3627     If one("entity") Is two("entity") Then Exit Function
+3628     Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": DimensionPlan Add"
-3596     DimensionPlan.Add one
+3630     DimensionPlan.Add one
     stepLabel = currentIdentity & ": DimensionPlan Add"
-3598     DimensionPlan.Add two
+3632     DimensionPlan.Add two
 End Function
 
 Private Function TryPick(ByVal entity As Object, ByVal appendSelection As Boolean) As Boolean
-3602     On Error GoTo Failed
-3603     Pick entity, appendSelection, 0
-3604     TryPick = True
-3605     Exit Function
+3636     On Error GoTo Failed
+3637     Pick entity, appendSelection, 0
+3638     TryPick = True
+3639     Exit Function
 Failed:
-3607     TryPick = False
+3641     TryPick = False
 End Function
 
 Private Function AddDrawingDimension(ByVal view As Object, ByVal plan As Collection, ByVal textX As Double, ByVal textY As Double, ByVal expectedMm As Double, ByVal label As String) As Double
     ' Select the planned edges in the view, add the dimension, and read its value back.
     Dim record As Object, i As Long, selected As Long, display As Object, measured As Double, kinds As String
-3613     For Each record In plan
-3614         If Len(kinds) > 0 Then kinds = kinds & "+"
-3615         kinds = kinds & CStr(record("kind"))
+3647     For Each record In plan
+3648         If Len(kinds) > 0 Then kinds = kinds & "+"
+3649         kinds = kinds & CStr(record("kind"))
     Next record
     stepLabel = currentIdentity & ": AddDrawingDimension GetName2"
-3618     callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
+3652     callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
     stepLabel = currentIdentity & ": AddDrawingDimension ActivateView"
-3620     If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
+3654     If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension ClearSelection2"
-3622     doc.ClearSelection2 True
-3623     Set pickView = view
-3624     i = 0
-3625     For Each record In plan
-3626         If Not TryPick(record("entity"), i > 0) Then
-3627             RecordMitigation "drawing-select-entity-via-view", True, True
+3656     doc.ClearSelection2 True
+3657     Set pickView = view
+3658     i = 0
+3659     For Each record In plan
+3660         If Not TryPick(record("entity"), i > 0) Then
+3661             RecordMitigation "drawing-select-entity-via-view", True, True
     stepLabel = currentIdentity & ": AddDrawingDimension SelectEntity" & " " & apiInputs & " " & callInputs
-3629             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
-3630             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
+3663             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
+3664             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
         End If
-3632         i = i + 1
+3666         i = i + 1
     Next record
-3634     Set pickView = Nothing
+3668     Set pickView = Nothing
     stepLabel = currentIdentity & ": AddDrawingDimension GetSelectedObjectCount2"
-3636     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+3670     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
     stepLabel = currentIdentity & ": AddDrawingDimension Count"
-3638     If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
+3672     If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension AddDimension2"
-3640     Set display = doc.AddDimension2(textX, textY, 0#)
-3641     Require display, "AddDimension2 returned no dimension: " & callInputs
+3674     Set display = doc.AddDimension2(textX, textY, 0#)
+3675     Require display, "AddDimension2 returned no dimension: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension GetDimension2"
-3643     Set dimensionValue = display.GetDimension2(0)
-3644     Require dimensionValue, "The new dimension has no value object: " & callInputs
+3677     Set dimensionValue = display.GetDimension2(0)
+3678     Require dimensionValue, "The new dimension has no value object: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension SystemValue"
-3646     measured = dimensionValue.SystemValue / 0.001
-3647     If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
+3680     measured = dimensionValue.SystemValue / 0.001
+3681     If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension ClearSelection2"
-3649     doc.ClearSelection2 True
-3650     AddDrawingDimension = measured
+3683     doc.ClearSelection2 True
+3684     AddDrawingDimension = measured
 End Function
 
 Private Function DrawingReadBack(ByVal expected As Variant) As String
     ' Every display dimension in the drawing, read from the drawing, must be exactly the recipe's values.
     Dim seen As Object, view As Object, display As Object, key As String, listing As String, i As Long
-3656     Set seen = CreateObject("Scripting.Dictionary")
+3690     Set seen = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": DrawingReadBack GetFirstView"
-3658     Set view = drawingInterface.GetFirstView()
-3659     Do While Not view Is Nothing
+3692     Set view = drawingInterface.GetFirstView()
+3693     Do While Not view Is Nothing
     stepLabel = currentIdentity & ": DrawingReadBack GetFirstDisplayDimension5"
-3661         Set display = view.GetFirstDisplayDimension5()
-3662         Do While Not display Is Nothing
+3695         Set display = view.GetFirstDisplayDimension5()
+3696         Do While Not display Is Nothing
     stepLabel = currentIdentity & ": DrawingReadBack GetDimension2"
-3664             key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
-3665             If Len(listing) > 0 Then listing = listing & ", "
+3698             key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
+3699             If Len(listing) > 0 Then listing = listing & ", "
     stepLabel = currentIdentity & ": DrawingReadBack GetName2"
-3667             listing = listing & view.GetName2() & " " & key & " mm"
+3701             listing = listing & view.GetName2() & " " & key & " mm"
     stepLabel = currentIdentity & ": DrawingReadBack Exists"
-3669             If seen.Exists(key) Then
-3670                 seen(key) = seen(key) + 1
+3703             If seen.Exists(key) Then
+3704                 seen(key) = seen(key) + 1
             Else
     stepLabel = currentIdentity & ": DrawingReadBack Add"
-3673                 seen.Add key, 1
+3707                 seen.Add key, 1
             End If
     stepLabel = currentIdentity & ": DrawingReadBack GetNext3"
-3676             Set display = display.GetNext3()
+3710             Set display = display.GetNext3()
         Loop
     stepLabel = currentIdentity & ": DrawingReadBack GetNextView"
-3679         Set view = view.GetNextView()
+3713         Set view = view.GetNextView()
     Loop
-3681     For i = LBound(expected) To UBound(expected)
-3682         key = CStr(Round(CDbl(expected(i)), 4))
+3715     For i = LBound(expected) To UBound(expected)
+3716         key = CStr(Round(CDbl(expected(i)), 4))
     stepLabel = currentIdentity & ": DrawingReadBack Exists"
-3684         If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
-3685         If seen(key) = 1 Then
+3718         If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
+3719         If seen(key) = 1 Then
     stepLabel = currentIdentity & ": DrawingReadBack Remove"
-3687             seen.Remove key
+3721             seen.Remove key
         Else
-3689             seen(key) = seen(key) - 1
+3723             seen(key) = seen(key) - 1
         End If
     Next i
     stepLabel = currentIdentity & ": DrawingReadBack Count"
-3693     If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
-3694     DrawingReadBack = listing
+3727     If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
+3728     DrawingReadBack = listing
 End Function
 
 Private Sub ExportDrawing(ByVal path As String)
     ' A copy of the sheet as DXF (R2000, which the recipe allows); the file must exist and hold data.
     Dim previous As Long, fs As Object, failureNumber As Long, failure As String, failingStep As String
     stepLabel = currentIdentity & ": ExportDrawing GetUserPreferenceIntegerValue"
-3701     previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
+3735     previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
     stepLabel = currentIdentity & ": ExportDrawing SetUserPreferenceIntegerValue"
-3703     If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
-3704     On Error Resume Next
+3737     If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
+3738     On Error Resume Next
     stepLabel = currentIdentity & ": ExportDrawing GetUserPreferenceIntegerValue"
-3706     If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
-3707     If Err.Number = 0 Then SaveFile path
-3708     failureNumber = Err.Number
-3709     failure = Err.Description
-3710     failingStep = stepLabel
-3711     Err.Clear
+3740     If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
+3741     If Err.Number = 0 Then SaveFile path
+3742     failureNumber = Err.Number
+3743     failure = Err.Description
+3744     failingStep = stepLabel
+3745     Err.Clear
     stepLabel = currentIdentity & ": ExportDrawing SetUserPreferenceIntegerValue"
-3713     app.SetUserPreferenceIntegerValue swDxfVersion, previous
-3714     stepLabel = failingStep
-3715     On Error GoTo 0
-3716     If failureNumber <> 0 Then Err.Raise failureNumber, , failure
-3717     stepLabel = currentIdentity & ": DXF file check"
-3718     Set fs = CreateObject("Scripting.FileSystemObject")
+3747     app.SetUserPreferenceIntegerValue swDxfVersion, previous
+3748     stepLabel = failingStep
+3749     On Error GoTo 0
+3750     If failureNumber <> 0 Then Err.Raise failureNumber, , failure
+3751     stepLabel = currentIdentity & ": DXF file check"
+3752     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ExportDrawing FileExists"
-3720     If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
+3754     If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
     stepLabel = currentIdentity & ": ExportDrawing GetFile"
-3722     If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
+3756     If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
     stepLabel = currentIdentity & ": ExportDrawing GetFileName"
-3724     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
+3758     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
 End Sub

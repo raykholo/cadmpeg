@@ -290,11 +290,19 @@ class PersonalRunMacro(PackageBase):
         self.assertIn('hideNames = (Len(PersonalWhy(chosenFolder, True)) > 0)', main)
         self.assertIn('runFolder = PackageDescend(chosenFolder, descendNote, hideNames)', main)
         self.assertIn('shownOwn = "(personal, name not logged)"', vba_body(vb, 'Function PackageDescend'))
-        # On a personal run the zip is an explicit list of two files, not the folder.
-        zip_body = vba_body(vb, 'Function ZipPowerShell')
-        self.assertIn('If privateRun Then quotedFolder = quotedFolder & "\\results.json\',\'" & quotedFolder & "\\FixtureDrawings.log"', zip_body)
-        self.assertIn('Compress-Archive -LiteralPath', zip_body)
-        self.assertIn("quotedFolder & \"' -DestinationPath '\"", zip_body)
+        # On a personal run the folder must hold exactly results.json and the log before ANY zip route runs: both Compress-Archive tries and the
+        # Shell.Application fallback zip the whole folder (fixtures lead re-review of 6e352c4: ZipWithShell had no guard).
+        make = vba_body(vb, 'Function MakeZip')
+        guard = make.index('extra = PrivateRunExtra(folder)')
+        self.assertLess(guard, make.index('If ZipPowerShell(folder, errorFile)'))
+        self.assertLess(guard, make.index('If ZipWithShell(folder)'))
+        self.assertIn('If privateRun Then', make[:guard])
+        self.assertIn('MakeZip = False', make[guard:make.index('If ZipPowerShell(folder, errorFile)')])
+        extra = vba_body(vb, 'Function PrivateRunExtra')
+        for text in ('If leaf <> "results.json" And leaf <> "fixturedrawings.log" Then', 'fs.GetFolder(folder).SubFolders', 'On Error GoTo unreadable',
+                     'PrivateRunExtra = "a folder that could not be listed"'):
+            self.assertIn(text, extra)
+        self.assertNotIn('privateRun', vba_body(vb, 'Function ZipPowerShell'))        # the whole folder, so the zip layout is <folder>/ as in the twin
         self.assertEqual(vb.count("sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)"), 2)
 
     def test_a_close_failure_is_added_after_the_original_error_in_the_macro(self):

@@ -7450,8 +7450,8 @@ def privacy_sweep(folder, expected=None):
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
-            if note.endswith('could not be cleaned or removed'):
-                sweep_failed.append(True)          # a file that is neither clean nor gone: no zip (fail closed)
+            if note.endswith(('could not be cleaned or removed', 'could not be removed')):
+                sweep_failed.append(True)          # a file that is neither clean nor gone (a stray or lock file too): no zip (fail closed)
     if ansi_skipped:
         notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
         ansi_skipped.clear()
@@ -8475,8 +8475,6 @@ Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String
     quotedFolder = Replace(folder, "'", "''")
     quotedZip = Replace(folder & ".zip", "'", "''")
     quotedError = Replace(errorFile, "'", "''")
-    ' A personal run (the drawings package, after OK): only results.json and the log are zipped, by name; every drawing file is private and not in the zip.
-    If privateRun Then quotedFolder = quotedFolder & "\results.json','" & quotedFolder & "\FixtureDrawings.log"
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
         "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
@@ -8544,16 +8542,47 @@ Private Function ZipMitigationLine() As String
     ZipMitigationLine = "mitigations: " & text
 End Function
 
+Private Function PrivateRunExtra(ByVal folder As String) As String
+    ' "" when the folder holds exactly the files a personal run may zip (results.json, FixtureDrawings.log) and no subfolder; else the other names
+    ' (names only), or "a folder that could not be listed".
+    Dim fs As Object, item As Object, names As String, leaf As String
+    On Error GoTo unreadable
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each item In fs.GetFolder(folder).Files
+        leaf = LCase$(CStr(item.Name))
+        If leaf <> "results.json" And leaf <> "fixturedrawings.log" Then names = names & IIf(Len(names) > 0, ", ", "") & CStr(item.Name)
+    Next item
+    For Each item In fs.GetFolder(folder).SubFolders
+        names = names & IIf(Len(names) > 0, ", ", "") & CStr(item.Name) & " (a folder)"
+    Next item
+    PrivateRunExtra = names
+    Exit Function
+unreadable:
+    PrivateRunExtra = "a folder that could not be listed"
+End Function
+
 Private Function MakeZip(ByVal folder As String) As Boolean
     ' folder & ".zip" for the run. Compress-Archive is checked by looking for the file and the error file, not by its exit code alone (field
     ' 2026.11.24.3: exit code 0 and no zip). An old zip or error file is deleted first and before every attempt. Then: all documents closed and a
     ' second Compress-Archive with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
     ' finish message tells the person what to do by hand. The mitigations are logged in a line of their own.
-    Dim zipPath As String, errorFile As String
+    Dim zipPath As String, errorFile As String, extra As String
     zipPath = folder & ".zip"
     errorFile = folder & "-zip-error.txt"
     On Error Resume Next
     ZipRemoveOld folder
+    ' A personal run (the drawings package, after OK): every drawing is private and was moved out, so the folder must hold exactly results.json and
+    ' FixtureDrawings.log. Checked before every zip route (both Compress-Archive tries and the Shell.Application fallback zip the whole folder):
+    ' anything else there, or a folder that cannot be listed, means no zip.
+    If privateRun Then
+        extra = PrivateRunExtra(folder)
+        If Len(extra) > 0 Then
+            AppendLog folder, "setup", "zip", 0, 0, "zip: not made: on a personal run the folder may hold only results.json and FixtureDrawings.log; it also holds " & extra
+            privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & extra
+            MakeZip = False
+            Exit Function
+        End If
+    End If
     If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
     Err.Clear
     AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)

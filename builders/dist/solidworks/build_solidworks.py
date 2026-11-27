@@ -7141,7 +7141,7 @@ def privacy_sweep(folder, expected=None):
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
-            if note.endswith('could not be cleaned or removed'):
+            if note.endswith(('could not be cleaned or removed', 'could not be removed')):
                 sweep_failed.append(True)
     if ansi_skipped:
         notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
