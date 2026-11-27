@@ -14,6 +14,8 @@ mod html;
 mod intercom;
 mod pairs;
 mod privacy;
+mod privacy_backfill;
+mod privacy_scan;
 mod progress;
 mod push;
 mod reports;
@@ -87,6 +89,16 @@ const USAGE: &str = "usage: fixture-portal <command>
                           release a public (CC0) pair's GitHub-runner lease and reset its tries, so the public
                           worker checks it again now; for runs that died of a cause since fixed. Also re-queues a
                           CC0 pair the GitHub runner already judged (a checker bug since fixed). Logged with REASON
+  privacy-backfill [--limit N] [--seconds S]
+                          scan stored uploads and pairs that were never privacy-scanned (inflate-aware: folder
+                          paths inside compressed streams and zip members); a file that holds a path is kept
+                          private and any CC0 choice on it is taken back. Rows released as CC0 go first.
+                          Resumable (a scanned row is never taken again) and capped per run (default 100 rows,
+                          240 s). The running site also runs a capped pass every five minutes until nothing is
+                          left, under the same file lock. Prints counts and row numbers only, never what was found
+  privacy-rescan upload|pair ID | --held [--limit N] [--seconds S]
+                          scan one row again, or every row whose scan stopped at a cap or failed (--held), with
+                          the backfill limits
   consent UPLOAD cc0|private NOTE...
                           record one recipe upload release; cc0 requires where and when they agreed
   verdict UPLOAD match|mismatch|not_needed NOTE...
@@ -352,6 +364,32 @@ async fn run() -> Result<(), String> {
                     None => "off (set ANTHROPIC_API_KEY to turn it on)".into(),
                 }
             );
+            // Scan the files stored before the privacy scan existed, a capped pass every five minutes until none
+            // is left (a file lock keeps the two copies off the same rows). Starts with this release.
+            let backfill_dir = state.data_dir.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+                tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                loop {
+                    tick.tick().await;
+                    let dir = backfill_dir.clone();
+                    match tokio::task::spawn_blocking(move || privacy_backfill::run_locked(&dir)).await {
+                        Ok(Ok(Some(summary))) => {
+                            println!("{}", summary.line());
+                            for (table, id) in &summary.demoted {
+                                println!("  {table} #{id} was CC0 or public and is private now");
+                            }
+                            for (table, id) in &summary.failed {
+                                println!("  {table} #{id} failed to scan and is held private");
+                            }
+                        }
+                        Ok(Ok(None)) => {}
+                        Ok(Err(e)) => eprintln!("privacy backfill: {e}"),
+                        Err(e) => eprintln!("privacy backfill: the pass stopped unexpectedly: {e}"),
+                    }
+                }
+            });
             // Re-judge stored files when the answer key changes (at start, and after an
             // assets-only deploy, which reloads it without a restart).
             let rs = state.clone();
@@ -1028,6 +1066,58 @@ async fn run() -> Result<(), String> {
             println!("pair {id} attached to {target} as note {note}");
             Ok(())
         }
+        "privacy-backfill" | "privacy-rescan" => {
+            use privacy_backfill::Select;
+            let rescan = cmd == "privacy-rescan";
+            let usage = "usage: fixture-portal privacy-backfill [--limit N] [--seconds S]\n       fixture-portal privacy-rescan upload|pair ID | --held [--limit N] [--seconds S]";
+            let mut rows = privacy_backfill::DEFAULT_ROWS;
+            let mut seconds = privacy_backfill::DEFAULT_SECONDS;
+            let mut select = Select::Unscanned;
+            let mut rest = args.iter().skip(1);
+            let mut named = false;
+            while let Some(a) = rest.next() {
+                match a.as_str() {
+                    "--limit" | "--seconds" => {
+                        let n = rest.next().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0).ok_or(usage)?;
+                        if a == "--limit" {
+                            rows = n as usize;
+                        } else {
+                            seconds = n;
+                        }
+                    }
+                    "--held" if rescan && !named => {
+                        select = Select::Held;
+                        named = true;
+                    }
+                    "upload" | "pair" if rescan && !named => {
+                        let id = rest.next().and_then(|v| v.parse::<i64>().ok()).ok_or(usage)?;
+                        select = Select::One(if a == "upload" { "uploads" } else { "pairs" }, id);
+                        named = true;
+                    }
+                    _ => return Err(usage.into()),
+                }
+            }
+            if rescan && !named {
+                return Err(usage.into());
+            }
+            // The same file lock as the running site's pass: two scans never work on the same rows.
+            let done = privacy_backfill::locked(&data, || {
+                privacy_backfill::run(&data, select, rows, std::time::Duration::from_secs(seconds))
+            })?;
+            let Some(summary) = done else {
+                println!("another privacy scan is running; try again in a few minutes");
+                return Ok(());
+            };
+            let summary = summary?;
+            println!("{}", summary.line());
+            for (table, id) in &summary.demoted {
+                println!("  {table} #{id} was CC0 or public and is private now");
+            }
+            for (table, id) in &summary.failed {
+                println!("  {table} #{id} failed to scan and is held private");
+            }
+            Ok(())
+        }
         "consent" => {
             let id: i64 = args
                 .get(1)
@@ -1048,6 +1138,13 @@ async fn run() -> Result<(), String> {
             let u = db::upload(&conn, id)
                 .map_err(|e| e.to_string())?
                 .ok_or_else(|| format!("no upload #{id}"))?;
+            if consent == "cc0" && (u.privacy_hit || u.privacy_scan != Some(1)) {
+                return Err(if u.privacy_hit {
+                    format!("upload #{id} holds a folder path from its sender's computer (or could not be fully scanned): it can never be released as CC0")
+                } else {
+                    format!("upload #{id} has not been privacy-scanned yet: run fixture-portal privacy-backfill (or privacy-rescan upload {id}) first, a release needs a finished clean scan")
+                });
+            }
             let (note, at) = if consent == "cc0" {
                 (Some(note), Some(db::now()))
             } else {
@@ -1151,7 +1248,7 @@ async fn run() -> Result<(), String> {
             let tx = conn.transaction().map_err(|e| e.to_string())?;
             let vid: Option<Option<i64>> = tx
                 .query_row(
-                    "SELECT volunteer_id FROM pairs WHERE id=?1 AND is_test=0 AND (status='public' OR (checked_on='public' AND consent='cc0' AND status IN ('fail','partial','unknown')))",
+                    "SELECT volunteer_id FROM pairs WHERE id=?1 AND is_test=0 AND privacy_scan=1 AND privacy_hit=0 AND (status='public' OR (checked_on='public' AND consent='cc0' AND status IN ('fail','partial','unknown')))",
                     [id],
                     |r| r.get(0),
                 )
@@ -1172,7 +1269,7 @@ async fn run() -> Result<(), String> {
                     .map_err(|e| format!("requeue.log: {e}"))?;
             }
             tx.execute(
-                "UPDATE pairs SET status='public',reason=NULL,checked_on=NULL,large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND is_test=0 AND (status='public' OR (checked_on='public' AND consent='cc0' AND status IN ('fail','partial','unknown')))",
+                "UPDATE pairs SET status='public',reason=NULL,checked_on=NULL,large_claimed_until=NULL,large_claims=NULL,updated=?2 WHERE id=?1 AND is_test=0 AND privacy_scan=1 AND privacy_hit=0 AND (status='public' OR (checked_on='public' AND consent='cc0' AND status IN ('fail','partial','unknown')))",
                 rusqlite::params![id, db::now()],
             )
             .map_err(|e| e.to_string())?;

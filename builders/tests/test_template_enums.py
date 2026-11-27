@@ -42,6 +42,8 @@ class TemplateTests(unittest.TestCase):
                   'swBendAllowanceKFactor': ('swBendAllowanceTypes_e', 'swBendAllowanceKFactor'),
                   'swSheetMetalReliefRectangular': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefRectangular'),
                   'swSheetMetalReliefObround': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefObround'),
+                  # Round 23: the relief type of the Help example's base flange call (swSheetMetalReliefTypes_e Tear 2).
+                  'swSheetMetalReliefTear': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefTear'),
                   'swReliefTearTypeRip': ('swReliefTearTypes_e', 'swReliefTearTypeRip'),
                   'swFlangePositionTypeMaterialInside': ('swFlangePositionTypes_e', 'swFlangePositionTypeMaterialInside'),
                   'swFlangePositionTypeMaterialOutside': ('swFlangePositionTypes_e', 'swFlangePositionTypeMaterialOutside'),
@@ -188,7 +190,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.25.2' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.26.1' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 

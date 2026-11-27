@@ -33,8 +33,8 @@ if [[ ! -d $classes ]]; then
   mkdir -p "$classes"
   cp "$work/"*.class "$classes/"
 fi
-# No argument: check the builder and the launcher; an argument checks that one file.
-if [[ $# -gt 0 ]]; then files=("$1"); else files=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/solidworks/FixtureLauncher.bas); fi
+# No argument: check the builder, the launcher and the optional drawings package; an argument checks that one file.
+if [[ $# -gt 0 ]]; then files=("$1"); else files=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/solidworks/FixtureLauncher.bas builders/dist/solidworks/FixtureDrawings.bas); fi
 for f in "${files[@]}"; do
   timeout --kill-after=5s 90s java -Xmx768m -cp "$classes:$cache/antlr-4.9.3.jar" ParseVba "$f"
 done

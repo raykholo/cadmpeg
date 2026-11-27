@@ -103,6 +103,7 @@ def undeclared(src):
 
 
 LAUNCHER = MACRO.with_name('FixtureLauncher.bas')
+DRAWINGS = MACRO.with_name('FixtureDrawings.bas')
 # VBA keywords, built-in functions and constants, and the host's globals: names a macro may use undeclared.
 VBA_BUILTINS = set("""
 and as call case const dim do each else elseif empty end erase error exit explicit false for friend function get global gosub goto if
@@ -117,6 +118,7 @@ ucase val vartype weekday year collection inputbox enum
 vbcr vblf vbcrlf vbnewline vbtab vbnullstring vbbinarycompare vbtextcompare vbyes vbno vbyesno vbyesnocancel vbcancel vbok vbokonly
 vbokcancel vbquestion vbinformation vbexclamation vbcritical vbdefaultbutton1 vbdefaultbutton2 vbobjecterror vbhide vbnormalfocus
 application sldworks
+access lof put read ascw chrw
 """.split())
 
 
@@ -176,17 +178,19 @@ def undeclared_reads(src):
 
 class VbaLintTests(unittest.TestCase):
     def test_a_function_only_assigns_its_own_return_value(self):
-        text = MACRO.read_text(encoding='utf-8')
-        names = set(functions(text))
-        problems = []
-        for name, (_, body) in functions(text).items():
-            for target in ASSIGN.findall(body):
-                if target in names and target != name:
-                    problems.append('%s assigns to %s' % (name, target))
-        self.assertEqual(problems, [])
+        for path in (MACRO, DRAWINGS):
+            text = path.read_text(encoding='utf-8')
+            names = set(functions(text))
+            problems = []
+            for name, (_, body) in functions(text).items():
+                for target in ASSIGN.findall(body):
+                    if target in names and target != name:
+                        problems.append('%s assigns to %s' % (name, target))
+            self.assertEqual(problems, [], path.name)
 
     def test_no_function_refers_to_another_function_that_needs_arguments_without_parentheses(self):
-        self.assertEqual(bare_references(MACRO.read_text(encoding='utf-8')), [])
+        for path in (MACRO, DRAWINGS):
+            self.assertEqual(bare_references(path.read_text(encoding='utf-8')), [], path.name)
 
     def test_the_lint_catches_the_2026_11_22_4_defect(self):
         bad = ('Private Function EdgeFlange(ByVal a As Long) As Object\n    Set EdgeFlange = FlangeFeature(1)\nEnd Function\n'
@@ -212,7 +216,8 @@ class VbaLintTests(unittest.TestCase):
                 self.assertEqual(bare_references(template % line), [], line)
 
     def test_every_assigned_variable_is_declared(self):
-        self.assertEqual(undeclared(MACRO.read_text(encoding='utf-8')), [])
+        for path in (MACRO, DRAWINGS):
+            self.assertEqual(undeclared(path.read_text(encoding='utf-8')), [], path.name)
 
     def test_the_declaration_lint_catches_the_2026_11_24_4_defect(self):
         bad = ('Option Explicit\nPrivate shared As Long\nPublic Sub main()\n    Dim finishText As String\n'
@@ -220,8 +225,8 @@ class VbaLintTests(unittest.TestCase):
                'Private Function MakeZip(ByVal folder As String) As Boolean\n    MakeZip = True\n    folder = ""\nEnd Function\n')
         self.assertEqual(undeclared(bad), [('main', 'zipMade')])
 
-    def test_every_name_used_in_either_macro_is_declared(self):
-        for path in (MACRO, LAUNCHER):
+    def test_every_name_used_in_every_macro_is_declared(self):
+        for path in (MACRO, LAUNCHER, DRAWINGS):
             with self.subTest(macro=path.name):
                 self.assertEqual(undeclared_reads(path.read_text(encoding='utf-8')), [])
 

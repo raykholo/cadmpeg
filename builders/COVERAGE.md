@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 219 | 211 | 8 |
-| SolidWorks | 159 | 141 | 18 |
+| SolidWorks | 166 | 146 | 20 |
 | Fusion | 401 | 318 | 83 |
 | Solid Edge | 252 | 235 | 17 |
 | Onshape | 211 | 154 | 57 |
@@ -224,17 +224,21 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | scripted | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D06a | scripted | — | scripted | scripted | — | — |
+| D06a | scripted | scripted | scripted | scripted | — | — |
 | D07a | scripted | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
-| D11a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D04a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D12a | scripted | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks t… | — | — |
-| D13a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
-| D14a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03b dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
-| D15a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P07a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the vie… | scripted | — |
-| D16a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P08a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the… | scripted | — |
-| D17a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder pick… | scripted | — |
-| D18a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06b dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
+| D11a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
+| D12a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks t… | — | — |
+| D13a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
+| D14a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
+| D15a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the vie… | scripted | — |
+| D16a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the… | scripted | — |
+| D17a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder pick… | scripted | — |
+| D18a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
 | S02j | — | scripted | — | — | — | — |
+| F04a | — | scripted | scripted | scripted | — | — |
+| F04b | — | scripted | scripted | scripted | — | — |
+| F04c | — | scripted | scripted | scripted | — | — |
+| F04e | — | scripted | scripted | scripted | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |
@@ -243,6 +247,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | W01f | — | scripted | — | — | — | — |
 | W01g | — | scripted | — | — | — | — |
 | W01h | — | scripted | — | — | — | — |
+| D10a | — | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
 | F01a | — | — | scripted | scripted | — | — |
 | F01b | — | — | scripted | scripted | — | — |
 | F02a | — | — | scripted | — | — | — |
@@ -251,11 +256,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F03b | — | — | scripted | — | — | — |
 | F03c | — | — | scripted | — | — | — |
 | F03d | — | — | scripted | — | — | — |
-| F04a | — | — | scripted | scripted | — | — |
-| F04b | — | — | scripted | scripted | — | — |
-| F04c | — | — | scripted | scripted | — | — |
 | F04d | — | — | scripted | scripted | — | — |
-| F04e | — | — | scripted | scripted | — | — |
 | F05a | — | — | scripted | — | — | — |
 | F05b | — | — | scripted | — | — | — |
 | F06a | — | — | scripted | — | — | — |
@@ -398,7 +399,6 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D08b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
 | D09a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
 | D09b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D10a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
 | D19a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |

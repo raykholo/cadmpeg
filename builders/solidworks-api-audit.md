@@ -1186,3 +1186,171 @@ Signatures read from the 32.1.0 interop dump (`IReferenceCurve`, `IHelixFeatureD
 Unverified on hardware: that the vertex taken from `IEdge.GetStartVertex` selects the true start; that the edge segments or the by-name path make the
 sweep follow the whole helix; the layout of `HelixPointValue` (assumed revolution, pitch, height, diameter); that a variable-pitch helix can be made by
 editing a constant helix through `IHelixFeatureData`. The read-back (PitchCount, VariablePitch) and the volume check decide.
+
+## The drawings package (FixtureDrawings)
+
+Signatures read from the `SolidWorks.Interop.sldworks` 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) assemblies (member lists and return types by
+metadata; every member below exists in both, with the same arguments and return type) and from swconst 32.1.0 for the enums. The package reuses D05a's
+calls unchanged (`CreateDrawViewFromModelView3`, `CreateUnfoldedViewAt3`, `SelectByID2`, `ActivateView`, `GetVisibleEntities2`, `AddDimension2`,
+`GetFirstDisplayDimension5`, `SaveAs`); these are the calls it adds.
+
+| API | Signature | Used for |
+|---|---|---|
+| `IDrawingDoc.CreateSectionViewAt5` | `(X, Y, Z As Double, SectionLabel As String, Options As Long, ExcludedComponents As Object, SectionDepth As Double) As IView` | the section view from the line selected in the active view; Options 0, no excluded components, depth 0 |
+| `ISketchManager.CreateLine` / `ISketchSegment.Select4` | `(X1, Y1, Z1, X2, Y2, Z2) As ISketchSegment` / `(Append, Data) As Boolean` | the section line in the activated base view (sheet metres); `Select4` only when the new line is not left selected (`drawing-section-line-reselect`) |
+| `IModelDocExtension.DeleteSelection2` | `(DeleteOptions As Long) As Boolean`; `swDelete_Absorbed = 2` | deleting a projected view on the wrong axis before it is placed on the opposite side (`drawing-projection-opposite-side`) |
+| `IView.GetSection` / `IDrSection.GetLabel` | `() As IDrSection` / `() As String` | the section view's label read back (the letter of `A-A`) |
+| `ISheet.GetProperties2` | `() As Variant` (double array: PaperSz, Templ, Scale1, Scale2, FirstAngle, Width, Height, SameCustomPropAsSheetInDocProp) | the sheet's size, scale and projection read back; its width and height place the views |
+| `ISheet.SetProperties2` | `(PaperSz, Templ As Long, Scale1, Scale2 As Double, FirstAngle As Boolean, Width, Height As Double, SameCustomPropAsSheetInDocProp As Boolean)`, **returns nothing (void)** | the sheet size when the template's differs (`drawing-sheet-size-set`); never checked for a result, read back instead |
+| `IModelDocExtension.GetUserPreferenceInteger` / `SetUserPreferenceInteger` | `(UserPref, UserPrefOption As Long) As Long` / `(UserPref, UserPrefOption, Value As Long) As Boolean` | the drawing's standard (`swDetailingDimensionStandard` 13: ANSI 1, ISO 2, DIN 3, JIS 4, BS 5, GOST 6, GB 7) and linear units (`swUnitsLinear` 47: `swLengthUnit_e` mm 0, cm 1, m 2, inches 3), option `swDetailingNoOptionSpecified` 0 |
+| `ICustomPropertyManager.Get5` | `(FieldName As String, UseCached As Boolean, ByRef ValOut As String, ByRef ResolvedValOut As String, ByRef WasResolved As Boolean) As Long`; `swCustomInfoGetResult_e` cached 0, not present 1, resolved 2 | the title block text read back from the drawing's custom properties (`Get6` is not in the 25.5.0 interop, so `Get5`, which both have) |
+| `ISheet.TitleBlock` (property), `ITitleBlock.GetNotes`, `INote.GetText` | `As ITitleBlock`, `() As Variant` (INote array), `() As String` | whether the template's title block notes show the text (`title-block-property-only` when they do not, or when there is no title block) |
+| `ISldWorks.OpenDoc6` option `swOpenDocOptions_ReadOnly` | `swOpenDocOptions_e`: Silent 1, ReadOnly 2 (added) | the part is opened read-only and never saved, so nothing is written to the builder's run folder |
+| `ICurve.CircleParams` | `As Variant` (double array: centre X, Y, Z, axis X, Y, Z, radius) | the axis, to tell a circle edge seen face-on (the view looks along the axis) from one seen edge-on (it shows as a straight line) |
+| `IDisplayDimension.GetType` | `() As Long` (`swDimensionType_e`) | logged for the edge-on circle pair, to show which dimension SolidWorks made; never a failure on its own (the member name is unverified: it is read inside a guard) |
+| `IModelDoc2.AddDimension2` on one selected circle edge | `(X, Y, Z As Double) As IDisplayDimension` | a diameter dimension (the disc's 60 in D16a; `drawing-dimension-circle-diameter`); read back at 60, not 30 |
+| `IModelDoc2.AddDimension2` on two selected circle edges | as above | the distance between their centres: two holes (D15a, D16a), the disc and a hole, or the disc's two rims seen edge-on (its thickness 5; `drawing-dimension-edge-on-circles`) |
+| `IModelDocExtension.SaveAs` with a `.pdf` path | as for `.slddrw` and `.dxf` | the PDF; the file is checked to exist and to be non-empty |
+
+Views: `CreateDrawViewFromModelView3` is also given `*Isometric` (its transform must not be a signed axis permutation), and the booklet's Front, Top, Right,
+Back, Bottom and Left map to the SolidWorks views that look along the same model axis (`*Top`, `*Front`, `*Right`, `*Bottom`, `*Back`, `*Left`).
+
+Unverified on hardware: that `ModelToViewTransform` maps model metres to sheet metres (translation = the view's place, scale in slot 12; the round 8
+field note says the translation is the sheet position, and the package refuses to draw a section line when the model box does not land inside the view's
+`GetOutline`); that `CreateLine` in an activated view takes sheet coordinates and leaves the line selected; that `CreateSectionViewAt5` takes the
+letter alone (`A`, not `A-A`) and returns a view whose transform looks along the cut normal; the answer of `ISheet.TitleBlock` on a template without a
+title block (the package treats an error or Nothing alike); what `INote.GetText` returns for a note that links a property (the link text, probably).
+
+Companion recipes D10a to D18a (D19a, the parts list, is not in the SolidWorks spec; D10a and D12a are the plates of F04a and D06a): every dimension is made from the model edges a view lists
+(`GetVisibleEntities2` gives edges, never a cylinder's silhouette), by the same plan as D05a's: a line whose ends are the two points, an edge to a hole's
+centre, two circles centre to centre, two parallel edges (a wall's thickness), and the two forms above. Unverified on hardware: that a lone circle edge
+selected in a view makes `AddDimension2` add a diameter dimension (not a radius) in every drawing template; that two circle edges seen edge-on make a linear
+dimension between their centres; that `GetVisibleEntities2` lists a disc's outline circles when the view looks across their axis (and no seam edge on the
+cylinder); that a shell's inner floor and corner edges are listed in the Top view (open side) and not in the side views; that `ICurve.CircleParams` axis is a
+model-space axis in the view's own coordinates (the package undoes the rotation of the view's transform when the entity points are view coordinates).
+
+Order of the plan: D05a's own plan (a line whose ends are the points, else two references: a circle centred on the point, or a line through it perpendicular to the
+measuring direction) is always tried first, exactly as before; the diameter and edge-on forms run only when it finds nothing, and a circle whose axis is zero
+or not a unit vector is neither. If SolidWorks reports a disc's rims as line edges, the ordinary plan makes both dimensions (the mock's `edge_on_rims_as_lines`).
+
+## F04a and D06a (plates with a Hole Wizard hole), no new API
+
+Nothing new is called. F04a is `F01a` (the 20 x 30 centred rectangle, extruded 10) plus a simple 5 mm through hole at the top-face centre; D06a is a
+five-line profile on XY, extruded 10, plus a simple 10 mm through hole at (20, 20). Every operation is one the emitter already has and the field
+has run: `CreateCornerRectangle` or `CreateLine` with `AddDimension2`, `FeatureExtrusion3`, then `SelectByRay` on the top face and `HoleWizard5` with
+the arguments from `hole_arguments` (shared by the Python twin and the macro, so the two cannot differ). D04a already runs this path
+(line sketch, extrude, simple through hole) in the field.
+
+- **Base.** F04's base `F01a` is the same part as `P01a`. A SolidWorks spec resolves a base within itself, so it needs either an `F01` entry (the
+  fusion one with app solidworks) or an F04 entry whose base reads `P01a`; without either, loading fails with `unknown design: F01a`. The builder
+  does not special-case the id.
+- **D06a's sloped line.** The sketch dimensions every line as it is created (as D04a does), so the sloped line gets an aligned dimension of
+  28.284 mm that the booklet's "60, 20, 40, 40" does not list; it follows the other dimensions and is redundant. Unverified on hardware: whether
+  SolidWorks makes that fifth dimension driven silently or stops it. If it stops it, D06a's row says `dimension creation failed` for the
+  fourth line (the sloped one), and the sketch needs to skip the dimension of a line that is neither horizontal nor vertical.
+- **Other F04 variants.** If the SolidWorks spec carries b, c and e (counterbore, blind, drill tip angle) they build by the same path; d (Extents
+  To a face) is `not_scripted` with `hole: only blind and through-all end conditions are implemented`.
+- **Checks.** Volume (relative 1e-4) and the six extreme points against expect.json: F04a 5803.65 and D06a 21214.6 mm3, boxes as in the answer key.
+  `builders/tests/test_solidworks_f04_d06.py` runs both through the mock and the twin and compares the macro's feature calls with the twin's.
+
+## Round 23 (SolidWorks 2021, revision 29.5.1: the base flange and its K-factor, S01a and S02a; builder 2026.11.25.1)
+
+Field: every sheet-metal recipe failed at one point. `InsertSheetMetalBaseFlange2` returned no feature in both forms; `IBaseFlangeFeatureData.Initialize`,
+`SetCustomBendAllowance` and `GetCustomBendAllowance` on the data raised Err 438; the base flange built without `Initialize` read back `Type=2 KFactor=0.5`
+and no way of putting 0.44 on it took (the Sheet-Metal members, the allowance object, the base flange's own definition: `ModifyDefinition` True each time).
+
+Method: the 2021 Help pages are script-rendered (a plain fetch returns only the navigation), so the facts below come from Markdown copies of the Help in
+public repositories (`streetartist/solidworks-automation`, `docs/sldworksapi/`, which is the 2022-era Help), from search excerpts of the Help itself, and from
+two public records of API runs. What was read and where is named per fact; nothing was run on SolidWorks.
+
+### What the Help says
+
+| Fact | Source | Confidence |
+|---|---|---|
+| `IBaseFlangeFeatureData.Initialize` is "Availability: SOLIDWORKS 2022 FCS, Revision Number 30". Revision 29 (SolidWorks 2021) has no such member, so Err 438 is the Help's answer and not a binding fault: `CreateDefinition(swFmBaseFlange)` does return the base flange data (its `Thickness`, `BendRadius`, `ReverseThickness`, `UseGaugeTable` set without error and `CreateFeature` built the flange). | [Initialize, 2025 Help](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData~Initialize.html) (availability line, from a search excerpt) | high |
+| `IBaseFlangeFeatureData` has `GetCustomBendAllowance` (valid only when `UseDefaultBendAllowance` is False; the Help says to change the allowance through the parent Sheet-Metal feature) and has **no `SetCustomBendAllowance`** at all (that pair is on `ISheetMetalFeatureData`, `IEdgeFlangeFeatureData`, `IBendsFeatureData`). The Err 438 of `SetCustomBendAllowance` on the base flange data is therefore expected on every release. | [IBaseFlangeFeatureData members](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData_members.html), [GetCustomBendAllowance](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData~GetCustomBendAllowance.html) | high (member list read) |
+| Before 2022 the base flange's K-factor is a member of the base flange data itself: `OverrideKFactor` ("override the K-factor value specified in the gauge table"), `KFactor`, `TableKFactor`, with `OverrideRadius`, `OverrideThickness`, `GaugeTablePath`, `UseGaugeTable`. The 2017 member list has `OverrideKFactor`, `KFactor`-family and `ReverseThickness`. | [2017 member list](https://help.solidworks.com/2017/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData_members.html) (search excerpt), [KFactor](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData~KFactor.html); the example named for them is [Create Base-Flange Feature Using Gauge Table](https://help.solidworks.com/2021/English/api/sldworksapi/Create_Base-Flange_Feature_Using_Gauge_Table_Example_VB.htm) (the 2021 page; its code could not be read) | medium: the member names are certain, that they take on 2021 is not |
+| `ISheetMetalFeatureData.KFactor`, `BendAllowanceType`, `BendAllowance`, `BendTableFile` are **obsolete**, "superseded by `GetCustomBendAllowance` and `SetCustomBendAllowance`". The gauge table is a method pair, `GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) As swSheetMetalModifierError_e` and `SetUseGaugeTable(UseGaugeTable, GaugeTableFile)`, not a property. `UseMaterialSheetMetalParameters` is a property ("whether to use the properties of the material applied when creating this sheet metal feature"). | [ISheetMetalFeatureData members](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheetMetalFeatureData_members.html), [GetUseGaugeTable](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheetMetalFeatureData~GetUseGaugeTable.html) | high (member list read) |
+| The Help example for `IBaseFlangeFeatureData` (2022) makes the data, reads `GetCustomBendAllowance` BEFORE `Initialize` and sets `Type`/`BendAllowance` on that object, calls `Initialize(..., cba, ...)`, `CreateFeature`, then changes the parent Sheet-Metal feature (`SHFeat.GetParents`, `GetDefinition`, `GetCustomBendAllowance`, `SetOverrideDefaultParameter2`, `ModifyDefinition(smFeatData, swModel, Nothing)`). | [IBaseFlangeFeatureData, 2022](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData.html) | high for 2022; none of it exists on 2021 |
+| `InsertSheetMetalBaseFlange2`: 19 arguments (Thickness, ThickenDir, Radius, ExtrudeDist1, ExtrudeDist2, FlipExtruDir, EndCondition1, EndCondition2, DirToUse, PCBA, UseDefaultRelief, ReliefType, ReliefWidth, ReliefDepth, ReliefRatio, UseReliefRatio, Merge, UseFeatScope, UseAutoSelect); "when UseAutoSelect is false and bodies are selected ..., use selection mark 8 for the bodies". `InsertSheetMetalBaseFlange` (obsolete) is the same list without the last three (16). | [InsertSheetMetalBaseFlange2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalBaseFlange2.html), [InsertSheetMetalBaseFlange](https://help.solidworks.com/2013/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalBaseFlange.html) | high |
+| The Help's own example (VBA, 2016) calls it with `(0.002, False, 0.004, 0.02, 0.01, False, 0, 0, 1, customBendAllowanceData, False, 2, 0.0001, 0.0001, 0.5, True, False, True, True)`: a real `ICustomBendAllowance` as PCBA, DirToUse 1, UseDefaultRelief False with relief type Tear (2) and 0.0001 / 0.0001, Merge False, UseFeatScope True, UseAutoSelect True. The builder's corrected call and doc-example shape had the opposite flags (UseDefaultRelief True, Merge True, UseFeatScope False, UseAutoSelect False). | [Insert Sheet Metal Base Flange Example (VBA), 2016](https://help.solidworks.com/2016/english/api/sldworksapi/Insert_Sheet_Metal_Base_Flange_Example_VB.htm) (the call as quoted by a search excerpt; the page itself is script-rendered) | medium-high |
+
+### What public records of API runs add
+
+- `soheil-mp/solidworks-mcp`, `docs/solidworks-api-notes.md`, "Sheet metal, Base flange (VERIFIED, exact volume)": a closed, selected sketch and
+  `InsertSheetMetalBaseFlange2(t, False, r, 0.02, 0.01, False, 0, 0, 1, null, False, 0, 0.0001, 0.0001, 0.5, True, False, True, True)` made `Base-Flange1`; for
+  a closed profile `ThickenDir` changes nothing and `IBaseFlangeFeatureData.ReverseDirection` through `ModifyDefinition` moves the plate.
+- `luigidoria/CADapter`, `solidworks/docs/SHEET_METAL.md`: "`InsertSheetMetalBaseFlange2` (19 args) is a silent no-op. The v1 (16 args) builds",
+  and "`ModifyDefinition` returns True and changes nothing on `ISheetMetalFeatureData` ... The K-factor does not move globally in any of 8 combinations; it
+  changes per flange."
+
+### What the builder does about it (rungs, in order; revisions before 30 only where said)
+
+1. corrected call (unchanged), then on revisions before 30: `baseflange-insert-verified-form` (the Help example's form, a K-factor allowance as PCBA),
+   `baseflange-insert-verified-form-no-allowance` (PCBA Nothing, the K-factor set afterwards), `baseflange-insert-v1` (the older 16-argument method, same form).
+   Each success reads the K-factor back and runs the K-factor rungs only when it is wrong.
+2. the existing doc-example shape and the feature-data route (`Initialize` is tried and its 438 logged); without `Initialize`, `OverrideKFactor` and `KFactor`
+   are set on the data before `CreateFeature` (inside `baseflange-kfactor-on-data`).
+3. K-factor rungs after a base flange built without it: the Sheet-Metal members, the allowance object (`sheetmetal-kfactor-allowance-object`), the base flange's
+   definition with an allowance (`baseflange-kfactor-modify`), then `sheetmetal-kfactor-gauge-off` (logs `GetUseGaugeTable`, `UseMaterialSheetMetalParameters`,
+   `BendRadius`, `Thickness`; then `SetUseGaugeTable(False, "")`, `UseMaterialSheetMetalParameters = False` and the allowance object in ONE `ModifyDefinition`)
+   and `baseflange-kfactor-members-modify` (`UseGaugeTable = False`, `OverrideKFactor = True`, `KFactor = k` on the built flange's definition).
+4. `kfactor-continue-diagnostic`: when none takes, the recipe is carried on to its end so that one field run reports the next problem (edge flanges, hems), nothing
+   is saved, and the row stays `failed` with the K-factor error first and the later outcome appended.
+5. Wrong side: a flange built by the insert call that is on the wrong side goes to the `ModifyDefinition` toggle (`baseflange-modify-reverse`) instead of being
+   refused (the verified call thickens toward -normal whatever `ThickenDir` is).
+
+### Cause, and what stays unverified
+
+Most likely cause (medium-high): the two insert forms were not the form the Help example and the working calls use (UseDefaultRelief, Merge, UseFeatScope,
+UseAutoSelect inverted), and 2021 has no `Initialize`, so the only K-factor route left was the Sheet-Metal feature, where something in force kept 0.5. What
+that something is (a gauge table, the material's sheet-metal parameters, or a base flange K-factor of its own) is not known; the log of the next run says
+(`Sheet-Metal feature state: UseGaugeTable=... UseMaterialSheetMetalParameters=...`). Unverified on hardware: that either verified form builds on 2021 (the Help
+example is from 2016, the verified record is not dated); that the older 16-argument method builds there; that `OverrideKFactor` and `KFactor` exist and take on 2021
+(2017 member list, name only); that `GetUseGaugeTable` accepts late-bound typed ByRef variables; that `UseMaterialSheetMetalParameters` can be set on a base flange's
+Sheet-Metal feature; that the 2021 Help (which could not be read) does not differ from the 2022 copies used here.
+
+## Privacy: the output folder's path is stored inside the files (builder 2026.11.25.3)
+
+A SolidWorks assembly (.sldasm) and drawing (.slddrw) keep the absolute path of every file they reference, in their compressed streams. Real
+volunteer files held `C:\Users\<Windows user name>\Documents\FixtureBuilder\FixtureBuilder-SolidWorks-<version>\<part>.SLDPRT`; on one machine
+the path went through a company OneDrive folder, so the employer's name was in the files too. No API call changes this: the path of a saved
+referenced document is what the file stores, so the only control is where the builder saves.
+
+| Behaviour | Where |
+|---|---|
+| Default output root `%PUBLIC%\Documents\FixtureBuilder` (`C:\Users\Public\Documents\FixtureBuilder`), `C:\FixtureBuilder` when `PUBLIC` is empty; made when missing | `DefaultOutputRoot`, `EnsureFolder`; twin `default_output_root` |
+| An output folder is refused before a preference is touched or a folder made: inside `%USERPROFILE%`; a folder named `%USERNAME%` (whole name only); a folder whose name contains `OneDrive`; under `\Users\<name>` other than Public. All case-insensitive | `PersonalPathReason`; twin `personal_path_reason` |
+| The launcher refuses a saved `OutputRoot` that fails the check, and `settings` refuses such an answer | `FixtureLauncher.bas` |
+| The first log line says `personal-path check: passed`; a refused path is never written to the log or the zip, because nothing is built then | `AppendLog` setup line |
+
+Unverified on hardware: the values of `Environ$("USERPROFILE")`, `Environ$("USERNAME")` and `Environ$("PUBLIC")` on a locked-down or
+domain machine (a redirected profile, a missing `PUBLIC`); that `C:\Users\Public\Documents` is writable for every account; that SolidWorks
+stores the path as it was when the file was saved (a file saved here and opened elsewhere keeps this path).
+
+### Privacy addenda: the saving user, the template path, the sweep
+
+**SolidWorks stamps the saving Windows user in each file, and the API gives no way to prevent it.** Volunteer files (SolidWorks 2021, 2023, 2026) held the Windows user name about six times outside any path, in a UTF-16 header field, although the builder set SummaryInfo Author, Comment and Saved By to "" before the save. What was looked for, and what was found (the SolidWorks Web Help pages are rendered by JavaScript and could not be read by a plain fetch, so the evidence below is the secondary material that quotes them; nothing was run on hardware):
+
+| Idea | Evidence | Result |
+|---|---|---|
+| Write `IModelDoc2.SummaryInfo(swSumInfoSavedBy)` before the save | The CodeStack write sample sets only Author, Keywords, Comment, Title and Subject ([write summary information](https://jiaqiwang969.github.io/solidworks-GPT/docs/codestack/solidworks-api/data-storage/custom-properties/write-summary-information)); the read sample only reads Saved By ([read summary information](https://jiaqiwang969.github.io/solidworks-GPT/docs/codestack/solidworks-api/data-storage/custom-properties/read-summary-information)); a search of SolidWorks' own "Get and Set File Summary Information" example reports a comment marking Saved By read-only ([2020 help example](https://help.solidworks.com/2020/English/api/sldworksapi/get_and_set_file_summary_information_example_vb.htm), page body not readable here) | Not writable, or overwritten at save. The builder still tries, ignores a refusal, and reads the field back |
+| Set Saved By after the save and save again | A second save stamps again; the first line above | No |
+| A user name or author preference | An Eng-Tips thread reports the Windows account name of the active user is written, with no setting, and that changing the Windows display name did not change SolidWorks ([Last Saved By](https://www.eng-tips.com/threads/quot-last-saved-by-quot.165416)); a SolidWorks forum thread reports the property is overwritten on every save ([forum thread 161602](https://forum.solidworks.com/thread/161602)); the Document Manager's `ISwDMDocument.LastSavedBy` is read-only ([help](https://help.solidworks.com/2017/English/api/swdocmgrapi/SolidWorks.Interop.swdocumentmgr~SolidWorks.Interop.swdocumentmgr.ISwDMDocument~LastSavedBy.html)) | No such preference found |
+| A SaveAs option that skips the summary | `IModelDocExtension.SaveAs` options are the `swSaveAsOptions_e` flags (silent, copy, save referenced, ...); none was found that skips the stamp | No |
+
+So: only running SolidWorks under a neutral Windows account avoids it. The builder therefore (a) shows the notice `SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.` once per run, OK/Cancel, in the launcher's first prompt (or the builder's own start when it is run by hand), (b) sets the settable summary fields to the neutral `Fixture Builder` (Author = 2, and Saved By = 5 inside a guard; Keywords = 3 and Comment = 4 blank), (c) reads all four back after every save and logs `author|keywords|comment|savedby` as `Fixture Builder`, `blank` or `set by SolidWorks (redacted)`, never a value, and (d) logs `SolidWorks stamps the saving user in each file: not removable by the API`. The `swSummInfoField_e` values used are Author 2, Keywords 3, Comment 4, Saved By 5 (the earlier mock table had Keywords 4 and Comment 5, which wrote the wrong fields).
+
+Unverified on hardware: that the Saved By write is refused or ignored rather than kept; that the read-back sees the SolidWorks stamp after `SaveAs` (the mock models it); the header field outside the summary fields, which no API member reaches.
+
+**Template paths.** A drawing stores the path of its sheet format and template. Before anything is built the part, assembly and drawing templates are resolved and a template under a personal path (same rules as the output folder) is refused with a message that does not repeat the path; the log says `template path: neutral`.
+
+**Sweep.** Before the zip, every file in the output folder is visited (not only the files `results.json` lists). Text files are scrubbed (`%USERPROFILE%` in its plain, doubled-backslash and forward-slash forms, the folder after `\Users\` unless it is Public, the Windows user name inside a folder name when it has 3 or more characters and is not a common word, else only as a whole folder name) to `<user>`; a text file that cannot be read or written is retried, truncated to zero bytes, then deleted, and the run log records `privacy sweep: <file> truncated|removed (unreadable)`; lock files `~$*` and `.tmp`, `.temp`, `.partial` files are deleted. The SolidWorks binary files (`.sldprt`, `.sldasm`, `.slddrw`) cannot be inflated in VBA, so the sweep cannot clean them: that is prevented at the source (the output root and the templates).
+
+**The machine name.** No SolidWorks API documentation found says that a part, assembly or drawing records the computer name (a search turned up only forum questions without a confirmed answer, such as the [workstation fingerprint thread](https://3dswym.3dexperience.3ds.com/question/solidworks-user-forum/solidworks-workstation-fingerprint-in-solidworks-files_7Sy-We-aSiGQ4GDPLNiFZA), and the [Customer Experience Improvement Program](https://www.solidworks.com/sw/support/customer-experience-improvement-program.htm) log that carries the computer name is a separate local file). Inflated streams of real SolidWorks 2021, 2023 and 2026 parts held no `USER=` or `MC=` key and no Parasolid text header (checked by the fixtures lead). So the notice names only the Windows user name; the machine name is not mentioned in the guide.
+
+**Non-latin user names and the STEP header.** The user name and profile are read through `WScript.Shell.ExpandEnvironmentStrings` (UTF-16), not `Environ$`, which would turn a Cyrillic or CJK name into `?` before any rule saw it. VBA's `Print #` writes the log in the ANSI codepage, so every log line is scrubbed while it is still a UTF-16 string, before it is written. The sweep detects the encoding of each text file (UTF-16 LE/BE with a mark, UTF-8 with or without a mark, else ANSI through binary `Get`/`Put`, which convert with the system codepage) and writes it back in the same one. A user name of fewer than 3 characters (a two-character CJK name is common) is matched only as a whole folder name, as for Latin names. STEP files from SolidWorks 2021, 2023 and 2026 carry `FILE_NAME` as the bare file name with empty author and organisation (checked by the fixtures lead); the guard after each export (`StepHeaderGuard` / `step_header_guard`) keeps it so. Unverified on hardware: `ExpandEnvironmentStrings` on a non-latin profile, ADODB's `unicode`/`unicodeFFFE` charsets writing the byte-order mark as the twin does, the ANSI `Get`/`Put` round trip.
+
+**Machine, share and tail needles.** `COMPUTERNAME`, `USERDOMAIN` and `LOGONSERVER` (leading backslashes stripped) are matched as whole folder names or tokens only, and only when they are guarded words (3 or more characters, not in admin/user/users/owner/public/default/test/cad/work/data/home); the profile folder's leaf name (`jsmith.ACME`) is a second user-name needle, replaced longest first; `OneDrive`, `OneDriveCommercial`, `OneDriveConsumer` and the redirected Documents folder (`WScript.Shell.SpecialFolders("MyDocuments")`; the twin reads it through `environment_value('MYDOCUMENTS')`, which asks `SHGetFolderPath` on Windows) are roots an output folder may not be under. A UNC share is refused and a `\\server\share` prefix scrubbed to `<share>`. Under `\Users\<x>` (not Public) and under the profile, OneDrive and Documents roots the whole path tail is replaced, not just the name. Unverified on hardware: the values of `COMPUTERNAME`, `USERDOMAIN`, `LOGONSERVER` and the OneDrive variables on a domain or Entra-joined machine; `SpecialFolders("MyDocuments")` on a redirected folder.
+
+**Word boundaries, exempt folders, stray files.** Name and machine needles of 4 or more characters that are not common words match wherever the characters on both sides are not ASCII letters or digits, so they hit at the start of a file, alone on a line, after a tab, inside `["..."]` and after a binary length byte; shorter ones, and common words, only as a whole folder name (`\name\`). That makes a two- or three-character Cyrillic or CJK user name a whole-folder-name needle only. Under `Users` only `Public`, `Default`, `All Users` and `Shared` exactly are exempt. After a `\Users\<x>\` or `\\server\share` head everything to the end of the line, a quote or `<` `>` `|` is replaced, spaces and parentheses included. The sweep covers every file in the output folder: text-like files are scrubbed in their own encoding, `.tmp`, `.temp`, `.partial` and `~$` files deleted, and a file that is neither text nor named in `results.json` (a stray `.bin`, an unlisted `.sldprt`) is searched byte for byte (UTF-8, UTF-16-LE, ANSI) and deleted on a hit, a cap or an error. Unverified on hardware: `Chr`/`Asc` round trips of the ANSI form of a non-latin name under a non-1252 codepage; ADODB reading a 4 MB file as ISO-8859-1.

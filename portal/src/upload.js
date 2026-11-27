@@ -8,7 +8,7 @@ window.portalUpload = async function (url, data, options = {}) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       const abort = () => xhr.abort();
-      if (signal?.aborted) { reject(new Error('Cancelled. Retry to send this item again.')); return; }
+      if (signal?.aborted) { reject(new Error('Canceled. Retry to send this item again.')); return; }
       xhr.open('POST', target);
       xhr.setRequestHeader('Accept', 'application/json');
       for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
@@ -22,7 +22,7 @@ window.portalUpload = async function (url, data, options = {}) {
         resolve(new Response(xhr.responseText, {status: xhr.status, headers: {'Content-Type': xhr.getResponseHeader('Content-Type') || 'text/plain'}}));
       };
       xhr.onerror = () => { signal?.removeEventListener('abort', abort); reject(new Error('Network error. Check your connection and retry.')); };
-      xhr.onabort = () => { signal?.removeEventListener('abort', abort); reject(new Error('Cancelled. Retry to send this item again.')); };
+      xhr.onabort = () => { signal?.removeEventListener('abort', abort); reject(new Error('Canceled. Retry to send this item again.')); };
       xhr.send(body);
     });
   }
@@ -45,7 +45,7 @@ window.portalUpload = async function (url, data, options = {}) {
   const id = crypto.randomUUID();
   const total = Math.ceil(blob.size / partSize);
   for (let index = 0; index < total; index++) {
-    if (signal?.aborted) throw new Error('Cancelled. Retry to send this item again.');
+    if (signal?.aborted) throw new Error('Canceled. Retry to send this item again.');
     const offset = index * partSize;
     const part = blob.slice(offset, offset + partSize);
     const digest = await crypto.subtle.digest('SHA-256', await part.arrayBuffer());

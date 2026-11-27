@@ -59,7 +59,8 @@ class KFactor2021(Round4Base):
         self.assertIn('Result differs from expect.json'.lower(), rows['S01a']['error'].lower())
         self.assertIn('sheet k_factor 0.5, expected 0.44', rows['S01a']['error'])
         # and nothing logged about the Sheet-Metal feature (the field's other complaint): only the two refused calls on the base flange data
-        self.assertEqual(len(self.lines(entries, 'k-factor')), 2)
+        # Round 23: two lines more, the OverrideKFactor and KFactor members tried on the data (the patched ladder still runs KFactorOnData).
+        self.assertEqual(len(self.lines(entries, 'k-factor')), 4)
 
     def test_the_allowance_object_route_takes_it_and_every_step_is_logged_with_its_read_back(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True)
@@ -73,6 +74,9 @@ class KFactor2021(Round4Base):
         self.assertEqual(lines, [
             "IBaseFlangeFeatureData.SetCustomBendAllowance raised AttributeError: Object doesn't support this property or method: SetCustomBendAllowance",
             "IBaseFlangeFeatureData.GetCustomBendAllowance raised AttributeError: Object doesn't support this property or method: GetCustomBendAllowance",
+            # Round 23: the pre-2022 members of the base flange data are tried after the two allowance calls (both exist on the mock).
+            'IBaseFlangeFeatureData.OverrideKFactor returned None',
+            'IBaseFlangeFeatureData.KFactor returned None',
             'base flange built without Initialize: the Sheet-Metal feature reads Type=1 KFactor=0.5, wanted K-factor 0.44',
             'members of the Sheet-Metal data: AccessSelections returned True',
             'members of the Sheet-Metal data: ModifyDefinition returned True',
@@ -95,7 +99,10 @@ class KFactor2021(Round4Base):
         lines = self.lines(entries, 'k-factor')
         self.assertEqual(lines[0], 'IBaseFlangeFeatureData.SetCustomBendAllowance returned None')
         self.assertEqual(lines[1], 'IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=2 KFactor=0.44')
-        self.assertEqual(lines[2], 'base flange built without Initialize: the K-factor 0.44 was taken from the allowance put on the feature data')
+        # Round 23: the pre-2022 members are tried right after the two allowance calls, so the verdict line moves from index 2 to 4.
+        self.assertEqual(lines[2], 'IBaseFlangeFeatureData.OverrideKFactor returned None')
+        self.assertEqual(lines[3], 'IBaseFlangeFeatureData.KFactor returned None')
+        self.assertEqual(lines[4], 'base flange built without Initialize: the K-factor 0.44 was taken from the allowance put on the feature data')
 
     def test_rung_c_the_base_flange_features_own_definition(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True, kfactor_takes='baseflange_modify')
@@ -344,12 +351,12 @@ class FlexibleChild2021(Round19bBase):
         lines = self.locates(entries)
         self.assertEqual(len(lines), 3, lines)
         for text in lines[:2]:
-            self.assertIn('found the part before the move: GetTotalTransform (0,0,10) mm, Transform2 (0,0,10) mm, box centre (0,0,20) mm, '
+            self.assertIn('found the part before the move: GetTotalTransform (0,0,10) mm, Transform2 (0,0,10) mm, box center (0,0,20) mm, '
                           'carried by its instance it should read (50,0,10) mm: the wrong handle: it reads the subassembly document\'s own coordinates', text)
         self.assertTrue(lines[0].startswith('locate pair2/pin: GetChildren of the instance from the build found'), lines[0])
         self.assertTrue(lines[1].startswith('locate pair2/pin: GetChildren of the top-level instance found again by name found'), lines[1])
         self.assertEqual(lines[2], 'locate pair2/pin: GetComponentByName with the path form found the part before the move: GetTotalTransform (50,0,10) mm, '
-                                   'Transform2 (0,0,10) mm, box centre (50,0,20) mm, carried by its instance it should read (50,0,10) mm: it is the part in the top assembly')
+                                   'Transform2 (0,0,10) mm, box center (50,0,20) mm, carried by its instance it should read (50,0,10) mm: it is the part in the top assembly')
         self.assertEqual(rows['A24a']['mitigations']['flexible-child-from-top-instance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
         # The world transform moved the part found by the path form: one SetTransformAndSolve2, X 50 + 6.
         calls = self.calls(app, 'SetTransformAndSolve2')
@@ -416,12 +423,12 @@ class FlexibleChildRoutes2021(Round19bBase):
         self.assertEqual(rows['A24a']['mitigations']['flexible-child-from-top-instance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
 
     def test_a_part_whose_origin_is_at_a_corner_is_judged_by_the_pose_alone(self):
-        # The box centre of such a part is not over its origin; the first reading by pose still separates X=0 (the local handle) from X=50.
+        # The box center of such a part is not over its origin; the first reading by pose still separates X=0 (the local handle) from X=50.
         rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True, pin_corner_origin=True)
         self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
         lines = self.located(entries)
         self.assertEqual(len(lines), 3, lines)
-        self.assertIn('box centre (52.5,2.5,20) mm', lines[2])
+        self.assertIn('box center (52.5,2.5,20) mm', lines[2])
         self.assertIn('it is the part in the top assembly', lines[2])
         self.assertEqual(rows['A24a']['mitigations']['flexible-child-from-top-instance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
 
@@ -460,8 +467,8 @@ class Vba2021(Round4Base):
             self.assertIn(text, on_data)
         by_data = vba_body(macro, 'Function BaseFlangeByData(')
         self.assertIn('RecordMitigation "baseflange-kfactor-on-data", True, True', by_data)
-        self.assertLess(by_data.index('baseData.UseGaugeTable = False'), by_data.index('onDataOk = KFactorOnData(baseData, allowance)'))
-        self.assertLess(by_data.index('onDataOk = KFactorOnData(baseData, allowance)'), by_data.index('CreateFeature(baseData)'))
+        self.assertLess(by_data.index('baseData.UseGaugeTable = False'), by_data.index('onDataOk = KFactorOnData(baseData, allowance, kFactor)'))
+        self.assertLess(by_data.index('onDataOk = KFactorOnData(baseData, allowance, kFactor)'), by_data.index('CreateFeature(baseData)'))
 
     def test_the_edge_flange_ladder_in_the_macro(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']

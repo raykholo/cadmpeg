@@ -65,3 +65,11 @@ generated/freecad/run.sh 1.1.4 generated/freecad/drawings.py --only M01a M07a
 The part generator checks both volumes against analytic expressions, including
 the dome corners where two top-edge fillets meet. CAM setups, tools, and
 operations remain in the Fusion files and are checked by hand.
+
+## Volunteer drawings
+
+`volunteer/` holds recipe drawings that volunteers made themselves (not generated).
+`portal/recipe-drawings.json` lists each one (recipe file, PDF, the credit handle the
+volunteer posted under, and the program it was made in); the portal links a listed
+drawing as "Volunteer drawing" next to that recipe file and serves only listed files.
+Check each PDF with `inflate_scan.py` and strip author metadata before adding it.

@@ -13,6 +13,7 @@ aes-gcm = "0.10"
 base64 = "0.22"
 cfb = "0.10"
 png = "0.17"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 futures-util = { version = "0.3", default-features = false }
 hkdf = "0.12"
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
@@ -28,7 +29,7 @@ sha2 = "0.10"
 subtle = "2"
 tokio = { version = "1", features = ["full"] }
 
-zip = { version = "3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "3.0", default-features = false, features = ["deflate-flate2-zlib-rs", "zstd"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

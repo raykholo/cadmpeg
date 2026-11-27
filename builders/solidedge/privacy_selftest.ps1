@@ -130,7 +130,7 @@ Check 'sweep: a path inside a zlib stream removed' (-not (Test-Path (Join-Path $
 Check 'sweep: a file with only a Public path kept' ((Test-Path (Join-Path $run 'P02a.par')) -and -not $script:PrivacyDropped.ContainsKey((Join-Path $run 'P02a.par')))
 $st = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'P02a.step')))
 Check 'STEP: FILE_NAME is the bare file name' ($st -match "FILE_NAME\('P02a\.step','2026-11-25T10:00:00',\(''\),\(''\),'ST-DEVELOPER','Solid Edge',''\)")
-Check 'STEP: no custom folder, author or organisation left' ($st -notmatch '(?i)Acme|jdoezz')
+Check 'STEP: no custom folder, author or organization left' ($st -notmatch '(?i)Acme|jdoezz')
 $st2 = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'P01a.step')))
 Check 'STEP (Solid Edge shape, comments between fields): rewritten and kept' ($st2 -match "FILE_NAME\('P01a\.step','2026-11-25T20:40:15-05:00',\(''\),\(''\),'ST-DEVELOPER v20','Solid Edge',''\)" -and $st2 -notmatch '(?i)Acme|jdoezz')
 $log = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'A01a.log')))

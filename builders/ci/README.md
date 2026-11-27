@@ -58,7 +58,7 @@ declarations/references in a temporary copy, requires **exit 1** from each gate,
 and checks the diagnostic (timeouts or missing tools cannot satisfy the proof).
 Malformed VBA and VB.NET controls additionally exercise syntax rejection at EOF.
 
-## Pins, downloads and licences
+## Pins, downloads and licenses
 
 * SDK image: `mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim` at
   `sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6`.
@@ -81,7 +81,7 @@ Malformed VBA and VB.NET controls additionally exercise syntax rejection at EOF.
   OpenJDK `17.0.14+7-1~deb12u1` (GPL-2.0 with Classpath exception), Python
   `3.11.2-1+b1` (PSF), `python3-uno` and `libreoffice-writer`
   `4:7.4.7-1+deb12u7` (LibreOffice 7.4.7.2; MPL-2.0, including Apache-2.0 material;
-  individual bundled dependencies have their own licences), Node
+  individual bundled dependencies have their own licenses), Node
   `18.19.0+dfsg-6~deb12u2` (MIT). Debian's signed InRelease and package-index hashes
   verify all .deb downloads and freeze transitive dependency versions. Only
   metadata expiry is disabled for the historical snapshot; authentication stays

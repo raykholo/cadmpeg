@@ -109,7 +109,7 @@ class FreeMotions(Round19Base):
             for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
                 rows.append([*e, *cross(m['point'], e)])
         else:
-            raise AssertionError('a mate between %s and %s is not analysed' % (m['kind'], f['kind']))
+            raise AssertionError('a mate between %s and %s is not analyzed' % (m['kind'], f['kind']))
         return rows
 
     def test_the_mates_of_a14_to_a19_leave_exactly_the_free_motions_of_the_answer_key(self):
@@ -237,9 +237,9 @@ class FlexibleSubassembly(Round19bBase):
         # is x = -6 (-0.006 m); 10 high. (a: pair2; b: pair2, then pair1.)
         self.assertEqual(moves, [('P16a', .056, .01)] * 2 + [('P16a', -.006, .01)])
         self.assertEqual(self.calls(app, 'CompConfigProperties5'), [])
-        # Transform2 is the local 6 mm, GetTotalTransform 50 + 6, the box centre X 56 (the pin's own box is 5 mm across, its centre on the axis).
+        # Transform2 is the local 6 mm, GetTotalTransform 50 + 6, the box center X 56 (the pin's own box is 5 mm across, its center on the axis).
         self.assertTrue(any('move pair2/pin by [6, 0, 0] mm, SetTransformAndSolve2 with the world transform returned True: Transform2 (6,0,10), '
-                            'GetTotalTransform (56,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved' in t for t in self.options(entries, 'A24a')), self.options(entries, 'A24a'))
+                            'GetTotalTransform (56,0,10), box center (56,0,20), wanted (56,0,10); the box says moved' in t for t in self.options(entries, 'A24a')), self.options(entries, 'A24a'))
         self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-temporary-mate': {'count': 1, 'primary_failed': 1, 'fallback_ok': 0}, 'flexible-move-world-transform': {'count': 1}})
 
     def test_a_pin_that_does_not_move_is_put_on_transform2_and_counted(self):
@@ -293,7 +293,7 @@ class MirroredComponent(Round19bBase):
         planes = [c[1:3] for c in self.calls(app, 'InsertRefPlane')]
         self.assertEqual(planes, [(8, .02), (8, .04)])               # swRefPlaneReferenceConstraint_Distance from the Right plane (x = 20) and the Top plane (y = 40)
         mirrors = self.calls(app, 'MirrorComponents3')
-        # (plane, instances, orientations, orient about the centre of mass, to mirror, derived configurations, file names, name modifier type = Suffix, ...)
+        # (plane, instances, orientations, orient about the center of mass, to mirror, derived configurations, file names, name modifier type = Suffix, ...)
         self.assertEqual([c[1:9] for c in mirrors], [('plane', 1, 1, True, 0, False, 0, 1)] * 2)
         # Round 23: the offset plane's own line comes first (the newest RefPlane, never the Mates folder), so the corner line is the 5th.
         self.assertRegex(self.options(entries, 'A20a')[0], r'^reference plane 20 mm from YZ: RefPlane\d+ \(RefPlane\)$')

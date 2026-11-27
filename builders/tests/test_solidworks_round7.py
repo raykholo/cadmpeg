@@ -24,7 +24,7 @@ from builders.tests.test_solidworks_round4 import Round4Base
 
 BUILT = ('D04a', 'D05a')
 STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e')
-COMPANIONS = ('D11a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a')    # drawing companions: the drawing is not made here yet
+COMPANIONS = ('D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a')    # drawing companions: the drawing is not made here yet
 AUDIT = Path(__file__).resolve().parents[1] / 'solidworks-api-audit.md'
 NEW_MEMBERS = {
     'IDrawingDoc': ('GetCurrentSheet', 'CreateDrawViewFromModelView3', 'CreateUnfoldedViewAt3', 'ActivateView', 'GetFirstView'),
@@ -44,7 +44,7 @@ class ScopeTests(Round4Base):
         self.assertTrue(by_id['D05a']['scripted'])
         self.scope['preflight'](by_id['D05a'])
         # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); round 19b scripts the other 15 (A20 to A24, A26): 148.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 148)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 153)
         self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + COMPANIONS))
         for design_id in COMPANIONS:
             with self.subTest(design=design_id), self.assertRaises(self.scope['NotScripted']):
@@ -90,12 +90,15 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.25.2')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.26.1')
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.25.2')
+        # 2026.11.26.1 is the first of its day after the published 2026.11.25.3 (version_guard.next_version).
+        import datetime
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.25.3')
+        self.assertEqual(emitter.next_version('2026.11.25.3', datetime.date(2026, 11, 26)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.26.1')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.25.2"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.26.1"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -103,6 +106,24 @@ class DrawingBuildTests(Round4Base):
         rows, app, entries = self.build(BUILT, revision, **flags)
         self.assertEqual(rows['D04a']['status'], 'ok', rows['D04a'])
         return rows, app, [e for e in entries if e['recipe'] == 'D05a']
+
+    # D05a's selections as the builder made them on origin/main (1c282ba, before the drawings package changed the plan code), recorded by running it:
+    # every Select4 and AddDimension2 of the drawing, in order, and the log line of each dimension (view, edge kinds, measured value).
+    D05A_SELECTIONS = [['Select4', 'Line', False, 0], ['AddDimension2', 0.04, 0.0, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.04, -0.005, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.005, -0.005, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.005, -0.03, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.0, -0.03, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.0, 0.0, 0.0], ['Select4', 'Edge', False, 0], ['AddDimension2', 0.112, 0.177, 0.0], ['Select4', 'Edge', False, 0], ['AddDimension2', 0.124, 0.18899999999999997, 0.0], ['Select4', 'Edge', False, 0], ['AddDimension2', 0.136, 0.20099999999999998, 0.0], ['Select4', 'Edge', False, 0], ['Select4', 'Edge', True, 0], ['AddDimension2', 0.14800000000000002, 0.153, 0.0]]
+    D05A_DIMENSIONS = ['drawing dimension 40: base view Drawing View1, line, entity coordinates were model coordinates, measured 40.000000 mm', 'drawing dimension 30: base view Drawing View1, line, entity coordinates were model coordinates, measured 30.000000 mm', 'drawing dimension 5: base view Drawing View1, line, entity coordinates were model coordinates, measured 5.000000 mm', 'drawing dimension 25: vertical view Drawing View2, line + circle, entity coordinates were model coordinates, measured 25.000000 mm']
+
+    def test_d05a_makes_exactly_the_selections_it_made_before_and_whatever_circleparams_axis_solidworks_reports(self):
+        # CircleParams[3:6] (the circle's axis) has never been checked in the field: D05a's hole-center dimension (25) must not depend on it. The new
+        # plan forms (a diameter, edge-on circles) run only after D05a's own plan finds nothing, and an axis that is zero or not a unit vector is unknown.
+        for flags in ({}, {'circle_axis_mode': 'zero'}, {'circle_axis_mode': 'scaled'}, {'circle_axis_mode': 'view'},
+                      {'circle_axis_mode': 'view', 'view_space_entities': True}, {'circle_axis_mode': 'zero', 'view_space_entities': True}):
+            with self.subTest(flags=flags):
+                rows, app, entries = self.drawing(**flags)
+                self.assertEqual(rows['D05a']['status'], 'ok', rows['D05a'])
+                self.assertEqual(rows['D05a']['mitigations'].keys() & {'drawing-dimension-circle-diameter', 'drawing-dimension-edge-on-circles'}, set())
+                self.assertEqual([list(c) for c in app.calls if c[0] in ('Select4', 'SelectEntity', 'AddDimension2')], self.D05A_SELECTIONS)
+                self.assertEqual([e['Err.Description'] for e in entries if 'drawing dimension' in e['Err.Description']],
+                                 [l if not flags.get('view_space_entities') else l.replace('model coordinates', 'view coordinates') for l in self.D05A_DIMENSIONS])
 
     def test_the_drawing_builds_with_the_documented_call_sequence(self):
         rows, app, entries = self.drawing()
@@ -169,7 +190,7 @@ class DrawingBuildTests(Round4Base):
         last_save = len(names) - 1 - names[::-1].index('SaveAs') - 1
         first = names.index('NewDocument', names.index('SaveAs', names.index('SaveAs') + 1))
         window = [c for c in app.calls[first:last_save + 1]]
-        self.assertEqual([c[1:] for c in window if c[0] == 'SummaryInfo'], [(2, ''), (4, ''), (5, '')])
+        self.assertEqual([c[1:] for c in window if c[0] == 'SummaryInfo'], [(2, 'Fixture Builder'), (3, ''), (4, ''), (5, 'Fixture Builder')])   # the neutral name in author and saved-by (2026.11.25.3)
 
     def test_the_first_angle_projection_and_view_space_entities_both_work(self):
         for flags, space in ((dict(first_angle=True), 'model'), (dict(view_space_entities=True), 'view'),
@@ -501,7 +522,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.25.2'
+VERSION = '2026.11.26.1'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
@@ -526,7 +547,8 @@ class OutputFolderTests(Round4Base):
         self.assertEqual(rows[0]['status'], 'ok', rows[0])
         self.assertEqual(first['step'], 'setup')
         self.assertIn('SolidWorks revision 34.4.0; output folder ', first['Err.Description'])
-        self.assertTrue(first['Err.Description'].endswith(FOLDER))
+        # The setup line now closes with the personal-path check (2026.11.25.3), after the folder it names.
+        self.assertTrue(first['Err.Description'].endswith(FOLDER + '; personal-path check: passed'))
 
     def test_earlier_runs_are_kept_and_the_next_free_number_is_used(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
@@ -543,7 +565,7 @@ class OutputFolderTests(Round4Base):
             self.assertEqual(sorted(p.name for p in Path(output).glob('*.zip')), sorted(n + '.zip' for n in names))
             for name in names:
                 log = (Path(output) / name / 'FixtureBuilder.log').read_text().splitlines()
-                self.assertTrue(json.loads(log[0])['Err.Description'].endswith(name))
+                self.assertTrue(json.loads(log[0])['Err.Description'].endswith(name + '; personal-path check: passed'))
 
     def test_an_existing_folder_with_the_users_files_is_not_touched(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
@@ -650,7 +672,7 @@ class TangentCentreTests(Round4Base):
             ok, text = side(box, (0, 0, 1), (0.0, 0.0, .01), wanted_outside, .0025)
             self.assertEqual(ok, expected, text)
         ok, text = side(outside_box, (0, 0, 1), (0.0, 0.0, .01), True, .0025)
-        for part in ('-0.4401..5.4401 mm', 'centre 2.5000 mm', 'cylinder radius 2.5000 mm', 'wanted outside'):
+        for part in ('-0.4401..5.4401 mm', 'center 2.5000 mm', 'cylinder radius 2.5000 mm', 'wanted outside'):
             self.assertIn(part, text)
 
     def test_the_tolerance_is_five_hundredths_of_a_millimetre(self):
@@ -670,9 +692,9 @@ class TangentCentreTests(Round4Base):
         sides = [e['Err.Description'] for e in entries if e['Err.Description'].startswith('tangent mate side check')]
         self.assertEqual(len(sides), 2)
         self.assertIn('alignment 1: component box along the plane normal +Z is -0.4400..5.4400 mm', sides[0])
-        self.assertIn('centre 2.5000 mm', sides[0])
+        self.assertIn('center 2.5000 mm', sides[0])
         self.assertIn('alignment 0', sides[1])
-        self.assertIn('centre -2.5000 mm', sides[1])
+        self.assertIn('center -2.5000 mm', sides[1])
 
     def test_the_macro_judges_by_the_centre_and_reads_the_radius(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']

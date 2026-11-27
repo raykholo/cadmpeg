@@ -275,33 +275,61 @@
   "scripted": true,
   "why_not": ""
  },
+ "D06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D10a": {
+  "scripted": false,
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
  "D11a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D04a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
+ "D12a": {
+  "scripted": false,
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D13a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D14a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03b drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D15a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P07a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D16a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P08a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D17a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D18a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06b drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
+ "F04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04e": {
+  "scripted": true,
+  "why_not": ""
  },
  "P01a": {
   "scripted": true,

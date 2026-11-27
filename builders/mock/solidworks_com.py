@@ -37,7 +37,14 @@ ENUMS = {
     # swWarnSaveUpdateErrors=329; swRebuildErrorAction=306.
     'swUserPreferenceToggle_e': {'swInputDimValOnCreate': 10, 'swShowErrorsEveryRebuild': 77, 'swWarnSaveUpdateErrors': 329},
     # Round 7: swDxfVersion = 0 (swconst 25.5.0 and 32.1.0).
-    'swUserPreferenceIntegerValue_e': {'swStepAP': 78, 'swRebuildErrorAction': 306, 'swDxfVersion': 0},
+    'swUserPreferenceIntegerValue_e': {'swStepAP': 78, 'swRebuildErrorAction': 306, 'swDxfVersion': 0,
+                                       # The drawings package (swconst 32.1.0): the document's dimensioning standard, its linear units, the sheet's projection type.
+                                       'swDetailingDimensionStandard': 13, 'swUnitsLinear': 47, 'swDrawingProjectionType': 79},
+    'swUserPreferenceOption_e': {'swDetailingNoOptionSpecified': 0},
+    # swCreateSectionViewAtOptions_e (swconst 32.1.0), flags.
+    'swCreateSectionViewAtOptions_e': {'swCreateSectionView_NotAligned': 1, 'swCreateSectionView_OffsetSection': 2, 'swCreateSectionView_ChangeDirection': 4,
+                                       'swCreateSectionView_ScaleWithModel': 8, 'swCreateSectionView_Partial': 16, 'swCreateSectionView_DisplaySurfaceCut': 32,
+                                       'swCreateSectionView_ExcludeFasteners': 64, 'swCreateSectionView_CutSurfaceBodies': 128},
     # swDxfFormat_e as of SolidWorks 2017 (swDxfFormat_R2018 = 8 exists only from 2024, so it is not allowed here).
     'swDxfFormat_e': {'swDxfFormat_R12': 0, 'swDxfFormat_R13': 1, 'swDxfFormat_R14': 2, 'swDxfFormat_R2000': 3,
                       'swDxfFormat_R2004': 4, 'swDxfFormat_R2007': 5, 'swDxfFormat_R2010': 6, 'swDxfFormat_R2013': 7},
@@ -45,10 +52,12 @@ ENUMS = {
                            'swViewEntityType_SilhouetteEdge': 4},
     'swDocumentTypes_e': {'swDocPART': 1, 'swDocASSEMBLY': 2, 'swDocDRAWING': 3},
     'swBodyType_e': {'swSolidBody': 0},
-    'swDwgPaperSizes_e': {'swDwgPaperAsize': 0},
+    'swDwgPaperSizes_e': {'swDwgPaperAsize': 0, 'swDwgPaperAsizeVertical': 1, 'swDwgPaperBsize': 2, 'swDwgPaperCsize': 3, 'swDwgPaperDsize': 4,
+                          'swDwgPaperEsize': 5, 'swDwgPaperA4size': 6, 'swDwgPaperA4sizeVertical': 7, 'swDwgPaperA3size': 8, 'swDwgPaperA2size': 9,
+                          'swDwgPaperA1size': 10, 'swDwgPaperA0size': 11, 'swDwgPapersUserDefined': 12},
     'swSaveAsVersion_e': {'swSaveAsCurrentVersion': 0},
     'swSaveAsOptions_e': {'swSaveAsOptions_Silent': 1},
-    'swOpenDocOptions_e': {'swOpenDocOptions_Silent': 1},
+    'swOpenDocOptions_e': {'swOpenDocOptions_Silent': 1, 'swOpenDocOptions_ReadOnly': 2},
     'swRebuildOnActivation_e': {'swUserDecision': 0, 'swDontRebuildActiveDoc': 1, 'swRebuildActiveDoc': 2},
     'swAddComponentConfigOptions_e': {'swAddComponentConfigOptions_CurrentSelectedConfig': 0},
     # swComponentFullyResolved = 2 (swComponentResolved is 3); per the 2024 enum page.
@@ -107,7 +116,7 @@ ENUMS = {
     'swDragOperatorTransformType': {'swDragTransformTranslation': 0},
     'swDragOperatorDragMode': {'swDragModeMinimumMove': 0},
     'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
-    'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
+    'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 3, 'swSumInfoComment': 4, 'swSumInfoSavedBy': 5},
     'swCustomInfoType_e': {'swCustomInfoText': 30},
     'swCustomPropertyAddOption_e': {'swCustomPropertyReplaceValue': 2},
     'swTangencyType_e': {'swTangencyNone': 0},
@@ -160,7 +169,7 @@ ENUMS = {
                          'swAddMateError_IncorrectSelections': 4, 'swAddMateError_OverDefinedAssembly': 5,
                          'swAddMateError_IncorrectGearRatios': 6},
 }
-BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
+BITMASKS = {'swOpenDocOptions_e', 'swCreateSectionViewAtOptions_e', 'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
             'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e'}
 
 
@@ -187,6 +196,10 @@ ENUM_ARGUMENTS = {
     'SetUserPreferenceIntegerValue': {0: 'swUserPreferenceIntegerValue_e'},
     'NewDocument': {1: 'swDwgPaperSizes_e'},
     'OpenDoc6': {1: 'swDocumentTypes_e', 2: 'swOpenDocOptions_e'},
+    'GetUserPreferenceInteger': {0: 'swUserPreferenceIntegerValue_e', 1: 'swUserPreferenceOption_e'},
+    'SetUserPreferenceInteger': {0: 'swUserPreferenceIntegerValue_e', 1: 'swUserPreferenceOption_e'},
+    'SetProperties2': {0: 'swDwgPaperSizes_e'},
+    'CreateSectionViewAt5': {4: 'swCreateSectionViewAtOptions_e'},
     'ActivateDoc3': {2: 'swRebuildOnActivation_e'},
     'SaveAs': {1: 'swSaveAsVersion_e', 2: 'swSaveAsOptions_e'},
     'AddComponent5': {1: 'swAddComponentConfigOptions_e'},
@@ -219,6 +232,7 @@ ENUM_ARGUMENTS = {
     'Add3': {2: 'swCustomInfoType_e', 4: 'swCustomPropertyAddOption_e'},
     'InsertSheetMetalBaseFlange2': {6: 'swEndConditions_e', 7: 'swEndConditions_e',
                                     11: 'swSheetMetalReliefTypes_e'},
+    'InsertSheetMetalBaseFlange': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 11: 'swSheetMetalReliefTypes_e'},
     'CreateDefinition': {0: 'swFeatureNameID_e'},
     'InsertSheetMetalHem2': {0: 'swHemTypes_e', 1: 'swHemPositionTypes_e', 10: 'swSheetMetalReliefTypes_e',
                              11: 'swReliefTearTypes_e'},
@@ -281,6 +295,7 @@ def install_pywin32():
     pythoncom.VT_DISPATCH = 9
     pythoncom.VT_VARIANT = 12
     pythoncom.VT_BSTR = 8
+    pythoncom.VT_BOOL = 11
     pythoncom.Empty = EMPTY_VARIANT
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
@@ -440,6 +455,11 @@ class Feature:
             target = self.sheet_feature.definition
             target.allowance = data.allowance
             target._members = [data.allowance.Type, data.allowance.KFactor]
+        if self.kind == 'SMBaseFlange' and kfactor_route(self.app) in ('baseflange_members', 'baseflange_members_modify') and getattr(data, 'k_members', {}).get('OverrideKFactor'):
+            target = self.sheet_feature.definition
+            target.allowance = CustomBendAllowance(self.app)
+            target.allowance.Type, target.allowance.KFactor = 2, data.k_members['KFactor']
+            target._members = [target.allowance.Type, target.allowance.KFactor]
         if getattr(self, 'side_mode', None) and hasattr(data, 'settings'):
             self.definition.settings = dict(data.settings)
             base_flange_side(self.app, self)  # the feature regenerates from the modified definition
@@ -501,7 +521,7 @@ def _same_entity(a, b):
 
 class SketchPoint:
     def __init__(self, app, x, y):
-        self.app, self.X, self.Y = app, x, y
+        self.app, self.X, self.Y, self.Z = app, x, y, 0.0
 
 
 class CustomBendAllowance:
@@ -514,7 +534,14 @@ def kfactor_route(app):
     None on every other revision (the members of the Sheet-Metal data work). With sw2021_sheet_metal the members are IGNORED (ModifyDefinition
     returns True and the Sheet-Metal feature keeps the default 0.5) and app.kfactor_takes names the one place that works:
     'allowance_object' (the default: ISheetMetalFeatureData.SetCustomBendAllowance), 'data' (IBaseFlangeFeatureData.SetCustomBendAllowance
-    before CreateFeature), 'baseflange_modify' (the base flange feature's own definition and ModifyDefinition) or 'none'."""
+    before CreateFeature), 'baseflange_modify' (the base flange feature's own definition and ModifyDefinition), 'baseflange_members' (round 23: the pre-2022 members
+    OverrideKFactor and KFactor of IBaseFlangeFeatureData, put on the data before CreateFeature or on the built flange before its ModifyDefinition),
+    'baseflange_members_modify' (the same members, taken only on the built flange's ModifyDefinition) or
+    'none'. Round 23 adds app.sw2021_gauge_table (the Sheet-Metal feature has a gauge table in force: every K-factor change reaches ModifyDefinition and is
+    dropped, unless the same ModifyDefinition also has the gauge table off with SetUseGaugeTable(False)) and app.sw2021_insert_form ('verified': the
+    insert answers Nothing unless it is called in the form the Help examples and the field-verified calls use; 'v1': only the older 16-argument
+    InsertSheetMetalBaseFlange builds; None: no insert builds) and app.sw2021_insert_raises ('verified', 'v1' or 'both': that call raises instead of
+    answering)."""
     if not getattr(app, 'sw2021_sheet_metal', False):
         return None
     return getattr(app, 'kfactor_takes', 'allowance_object')
@@ -527,6 +554,9 @@ class SheetMetalFeatureData:
         self.allowance = allowance if allowance is not None else CustomBendAllowance(app)
         self._members = [self.allowance.Type, self.allowance.KFactor]
         self._staged, self._staged_allowance = {}, None
+        # Round 23: a gauge table in force (app.sw2021_gauge_table) and the material's sheet-metal parameters; see commit().
+        self._gauge, self._staged_gauge = bool(getattr(app, 'sw2021_gauge_table', False)), None
+        self.UseMaterialSheetMetalParameters = False
 
     # Round 21: member writes are staged on the data object and become the feature's values when ModifyDefinition accepts them (a refused
     # ModifyDefinition keeps the old ones); GetCustomBendAllowance reads the feature's committed values.
@@ -551,6 +581,12 @@ class SheetMetalFeatureData:
             self._staged[1] = value
 
     def commit(self):
+        gauge = self._gauge if self._staged_gauge is None else self._staged_gauge
+        if gauge:
+            # Round 23 (SolidWorks 2021): while a gauge table is in force the K-factor is the table's; the change is accepted and dropped.
+            self._staged.clear()
+            self._staged_allowance = None
+        self._gauge, self._staged_gauge = gauge, None
         for index, value in self._staged.items():
             self._members[index] = value
         self._staged.clear()
@@ -558,6 +594,18 @@ class SheetMetalFeatureData:
             self.allowance = self._staged_allowance
             self._members = [self.allowance.Type, self.allowance.KFactor]
             self._staged_allowance = None
+
+    def GetUseGaugeTable(self, use, file):
+        """Round 23: ISheetMetalFeatureData.GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) -> swSheetMetalModifierError_e (0 none)."""
+        self.app.record('GetUseGaugeTable')
+        use.value = self._gauge
+        file.value = 'gauge.xls' if self._gauge else ''
+        return 0
+
+    def SetUseGaugeTable(self, use, file):
+        self.app.record('SetUseGaugeTable', use)
+        self._staged_gauge = use
+        return 0
 
     def GetCustomBendAllowance(self):
         if kfactor_route(self.app) is not None:
@@ -588,6 +636,9 @@ class BaseFlangeFeatureData:
         self.app = app
         self.settings = {}
         self.allowance = None
+        # Round 23: the members of the releases before 2022 (interop 25.5.0): KFactor with OverrideKFactor, and the gauge-table overrides. They are kept
+        # apart from `settings` (what CreateFeature records and the existing tests compare).
+        self.k_members = {'OverrideKFactor': False, 'KFactor': 0.5, 'OverrideRadius': False, 'OverrideThickness': False}
 
     def Initialize(self, use_material, override_allowance, allowance, override_relief, relief_type, use_ratio, ratio, width, depth):
         if getattr(self.app, 'sw2021_sheet_metal', False):
@@ -627,6 +678,14 @@ for _name in ('Thickness', 'ReverseThickness', 'BendRadius', 'UseGaugeTable', 'R
         default = False if name.startswith('Reverse') else None
         return property(lambda self: self.settings.get(name, default), put)
     setattr(BaseFlangeFeatureData, _name, _bf_property())
+
+
+for _name in ('OverrideKFactor', 'KFactor', 'OverrideRadius', 'OverrideThickness'):
+    def _bf_k_property(name=_name):
+        def put(self, value):
+            self.k_members[name] = value
+        return property(lambda self: self.k_members[name], put)
+    setattr(BaseFlangeFeatureData, _name, _bf_k_property())
 
 
 class SimpleFilletFeatureData2:
@@ -1200,6 +1259,14 @@ class SketchManager:
         self.app.record('CreateLine', x1, y1, z1, x2, y2, z2)
         line = Feature(self.app, 'Line')
         line.line_ends_m = ((x1, y1, z1), (x2, y2, z2))
+        document = self.app.currentdoc
+        if isinstance(document, DrawingDocument):
+            # A line drawn in the active drawing view (sheet coordinates): it stays selected unless the knob says SolidWorks leaves nothing selected.
+            self.app.section_line = line
+            shift = 0.001 if self.app.line_points_shifted else 0.0
+            line.ends = (SketchPoint(self.app, x1 + shift, y1), SketchPoint(self.app, x2 + shift, y2))
+            if not self.app.section_line_unselected:
+                self.app.selections = [(line, 0)]
         return line
 
     def CreateCenterLine(self, x1, y1, z1, x2, y2, z2):
@@ -1625,7 +1692,10 @@ class FeatureManager:
         if kfactor_route(self.app) is not None:
             # Round 21: IFeature.GetDefinition of the base flange feature answers its feature data; on route 'baseflange_modify' that definition is
             # where the allowance can be put (ModifyDefinition).
-            feature.definition = data if data is not None else BaseFlangeFeatureData(self.app)
+            # Round 23: on route 'baseflange_members_modify' IFeature.GetDefinition answers a fresh definition (the members put on the data before
+            # CreateFeature are not in it).
+            fresh = data is None or kfactor_route(self.app) == 'baseflange_members_modify'
+            feature.definition = BaseFlangeFeatureData(self.app) if fresh else data
             feature.sheet_feature = sheet
         flat = Feature(self.app, 'FlatPattern')
         flat.suppressed = True
@@ -1657,7 +1727,28 @@ class FeatureManager:
             return None
         # SolidWorks 2021 (revision 29, field 2026.11.24.3): a profile selected with IFeature.Select2 gives no base flange;
         # the same sketch selected with SelectByID2 does.
-        if getattr(self.app, 'sw2021_sheet_metal', False) and getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
+        if getattr(self.app, 'sw2021_sheet_metal', False):
+            if getattr(self.app, 'sw2021_insert_raises', None) in ('verified', 'both') and args[8] == 1 and args[10] is False and args[16] is False:
+                # Round 23: the verified form raises (a COM error) instead of answering Nothing.
+                raise AttributeError("Object doesn't support this property or method: InsertSheetMetalBaseFlange2")
+            if getattr(self.app, 'sw2021_insert_form', None) == 'verified':
+                # Round 23: only the form of the Help example and of the calls verified in the wild builds: DirToUse 1 (one direction), the default
+                # relief off with explicit relief values, Merge off, and UseFeatScope / UseAutoSelect on.
+                if args[8] != 1 or args[10] is not False or args[16] is not False or args[17] is not True or args[18] is not True:
+                    return None
+            elif getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
+                return None
+        return self._build_base_flange(args[0], args[2], allowance, args[1], True)
+
+    def InsertSheetMetalBaseFlange(self, *args):
+        """Round 23: the older method, the first sixteen arguments of InsertSheetMetalBaseFlange2 (no Merge, UseFeatScope, UseAutoSelect). Under
+        sw2021_sheet_metal it builds only with app.sw2021_insert_form = 'v1', for DirToUse 1 and the default relief off."""
+        allowance = args[9]
+        shown = ('KFactor', allowance.Type, allowance.KFactor) if allowance is not None else None
+        self.feature('InsertSheetMetalBaseFlange', args[:9] + (shown,) + args[10:], 16)
+        if getattr(self.app, 'sw2021_insert_raises', None) in ('v1', 'both'):
+            raise TypeError('Type mismatch')  # round 23: the 16-argument method has never run on real SolidWorks
+        if getattr(self.app, 'sw2021_sheet_metal', False) and (getattr(self.app, 'sw2021_insert_form', None) != 'v1' or args[8] != 1 or args[10] is not False):
             return None
         return self._build_base_flange(args[0], args[2], allowance, args[1], True)
 
@@ -1692,6 +1783,9 @@ class FeatureManager:
                 return None
             # Round 21: on route 'baseflange_modify' an allowance put on the data before CreateFeature is not taken.
             allowance = None if kfactor_route(self.app) == 'baseflange_modify' else data.allowance
+            if kfactor_route(self.app) == 'baseflange_members' and data.k_members['OverrideKFactor']:
+                allowance = CustomBendAllowance(self.app)
+                allowance.Type, allowance.KFactor = 2, data.k_members['KFactor']
             return self._build_base_flange(data.settings['Thickness'], data.settings.get('BendRadius'), allowance,
                                            data.settings.get('ReverseThickness'), False, data)
         if isinstance(data, VariableFilletFeatureData2):
@@ -1799,37 +1893,92 @@ class FeatureManager:
         return feature
 
 
+def step_file_bytes(app, path):
+    """A STEP file as SolidWorks writes it: FILE_NAME is the bare file name with empty author and organisation (app.step_header = 'neutral', the
+    real 2021/2023/2026 files). 'personal' models a header that carries a path and names (what the guard must rewrite); 'missing' has no
+    FILE_NAME in its first 4 KB."""
+    name = pathlib.Path(path).name
+    mode = getattr(app, 'step_header', 'neutral')
+    if mode == 'personal':
+        file_name = "FILE_NAME('C:\\Users\\jdoe\\Documents\\%s','2026-11-25T10:00:00',('jdoe'),('Acme Tooling'),'SwSTEP 2.0','SolidWorks 2023','');" % name
+    elif mode == 'missing':
+        return b'ISO-10303-21;\nHEADER;\n' + b'/* pad */\n' * 600 + b'FILE_NAME(\'%s\',\'t\',(\'\'),(\'\'),\'\',\'\',\'\');\nENDSEC;\n' % name.encode()
+    else:
+        file_name = "FILE_NAME('%s','2026-11-25T10:00:00',(''),(''),'SwSTEP 2.0','SolidWorks 2023','');" % name
+    return ('ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((\'SwSTEP 2.0\'),\'2;1\');\n' + file_name + '\nFILE_SCHEMA((\'AUTOMOTIVE_DESIGN\'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n').encode('latin-1')
+
+
 class Summary(InterfaceDispatch):
+    """The summary fields of a document. SolidWorks stamps the saving Windows user into saved-by (5) at every SaveAs, whatever a macro
+    wrote there (app.restamp_saved_by, on by default; app.windows_user_name is the name it stamps), and refuses a write to it when
+    app.saved_by_read_only is set."""
+    SAVED_BY = 5
+
     def __init__(self, app, owner):
         self.app, self.owner = app, owner
+        self.values = {}
 
     def __setitem__(self, key, value):
         validate_call('IModelDoc2', 'SummaryInfo', (key, value), 'put')
         self.app.dispatch_calls.append(('IModelDoc2', 'SummaryInfo', (key, value), 'put'))
         self.app.record('SummaryInfo', key, value)
+        if key == self.SAVED_BY and getattr(self.app, 'saved_by_read_only', False):
+            raise RuntimeError('SummaryInfo(swSumInfoSavedBy) is read-only')
+        self.values[key] = value
+
+    def __getitem__(self, key):
+        return self.values.get(key, '')
+
+    def restamp(self):
+        if getattr(self.app, 'restamp_saved_by', True):
+            self.values[self.SAVED_BY] = getattr(self.app, 'windows_user_name', 'mock-windows-user')
 
     def GetIDsOfNames(self, name):
         if name != 'SummaryInfo':
             raise AssertionError(name)
         return 42
 
-    def Invoke(self, dispatch, lcid, flags, result, field, value):
-        if (dispatch, lcid, flags, result) != (42, 0, 4, 0):
-            raise AssertionError('expected indexed DISPATCH_PROPERTYPUT')
-        self[field] = value
+    def Invoke(self, dispatch, lcid, flags, result, field, *value):
+        if dispatch != 42 or lcid != 0:
+            raise AssertionError('unexpected SummaryInfo dispatch')
+        if (flags, result) == (4, 0):
+            self[field] = value[0]
+            return None
+        if flags == 2:
+            return self[field]
+        raise AssertionError('expected indexed DISPATCH_PROPERTYPUT or PROPERTYGET')
 
 
 class Properties:
     def __init__(self, app, config):
         self.app, self.config = app, config
+        # The custom properties of the document that is current (per configuration name), so a value that was set can be read back.
+        document = app.currentdoc
+        if not hasattr(document, 'custom_properties'):
+            document.custom_properties = {}
+        self.store = document.custom_properties.setdefault(config, {})
 
     def Delete2(self, name):
         self.app.record('Delete2', self.config, name)
+        self.store.pop(name, None)
         return 0
 
     def Add3(self, name, typ, value, options):
         self.app.record('Add3', self.config, name, typ, value, options)
+        if not self.app.property_error:
+            self.store[name] = value
         return self.app.property_error
+
+    def Get5(self, name, use_cached, value, resolved, was_resolved):
+        # ICustomPropertyManager.Get5(FieldName, UseCached, ByRef ValOut, ByRef ResolvedValOut, ByRef WasResolved) -> swCustomInfoGetResult_e
+        # (cached 0, not present 1, resolved 2). The by-reference arguments are VARIANTs with a .value.
+        self.app.record('Get5', self.config, name, use_cached)
+        if name not in self.store or self.app.title_property_unreadable:
+            value.value = resolved.value = ''
+            return 1
+        value.value = resolved.value = self.store[name]
+        was_resolved.value = False
+        return 0
 
 
 ACCURATE_VOLUME_DELTA_MM3 = 0.00004  # the accurate route reads a hair more than the faceted body sum: visible in the 6-decimal log line, invisible at the 4 decimals of an expect report
@@ -1874,6 +2023,16 @@ class Extension:
         validate_call('IModelDocExtension', 'CustomPropertyManager', (config,), 'get')
         self.app.dispatch_calls.append(('IModelDocExtension', 'CustomPropertyManager', (config,), 'get'))
         return Properties(self.app, config)
+
+    def GetUserPreferenceInteger(self, preference, option):
+        self.app.record('GetUserPreferenceInteger', preference, option)
+        return self.app.currentdoc.doc_prefs[preference]
+
+    def SetUserPreferenceInteger(self, preference, option, value):
+        self.app.record('SetUserPreferenceInteger', preference, option, value)
+        if not self.app.preference_set_ignored:
+            self.app.currentdoc.doc_prefs[preference] = value
+        return True
 
     def CreateMassProperty2(self):
         # Round 15: IMassProperty2 for the part. app.mass_property2 = 'error' raises, 'none' returns Nothing, 'zero' reads a zero volume.
@@ -2004,6 +2163,17 @@ class Extension:
     def DeleteSelection2(self, options):
         self.app.record('DeleteSelection2', options)
         doc = self.app.currentdoc
+        view = self.app.selected_view
+        if view is not None and isinstance(doc, DrawingDocument) and view in doc.views:
+            # A selected drawing view is deleted (the sheet's own view never is).
+            if self.app.delete_selection_fails or view is doc.views[0]:
+                return False
+            doc.views.remove(view)
+            for index, item in enumerate(doc.views):
+                item.next_view = doc.views[index + 1] if index + 1 < len(doc.views) else None
+            self.app.selected_view = None
+            self.app.selections = []
+            return True
         if any(getattr(e, 'kind', None) in self.app.delete_selection_fails_kinds for e, _ in getattr(self.app, 'selections', [])):
             return False        # Round 23: those features cannot be deleted (nothing is)
         for entity, _ in getattr(self.app, 'selections', []):
@@ -2020,15 +2190,30 @@ class Extension:
     def SaveAs(self, path, version, options, export, errors, warnings):
         self.app.record('SaveAs', pathlib.Path(path).name, version, options)
         errors.value = self.app.save_error
+        if self.owner is not None and getattr(self.owner, 'read_only', False) and pathlib.Path(path).name == self.owner.title:
+            # A document opened read-only refuses to be saved over its own file (swFileSaveError: the file is read-only).
+            errors.value = 2
+            return False
         if str(path).endswith('.dxf'):
             self.app.dxf_version_at_save = self.app.preferences[0]
             if self.app.dxf_missing:
                 return True
             pathlib.Path(path).write_text('' if self.app.dxf_empty else 'recording fake DXF file', encoding='utf-8')
             return not bool(errors.value)
-        pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
+        if str(path).endswith('.pdf'):
+            if self.app.pdf_missing:
+                return True
+            pathlib.Path(path).write_text('' if self.app.pdf_empty else 'recording fake PDF file', encoding='utf-8')
+            return not bool(errors.value)
+        if str(path).endswith('.step'):
+            pathlib.Path(path).write_bytes(step_file_bytes(self.app, path))
+        else:
+            pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
         if self.owner is not None and not errors.value:
             self.owner.state.dirty = False
+        stamped = self.owner if self.owner is not None else getattr(self.app, 'currentdoc', None)
+        if stamped is not None and not errors.value and hasattr(stamped, 'SummaryInfo'):
+            stamped.SummaryInfo.restamp()
         if str(path).endswith('.sldasm') and not errors.value:
             self.app.saved_states[pathlib.Path(path).name] = self.app.currentdoc.state.snapshot()
         if str(path).endswith('.sldprt') and not errors.value and getattr(self.owner, 'extrusion_dimension', None) is not None:
@@ -3526,6 +3711,10 @@ VIEW_COLUMNS = {
     '*Top': ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
     '*Right': ((0, 0, -1), (0, 1, 0), (1, 0, 0)),
     '*Left': ((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
+    # The drawings package: the Bottom view (viewer below, X to the right, Z up), and the isometric view, whose rotation is not an axis permutation.
+    '*Bottom': ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
+    '*Isometric': ((0.7071067811865476, 0.0, -0.7071067811865476), (0.4082482904638631, 0.816496580927726, 0.4082482904638631),
+                   (0.5773502691896258, -0.5773502691896258, 0.5773502691896258)),
 }
 # Round 8 (field, 34.4.0, D05a): the view projected beside the Top view reported the rotation rows
 # (0,0,1), (-1,0,0), (0,-1,0): a signed axis permutation whose z column (X) and z row (Y) differ.
@@ -3541,31 +3730,105 @@ def view_columns(app, orientation):
 VIEW_ORIGIN_OFFSET = (0.05, 0.07, 0.0)  # where a view's origin sits, when entities are reported in view space
 
 
+def wire_box(wire):
+    """The box of a part's wire model (metres): the low and the high corner. A circle reaches its radius from its centre across its axis."""
+    points = [p for a, b in wire['segments'] for p in (a, b)] + [c for c, _, _ in wire['circles']]
+    low = [min(p[i] for p in points) for i in range(3)]
+    high = [max(p[i] for p in points) for i in range(3)]
+    for centre, axis, radius in wire['circles']:
+        for i in range(3):
+            if abs(axis[i]) < 0.5:
+                low[i], high[i] = min(low[i], centre[i] - radius), max(high[i], centre[i] + radius)
+    return tuple(low), tuple(high)
+
+
 def part_wire(design):
-    """The edges of an extruded sketch with a through hole, from the recipe's own ops (metres)."""
+    """The MODEL EDGES of a part, from the recipe's own ops (metres): what IView.GetVisibleEntities2 returns, edges and not silhouettes.
+
+    Modelled: a sketch of lines (any plane; the D04a bracket), or on XY a rect_center, a rect_2pt or a circle, extruded along +Z; holes from the top
+    face through all (simple, or counterbore: the bore's rim, its floor ring and the hole circle on the floor), a rectangular pattern (pattern_rect) and a
+    circular pattern about Z (pattern_circ) of a named hole, and a shell with the top face removed (the opening's rim, the floor and the inner corners).
+    Not modelled: fillets, chamfers, draft, other planes for rect and circle sketches, a hole from a side face, several bodies, a pattern of anything but
+    a hole, a shell that removes another face. A cylinder's side is no edge (SolidWorks draws no seam on one), so the disc has two circle edges only.
+
+    wire: segments (a, b), circles (centre, axis, radius), rims (the circles that are on the outside of the body: an edge-on rim is visible as a
+    straight line, every other circle edge-on is inside the material and hidden) and inner (segments of a shell's inside: visible from the open side
+    only; its rim at the opening is visible from the open side and from the sides)."""
     plane_axis = {'XY': 2, 'XZ': 1, 'YZ': 0}
     sketch = next(o for o in design['ops'] if o['kind'] == 'sketch')
     extrude = next(o for o in design['ops'] if o['kind'] == 'extrude')
     vector = [0.0, 0.0, 0.0]
     vector[plane_axis[sketch['plane']]] = extrude['distance'] * 0.001
-    segments, circles = [], []
+    segments, circles, rims, inner, openings, top_only = [], [], [], [], [], []
     def metres(p):
         return tuple(float(c) * 0.001 for c in p)
+    far = lambda p: tuple(p[i] + vector[i] for i in range(3))
     corners = []
     for entity in sketch['entities']:
-        if entity.get('type', 'line') == 'line':
+        kind = entity.get('type', 'line')
+        if kind == 'line':
             a, b = metres(entity['a']), metres(entity['b'])
-            far = lambda p: tuple(p[i] + vector[i] for i in range(3))
             segments += [(a, b), (far(a), far(b)), (a, far(a))]
             corners.append(a)
-    for hole in (o for o in design['ops'] if o['kind'] == 'hole'):
-        centre = metres(hole['at'])
-        axis = 'XYZ'.index(hole['on_face']['face']['normal'][-1])
-        bottom = list(centre)
-        bottom[axis] = min(c[axis] for c in corners)
-        unit = tuple(1.0 if i == axis else 0.0 for i in range(3))
-        circles += [(centre, unit, hole['dia'] * 0.0005), (tuple(bottom), unit, hole['dia'] * 0.0005)]
-    return dict(segments=segments, circles=circles)
+        elif sketch['plane'] != 'XY':
+            raise ValueError('the mock models rect and circle sketches on XY only')
+        elif kind in ('rect_center', 'rect_2pt'):
+            if kind == 'rect_center':
+                (cx, cy, _), w, h = metres(entity['c']), entity['w'] * 0.001, entity['h'] * 0.001
+                x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+            else:
+                (xa, ya, _), (xb, yb, _) = metres(entity['p1']), metres(entity['p2'])
+                x0, x1, y0, y1 = min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb)
+            ring = [(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)]
+            for i in range(4):
+                a, b = ring[i], ring[(i + 1) % 4]
+                segments += [(a, b), (far(a), far(b)), (a, far(a))]
+            corners += ring
+        elif kind == 'circle':
+            centre, radius = metres(entity['c']), entity['r'] * 0.001
+            for c in (centre, far(centre)):
+                circles.append((c, (0.0, 0.0, 1.0), radius))
+                rims.append(circles[-1])
+            corners.append(centre)
+        else:
+            raise ValueError('the mock does not model a %s sketch entity' % kind)
+    low_z, high_z = min(c[2] for c in corners), max(c[2] for c in corners) + vector[2]
+    holes = {}
+    for index, hole in enumerate(o for o in design['ops'] if o['kind'] == 'hole'):
+        x, y, z = metres(hole['at'])
+        radius = hole['dia'] * 0.0005
+        made = [((x, y, z), radius), ((x, y, low_z), radius)]
+        if hole.get('hole_type') == 'counterbore':
+            bore, floor = hole['cb_dia'] * 0.0005, z - hole['cb_depth'] * 0.001
+            made = [((x, y, z), bore), ((x, y, floor), bore), ((x, y, floor), radius), ((x, y, low_z), radius)]
+        holes[hole.get('name', 'hole%d' % index)] = made
+    for op in design['ops']:
+        if op['kind'] == 'pattern_rect':
+            made = holes[op['feature']]
+            offsets = [(i * op['dir1']['spacing'] * 0.001, j * op['dir2']['spacing'] * 0.001)
+                       for j in range(op['dir2']['count']) for i in range(op['dir1']['count'])]
+            holes[op['feature']] = [((c[0] + dx, c[1] + dy, c[2]), r) for dx, dy in offsets for c, r in made]
+        elif op['kind'] == 'pattern_circ':
+            made = holes[op['feature']]
+            step = op['angle'] / op['count'] if op['angle'] == 360 else op['angle'] / (op['count'] - 1)   # about Z through the origin
+            holes[op['feature']] = [((c[0] * math.cos(t) - c[1] * math.sin(t), c[0] * math.sin(t) + c[1] * math.cos(t), c[2]), r)
+                                    for t in (math.radians(step * k) for k in range(op['count'])) for c, r in made]
+    for made in holes.values():
+        circles += [(centre, (0.0, 0.0, 1.0), radius) for centre, radius in made]
+        # A circle above the body's bottom face is on the surface or in the bore: the body hides it from below.
+        top_only += [(centre, (0.0, 0.0, 1.0), radius) for centre, radius in made if centre[2] > low_z + 1e-12]
+    for shell in (o for o in design['ops'] if o['kind'] == 'shell'):
+        t = shell['thickness'] * 0.001
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        x0, x1, y0, y1 = min(xs) + t, max(xs) - t, min(ys) + t, max(ys) - t
+        floor = low_z + t
+        for z, group in ((high_z, openings), (floor, inner)):
+            ring = [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)]
+            group += [(ring[i], ring[(i + 1) % 4]) for i in range(4)]
+        ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        inner += [((x, y, floor), (x, y, high_z)) for x, y in ring]
+    segments += openings + inner
+    return dict(segments=segments, circles=circles, rims=rims, inner=inner, openings=openings, top_only=top_only)
 
 
 class ViewCurve(Curve):
@@ -3610,31 +3873,130 @@ class DrawingDisplayDimension(DisplayDimension):
         self.app.record('GetNext3')
         return self.following
 
+    def GetType(self):
+        # IDisplayDimension.GetType: swDimensionType_e. The mock has no table of those numbers: it answers 3 for any of its dimensions (the field log
+        # shows what SolidWorks answers).
+        self.app.record('GetType')
+        return 3
+
 
 class Sheet:
     def __init__(self, app):
-        self.app, self.scale = app, 0.5  # a template sheet is not 1:1
+        self.app = app
+        self.numerator, self.denominator = 1.0, 2.0  # a template sheet is not 1:1
+        self.paper, self.template = app.template_paper[0], 0
+        self.width, self.height = app.template_paper[1], app.template_paper[2]
+
+    @property
+    def scale(self):
+        return self.numerator / self.denominator
 
     def SetScale(self, numerator, denominator, anno_position, anno_text):
         self.app.record('SetScale', numerator, denominator, anno_position, anno_text)
-        self.scale = numerator / denominator
+        if not self.app.sheet_scale_ignored:
+            self.numerator, self.denominator = numerator, denominator
         return True
+
+    def GetProperties2(self):
+        # ISheet.GetProperties2: paper size, template, scale numerator, scale denominator, first angle, width, height, same custom property.
+        self.app.record('GetProperties2')
+        if self.app.sheet_properties_unreadable:
+            raise RuntimeError('ISheet.GetProperties2 is not available')
+        return (float(self.paper), float(self.template), float(self.numerator), float(self.denominator), 1.0 if self.app.first_angle else 0.0,
+                self.width, self.height, 0.0)
+
+    def SetProperties2(self, paper, template, scale1, scale2, first_angle, width, height, same):
+        self.app.record('SetProperties2', paper, template, scale1, scale2, first_angle, width, height, same)
+        if not self.app.paper_set_ignored:
+            self.paper, self.width, self.height = paper, width, height
+
+    @property
+    def TitleBlock(self):
+        mode = self.app.title_block
+        if mode == 'absent':
+            return None
+        return TitleBlock(self.app, mode)
+
+
+class Note:
+    def __init__(self, app, text):
+        self.app, self.text = app, text
+
+    def GetText(self):
+        self.app.record('GetText')
+        return self.text
+
+
+class TitleBlock:
+    """ISheet.TitleBlock: the template's own title block, whose notes either show the drawing's custom property values ('shown') or are
+    fixed text that does not link them ('unlinked')."""
+    def __init__(self, app, mode):
+        self.app, self.mode = app, mode
+
+    def GetNotes(self):
+        self.app.record('GetNotes')
+        notes = [Note(self.app, 'DRAWN BY'), Note(self.app, 'SCALE')]
+        if self.mode == 'shown':
+            for properties in getattr(self.app.currentdoc, 'custom_properties', {}).values():
+                notes += [Note(self.app, value) for value in properties.values() if value]
+        return tuple(notes)
+
+
+class SectionData:
+    """IDrSection: the section data of a section view."""
+    def __init__(self, app, label):
+        self.app, self.label = app, label
+
+    def GetLabel(self):
+        self.app.record('GetLabel')
+        return self.label
 
 
 class DrawingView:
     def __init__(self, app, doc, name, orientation, wire, position):
         self.app, self.doc, self.name, self.orientation = app, doc, name, orientation
         self.wire, self.position, self.next_view, self.dimensions = wire, position, None, []
+        self.section_label, self.section_cut = None, None
         self.UseSheetScale = 1
         if orientation is None:  # the sheet's own view
-            self.ModelToViewTransform = MathTransform(app, (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0))
+            self._transform = MathTransform(app, (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0))
             self._scale = 1.0
             return
         columns = self.columns = view_columns(app, orientation)
         values = [float(columns[j][i]) for i in range(3) for j in range(3)]
         translation = VIEW_ORIGIN_OFFSET if app.view_space_entities else (0.0, 0.0, 0.0)
-        self.ModelToViewTransform = MathTransform(app, tuple(values) + translation + (1.0, 0.0, 0.0, 0.0))
+        self._transform = MathTransform(app, tuple(values) + translation + (1.0, 0.0, 0.0, 0.0))
         self._scale = 0.5 if app.view_scale_wrong else doc.sheet.scale
+
+    @property
+    def ModelToViewTransform(self):
+        """With app.sheet_space_views (the drawings package) the transform maps model metres to SHEET metres, like the real one: the view's scale in
+        its scale slot and the model box centre at the view's position. Otherwise the older one (no position, scale 1)."""
+        if self.orientation is None or not self.app.sheet_space_views or self.wire is None:
+            return self._transform
+        return self.sheet_matrix(self.app.view_local_transform)
+
+    def sheet_matrix(self, local=False):
+        """The model-to-sheet transform (metres, scale in slot 12). local=True is a view-local one: the model box centre lands at VIEW_ORIGIN_OFFSET, not at the
+        view's place on the sheet."""
+        columns, scale = self.columns, self._scale
+        low, high = wire_box(self.wire)
+        centre = [(low[i] + high[i]) / 2 for i in range(3)]
+        rotated = [sum(centre[i] * columns[j][i] for i in range(3)) for j in range(3)]
+        place = VIEW_ORIGIN_OFFSET if local else self.position
+        translation = (place[0] - rotated[0] * scale, place[1] - rotated[1] * scale, -rotated[2] * scale)
+        values = [float(columns[j][i]) for i in range(3) for j in range(3)]
+        return MathTransform(self.app, tuple(values) + translation + (scale, 0.0, 0.0, 0.0))
+
+    @ModelToViewTransform.setter
+    def ModelToViewTransform(self, value):
+        self._transform = value
+
+    def GetSection(self):
+        self.app.record('GetSection')
+        if self.section_label is None or self.app.section_no_data:
+            return None
+        return SectionData(self.app, self.section_label)
 
     @property
     def ScaleDecimal(self):
@@ -3655,6 +4017,10 @@ class DrawingView:
     def GetOutline(self):
         self.app.record('GetOutline')
         x, y = self.position
+        if self.app.sheet_space_views and self.orientation is not None and self.wire is not None:
+            low, high = wire_box(self.wire)
+            half = [self._scale * sum(abs(self.columns[j][i]) * (high[i] - low[i]) / 2 for i in range(3)) for j in range(2)]
+            return (x - half[0], y - half[1], x + half[0], y + half[1])
         return (x - 0.02, y - 0.015, x + 0.02, y + 0.015)
 
     def SelectEntity(self, entity, append):
@@ -3688,15 +4054,34 @@ class DrawingView:
             if not self.app.view_space_entities:
                 return tuple(p)
             return tuple(sum(p[i] * columns[j][i] for i in range(3)) + VIEW_ORIGIN_OFFSET[j] for j in range(3))
+        def direction(v):
+            return tuple(sum(v[i] * columns[j][i] for i in range(3)) for j in range(3)) if self.app.view_space_entities else tuple(v)
+        wire = self.wire
+        inner = set(wire.get('inner', ())) | set(wire.get('openings', ()))
+        openings = set(wire.get('openings', ()))
+        # The side of the part a shell is open on is +Z: from there (toward +Z) its inside is seen; from the sides only its rim at the opening is.
+        from_open_side = toward[2] > 0.5
+        from_side = abs(toward[2]) <= 0.5
         groups = {}
-        for a, b in self.wire['segments']:
+        for a, b in wire['segments']:
+            if (a, b) in openings and not (from_open_side or from_side):
+                continue
+            if (a, b) in inner and (a, b) not in openings and not from_open_side:
+                continue              # behind the wall
+            if flat(a) == flat(b):
+                continue              # an edge seen end-on is a point
             key = ('line',) + tuple(sorted((flat(a), flat(b))))
             groups.setdefault(key, []).append(((a, b), (dot(a, toward) + dot(b, toward)) / 2))
-        for centre, axis, radius in self.wire['circles']:
-            if abs(abs(dot(axis, toward)) - 1) > 1e-9:
-                continue  # seen edge-on: hidden behind the part, never a visible circle
+        rims = wire.get('rims', ())
+        top_only = wire.get('top_only', ())
+        for circle in wire['circles']:
+            centre, axis, radius = circle
+            if abs(abs(dot(axis, toward)) - 1) > 1e-9 and circle not in rims:
+                continue  # seen edge-on and inside the material: hidden behind it, never a visible circle
+            if circle in top_only and dot(axis, toward) < -0.5:
+                continue  # seen from below: the body is in the way of a hole's rim and of a bore's rim and floor
             key = ('circle', flat(centre), round(radius, 9))
-            groups.setdefault(key, []).append(((centre, axis, radius), dot(centre, toward)))
+            groups.setdefault(key, []).append((circle, dot(centre, toward)))
         edges = []
         for key, members in groups.items():
             shape, depth = max(members, key=lambda item: item[1])
@@ -3704,16 +4089,36 @@ class DrawingView:
                 edges.append(DrawingEdge(self.app, self, 'line', [reported(shape[0]), reported(shape[1])], [flat(shape[0]), flat(shape[1])], depth))
             else:
                 centre, axis, radius = shape
-                circle = tuple(reported(centre)) + tuple(axis) + (radius,)
+                if abs(abs(dot(axis, toward)) - 1) > 1e-9 and self.app.edge_on_rims_as_lines:
+                    # The rim's projection as the two straight ends of its line: across the axis and the viewing direction.
+                    across = (axis[1] * toward[2] - axis[2] * toward[1], axis[2] * toward[0] - axis[0] * toward[2], axis[0] * toward[1] - axis[1] * toward[0])
+                    ends = [tuple(centre[i] + sign * radius * across[i] for i in range(3)) for sign in (-1, 1)]
+                    edges.append(DrawingEdge(self.app, self, 'line', [reported(ends[0]), reported(ends[1])], [flat(ends[0]), flat(ends[1])], depth))
+                    continue
+                # ICurve.CircleParams: centre, axis, radius. A circle seen edge-on is still a circle curve (the view only draws it as a line).
+                mode = self.app.circle_axis_mode
+                reported_axis = {None: lambda: tuple(axis), 'zero': lambda: (0.0, 0.0, 0.0), 'scaled': lambda: tuple(3.0 * c for c in axis),
+                                 'view': lambda: tuple(sum(axis[i] * columns[j][i] for i in range(3)) for j in range(3))}[mode]() if mode else None
+                circle = tuple(reported(centre)) + (reported_axis if mode else direction(axis)) + (radius,)
                 edges.append(DrawingEdge(self.app, self, 'circle', [reported(centre)], [flat(centre)], depth, circle))
         return edges
 
 
 def _measure(entities):
-    """The distance SolidWorks reports for the selected edges, in the view (metres)."""
+    """The distance SolidWorks reports for the selected edges, in the view (metres). One line: its length. One circle: its diameter (the
+    mock's single_circle_radius makes it the radius, as a template that defaults to radius dimensions would). Two circles: centre to centre
+    (circle_tangent: the gap between the rims). A line and a circle: the line to the circle's centre (circle_tangent: to its rim)."""
+    app = entities[0].app
     if len(entities) == 1 and entities[0].kind_of_edge == 'line':
         (ax, ay), (bx, by) = entities[0].flat_points
         return math.hypot(bx - ax, by - ay)
+    if len(entities) == 1:
+        radius = entities[0].circle[6]
+        return radius if app.single_circle_radius else 2 * radius
+    if all(e.kind_of_edge == 'circle' for e in entities):
+        (ax, ay), (bx, by) = entities[0].flat_points[0], entities[1].flat_points[0]
+        distance = math.hypot(bx - ax, by - ay)
+        return distance - entities[0].circle[6] - entities[1].circle[6] if app.circle_tangent else distance
     line = next(e for e in entities if e.kind_of_edge == 'line')
     other = next(e for e in entities if e is not line)
     (ax, ay), (bx, by) = line.flat_points
@@ -3721,7 +4126,7 @@ def _measure(entities):
     px, py = other.flat_points[0]
     distance = abs((px - ax) * (by - ay) - (py - ay) * (bx - ax)) / length
     if other.kind_of_edge == 'circle':
-        return distance - other.circle[6] if entities[0].app.circle_tangent else distance
+        return distance - other.circle[6] if app.circle_tangent else distance
     return distance
 
 
@@ -3730,6 +4135,8 @@ class DrawingDocument(Document):
         super().__init__(app)
         self.sheet = Sheet(app)
         self.views = [DrawingView(app, self, 'Sheet1', None, None, (0.0, 0.0))]
+        # The document's drawing standard and linear units, as the template has them (swDetailingDimensionStandard 13, swUnitsLinear 47).
+        self.doc_prefs = {13: app.template_standard, 47: app.template_units}
 
     def GetCurrentSheet(self):
         self.app.record('GetCurrentSheet')
@@ -3752,6 +4159,10 @@ class DrawingDocument(Document):
         if not pathlib.Path(model_name).is_file() or stem not in self.app.opened:
             return None
         self.model_wire = self.app.drawing_models[stem]
+        if view_name == '*Bottom' and self.app.base_view_upside_down:
+            view_name = '*Top'        # SolidWorks' Top shows +Z pointing down: the L upside down
+        if view_name == '*Isometric' and self.app.iso_axis_aligned:
+            view_name = '*Front'      # SolidWorks gave a flat view where the isometric one was asked for
         return self._add_view(view_name, (x, y))
 
     def CreateUnfoldedViewAt3(self, x, y, z, not_aligned):
@@ -3760,11 +4171,55 @@ class DrawingDocument(Document):
         if base is None:
             return None
         dx, dy = x - base.position[0], y - base.position[1]
-        if abs(dy) > abs(dx):
-            orientation = {'*Top': ('*Front', '*Back')}[base.orientation][1 if self.app.first_angle else 0]
-        else:
-            orientation = {'*Top': ('*Right', '*Left')}[base.orientation][1 if self.app.first_angle else 0]
+        columns, vertical = base.columns, abs(dy) > abs(dx)
+        # Third angle: the view below looks from below (toward the viewer is the base's -y), the view to the right from the right (+x), the view above
+        # from above and the view to the left from the left; first angle is the other way round.
+        axis, sign = (columns[1], -1 if dy < 0 else 1) if vertical else (columns[0], 1 if dx > 0 else -1)
+        if self.app.first_angle:
+            sign = -sign
+        primary_side = dy > 0 if vertical else dx > 0     # the package places the Top view above and the Right view to the right first
+        if self.app.projection_both_wrong or (self.app.projection_wrong_side and primary_side):
+            axis = columns[0] if vertical else columns[1]    # a projection along the other axis
+        elif self.app.projection_wrong_side and not primary_side:
+            sign = -sign        # the opposite side of this template is a first-angle one: the viewer is on the other side
+        toward = tuple(sign * c for c in axis)
+        orientation = next(name for name, cols in VIEW_COLUMNS.items() if tuple(cols[2]) == toward)
         return self._add_view(orientation, (x, y))
+
+    def CreateSectionViewAt5(self, x, y, z, label, options, excluded, depth):
+        self.app.record('CreateSectionViewAt5', x, y, z, label, options, excluded, depth)
+        if self.app.section_returns_nothing:
+            return None
+        base = next((v for v in self.views if v.name == getattr(self.app, 'active_view_name', None)), None)
+        line = self.app.section_line
+        if base is None or line is None or line not in [e for e, _ in getattr(self.app, 'selections', [])]:
+            return None  # SolidWorks needs the line of the active view selected
+        (x1, y1, _), (x2, y2, _) = line.line_ends_m
+        vertical = abs(x1 - x2) <= 1e-9 and abs(y1 - y2) > 1e-9
+        if not vertical and not (abs(y1 - y2) <= 1e-9 and abs(x1 - x2) > 1e-9):
+            return None
+        left, bottom, right, top = base.GetOutline()
+        if (vertical and not (left < x1 < right and min(y1, y2) <= bottom and max(y1, y2) >= top)) \
+                or (not vertical and not (bottom < y1 < top and min(x1, x2) <= left and max(x1, x2) >= right)):
+            return None  # the line must cross the whole view
+        columns = base.columns
+        axis = columns[0] if vertical else columns[1]
+        toward = tuple(axis)
+        orientation = next(name for name, cols in VIEW_COLUMNS.items() if tuple(cols[2]) == toward)
+        if self.app.section_wrong_axis:
+            orientation = base.orientation
+        view = self._add_view(orientation, (x, y))
+        view.section_label = 'B' if self.app.section_label_wrong else label
+        # The model coordinate the line cuts at (mm), along the axis the view's horizontal (or vertical) direction runs: undo the base transform.
+        matrix = base.sheet_matrix().ArrayData if self.app.sheet_space_views else base.ModelToViewTransform.ArrayData
+        sheet_point = (x1, (y1 + y2) / 2, matrix[11])
+        local = [(sheet_point[j] - matrix[9 + j]) / matrix[12] for j in range(3)]
+        model = [sum(local[j] * matrix[3 * i + j] for j in range(3)) for i in range(3)]
+        index = next(i for i in range(3) if abs(axis[i]) > 0.5)
+        view.section_cut = (index, model[index] * 1000)
+        self.app.selections = []
+        self.app.section_line = None
+        return view
 
     def ActivateView(self, name):
         self.app.record('ActivateView', name)
@@ -3854,10 +4309,27 @@ class Application:
         # is not the recipe's appears; select4_fails_for_views: Select4 returns False without selecting;
         # dxf_missing / dxf_empty: the DXF file is not written or has no data.
         self.first_angle = self.view_space_entities = self.view_scale_wrong = self.view_scale_stuck = False
-        self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
+        self.edge_on_rims_as_lines = self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0
+        # circle_axis_mode: what ICurve.CircleParams reports as the axis: None (the model axis), 'zero', 'scaled' (not a unit vector), 'view' (rotated into
+        # the view's space while the points stay model coordinates); edge_on_rims_as_lines: an outline circle seen edge-on is a line edge (the two
+        # straight lines of its projection), not a circle curve.
+        self.circle_axis_mode = None
         self.view_permuted_projection = False
+        # The drawings package (FixtureDrawings). sheet_space_views: a view's ModelToViewTransform maps to sheet metres with its scale (the real one), and
+        # its outline follows the model. template_*: what the default drawing template has (ISO 2, mm 0, A4 landscape 6). projection_wrong_side /
+        # projection_both_wrong: the projected view on the first side (below, to the right) looks along the other axis / on neither side is right.
+        # section_*: CreateSectionViewAt5 returns Nothing; makes a view along the wrong axis; reads back another label; the view has no section data;
+        # the new section line is not left selected. title_block: 'shown' (its notes show the drawing's property values), 'unlinked', 'absent'.
+        self.sheet_space_views, self.section_line = False, None
+        self.view_local_transform = self.line_points_shifted = self.base_view_upside_down = False
+        self.template_standard, self.template_units, self.template_paper = 2, 0, (6, 0.297, 0.210)
+        self.projection_wrong_side = self.projection_both_wrong = False
+        self.section_returns_nothing = self.section_wrong_axis = self.section_label_wrong = self.section_no_data = self.section_line_unselected = False
+        self.title_block, self.title_property_unreadable = 'shown', False
+        self.pdf_missing = self.pdf_empty = self.delete_selection_fails = self.iso_axis_aligned = False
+        self.sheet_properties_unreadable = self.sheet_scale_ignored = self.paper_set_ignored = self.preference_set_ignored = False
         # Round 8 failure injection: corner relief needs SetBodyScope (and optionally ignores it); outside hems; a distance
         # mate rejects non-zero limits; ShowConfiguration2 is False for the active configuration; the variable fillet
         # data object disconnects at AccessSelections.
@@ -4027,6 +4499,7 @@ class Application:
             return already
         model = Document(self)
         model.title = pathlib.Path(path).name
+        model.read_only = bool(options & 2)      # swOpenDocOptions_ReadOnly
         self.file_docs.append(model)
         if str(path).endswith('.sldprt'):
             model.open_as_part(self.saved_parts.get(pathlib.Path(path).name))
@@ -4175,6 +4648,13 @@ def prepare_topology(scope, app):
                           and any(e.get('type', 'line') == 'line' for o in designs[op['model']]['ops'] if o['kind'] == 'sketch' for e in o['entities'])}
 
 
+def prepare_drawing_models(app, designs, ids):
+    """The wire model of each part the drawings package draws (from that recipe's own ops), and sheet-space view transforms."""
+    by_id = {d['id']: d for d in designs}
+    app.drawing_models = {part: part_wire(by_id[part]) for part in ids}
+    app.sheet_space_views = True
+
+
 # Validate at dispatch entry, before legacy log normalization drops ByRef outputs
 # or adds context such as a feature kind/configuration name.
 def _interfaces(obj):
@@ -4237,6 +4717,7 @@ for _class, _owners in (
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)),
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
+    (SectionData, ('IDrSection',)), (TitleBlock, ('ITitleBlock',)), (Note, ('INote',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
     (PartDimension, ('IDimension',)), (DragOperator, ('IDragOperator',)),
 ):
@@ -4301,8 +4782,19 @@ for _class, _owners in (
     (SMCornerReliefData, ('ISMCornerReliefData',)), (CornerReliefFeatureData, ('ICornerReliefFeatureData',)),
     (EquationMgr, ('IEquationMgr',)),
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
-    (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
+    (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)), (Sheet, ('ISheet',)),
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
     (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_properties(_class, _owners)
+
+
+class Environment:
+    """The Windows environment variables the builder reads (USERPROFILE, USERNAME, PUBLIC): a callable that stands in for the twin's
+    environment_value(name) and for Environ$ in the VBA. Names are case-insensitive, as on Windows; an unset one reads as ''."""
+
+    def __init__(self, **values):
+        self.values = {name.upper(): value for name, value in values.items()}
+
+    def __call__(self, name):
+        return self.values.get(name.upper(), '').strip()

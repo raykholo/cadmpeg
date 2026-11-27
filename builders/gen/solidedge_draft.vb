@@ -1,4 +1,4 @@
-    ' ---- Drawings (Draft documents). Everything below is read by the emitter from solidedge_draft.vb. Lengths are metres in the API.
+    ' ---- Drawings (Draft documents). Everything below is read by the emitter from solidedge_draft.vb. Lengths are meters in the API.
     Private draftDims As New List(Of Object)()
 
     Private Function DNum(ByVal v As Object) As Double
@@ -84,7 +84,7 @@
         End Try
     End Sub
     Private Function DLines(ByVal view As Object) As List(Of Double())
-        ' straight edges of a view: x1,y1,x2,y2 in metres in the view's own sheet frame
+        ' straight edges of a view: x1,y1,x2,y2 in meters in the view's own sheet frame
         Dim result As New List(Of Double())()
         Dim lines As Object = view.DVLines2d
         For i As Integer = 1 To CInt(lines.Count)
@@ -133,7 +133,7 @@
         Return CDbl(d.Value)
     End Function
     Private Sub DMakeHoleCenterline(ByVal sh As Object, ByVal view As Object)
-        ' The centerline of a hole seen in section: Centerlines.AddBetweenTwoParallelLines on the two wall edges (the two vertical edges closest to the view centre line).
+        ' The centerline of a hole seen in section: Centerlines.AddBetweenTwoParallelLines on the two wall edges (the two vertical edges closest to the view center line).
         Dim all As List(Of Double()) = DLines(view)
         Dim first As Integer = 0, second As Integer = 0
         For i As Integer = 0 To all.Count - 1
@@ -228,7 +228,7 @@
                 For Each candidate As Object In views
                     If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
                 Next
-                ' hole centre from the back face (x = 0): in the top view, the left edge to the circle centre. Measured on Solid Edge 2026: keyPoint True on both
+                ' hole center from the back face (x = 0): in the top view, the left edge to the circle center. Measured on Solid Edge 2026: keyPoint True on both
                 ' objects reads the horizontal distance (25); keyPoint False on the edge reads 15 (the distance to the far edge).
                 Dim circles As Object = view.DVCircles2d
                 If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no hole circle")
@@ -411,7 +411,7 @@
                         baseView.GetOrigin(bx0, by0)
                         Dim lx As Double = bx0 + DNum(DDict(v("line"))("x")) / 1000 * baseScale
                         If DHas(sd, "x_min") Then
-                            ' A part not centred on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
+                            ' A part not centered on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
                             Dim rx0, ry0, rx1, ry1 As Double
                             baseView.Range(rx0, ry0, rx1, ry1)
                             lx = rx0 + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale

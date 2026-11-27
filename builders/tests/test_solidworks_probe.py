@@ -311,7 +311,7 @@ class PortalLimitTests(ProbeBase):
 
     def test_the_macro_truncates_too(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        for text in ('Quote(Left$(errorText, 300))', 'Quote(Left$(itemLabel, 60))', 'probeKept = Left$(', 'If k <= 20 Then'):
+        for text in ('Quote(Left$(CleanError(errorText), 300))', 'Quote(Left$(itemLabel, 60))', 'probeKept = Left$(', 'If k <= 20 Then'):
             self.assertIn(text, macro.replace('itemName', 'name'))
 
 

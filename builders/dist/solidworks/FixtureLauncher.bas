@@ -13,7 +13,7 @@ Private gLink As String
 Private gDir As String
 
 Public Sub main()
-    Dim basPath As String, runPath As String, outcome As Long
+    Dim basPath As String, runPath As String, outcome As Long, savedRoot As String, refusal As String
     On Error GoTo Failed
     PrepareFolder
     LogLine "---- launcher " & LAUNCHER_VERSION & " started"
@@ -21,6 +21,18 @@ Public Sub main()
         " OutputRoot=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", "(default)") & _
         " UploadConsent=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") & _
         " UploadLink=" & MaskToken(LoadLink())
+    ' A saved output folder that carries a personal path (profile, user name, OneDrive) is refused before anything is downloaded or built.
+    savedRoot = Trim$(GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))
+    If Len(savedRoot) > 0 Then
+        refusal = PersonalPathReason(savedRoot)
+        If Len(refusal) > 0 Then
+            LogLine "personal-path check: the saved OutputRoot is refused; nothing was built"
+            MsgBox Scrub(refusal & vbLf & "Run settings and type a neutral folder, or leave it empty for " & DefaultOutputRoot() & "."), vbExclamation, "Dutchman Fixtures"
+            Exit Sub
+        End If
+    End If
+    ' The first prompt of a run: SolidWorks itself writes the Windows user name into each file it saves. Cancel builds nothing.
+    If Not ConfirmNotice() Then Exit Sub
     basPath = FetchBuilder()
     If Len(basPath) = 0 Then Exit Sub
     runPath = PatchOutputRoot(basPath)
@@ -30,32 +42,44 @@ Public Sub main()
     outcome = RunBuilder(runPath, basPath)
     ' The builder clears this itself; clear it here too in case it never ran (manual route, import refused).
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LaunchedBy", ""
+    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "NoticeAnswer", ""
     If outcome <> 0 Then Exit Sub
     FinishRun
     Exit Sub
 Failed:
     LogLine "launcher error " & CStr(Err.Number) & ": " & Err.Description
-    MsgBox "The launcher stopped: " & Err.Description & vbCrLf & "Details: " & LogPath(), vbExclamation, "Dutchman Fixtures"
+    MsgBox Scrub("The launcher stopped: " & Err.Description & vbCrLf & "Details: " & LogPath()), vbExclamation, "Dutchman Fixtures"
 End Sub
 
 Public Sub settings()
     On Error GoTo Failed
     PrepareFolder
-    Dim answer As String
+    Dim answer As String, refusal As String
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "RunMode", "left"
     answer = InputBox("Run mode. Type left (the recipes still to do, the usual choice) or full (everything).", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "RunMode", "left"))
     answer = LCase$(Trim$(answer))
     If answer = "left" Or answer = "full" Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "RunMode", answer
-    answer = InputBox("Folder for the builder's output. Leave empty for Documents\FixtureBuilder.", "Dutchman Fixtures", _
+    answer = InputBox("Folder for the builder's output. Leave empty for " & DefaultOutputRoot() & "." & vbLf & _
+        "SolidWorks keeps the full path of the files it references inside every assembly and drawing it saves, so a folder in your user profile or OneDrive would put your user name in the files you send. Those folders are refused.", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))
-    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", Trim$(answer)
+    answer = Trim$(answer)
+    refusal = ""
+    If Len(answer) > 0 Then refusal = PersonalPathReason(answer)
+    If Len(refusal) > 0 Then
+        ' Refused: the answer is not saved. A saved folder that is itself personal is cleared, so the default root is used.
+        If Len(PersonalPathReason(GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))) > 0 Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""
+        LogLine "settings: the output folder answer was refused by the personal-path check"
+        MsgBox Scrub(refusal & vbLf & "The output folder was not changed. Run settings again to choose another."), vbExclamation, "Dutchman Fixtures"
+    Else
+        SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", answer
+    End If
     ChooseUpload
     LogLine "settings changed"
     Exit Sub
 Failed:
     LogLine "settings error " & CStr(Err.Number) & ": " & Err.Description
-    MsgBox "Settings stopped: " & Err.Description, vbExclamation, "Dutchman Fixtures"
+    MsgBox Scrub("Settings stopped: " & Err.Description), vbExclamation, "Dutchman Fixtures"
 End Sub
 
 Public Sub upload()
@@ -66,19 +90,19 @@ Public Sub upload()
     zipPath = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastZip", "")
     Set fs = CreateObject("Scripting.FileSystemObject")
     If Len(zipPath) = 0 Or Not fs.FileExists(zipPath) Then
-        MsgBox "There is no zip from a previous run to upload.", vbInformation, "Dutchman Fixtures"
+        MsgBox Scrub("There is no zip from a previous run to upload."), vbInformation, "Dutchman Fixtures"
         Exit Sub
     End If
     If Len(LoadLink()) = 0 Then
-        MsgBox "Automatic upload is off, so no private link is saved. To turn it on, run settings and answer Yes to the upload question." & vbCrLf & _
-            "Sending the zip to Dutchy in a Discord direct message is fine. Your zip: " & zipPath, vbInformation, "Dutchman Fixtures"
+        MsgBox Scrub("Automatic upload is off, so no private link is saved. To turn it on, run settings and answer Yes to the upload question." & vbCrLf & _
+            "Sending the zip to Dutchy in a Discord direct message is fine. Your zip: " & zipPath), vbInformation, "Dutchman Fixtures"
         Exit Sub
     End If
     UploadZip zipPath
     Exit Sub
 Failed:
     LogLine "upload error " & CStr(Err.Number) & ": " & Err.Description
-    MsgBox "Upload stopped: " & Err.Description, vbExclamation, "Dutchman Fixtures"
+    MsgBox Scrub("Upload stopped: " & Err.Description), vbExclamation, "Dutchman Fixtures"
 End Sub
 
 ' ---------------------------------------------------------------- settings
@@ -120,7 +144,7 @@ Private Function CleanLink(ByVal text As String) As String
         text = Left$(text, Len(text) - 1)
     Loop
     If Len(text) > 0 And LCase$(Left$(text, 8)) <> "https://" Then
-        MsgBox "The link must start with https:// so it was not saved.", vbExclamation, "Dutchman Fixtures"
+        MsgBox Scrub("The link must start with https:// so it was not saved."), vbExclamation, "Dutchman Fixtures"
         text = ""
     End If
     CleanLink = text
@@ -165,7 +189,8 @@ Private Function Scrub(ByVal text As String) As String
             If Len(token) >= 6 Then text = Replace(text, token, MaskTail(token))
         End If
     End If
-    Scrub = text
+    ' Nothing a volunteer might screenshot, and no log line, carries their user name or profile path.
+    Scrub = PrivacyScrub(text)
 End Function
 
 Private Function LogPath() As String
@@ -289,7 +314,7 @@ Private Function FetchBuilder() As String
         LogLine "manifest: version " & wantVersion & " sha256 " & wantHash
         If Len(wantHash) <> 64 Then
             LogLine "manifest has no usable sha256; stopping"
-            MsgBox "The version file on the server looks wrong (no checksum). Nothing was run. Tell Dutchy. Details: " & LogPath(), vbExclamation, "Dutchman Fixtures"
+            MsgBox Scrub("The version file on the server looks wrong (no checksum). Nothing was run. Tell Dutchy. Details: " & LogPath()), vbExclamation, "Dutchman Fixtures"
             Exit Function
         End If
         If fs.FileExists(good) Then goodHash = FileSha256(good)
@@ -307,8 +332,8 @@ Private Function FetchBuilder() As String
         If gotHash <> wantHash Then
             LogLine "CHECKSUM MISMATCH: wanted " & wantHash & " got " & gotHash & "; previous good copy kept"
             DeleteIfThere fresh
-            MsgBox "The downloaded builder does not match its checksum, so it was NOT run. Your previous good copy (if any) is kept. " & _
-                "Try again in a few minutes; if it repeats, tell Dutchy. Details: " & LogPath(), vbCritical, "Dutchman Fixtures"
+            MsgBox Scrub("The downloaded builder does not match its checksum, so it was NOT run. Your previous good copy (if any) is kept. " & _
+                "Try again in a few minutes; if it repeats, tell Dutchy. Details: " & LogPath()), vbCritical, "Dutchman Fixtures"
             Exit Function
         End If
         If Not Promote(fresh, good, "verified, sha256 matches") Then Exit Function
@@ -339,11 +364,11 @@ Private Function UseOldCopy(ByVal good As String, ByVal why As String) As String
     UseOldCopy = ""
     If fs.FileExists(good) Then
         LogLine why & "; using the last verified copy " & good
-        MsgBox why & ". Using the last verified copy of the builder.", vbInformation, "Dutchman Fixtures"
+        MsgBox Scrub(why & ". Using the last verified copy of the builder."), vbInformation, "Dutchman Fixtures"
         UseOldCopy = good
     Else
         LogLine why & "; no earlier copy, stopping"
-        MsgBox why & ", and there is no earlier copy. Check your internet connection and run again.", vbExclamation, "Dutchman Fixtures"
+        MsgBox Scrub(why & ", and there is no earlier copy. Check your internet connection and run again."), vbExclamation, "Dutchman Fixtures"
     End If
 End Function
 
@@ -355,7 +380,7 @@ Private Function Promote(ByVal fresh As String, ByVal good As String, ByVal how 
     If InStr(ReadText(fresh), "Attribute VB_Name = " & Chr$(34) & BUILDER_MODULE & Chr$(34)) = 0 Then
         LogLine "downloaded file is not the FixtureBuilder module; stopping"
         DeleteIfThere fresh
-        MsgBox "The downloaded file is not the Fixture Builder, so it was not run. Tell Dutchy. Details: " & LogPath(), vbExclamation, "Dutchman Fixtures"
+        MsgBox Scrub("The downloaded file is not the Fixture Builder, so it was not run. Tell Dutchy. Details: " & LogPath()), vbExclamation, "Dutchman Fixtures"
         Exit Function
     End If
     DeleteIfThere good
@@ -365,6 +390,21 @@ Private Function Promote(ByVal fresh As String, ByVal good As String, ByVal how 
 End Function
 
 ' The builder has an empty OUTPUT_FOLDER constant. When OutputRoot is set, import a copy with it filled in.
+Private Function ConfirmNotice() As Boolean
+    ' Once per run, never in a loop. The builder reads NoticeAnswer for its own log line.
+    Dim answer As Long
+    answer = MsgBox(UserNameNotice(), vbOKCancel + vbInformation, "Dutchman Fixtures")
+    If answer = vbOK Then
+        SaveSetting SETTINGS_APP, SETTINGS_SECTION, "NoticeAnswer", "OK"
+        LogLine "user name notice: shown, answer OK"
+        ConfirmNotice = True
+    Else
+        SaveSetting SETTINGS_APP, SETTINGS_SECTION, "NoticeAnswer", "Cancel"
+        LogLine "user name notice: shown, answer Cancel; nothing was built"
+        ConfirmNotice = False
+    End If
+End Function
+
 Private Function PatchOutputRoot(ByVal basPath As String) As String
     Dim root As String, text As String, marker As String, target As String
     PatchOutputRoot = basPath
@@ -382,6 +422,293 @@ Private Function PatchOutputRoot(ByVal basPath As String) As String
     LogLine "OutputRoot applied: " & root
     PatchOutputRoot = target
 End Function
+
+' ---------------------------------------------------------------- personal-path check
+' SolidWorks stores the full path of every file an assembly or a drawing references inside that file (a drawing also keeps its sheet
+' format and template path), so an output folder or a template under the person's profile, a OneDrive folder or a folder named after
+' them would put their user name into every file in the zip. Rules, in order, on the lower-cased path: inside %USERPROFILE%; a folder
+' whose name is, or (for a user name of 3 or more characters that is not a common word) contains, %USERNAME%; a folder whose name
+' contains "onedrive"; a folder under \Users\<name> (any drive, 8.3 short names included) where <name> is not Public.
+' PersonalPathReason returns "" when the folder is neutral, else the refusal text, which never repeats the folder.
+Private Function EnvText(ByVal variable As String) As String
+    ' WScript.Shell reads the variable as UTF-16: Environ$ would turn a Cyrillic or CJK user name into "?" before any rule saw it.
+    ' MYDOCUMENTS is the (possibly redirected) Documents folder, which has no environment variable.
+    Dim value As String
+    On Error Resume Next
+    If variable = "MYDOCUMENTS" Then
+        value = CreateObject("WScript.Shell").SpecialFolders("MyDocuments")
+    Else
+        value = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%" & variable & "%")
+        If value = "%" & variable & "%" Then value = ""
+    End If
+    If Err.Number <> 0 Then value = ""
+    Err.Clear
+    EnvText = Trim$(value)
+End Function
+
+Private Function DefaultOutputRoot() As String
+    Dim pub As String, result As String
+    pub = Replace(EnvText("PUBLIC"), "/", "\")
+    Do While Len(pub) > 0 And Right$(pub, 1) = "\"
+        pub = Left$(pub, Len(pub) - 1)
+    Loop
+    If Len(pub) = 0 Then
+        result = "C:\FixtureBuilder"
+    Else
+        result = pub & "\Documents\FixtureBuilder"
+    End If
+    DefaultOutputRoot = result
+End Function
+
+Private Function UserNameNotice() As String
+    UserNameNotice = "SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account."
+End Function
+
+Private Function NameInsideComponents(ByVal user As String) As Boolean
+    ' A word-matched name: 3 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    ' letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a
+    ' whole path segment. The same for the user name, the profile folder's own name and the computer, domain and logon-server names.
+    Dim inside As Boolean
+    inside = (Len(user) >= 3)
+    If InStr("|admin|user|users|owner|public|default|test|cad|work|data|home|the|and|pro|dev|lab|app|sys|doc|docs|temp|office|pc|laptop|desktop|", "|" & user & "|") > 0 Then inside = False
+    NameInsideComponents = inside
+End Function
+
+Private Function IsAsciiAlnum(ByVal ch As String) As Boolean
+    IsAsciiAlnum = (ch Like "[A-Za-z0-9]")
+End Function
+
+Private Function WordIn(ByVal text As String, ByVal needle As String) As Boolean
+    ' The needle in the text with no ASCII letter or digit next to it (or the edge of the text): both already lower-cased.
+    Dim pos As Long, before As String, after As String, found As Boolean
+    If Len(needle) > 0 Then
+        pos = InStr(1, text, needle, vbBinaryCompare)
+        Do While pos > 0 And Not found
+            before = ""
+            after = ""
+            If pos > 1 Then before = Mid$(text, pos - 1, 1)
+            If pos + Len(needle) <= Len(text) Then after = Mid$(text, pos + Len(needle), 1)
+            If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
+            pos = InStr(pos + 1, text, needle, vbBinaryCompare)
+        Loop
+    End If
+    WordIn = found
+End Function
+
+Private Function SegmentMatches(ByVal part As String, ByVal needle As String) As Boolean
+    Dim hit As Boolean
+    If Len(needle) > 0 Then hit = (part = needle)
+    If Len(needle) > 0 And Not hit Then
+        If NameInsideComponents(needle) Then hit = WordIn(part, needle)
+    End If
+    SegmentMatches = hit
+End Function
+
+Private Function NormalPath(ByVal path As String) As String
+    Dim p As String
+    p = LCase$(Replace(Trim$(path), "/", "\"))
+    Do While Len(p) > 0 And Right$(p, 1) = "\"
+        p = Left$(p, Len(p) - 1)
+    Loop
+    NormalPath = p
+End Function
+
+Private Function LeafOf(ByVal normal As String) As String
+    LeafOf = Mid$(normal, InStrRev(normal, "\") + 1)
+End Function
+
+Private Function UnderRoot(ByVal p As String, ByVal root As String) As Boolean
+    Dim under As Boolean
+    If Len(root) > 0 Then under = (p = root Or Left$(p, Len(root) + 1) = root & "\")
+    UnderRoot = under
+End Function
+
+Private Function PersonalPathRefusal(ByVal what As String, ByVal why As String) As String
+    PersonalPathRefusal = "The " & what & " was refused because " & why & ". " & _
+        "SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. " & _
+        "Choose a neutral one instead, for example " & DefaultOutputRoot() & " for the output folder. Nothing was built."
+End Function
+
+Private Function DriveRooted(ByVal path As String) As Boolean
+    Dim t As String
+    t = Trim$(path)
+    DriveRooted = (Len(t) >= 3 And Mid$(t, 1, 1) Like "[A-Za-z]" And Mid$(t, 2, 1) = ":" And (Mid$(t, 3, 1) = "\" Or Mid$(t, 3, 1) = "/"))
+End Function
+
+Private Function PersonalWhy(ByVal path As String, ByVal identity As Boolean) As String
+    ' With identity False (the default output root, the one folder the builder names itself) only the last two rules apply, so a user called
+    ' Documents, Public or FixtureBuilder is not locked out of it. The first of these that applies, on the lower-cased path: inside %USERPROFILE%; inside a OneDrive folder or the redirected Documents
+    ' folder; a folder that is, or (guarded names) contains, %USERNAME% or the profile folder's own name; a folder named after the computer,
+    ' domain or logon server; a folder whose name contains "onedrive"; a UNC share; a Users\<name> folder that is not Public.
+    Dim p As String, profile As String, parts As Variant, i As Long, k As Long, why As String
+    Dim names(0 To 1) As String, machines(0 To 2) As String, roots(0 To 3) As String
+    p = NormalPath(path)
+    profile = NormalPath(EnvText("USERPROFILE"))
+    names(0) = LCase$(EnvText("USERNAME"))
+    names(1) = LeafOf(profile)
+    machines(0) = LCase$(EnvText("COMPUTERNAME"))
+    machines(1) = LCase$(EnvText("USERDOMAIN"))
+    machines(2) = LCase$(Replace(EnvText("LOGONSERVER"), "\", ""))
+    roots(0) = NormalPath(EnvText("OneDrive"))
+    roots(1) = NormalPath(EnvText("OneDriveCommercial"))
+    roots(2) = NormalPath(EnvText("OneDriveConsumer"))
+    roots(3) = NormalPath(EnvText("MYDOCUMENTS"))
+    parts = Split(p, "\")
+    If identity Then
+        If UnderRoot(p, profile) Then why = "it is inside your user profile folder"
+    End If
+    If Len(why) = 0 And identity Then
+        For k = 0 To 3
+            If UnderRoot(p, roots(k)) Then why = "it is inside your OneDrive or redirected Documents folder"
+        Next k
+    End If
+    If Len(why) = 0 And identity Then
+        For k = 0 To 1
+            If Len(names(k)) > 0 Then
+                For i = 0 To UBound(parts)
+                    If SegmentMatches(CStr(parts(i)), names(k)) Then why = "a folder in its path contains your Windows user name"
+                Next i
+            End If
+        Next k
+    End If
+    If Len(why) = 0 And identity Then
+        For k = 0 To 2
+            For i = 0 To UBound(parts)
+                If SegmentMatches(CStr(parts(i)), machines(k)) Then why = "a folder in its path is named after this computer, its domain or its logon server"
+            Next i
+        Next k
+    End If
+    If Len(why) = 0 And identity Then
+        For i = 0 To UBound(parts)
+            If InStr(parts(i), "onedrive") > 0 Then why = "a folder in its path is a OneDrive folder"
+        Next i
+    End If
+    If Len(why) = 0 And Left$(p, 2) = "\\" Then why = "it is on a network share (a \\server\share path)"
+    If Len(why) = 0 Then
+        For i = 0 To UBound(parts) - 1
+            If parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public" And parts(i + 1) <> "default" And parts(i + 1) <> "all users" And parts(i + 1) <> "shared" Then why = "it is inside the personal folder of a Windows user (a Users\<name> folder)"
+        Next i
+    End If
+    ' Last, and for every folder (the default root too): a folder that is not a full path with a drive letter ("FixtureOut", "..\x",
+    ' "%USERPROFILE%\x", which FileSystemObject does not expand) would resolve against SolidWorks' own current folder, which may be under the profile.
+    If Len(why) = 0 Then
+        If Not DriveRooted(path) Then why = "the folder must be a full path starting with a drive letter"
+    End If
+    PersonalWhy = why
+End Function
+
+Private Function PersonalPathReason(ByVal path As String) As String
+    Dim why As String
+    why = PersonalWhy(path, NormalPath(path) <> NormalPath(DefaultOutputRoot()))
+    If Len(why) = 0 Then
+        PersonalPathReason = ""
+    Else
+        PersonalPathReason = PersonalPathRefusal("output folder", why)
+    End If
+End Function
+
+Private Function PersonalTemplateReason(ByVal kind As String, ByVal path As String) As String
+    Dim why As String
+    why = PersonalWhy(path, True)
+    If Len(why) = 0 Then
+        PersonalTemplateReason = ""
+    Else
+        PersonalTemplateReason = "The " & kind & " template SolidWorks would use was refused because " & why & ". " & _
+            "A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. " & _
+            "In SolidWorks, under Tools > Options > Default Templates, choose a " & kind & " template in a neutral folder (for example the SolidWorks install folder or C:\ProgramData). Nothing was built."
+    End If
+End Function
+
+Private Function EscapeRegex(ByVal text As String) As String
+    Dim i As Long, ch As String, result As String
+    For i = 1 To Len(text)
+        ch = Mid$(text, i, 1)
+        If InStr("\.+*?^$()[]{}|-", ch) > 0 Then result = result & "\"
+        result = result & ch
+    Next i
+    EscapeRegex = result
+End Function
+
+Private Function RootPattern(ByVal root As String) As String
+    ' A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms.
+    RootPattern = Replace(EscapeRegex(root), "\\", "[\\/]+")
+End Function
+
+Private Function CaseForms(ByVal word As String) As String
+    ' The word as written, lower-cased and upper-cased, as one escaped alternation: VBScript's RegExp folds the case of ASCII letters only, so a
+    ' Cyrillic or Greek name written in another case would be missed. LCase$ and UCase$ are Unicode-aware.
+    CaseForms = "(?:" & EscapeRegex(word) & "|" & EscapeRegex(LCase$(word)) & "|" & EscapeRegex(UCase$(word)) & ")"
+End Function
+
+Private Function ScrubNeedle(ByVal regex As Object, ByVal text As String, ByVal needle As String, ByVal marker As String) As String
+    ' A word-matched needle wherever no ASCII letter or digit is next to it (start of text, tab, quote ...); any other only as a whole folder name.
+    Dim result As String
+    result = text
+    If Len(needle) > 0 Then
+        If NameInsideComponents(LCase$(needle)) Then
+            regex.Pattern = "(^|[^A-Za-z0-9])" & CaseForms(needle) & "(?=[^A-Za-z0-9]|$)"
+            result = regex.Replace(result, "$1" & marker)
+        Else
+            regex.Pattern = "([\\/])" & CaseForms(needle) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+            result = regex.Replace(result, "$1" & marker)
+        End If
+    End If
+    ScrubNeedle = result
+End Function
+
+Private Function PrivacyScrub(ByVal text As String) As String
+    ' Every message a volunteer might screenshot, every log line and every text file in the output goes through this. In order: the tail
+    ' of any path under \Users\<x> (x is not Public; a name with a space, an 8.3 name, a Dropbox (Company) folder: all of it, up to a
+    ' quote, a line end, a tab or the sentence end) becomes <user>\<path>; the profile, OneDrive and Documents folders likewise; the
+    ' Windows user name and the profile folder's own name (anywhere when guarded, else only as a whole folder name) become <user>; the
+    ' computer, domain and logon server names (whole tokens, guarded) become <host>; a \\server\share prefix becomes <share>.
+    Dim regex As Object, result As String, roots(0 To 4) As String, names(0 To 1) As String, machines(0 To 2) As String
+    Dim k As Long, tailEnd As String, swap As String, exempt As String
+    tailEnd = "(?=[.,;)]*(?:[""'\r\n<>|]|$))"
+    exempt = "(?!(?:public|default|all users|shared)(?:[\\/""'\r\n<>|]|$))"
+    result = text
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.IgnoreCase = True
+    regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?((?:\\\\|[\\/](?![""']))+)(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
+    result = regex.Replace(result, "$1<user>$2<path>")
+    regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?" & tailEnd
+    result = regex.Replace(result, "$1<user>")
+    roots(0) = EnvText("USERPROFILE")
+    roots(1) = EnvText("OneDrive")
+    roots(2) = EnvText("OneDriveCommercial")
+    roots(3) = EnvText("MYDOCUMENTS")
+    roots(4) = EnvText("OneDriveConsumer")
+    For k = 0 To 4
+        If Len(roots(k)) > 0 Then
+            regex.Pattern = RootPattern(roots(k)) & "((?:\\\\|[\\/](?![""']))+)(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
+            result = regex.Replace(result, "<user>$1<path>")
+            regex.Pattern = RootPattern(roots(k))
+            result = regex.Replace(result, "<user>")
+        End If
+    Next k
+    names(0) = EnvText("USERNAME")
+    names(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
+    ' The longer of the two first (jsmith.ACME before jsmith), so no part of the profile folder's name is left behind.
+    If Len(names(1)) > Len(names(0)) Then
+        swap = names(0)
+        names(0) = names(1)
+        names(1) = swap
+    End If
+    machines(0) = EnvText("COMPUTERNAME")
+    machines(1) = EnvText("USERDOMAIN")
+    machines(2) = Replace(EnvText("LOGONSERVER"), "\", "")
+    For k = 0 To 1
+        result = ScrubNeedle(regex, result, names(k), "<user>")
+    Next k
+    For k = 0 To 2
+        result = ScrubNeedle(regex, result, machines(k), "<host>")
+    Next k
+    regex.Pattern = "(^|[^\\/\w:])(?:\\\\|//){1,2}[^\\/\s""'<>|:*?]+(?:\\\\|[\\/](?![""']))+(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
+    result = regex.Replace(result, "$1<share>")
+    PrivacyScrub = result
+End Function
+
 
 ' ---------------------------------------------------------------- step 3: load and run
 
@@ -468,18 +795,18 @@ Private Function RunBuilder(ByVal runPath As String, ByVal basPath As String) As
     LogLine "route a: RunMacro2 failed: " & CStr(Err.Number) & " " & Err.Description & " error code " & CStr(errCode)
     Err.Clear
     On Error GoTo 0
-    MsgBox "The builder is imported into the VBA project but the launcher cannot start it by itself." & vbCrLf & _
+    MsgBox Scrub("The builder is imported into the VBA project but the launcher cannot start it by itself." & vbCrLf & _
         "Open the VBA editor, click inside main in the FixtureBuilder module, and press Run (F5)." & vbCrLf & _
-        "When it finishes, send the zip to Dutchy in a Discord direct message (or run upload if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
+        "When it finishes, send the zip to Dutchy in a Discord direct message (or run upload if you turned automatic upload on in settings)."), vbInformation, "Dutchman Fixtures"
 End Function
 
 ' Route b: the user imports and runs the builder by hand.
 Private Sub ManualFallback(ByVal basPath As String, ByVal why As String)
     LogLine "route b (manual): " & why & " file " & basPath
-    MsgBox why & vbCrLf & vbCrLf & "Do this by hand:" & vbCrLf & _
+    MsgBox Scrub(why & vbCrLf & vbCrLf & "Do this by hand:" & vbCrLf & _
         "1. In the VBA editor choose File > Import File and pick:" & vbCrLf & basPath & vbCrLf & _
         "2. Run FixtureBuilder.main." & vbCrLf & _
-        "3. When it finishes, send the zip to Dutchy in a Discord direct message (or run upload in the launcher if you turned automatic upload on in settings).", vbInformation, "Dutchman Fixtures"
+        "3. When it finishes, send the zip to Dutchy in a Discord direct message (or run upload in the launcher if you turned automatic upload on in settings)."), vbInformation, "Dutchman Fixtures"
 End Sub
 
 ' ---------------------------------------------------------------- step 4: zip and upload
@@ -493,7 +820,7 @@ Private Sub FinishRun()
         ' The builder's own finish text says how to zip the folder by hand when it could not make the zip.
         finishText = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastFinish", "")
         If Len(finishText) = 0 Then finishText = "The builder finished but no zip was recorded. Look in the output folder it names, and send the zip to Dutchy in a Discord direct message."
-        MsgBox finishText, vbExclamation, "Dutchman Fixtures"
+        MsgBox Scrub(finishText), vbExclamation, "Dutchman Fixtures"
         Exit Sub
     End If
     LogLine "zip: " & zipPath
@@ -505,7 +832,7 @@ Private Sub FinishRun()
         If Len(finishText) = 0 Then finishText = "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
         ' A person is at the screen: show the zip in Explorer, then the same text the builder logged.
         RevealZip zipPath
-        MsgBox finishText, vbInformation, "Dutchman Fixtures"
+        MsgBox Scrub(finishText), vbInformation, "Dutchman Fixtures"
     End If
 End Sub
 
@@ -534,9 +861,9 @@ Private Sub UploadZip(ByVal zipPath As String)
     receipt = OneLine(ReadText(outFile))
     LogLine "upload exit " & CStr(code) & " receipt: " & receipt
     If code = 0 Then
-        MsgBox "Uploaded. Receipt:" & vbCrLf & Left$(Scrub(receipt), 600) & vbCrLf & vbCrLf & "Zip kept at: " & zipPath, vbInformation, "Dutchman Fixtures"
+        MsgBox Scrub("Uploaded. Receipt:" & vbCrLf & Left$(Scrub(receipt), 600) & vbCrLf & vbCrLf & "Zip kept at: " & zipPath), vbInformation, "Dutchman Fixtures"
     Else
-        MsgBox "The upload did not work (" & Left$(Scrub(receipt), 300) & ")." & vbCrLf & _
-            "Send this zip to Dutchy in a Discord direct message:" & vbCrLf & zipPath & vbCrLf & "You can also run upload to try again.", vbExclamation, "Dutchman Fixtures"
+        MsgBox Scrub("The upload did not work (" & Left$(Scrub(receipt), 300) & ")." & vbCrLf & _
+            "Send this zip to Dutchy in a Discord direct message:" & vbCrLf & zipPath & vbCrLf & "You can also run upload to try again."), vbExclamation, "Dutchman Fixtures"
     End If
 End Sub

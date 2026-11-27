@@ -113,7 +113,8 @@ fi
 
 echo "deploy: building $rev in rust:1-trixie"
 mkdir -p "$cache/target-portal" "$cache/cargo-home"
-docker run --rm --user "$(id -u):$(id -g)" -v "$repo/portal:/src:ro,Z" -v "$cache:/b:Z" \
+# 11-26 aurora post-mortem: every heavy run on a build host has a hard memory cap (outside buildq it must set one).
+docker run --rm --memory=8g --memory-swap=8g --user "$(id -u):$(id -g)" -v "$repo/portal:/src:ro,Z" -v "$cache:/b:Z" \
 	-e CARGO_HOME=/b/cargo-home -e HOME=/b -w /src rust:1-trixie \
 	nice cargo build --release --target-dir /b/target-portal -q
 checker=$cache/target-portal/release/fixture-check
@@ -181,7 +182,13 @@ echo "deploy: Caddyfile installed and reloaded"
 EOF2
 
 # From outside, through Cloudflare and the Funnel, as a volunteer or their agent reaches it.
-"$repo/portal/deploy/smoke-public.sh" || die "a public path failed from outside (see above)"
+# Right after the restart and Caddy reload, a large file's first HEAD can time out (11-26: the Inventor zip
+# answered 000 once, then 200 in 0.1 s), so one failed pass is retried after 30 s; a second failure is real.
+if ! "$repo/portal/deploy/smoke-public.sh"; then
+  echo "deploy: a public path failed right after the restart; checking again in 30 s"
+  sleep 30
+  "$repo/portal/deploy/smoke-public.sh" || die "a public path failed from outside (see above)"
+fi
 
 # Keep the last five releases.
 ssh "$host" 'cd /opt/fixture-portal/releases && ls -1t | tail -n +6 | xargs -r rm -rf'
