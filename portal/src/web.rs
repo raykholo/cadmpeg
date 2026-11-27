@@ -22661,7 +22661,7 @@ esac
             // The figure the recipe points to, with its shared definitions.
             "id=\"figdefs\"",
             // Expected numbers in plain words; the browser formats them for its own locale.
-            "Its volume is <span class=\"num\" data-n=\"6000\">6000</span> cubic millimetres",
+            "Its volume is <span class=\"num\" data-n=\"6000\">6000</span> cubic millimeters",
             "It reaches x from <span class=\"num\" data-n=\"-10\">−10</span> to <span class=\"num\" data-n=\"10\">10</span>",
             "It measures <span class=\"num\" data-n=\"20\">20</span> × <span class=\"num\" data-n=\"30\">30</span> × <span class=\"num\" data-n=\"10\">10</span> mm",
             "toLocaleString",
