@@ -118,6 +118,16 @@ A SolidWorks 2023 run of 2026.11.25.3 made A20a but not A20b (the mirror about Y
 - **The step in an error row.** A row read `A20b: PrivacyScrub Replace (line 971)`: writing the log note just before the error ran the privacy scrub, and the scrub's own step labels replaced the real step. The privacy scrub and sweep, the log writers and the helpers they call no longer set a step, in the builder and in the drawings package; the row now reads `A20b: MirrorComponent orientation ladder exhausted: No component orientation ...`.
 - **The Windows temp folder and the user name notice.** The same run left four personal paths in every native file: SolidWorks' own Windows temp folder, stored beside the template path. A macro cannot change it, so the builder and the drawings package now log, on every run, that SolidWorks records its Windows temp folder (under your user profile) in each native file and that we keep native files private and publish only STEP and files we've checked clean; the privacy section below says the same. The up-front user name notice now reads: "SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account." Nothing in your SolidWorks options is changed.
 
+### 2026.11.27.3
+
+The drawings package, after its first run on real SolidWorks (f15sim, SolidWorks 2026). D10a to D18a drew every view, section and dimension correctly; the run around them is what this release fixes.
+
+- **A run folder extracted inside a folder of its own name is found.** Windows' Extract All puts the builder zip's folder inside another folder with the same name. The drawings package now draws from the inner folder by itself (one level only) and says so in the log. When parts are missing, the log says what the folder does hold.
+- **A personal run folder is asked about, not refused.** One OK/Cancel box says which rule it tripped (never the path). OK draws, and those drawings are kept private (not published); Cancel draws nothing. Only a folder without a drive letter is still refused.
+- **Removing files no longer hides the real error.** Each drawing and its part are closed before any file is removed, and a removal that fails is added after the original error instead of replacing it.
+- **D19a, the parts list drawing:** the component names a drawing view reports are matched regardless of case, assembly prefix or instance number, and each view logs the names it shows.
+- The finish text says the drawings package reads the builder's run folder, so keep that folder.
+
 ### 2026.11.27.2
 
 - **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by f15sim on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
