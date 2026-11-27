@@ -2236,10 +2236,21 @@ class Extension:
         for entity, _ in getattr(self.app, 'selections', []):
             if entity in doc.tree:
                 doc.tree.remove(entity)
+            if entity.kind == 'MirrorCompFeat':
+                # Round 28: deleting the mirror feature takes the components it made with it (children and absorbed).
+                made = getattr(entity, 'made', ())
+                for component in made:
+                    if component in doc.state.components:
+                        doc.state.components.remove(component)
+                doc.mirror_undo[:] = [m for m in doc.mirror_undo if m is not made]
             if entity.kind == 'Hem':
                 doc.grow = {}
             if entity.kind == 'MateFeature':
                 doc.delete_mate(entity)
+        picked = self.app.selected_component
+        if picked is not None and not self.app.selections and picked in doc.state.components:
+            doc.state.components.remove(picked)         # Round 28: a selected top-level component is deleted
+            self.app.selected_component = None
         self.app.selections = []
         return True
 
@@ -3367,6 +3378,8 @@ class Document:
         self.app.record('EditUndo2', steps)
         if self.mirror_undo:
             # Round 19b: undo the mirror made last (its new components go away).
+            if self.app.mirror_undo_does_nothing:
+                return          # Round 28 (field 2026.11.26.2, SolidWorks 2023): EditUndo2 leaves a MirrorComponents3 result where it is
             undone = self.mirror_undo.pop()
             for component in undone:
                 if component in self.state.components:
@@ -4482,6 +4495,8 @@ class Application:
         self.pattern_returns_nothing = self.pattern_wants_swapped_marks = self.pattern_data_nothing = False
         self.mirror_returns_nothing_for_empty_arrays = self.mirror_part_not_saved = False
         self.mirror_orientation_shift = 0
+        # Round 28 (field 2026.11.26.2, SolidWorks 2023): EditUndo2 does not remove a MirrorComponents3 result (its components and MirrorCompFeat stay).
+        self.mirror_undo_does_nothing = False
         # Round 25 (field 2026.11.25.3, SolidWorks 2023, A20b): where the orientation argument of MirrorComponents3 reaches SolidWorks. 'any' (default):
         # always; 'none': nowhere (the instance is turned by mirror_ignored_orientation, 0 = the half turn about Y that is right for A20a, whatever is passed, and the feature definition is ignored too);
         # 'int_array' (the array is VT_I2), 'variant_array' (VT_VARIANT), 'center_of_mass_off' (OrientAboutCenterOfMass False), 'definition' (only
