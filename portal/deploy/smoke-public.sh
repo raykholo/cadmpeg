@@ -33,6 +33,8 @@ check_zip() { # path, minimum Content-Length in bytes
 }
 check / 200
 check /booklet.pdf 200 "%PDF"
+check /recipes 200 "Recipes"
+check /recipes/P01 200 "What to make"
 check /agents.txt 200 "cam-recipes.json"
 check /cam-recipes.json 200 '"recipes"'
 check /og.png 200

@@ -110,7 +110,7 @@ async fn serve(data: &std::path::Path, path: &str) -> Result<Response, StatusCod
 
 /// `files/<name>` with a plain file name: no further directories, no hidden files, and only ASCII letters, digits,
 /// spaces and `._-()&` (the published names). Anything else is not a released file.
-fn is_released_file(path: &str) -> bool {
+pub(super) fn is_released_file(path: &str) -> bool {
     let Some(name) = path.strip_prefix("files/") else {
         return false;
     };

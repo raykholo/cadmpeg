@@ -1,0 +1,21 @@
+<!-- CC0-1.0. Minimal booklet for the Recipes pages: a part with twins, a sheet-metal recipe with a skipped twin, tool tables. -->
+<div class="ver">Version 1.78 · 2026-11-23</div>
+<table><tbody>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P04</td><td><span class="prio">High priority</span>Block 20 × 30 × 10 with a fillet on the top edge. Extrude the rectangle, then fillet it. <span class="fig">Fig. 1</span><span class="how">How: Sketch on XY, extrude 10, then add the fillet.</span></td><td class="twin">b: fillet radius 2 · c: chamfer 1 instead of the fillet · d: variable fillet R1 to R3 · e: variable fillet R3 to R1</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">S02</td><td>Sheet metal base flange, thickness 2, then an edge flange of height 20.<span class="how">How: Base flange, then Edge flange.</span></td><td class="twin">h: flange height 25 · i: bend transition set to Rip</td></tr>
+<tr><td class="chk"><span class="box"></span></td><td class="id">P14</td><td>A 3D sketch through three points.</td><td class="twin">none</td></tr>
+</tbody></table>
+<figure><svg><use href="#blk"/></svg><figcaption><b>Fig. 1 ·</b> The block.</figcaption></figure>
+<svg id="figdefs" width="0" height="0"><symbol id="blk"><rect width="10" height="10"/></symbol></svg>
+<h2 id="solidworks">SolidWorks</h2>
+<p>Make the Inventor recipes with the SolidWorks tools below.</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In SolidWorks</th></tr></thead><tbody>
+<tr><td>Extrude · Revolve</td><td>Extruded Boss/Base · Revolved Boss/Base</td></tr>
+<tr><td>Fillet · Chamfer (P04)</td><td>Fillet (Constant size) · Chamfer. P04d, e: remake the fillet as Variable Size</td></tr>
+<tr><td>Sheet Metal (S02)</td><td>Base Flange, Edge Flange <span class="skip" data-app="solidworks" data-ids="S02i">S02i has no SolidWorks equivalent (Edge Flange has no Bend Transition): skip it</span></td></tr>
+</tbody></table></div>
+<h2 id="creo">Creo</h2>
+<p>Make the recipes with the Creo tools below.</p>
+<div class="tbl"><table><thead><tr><th>Recipe says</th><th>In Creo</th></tr></thead><tbody>
+<tr><td>Fillet (P04)</td><td>Round</td></tr>
+</tbody></table></div>
