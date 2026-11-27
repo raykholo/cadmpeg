@@ -48,5 +48,23 @@ class VariableFilletTest(unittest.TestCase):
                          ['entities', 'filletType', 'crossSection', 'radius', 'tangentPropagation'])
 
 
+class CircularPatternTest(unittest.TestCase):
+    def test_a_full_circle_pattern_spaces_its_instances_equally(self):
+        for design_id in ('P08a', 'P08b'):
+            row, client = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            pattern, = [f for f in client.features if f['featureType'] == 'circularPattern']
+            p = params(pattern)
+            self.assertIs(p['equalSpace']['value'], True)
+            self.assertIs(p['isCentered']['value'], False)
+            self.assertEqual(p['angle']['expression'], '360.0 deg')
+            self.assertEqual(spec_errors(pattern['parameters'], SPECS['circularPattern'], design_id), [])
+
+    def test_the_mock_rejects_a_360_degree_pattern_without_equal_spacing(self):
+        row = build_with(Without(design('P08a'), 'circularPattern', ['equalSpace']), 'P08a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('Circular pattern', row['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

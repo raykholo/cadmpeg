@@ -547,6 +547,8 @@ class Application:
             ids = q["instanceFunction"]["featureIds"]
             if any(self.feature_types.get(i) == "hole" for i in ids) and not q.get("fullFeaturePattern", {}).get("value"):
                 return "ERROR"  # a hole is made again at each instance ("Reapply features")
+            if not q.get("equalSpace", {}).get("value") and abs(float(q["angle"]["expression"].split()[0])) >= 360:
+                return "ERROR"  # the angle is the step between instances: every instance lands on the seed
         if feat.get("featureType") == "sheetMetalStart":
             if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "CONVERT":
                 return "ERROR"

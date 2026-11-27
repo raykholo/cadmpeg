@@ -1399,7 +1399,10 @@ class Builder:
             raise NotScripted("no circular edge lies on the %s axis to serve as the circular pattern axis" % op["axis"])
         params = [enum("patternType", "PatternType", "FEATURE"), feature_list("instanceFunction", [self.feature_ids[op["feature"]]]),
                   qlist("axis", [ids_query(rows[0]["ids"][:1])]), qty("angle", "%r deg" % float(op["angle"])),
-                  count("instanceCount", op["count"])]
+                  count("instanceCount", op["count"]),
+                  # Without equalSpace the angle is the step between instances: 360 deg puts every instance on the seed.
+                  boolean("equalSpace", True), boolean("oppositeDirection", False), boolean("isCentered", False),
+                  boolean("skipInstances", False)]
         if self.op_types.get(op["feature"]) == "hole":
             # "Reapply features": a hole is made again at each instance; copying its geometry fails ("Could not create all instances").
             params.append(boolean("fullFeaturePattern", True))
