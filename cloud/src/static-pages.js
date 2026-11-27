@@ -107,12 +107,17 @@ export async function staticResponse(req) {
   // page is asked for as the folder, so a folder path falls back to its index.html entry.
   const known = m.headers[served] ?? m.headers[path] ?? (path.endsWith("/") ? m.headers[path + "index.html"] : undefined) ?? {};
   headers.set("Content-Type", known["content-type"] ?? r.headers.get("Content-Type") ?? "application/octet-stream");
-  // Only the headers the origin sends for this path (the mirror's build records them). Content-Length is the runtime's.
+  // Only the headers the origin sends for this path (the mirror's build records them). Content-Length is the runtime's for a GET; a HEAD has no body to count, so it carries the mirror's.
   for (const [k, v] of Object.entries(known))
     if (typeof v === "string" && (k === "content-disposition" || k === "cache-control" || k === "x-content-type-options" || k.startsWith("access-control-")))
       headers.set(k, v);
   for (const k of ["Last-Modified", "ETag", "Accept-Ranges", "Content-Range"]) if (r.headers.get(k)) headers.set(k, r.headers.get(k));
-  return new Response(req.method === "HEAD" ? null : r.body, { status: r.status, headers });
+  if (req.method === "HEAD") {
+    const length = r.headers.get("Content-Length");
+    if (length) headers.set("Content-Length", length);
+    return new Response(null, { status: r.status, headers });
+  }
+  return new Response(r.body, { status: r.status, headers });
 }
 
 export const RETRY_AFTER = "300";

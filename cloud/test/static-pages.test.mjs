@@ -73,6 +73,8 @@ test("static pages come from the mirror with the origin's headers; the origin is
   assert.equal(pdf.status, 200);
   assert.equal(await pdf.text(), "");
   assert.match(pdf.headers.get("Content-Disposition"), /cad-fixture-recipes-v1\.83\.pdf/);
+  // A HEAD carries the mirror's Content-Length (the smoke check reads it); a GET leaves it to the runtime.
+  assert.equal(pdf.headers.get("Content-Length"), "999");
   // /builders without the slash: the mirror's relative links need the slash, so 301 to it; the slash form is served.
   const nb = await get("/builders");
   assert.equal(nb.status, 301);
