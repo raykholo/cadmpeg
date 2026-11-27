@@ -159,7 +159,7 @@ class NestedMacroTextTests(PackageBase):
     def test_the_macro_descends_one_level_with_the_filesystem_calls_it_already_uses(self):
         vb = self.macro()
         main = vb[vb.index('Public Sub main()'):vb.index('Private Function PackageOutputRoot')]
-        self.assertIn('runFolder = PackageDescend(runFolder, descendNote)', main)
+        self.assertIn('runFolder = PackageDescend(chosenFolder, descendNote, hideNames)', main)
         # The descended folder gets the personal-path refusal exactly as the chosen one does, before any drawing.
         after = main[main.index('runFolder = PackageDescend'):]
         self.assertLess(after.index('PackageRunFolderReason(runFolder)'), after.index('PackageTemplateRefusal()'))

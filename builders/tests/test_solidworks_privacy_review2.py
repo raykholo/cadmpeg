@@ -160,7 +160,8 @@ class ListingFails(Base):
     def test_the_vba_fails_closed_in_the_builder_and_the_package(self):
         for text in (self.builder, self.drawings):
             main = text.split('Public Sub main()', 1)[1].split('\nEnd Sub', 1)[0]
-            self.assertIn('If Not sweepListFailed Then zipMade = MakeZip(folder)', main)
+            # The package also never zips while a private file is stuck in the folder (privateStuck).
+            self.assertIn('If Not sweepListFailed And Len(privateStuck) = 0 Then zipMade = MakeZip(folder)' if text is self.drawings else 'If Not sweepListFailed Then zipMade = MakeZip(folder)', main)
             self.assertIn('Private Sub SweepListFailure(', text)
             fm = text.split('Private Function FinishMessage', 1)[1].split('End Function', 1)[0]
             self.assertIn('If sweepListFailed Then', fm)

@@ -6789,6 +6789,7 @@ class UserCancelled(RuntimeError):
 notices = []
 private_run = []
 private_kept = []
+private_stuck = []
 
 class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
@@ -7140,6 +7141,8 @@ def privacy_sweep(folder, expected=None):
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
+            if note.endswith('could not be cleaned or removed'):
+                sweep_failed.append(True)
     if ansi_skipped:
         notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
         ansi_skipped.clear()

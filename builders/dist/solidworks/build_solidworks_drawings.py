@@ -796,6 +796,7 @@ class UserCancelled(RuntimeError):
 notices = []
 private_run = []
 private_kept = []
+private_stuck = []
 
 class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
@@ -1147,6 +1148,8 @@ def privacy_sweep(folder, expected=None):
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
+            if note.endswith('could not be cleaned or removed'):
+                sweep_failed.append(True)
     if ansi_skipped:
         notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
         ansi_skipped.clear()
@@ -1195,6 +1198,7 @@ def readback_text():
     if not readback_state:
         return 'summary info read-back: no file was saved'
     return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
+SHARED_NOTE = 'in the shared Public Documents folder, which other users of this computer can read'
 RUN_PREFIX = 'FixtureBuilder-SolidWorks-'
 OUTPUT_PREFIX = 'FixtureDrawings-SolidWorks-'
 LOG_FILE = 'FixtureDrawings.log'
@@ -1225,6 +1229,7 @@ def new_output_folder(parent):
         number += 1
 
 def log_setup(folder, run_name, revision, personal=False):
+    run_name = '(personal, name not logged)' if personal else run_name
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s; personal-path check: passed (%s)' % (revision, run_name, folder.name, 'output folder; the run folder is personal, see its option line' if personal else 'output folder and run folder')})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
         stream.write(dump_json(entry) + '\n')
@@ -1258,7 +1263,7 @@ def move_private(folder, names):
     target.mkdir(exist_ok=True)
     for name in names:
         (folder / name).replace(target / name)
-    return ['%s (kept in %s on your computer, not in the zip)' % (name, target.name) for name in names]
+    return ['%s (kept in %s, %s; not in the zip and not published)' % (name, target.name, SHARED_NOTE) for name in names]
 
 def personal_run_notice(run_dir):
     """(go, option line). When the run folder is personal (the builder's own rule text, never the path) one OK/Cancel box says which rule fired:
@@ -1302,10 +1307,11 @@ def held_models(folder):
     have = {name.lower() for name in folder_listing(folder)[0]}
     return [name for name in model_files() if name.lower() in have]
 
-def descend_run_folder(run_dir):
+def descend_run_folder(run_dir, hide=False):
     """(folder to draw from, log line). A zip extracted inside a folder of its own name leaves the parts one folder down: when the chosen folder
     holds none of the model files and exactly one folder named like it (or FixtureBuilder-SolidWorks-*) that holds some, that folder is used.
-    One level only; a folder that holds parts is never descended from. The line names folders by name only."""
+    One level only; a folder that holds parts is never descended from. The line names folders by name only, and not at all (hide) when the
+    run folder is personal: a leaf such as "OneDrive - Acme" or another user's name must not reach the log."""
     run_dir = pathlib.Path(run_dir)
     if held_models(run_dir):
         return (run_dir, '')
@@ -1313,10 +1319,11 @@ def descend_run_folder(run_dir):
     named = [n for n in folder_listing(run_dir)[1] if (n.lower() == own.lower() or n.lower().startswith(RUN_PREFIX.lower())) and (not is_link(run_dir / n))]
     if len(named) != 1 or not held_models(run_dir / named[0]):
         return (run_dir, '')
+    shown_own, shown_inner = ('(personal, name not logged)',) * 2 if hide else (own, named[0])
     if named[0].lower() == own.lower():
-        note = 'run folder: %s holds no part files but one folder of the same name that does (a zip extracted inside a folder of its own name); drawing from that folder' % own
+        note = 'run folder: %s holds no part files but one folder of the same name that does (a zip extracted inside a folder of its own name); drawing from that folder' % shown_own
     else:
-        note = 'run folder: %s holds no part files but one folder, %s, that does (a zip extracted inside another folder); drawing from that folder' % (own, named[0])
+        note = 'run folder: %s holds no part files but one folder, %s, that does (a zip extracted inside another folder); drawing from that folder' % (shown_own, shown_inner)
     return (run_dir / named[0], note)
 
 def holds_text(folder):
@@ -1355,8 +1362,10 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     kept = [row['id'] for row in rows if row.get('private')]
     if kept:
         set_step('PurePath', 'finish_message')
-        counts += "\n%d drawing%s (%s) stayed on your computer and %s not in the zip: the run folder is personal, as you agreed, so %s carry a personal name or path. %s in the folder %s-private next to the zip's folder; keep %s private (not published)." % (len(kept), '' if len(kept) == 1 else 's', ', '.join(kept), 'is' if len(kept) == 1 else 'are', 'they' if len(kept) > 1 else 'it', 'It is' if len(kept) == 1 else 'They are', pathlib.PurePath(str(zip_path)).name[:-4], 'it' if len(kept) == 1 else 'them')
+        counts += '\n%d drawing%s (%s) %s in the folder %s-private, %s; %s not in the zip and not published. %s a personal name or path (the run folder is personal, as you agreed).' % (len(kept), '' if len(kept) == 1 else 's', ', '.join(kept), 'is' if len(kept) == 1 else 'are', pathlib.PurePath(str(zip_path)).name[:-4], SHARED_NOTE, 'it is' if len(kept) == 1 else 'they are', 'It carries' if len(kept) == 1 else 'They carry')
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
+    if private_stuck:
+        return counts + '\nThe zip was not made because these private files could not be moved out of the output folder or removed: %s; nothing was sent.' % ', '.join(private_stuck)
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made and kept and (not any((row['status'] == 'ok' and (not row.get('private')) for row in rows))):
@@ -1947,12 +1956,16 @@ def run(app, run_dir, output=None):
     run_dir = pathlib.Path(run_dir)
     private_run.clear()
     private_kept.clear()
+    private_stuck.clear()
     reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
     descend_note = ''
     if not reason:
-        run_dir, descend_note = descend_run_folder(run_dir)
+        chosen = run_dir
+        run_dir, descend_note = descend_run_folder(chosen, bool(personal_why(str(chosen))))
         if descend_note:
             reason = run_folder_reason(run_dir)
+            if personal_why(str(run_dir)):
+                descend_note = descend_run_folder(chosen, True)[1]
     if reason:
         raise PersonalPathError(reason)
     go, personal_note = personal_run_notice(run_dir)
@@ -2024,7 +2037,6 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
             doc = builder = None
             old_feature_errors = None
             early = []
-            kept_before = len(private_kept)
             try:
                 part_file = run_dir / (str(entry['model']) + (entry['plan']['extension'] if entry['plan'] else '.sldprt'))
                 if entry['state'] == 'not_scripted':
@@ -2069,14 +2081,14 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     set_step('dxf export')
                     builder.export_drawing(folder / dxf_file)
                     row.update(status='ok', files=[native, pdf_file, dxf_file])
-                    if len(private_kept) > kept_before:
+                    if private_run:
                         row.update(files=move_private(folder, [native, pdf_file, dxf_file]), private=True)
-                        log_line(folder, 'option', 'kept private: carries a personal name or path (the run folder is personal, as agreed); moved to %s-private' % folder.name)
+                        log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, %s; not in the zip and not published' % (folder.name, SHARED_NOTE))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
                 log_error(folder, exc)
-                row.update(status='failed', error=diagnostic_error(exc))
+                row.update(status='failed', error=diagnostic_error(exc), files=[])
             finally:
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 results.append(row)
@@ -2091,6 +2103,8 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                             reason = getattr(exc, 'strerror', '') or safe_error(exc)
                             row['error'] = (row['error'] + '; then ' if row['error'] else '') + 'removing the files failed: %s (%s)' % (reason, part + extension)
                             row.update(status='failed' if row['status'] == 'ok' else row['status'], files=[])
+                            if private_run:
+                                private_stuck.append(part + extension)
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
                 log_mitigations(folder)
@@ -2109,7 +2123,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
-        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)
+        zip_made = False if sweep_failed or private_stuck else make_zip(app, folder, results, archive)
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)

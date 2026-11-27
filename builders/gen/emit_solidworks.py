@@ -7030,6 +7030,7 @@ notices = []
 # holds its name) instead of deleted; the sweep leaves it alone. Empty for the builder and for a run folder that is not personal.
 private_run = []
 private_kept = []
+private_stuck = []       # file names of a personal run that could neither be moved out of the zipped folder nor removed: no zip is made
 
 
 class PersonalPathError(RuntimeError):
@@ -7449,6 +7450,8 @@ def privacy_sweep(folder, expected=None):
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
+            if note.endswith('could not be cleaned or removed'):
+                sweep_failed.append(True)          # a file that is neither clean nor gone: no zip (fail closed)
     if ansi_skipped:
         notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
         ansi_skipped.clear()
@@ -8110,6 +8113,7 @@ Private privateRun As Boolean
 Private privateKept As Boolean
 Private privateCount As Long
 Private privateIds As String
+Private privateStuck As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -8471,6 +8475,8 @@ Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String
     quotedFolder = Replace(folder, "'", "''")
     quotedZip = Replace(folder & ".zip", "'", "''")
     quotedError = Replace(errorFile, "'", "''")
+    ' A personal run (the drawings package, after OK): only results.json and the log are zipped, by name; every drawing file is private and not in the zip.
+    If privateRun Then quotedFolder = quotedFolder & "\results.json','" & quotedFolder & "\FixtureDrawings.log"
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
         "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
@@ -9777,6 +9783,7 @@ Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName 
     ElseIf SweepTruncate(fs, path) Then
         SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
     Else
+        sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)
         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
@@ -9827,6 +9834,7 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
     ElseIf SweepDelete(fs, path) Then
         SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
     Else
+        sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)
         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
