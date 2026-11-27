@@ -118,6 +118,10 @@ A SolidWorks 2023 run of 2026.11.25.3 made A20a but not A20b (the mirror about Y
 - **The step in an error row.** A row read `A20b: PrivacyScrub Replace (line 971)`: writing the log note just before the error ran the privacy scrub, and the scrub's own step labels replaced the real step. The privacy scrub and sweep, the log writers and the helpers they call no longer set a step, in the builder and in the drawings package; the row now reads `A20b: MirrorComponent orientation ladder exhausted: No component orientation ...`.
 - **The Windows temp folder and the user name notice.** The same run left four personal paths in every native file: SolidWorks' own Windows temp folder, stored beside the template path. A macro cannot change it, so the builder and the drawings package now log, on every run, that SolidWorks records its Windows temp folder (under your user profile) in each native file and that we keep native files private and publish only STEP and files we've checked clean; the privacy section below says the same. The up-front user name notice now reads: "SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account." Nothing in your SolidWorks options is changed.
 
+### 2026.11.27.2
+
+- **The macro imports again.** In 2026.11.27.1 the not-scripted reasons of S04d and S04e were each over 1,023 characters on one line, the VBA editor's limit, so the import broke them inside the string and the macro did not compile (found by f15sim on SolidWorks 2026). Long text is now written in pieces joined with `& _` line continuations, and every line of all three macros is checked against the limit. Nothing else changes.
+
 ### 2026.11.27.1
 
 The block-and-pin assembly, the tenth companion drawing, a fix to the drawings macro, and the A20b cleanup. (2026.11.26.3 was never published; its changes are in this release.)

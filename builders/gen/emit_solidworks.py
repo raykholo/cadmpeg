@@ -489,8 +489,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.27.1'
-LAST_PUBLISHED = '2026.11.26.2'
+BUILDER_VERSION = '2026.11.27.2'
+LAST_PUBLISHED = '2026.11.27.1'
 
 
 def next_version(last_published=None, today=None):
@@ -16684,11 +16684,22 @@ End Sub
 '''
 
 
+# The VBA editor takes at most 1023 characters on one line (2026.11.27.1, field: two not-scripted reasons of 1040 characters broke the import).
+# A string literal longer than VB_STRING_PIECE is written as pieces joined with " & _" line continuations, well under the limit and under
+# VBA's 24 continuations per statement.
+VB_STRING_PIECE = 400
+VBA_MAX_LINE = 1023
+
+
 def _vb(value):
     if isinstance(value, bool):
         return 'True' if value else 'False'
     if isinstance(value, str):
-        return '"' + value.replace('"', '""').replace('\n', ' ') + '"'
+        text = value.replace('\n', ' ')
+        pieces = [text[i:i + VB_STRING_PIECE] for i in range(0, len(text), VB_STRING_PIECE)] or ['']
+        if len(pieces) > 20:
+            raise ValueError('a VBA string literal of %d characters is too long for 24 line continuations' % len(text))
+        return ' & _\n    '.join('"' + piece.replace('"', '""') + '"' for piece in pieces)
     if isinstance(value, int):
         return str(value)
     return repr(value) + '#' if isinstance(value, float) else 'Nothing'
