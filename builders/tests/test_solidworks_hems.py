@@ -1,6 +1,8 @@
 """S04d (teardrop) and S04e (rolled) hems stay NotScripted with a reason that says exactly why; the single hems still build."""
 import unittest
 
+from builders.gen import emit_solidworks as sw
+
 from builders.tests.test_solidworks_round4 import Round4Base
 
 
@@ -28,7 +30,7 @@ class HemScope(Round4Base):
     def test_the_macro_carries_the_reason_and_no_guessed_hem_call(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for design_id in ('S04d', 'S04e'):
-            self.assertIn('Unsupported = "%s"' % self.reason(design_id).replace('"', '""'), macro)
+            self.assertIn('Unsupported = %s' % sw._vb(self.reason(design_id)), macro)       # 2026.11.27.2: long text in joined pieces
         self.assertNotIn('swHemTypeTearDrop', macro.split('Private Function HemFeature')[1].split('End Function')[0])
 
     def test_the_guide_keeps_the_by_hand_steps(self):

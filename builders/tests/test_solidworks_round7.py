@@ -56,7 +56,8 @@ class ScopeTests(Round4Base):
             with self.subTest(design=design_id), self.assertRaises(self.scope['NotScripted']):
                 self.scope['preflight'](design)
             index = self.designs.index(design)
-            self.assertIn('Case %d: Unsupported = "%s"' % (index, design['why_not'].replace('"', '""')), macro)
+            import builders.gen.emit_solidworks as emitter
+            self.assertIn('Case %d: Unsupported = %s' % (index, emitter._vb(design['why_not'])), macro)       # 2026.11.27.2: long text in joined pieces
 
     def test_hem_reason_names_the_enum_that_has_no_hem_member(self):
         by_id = {d['id']: d for d in self.designs}
@@ -93,7 +94,7 @@ class ScopeTests(Round4Base):
     def test_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(self.scope['BUILDER_VERSION'], emitter.BUILDER_VERSION)
-        # The version being built is the one after the last published (version_guard.next_version): 2026.11.27.1 follows 2026.11.26.2 on the next day.
+        # The version being built is the one after the last published (version_guard.next_version): 2026.11.27.2 follows 2026.11.27.1 on the same day.
         import datetime
         self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 11, 27)), emitter.BUILDER_VERSION)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
