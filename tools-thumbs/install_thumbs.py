@@ -25,7 +25,7 @@ for i in recipes:
     p = os.path.join(src, i + '.png')
     if os.path.isfile(p): shutil.copyfile(p, os.path.join(dest, i + '.png')); n += 1
 for i in recipes:
-    if i in have or os.path.isfile(os.path.join(dest, i + '.png')) or i not in ALIAS: continue
+    if i in have or os.path.isfile(os.path.join(src, i + '.png')) or i not in ALIAS: continue   # re-runs overwrite earlier copies
     p = find(ALIAS[i])
     if p: shutil.copyfile(p, os.path.join(dest, i + '.png')); a += 1
 print('own renders', n, 'companion renders', a)
