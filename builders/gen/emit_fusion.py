@@ -3047,7 +3047,7 @@ def clear_description(obj):
     try:
         obj.description = ''
     except Exception as exc:
-        if 'offline' not in str(exc).lower():
+        if 'cannot be changed while offline' not in str(exc).lower():
             raise
         return 'description not cleared: Fusion is offline'
     return ''

@@ -550,6 +550,40 @@ class FusionPrivacyTests(unittest.TestCase):
         self.assertIn('offline', self.ns['clear_description'](Part('RuntimeError: Description cannot be changed while offline')))
         with self.assertRaises(RuntimeError):
             self.ns['clear_description'](Part('something else broke'))
+        with self.assertRaises(RuntimeError):
+            self.ns['clear_description'](Part('The offline cache is full'))
+
+    def check_messagelog(self, ident, content, name='Toolpath/Iron.MessageLog/3.messagelog', ok_bytes=None):
+        p = self.out / 'M02a.f3d'
+        self.messagelog_f3d(p, content, name=name)
+        results = [dict(id='M02a', status='ok', files=['M02a.f3d'], error='')]
+        self.assertEqual(self.ns['privacy_finish'](self.out, results, ident), 0)
+        self.assertEqual(results[0]['status'], 'ok')
+        with zipfile.ZipFile(p) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(z.read('Toolpath/Iron.Data/toolpath.bin'), bytes(range(256)) * 4)
+            log = z.read(name)
+        self.assertNotIn(b'alice', log)
+        self.assertNotIn('a\0l\0i\0c\0e'.encode('latin-1'), log)
+        self.assertEqual(self.ns['privacy_scan_file'](p, ident)[0], set())
+        return log
+
+    def test_a_utf16_messagelog_with_a_bom_is_scrubbed(self):
+        log = self.check_messagelog(self.POSIX, '\ufeffCAM kernel from: /Users/alice/x\n'.encode('utf-16'))
+        self.assertIn('CAM kernel from', log.decode('utf-16'))
+
+    def test_a_messagelog_with_a_windows_path_without_a_drive_letter_is_scrubbed(self):
+        self.check_messagelog(self.WIN, b'CAM kernel from: \\Users\\alice\\x\n')
+
+    def test_a_messagelog_with_a_linux_home_path_is_scrubbed(self):
+        ident = {'home': '/home/alice', 'user': 'alice', 'windows': False}
+        self.check_messagelog(ident, b'CAM kernel from: /home/alice/x\n')
+
+    def test_a_messagelog_member_name_in_another_case_is_scrubbed(self):
+        self.check_messagelog(self.POSIX, b'CAM kernel from: /Users/alice/x\n', name='Toolpath/Iron.MessageLog/3.MessageLog')
+
+    def test_a_zero_length_messagelog_stays_valid(self):
+        self.assertEqual(self.check_messagelog(self.POSIX, b''), b'')
 
     def test_a_path_in_a_binary_f3d_member_fails_the_row_and_removes_its_files(self):
         self.fake_f3d(self.out / 'P01a.f3d')
