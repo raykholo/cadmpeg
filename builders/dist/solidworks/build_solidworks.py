@@ -81,6 +81,8 @@ swComponentFlexibleSolving = 1
 swComponentFullyResolved = 2
 swSetValue_InThisConfiguration = 1
 swSetValue_InSpecificConfigurations = 3
+swDelete_Children = 1
+swDelete_Absorbed = 2
 swMirrorNameSuffix = 1
 swMirrorNameCustom = 2
 swFmLocalLPattern = 108
@@ -105,7 +107,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.26.3'
+BUILDER_VERSION = '2026.11.27.1'
 sw_major = 26
 BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
@@ -5884,6 +5886,7 @@ class Builder:
         import pythoncom
         new_part = p.get('mode') == 'new_part'
         start, summaries = (self.mirror_form, [])
+        standing, _ = self.component_names(assembly)
         for form in range(start, len(MIRROR_FORMS)):
             text, name = MIRROR_FORMS[form]
             if form > start:
@@ -5923,6 +5926,9 @@ class Builder:
             made = None
             for item in list(result) if isinstance(result, (tuple, list)) else [result]:
                 readable, reason = self.name2_of(item)
+                if readable and reason in standing:
+                    self.note_option('MirrorComponents3 answered %s, which stood in the assembly before this call' % reason)
+                    continue
                 if readable:
                     made = item
                     break
@@ -5931,7 +5937,10 @@ class Builder:
             if made is None:
                 self.rebuild_noted(self.doc, 'MirrorComponents3')
                 now, _ = self.component_names(assembly)
-                made = next((c for name, c in now.items() if name not in before), None)
+                fresh = [name for name in now if name not in standing]
+                if len(fresh) > 1:
+                    raise RuntimeError('MirrorComponents3 form %d (orientation %s) made %d new components (%s) where one was expected; the try is not judged on either' % (form, orientation, len(fresh), ', '.join(fresh)))
+                made = now[fresh[0]] if fresh else None
             summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % self.name2_of(made)[1] if made is not None else 'no new component', self.last_feature_type())
             self.note_option('MirrorComponents3 form %d (%s, %s) %s' % (form, text, shown, summary))
             summaries.append('form %d %s' % (form, summary))
@@ -6034,19 +6043,79 @@ class Builder:
             left.append('a changed feature tree (%s)' % (', '.join(new[:3]) or 'features missing'))
         return ', '.join(left)
 
+    def mirror_new_features(self, tree_before):
+        """The MirrorCompFeat features of the tree whose 'type:name' was not in the snapshot."""
+        set_step('FirstFeature', 'mirror_new_features')
+        found, feature = ([], self.doc.FirstFeature())
+        for _ in range(5000):
+            if feature is None:
+                break
+            set_step('GetTypeName2', 'mirror_new_features')
+            if feature.GetTypeName2() == 'MirrorCompFeat' and '%s:%s' % (feature.GetTypeName2(), feature.Name) not in tree_before:
+                found.append(feature)
+            set_step('GetNextFeature', 'mirror_new_features')
+            feature = feature.GetNextFeature()
+        return found
+
+    def mirror_delete(self, assembly, before, tree_before):
+        """Round 28 (field 2026.11.26.2, SolidWorks 2023: EditUndo2(1) does not remove a MirrorComponents3 result): put the assembly back by deleting what
+        the try made. First the new MirrorCompFeat features (IFeature.Select2, IModelDocExtension.DeleteSelection2 with swDelete_Children +
+        swDelete_Absorbed, so the components it made go with it), then any new top-level component that is still there (IComponent2.Select4 and the
+        same delete). Each step is logged."""
+        both = swDelete_Children | swDelete_Absorbed
+        for feature in self.mirror_new_features(tree_before):
+            set_step('Name', 'mirror_delete')
+            name = str(feature.Name)
+            set_step('ClearSelection2', 'mirror_delete')
+            self.doc.ClearSelection2(True)
+            try:
+                set_step('Select2', 'mirror_delete')
+                selected = feature.Select2(False, 0)
+                set_step('DeleteSelection2', 'mirror_delete')
+                deleted = self.doc.Extension.DeleteSelection2(both)
+                self.note_option('mirror cleanup: feature %s, Select2 returned %s, DeleteSelection2 returned %s' % (name, selected, deleted))
+            except Exception as exc:
+                self.note_option('mirror cleanup: feature %s raised (%s)' % (name, safe_error(exc)))
+        set_step('ClearSelection2', 'mirror_delete')
+        self.doc.ClearSelection2(True)
+        now, _ = self.component_names(assembly)
+        for name in [n for n in now if n not in before]:
+            set_step('ClearSelection2', 'mirror_delete')
+            self.doc.ClearSelection2(True)
+            try:
+                set_step('Select4', 'mirror_delete')
+                selected = now[name].Select4(False, None, False)
+                set_step('DeleteSelection2', 'mirror_delete')
+                deleted = self.doc.Extension.DeleteSelection2(both)
+                self.note_option('mirror cleanup: component %s, Select4 returned %s, DeleteSelection2 returned %s' % (name, selected, deleted))
+            except Exception as exc:
+                self.note_option('mirror cleanup: component %s raised (%s)' % (name, safe_error(exc)))
+        set_step('ClearSelection2', 'mirror_delete')
+        self.doc.ClearSelection2(True)
+
     def mirror_restore(self, assembly, rung, before, tree_before):
         """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
         undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
-        most 4 times. If they still differ the rung is named and the ladder stops (no further tries on a changed assembly)."""
+        most 4 times. Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features
+        and components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops (no
+        further tries on a changed assembly)."""
         for _ in range(4):
             if not self.mirror_left(assembly, before, tree_before):
                 return
             set_step('EditUndo2', 'mirror_restore')
             self.doc.EditUndo2(1)
         left = self.mirror_left(assembly, before, tree_before)
-        if left:
+        if not left:
+            return
+        record_mitigation('mirror-cleanup-delete', primary_failed=True, always=True)
+        self.note_option('mirror cleanup after %s: EditUndo2 x4 left %s; deleting what the mirror made' % (rung, left))
+        self.mirror_delete(assembly, before, tree_before)
+        left_after = self.mirror_left(assembly, before, tree_before)
+        if left_after:
             set_step('the assembly after the try', 'mirror_restore')
-            raise RuntimeError('the mirror rung %s left %s in the assembly' % (rung, left))
+            raise RuntimeError('the mirror rung %s left %s in the assembly (EditUndo2 x4 left %s; deleting the mirror feature and components did not clear it)' % (rung, left_after, left))
+        mitigations['mirror-cleanup-delete']['fallback_ok'] += 1
+        self.note_option('mirror cleanup after %s: the assembly is back to its snapshot' % rung)
 
     def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before):
         """Round 25: the rungs after the orientation loop, each logged and judged by the same corner test; stops at the first that is right.
@@ -6073,7 +6142,11 @@ class Builder:
                         if not problem:
                             self.rebuild_noted(self.doc, 'the mirror definition')
                             now, _ = self.component_names(assembly)
-                            created = next((c for n, c in now.items() if n not in before), created)
+                            fresh = [n for n in now if n not in before]
+                            if len(fresh) > 1:
+                                problem = '%d new components (%s) after the definition changed, where one was expected' % (len(fresh), ', '.join(fresh))
+                            elif fresh:
+                                created = now[fresh[0]]
                     else:
                         created = self.mirror_call(assembly, plane, p, source, path, orientation, before, **options)
                 except Exception as exc:
@@ -6114,8 +6187,7 @@ class Builder:
         for number, orientation in enumerate(tries):
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
-                set_step('EditUndo2', 'mirror')
-                self.doc.EditUndo2(1)
+                self.mirror_restore(assembly, 'the orientation loop', before, tree_before)
             created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:

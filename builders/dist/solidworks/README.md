@@ -127,6 +127,12 @@ The block-and-pin assembly, the tenth companion drawing, and a fix to the drawin
 - **S04d and S04e** (the hems that need a hem on an edge flange) stay not scripted, with the exact reason in the row.
 - **The drawings macro compiles.** The drawings package built from this branch's first F10a/D19a work had a stray quote in `FixtureDrawings.bas` that would have stopped the whole macro from compiling; it is fixed in this release, and both macros are now checked for an odd number of double quotes on every line.
 
+### 2026.11.27.1
+
+A SolidWorks 2023 run of 2026.11.26.2 made A20c but stopped A20b before the new orientation ways ran.
+
+- **A20b, `mirror-cleanup-delete`.** On SolidWorks 2023 an undo does not remove a mirrored copy made by `MirrorComponents3`. So after the four orientation tries there were four copies, and every try was judged on the first copy: that is why all four looked the same. Between tries the builder now puts the assembly back by deleting what the try made when undo leaves it: the new mirror feature (with its components), then any new top-level component. Each try is judged only on the component that call made; a call that makes two is a failed try, not a guess. If the assembly still can't be put back, the row says what was left and the recipe stops, as before. Unverified on real SolidWorks: the delete calls.
+
 ### SolidWorks 2021: the sheet-metal base flange and its K-factor
 
 On SolidWorks 2021 (revision 29) every sheet-metal recipe stopped at the base flange's K-factor. The Help explains the 438 errors: `IBaseFlangeFeatureData.Initialize` exists from SolidWorks 2022 (revision 30), and `SetCustomBendAllowance` is not a member of the base flange data at all. What the builder does on a revision before 30 now, and what it logs:

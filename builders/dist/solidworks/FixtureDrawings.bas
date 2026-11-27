@@ -1,7 +1,7 @@
 Attribute VB_Name = "FixtureDrawings"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main. Optional second macro: it draws the parts an earlier Fixture Builder run left in a folder.
-' Fixture Drawings version 2026.11.26.3 (the drawings package). It opens the parts read-only and never writes into that folder.
+' Fixture Drawings version 2026.11.27.1 (the drawings package). It opens the parts read-only and never writes into that folder.
 ' Privacy: the drawings go into a new folder in the builder's neutral output root (Public, Documents, FixtureBuilder), never beside a run in a personal
 ' folder, and the run folder it reads must itself be neutral, because a part keeps its own save path and a drawing keeps the part's. Same checks,
 ' notice, neutral summary fields, scrub and sweep as the builder (one text: PersonalPathReason, NoticeStep, PrivacyScrub, PrivacySweep).
@@ -21,9 +21,9 @@ Private Const swDocPART As Long = 1
 Private Const swViewEntityType_Edge As Long = 1
 Private Const swDxfVersion As Long = 0
 Private Const swDxfFormat_R2000 As Long = 3
+Private Const swDelete_Absorbed As Long = 2
 Private Const swDetailingNoOptionSpecified As Long = 0
 Private Const swOpenDocOptions_ReadOnly As Long = 2
-Private Const swDelete_Absorbed As Long = 2
 Private Const swCustomInfoText As Long = 30
 Private Const swCustomPropertyReplaceValue As Long = 2
 Private Const swCustomInfoGetResult_NotPresent As Long = 1
@@ -32,8 +32,8 @@ Private Const swNumberingType_Detailed As Long = 1
 Private Const swDetailingDimensionStandard As Long = 13
 Private Const swUnitsLinear As Long = 47
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.26.3 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.11.26.3"
+' Fixture Builder version 2026.11.27.1 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.11.27.1"
 ' The neutral value written into the summary fields SolidWorks lets a macro set (author, saved-by) before each save.
 Private Const NEUTRAL_VALUE As String = "Fixture Builder"
 ' Requires Windows PowerShell for zip.
