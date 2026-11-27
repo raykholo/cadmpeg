@@ -35,7 +35,7 @@ from builders.tests.test_solidworks import lint_vba, runtime, source_spec
 from builders.tests.test_solidworks_api import RECEIVERS, validate_vba_dispatch
 from builders.tests.test_solidworks_vba_lint import bare_references
 
-RECEIVERS.update({'baseView': ('IView',), 'bomTable': ('IBomTableAnnotation',), 'packageModelDoc': ('IModelDoc2',)})
+RECEIVERS.update({'baseView': ('IView',), 'tableAnnotation': ('ITableAnnotation',), 'packageModelDoc': ('IModelDoc2',)})
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = source_spec()
 FUSION = json.loads((ROOT / 'builders/spec/recipes/fusion.json').read_text())
@@ -153,8 +153,15 @@ class Lowering(unittest.TestCase):
         by_id = {d['id']: d for d in DESIGNS}
         self.assertEqual(by_id['F10d']['ops'][-1], dict(type='assembly', kind='assembly', component='block', grounded=False))
         self.assertEqual(by_id['F10e']['ops'][-1], dict(type='assembly', kind='assembly', component='pin', visible=False))
-        self.assertEqual(by_id['F10d']['placements'], F10A['placements'])
-        self.assertEqual(by_id['F10e']['placements'], F10A['placements'])
+        # The answer says what the recipe leaves: the block grounded in a and e, not in d (it is ungrounded there); the poses are the same.
+        grounded = lambda d: {i['path']: i['grounded'] for i in d['placements']['instances']}
+        self.assertEqual(grounded(F10A), {'block': True, 'pin': False})
+        self.assertEqual(grounded(by_id['F10d']), {'block': False, 'pin': False})
+        self.assertEqual(grounded(by_id['F10e']), {'block': True, 'pin': False})
+        for letter in 'de':
+            strip = lambda d: [{k: v for k, v in i.items() if k != 'grounded'} for i in d['placements']['instances']]
+            self.assertEqual(strip(by_id['F10' + letter]), strip(F10A))
+            self.assertEqual(by_id['F10' + letter]['placements']['bbox'], F10A['placements']['bbox'])
 
 
 class BuildOnTheMock(Base):
@@ -189,6 +196,28 @@ class BuildOnTheMock(Base):
         notes = [e['Err.Description'] for e in entries if e['step'] == 'option' and 'component' in e['Err.Description']]
         self.assertEqual(notes, ['block.sldprt is the component block of this assembly, made from its own operations and saved beside it',
                                  'pin.sldprt is the component pin of this assembly, made from its own operations and saved beside it'])
+
+    def test_the_component_files_are_closed_before_the_next_recipe_writes_them_again(self):
+        seen = []
+        original = sw.Extension.SaveAs
+        def watching(extension, path, version, options, export, errors, warnings):
+            name = Path(str(path)).name
+            if name in ('block.sldprt', 'pin.sldprt'):
+                app = extension.app
+                seen.append((name, sorted(d.GetTitle() for d in app.open_docs + app.file_docs if d.GetTitle() == name)))
+            return original(extension, path, version, options, export, errors, warnings)
+        with patch.object(sw.Extension, 'SaveAs', watching):
+            _, _, app, rows, _, _ = self.build(('F10a', 'F10d', 'F10e'))
+        self.assertEqual([r['status'] for r in rows.values()], ['ok', 'ok', 'ok'])
+        # Each of the three recipes writes block.sldprt and pin.sldprt: six saves, and at each one no open document carries that name (the earlier
+        # recipe's component document was closed, the one just made is a new document).
+        self.assertEqual([n for n, _ in seen], ['block.sldprt', 'pin.sldprt'] * 3)
+        self.assertEqual([open_ for _, open_ in seen], [[]] * 6)
+        # Nothing is left open at the end either.
+        self.assertEqual([d.GetTitle() for d in app.file_docs], [])
+        closes = [c[1] for c in app.calls if c[0] == 'CloseDoc']
+        self.assertGreaterEqual(closes.count('block.sldprt'), 3)
+        self.assertGreaterEqual(closes.count('pin.sldprt'), 3)
 
     def test_a_pin_off_its_place_fails_the_row_with_the_placement_text(self):
         design = copy.deepcopy(F10A)
@@ -425,8 +454,12 @@ class DrawingRun(package_tests.PackageBase):
         for name, value in flags.items():
             self.assertTrue(hasattr(app, name), 'no such mock knob: ' + name)
             setattr(app, name, value)
-        if install is not None:
-            app.install_path = str(install)
+        if install is None:
+            # The install's own default BOM table template: lang/<language>/bom-standard.sldbomtbt.
+            install = Path(self.temp.name) / ('install%d' % self.runs)
+            (install / 'lang' / 'english').mkdir(parents=True)
+            (install / 'lang' / 'english' / drawings.BOM_TEMPLATE).write_text('template')
+        app.install_path = str(install)
         sw.prepare_drawing_models(app, package_tests.ALL_DESIGNS, [p for p in parts])
         if before:
             before(app)
@@ -475,12 +508,12 @@ class DrawingRun(package_tests.PackageBase):
         calls = self.calls(app, 'InsertBomTable4')
         self.assertEqual(len(calls), 1)
         # (UseAnchorPoint False, X, Y of the corner on the sheet (m), AnchorType TopRight 2, BomType TopLevelOnly 2, the model's active configuration,
-        # no template file named, Hidden False, numbering Detailed 1, DetailedCutList False).
+        # the install's bom-standard.sldbomtbt (its file name here), Hidden False, numbering Detailed 1, DetailedCutList False).
         name, use_anchor, x, y, anchor, bom_type, configuration, template, hidden, numbering, cut = calls[0]
         self.assertEqual((use_anchor, anchor, bom_type, configuration, hidden, numbering, cut), (False, 2, 2, 'Default', False, 1, False))
         self.assertAlmostEqual(x, 0.97 * 0.297, places=5)
         self.assertAlmostEqual(y, 0.95 * 0.21, places=5)
-        self.assertEqual(template, '')
+        self.assertEqual(template, 'bom-standard.sldbomtbt')
         # The base view was selected first (SelectByID2 of Drawing View1), then the table made, and the selection cleared after it.
         names = [c[0] for c in app.calls]
         position = names.index('InsertBomTable4')
@@ -491,7 +524,16 @@ class DrawingRun(package_tests.PackageBase):
         cells = [c[1:] for c in self.calls(app, 'Text')]
         self.assertEqual(cells[0], (0, 0))
         self.assertEqual(len(cells), 3 * 4)                      # every cell of the 3 x 4 table, once
-        self.assertEqual(app.currentdoc.bom_tables[0].RowCount, 3)
+        self.assertEqual(len(app.currentdoc.bom_tables[0].cells), 3)
+        # InsertBomTable4 answers a BomTableAnnotation; the rows are reached by asking for ITableAnnotation (QueryInterface), never off the answer itself.
+        self.assertEqual(app.interface_queries.count('ITableAnnotation'), 1)
+
+    def test_the_answer_of_insertbomtable4_does_not_carry_the_rows(self):
+        app = sw.Application('26.5.0')
+        table = sw.BomTableAnnotation(app, [('block', 1)], (0.0, 0.0, 2))
+        for name in ('RowCount', 'ColumnCount', 'Text'):
+            self.assertFalse(hasattr(table, name), name)
+        self.assertEqual(sw.TableAnnotation(table).RowCount, 2)
 
     def test_the_assembly_is_opened_read_only_and_the_run_folder_is_untouched(self):
         rows, app, out, entries, run = self.run_d19()
@@ -525,42 +567,38 @@ class DrawingRun(package_tests.PackageBase):
         self.assertEqual(rows[0]['files'], [])
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['FixtureDrawings.log', 'results.json'])
 
-    def test_a_table_that_is_not_made_fails_after_trying_the_template_rungs(self):
+    def test_a_table_that_is_not_made_fails_the_drawing_with_one_call(self):
         rows, app, _, entries, _ = self.run_d19(bom_returns_nothing=True)
         self.assertEqual(rows[0]['status'], 'failed')
-        self.assertIn('IView.InsertBomTable4 returned no table (tried: no template named (SolidWorks', rows[0]['error'])
+        self.assertIn('IView.InsertBomTable4 returned no table: parts list in Drawing View1', rows[0]['error'])
         self.assertEqual(rows[0]['files'], [])
-        self.assertEqual(len(self.calls(app, 'InsertBomTable4')), 1)          # no template file in the install: one rung
+        self.assertEqual(len(self.calls(app, 'InsertBomTable4')), 1)          # one template, one call: no rung with another or an empty one
+        self.assertNotIn('drawing-bom-default-template', rows[0]['mitigations'])
 
-    def test_with_the_installs_template_file_a_table_that_is_not_made_is_made_with_the_empty_template(self):
-        install = Path(self.temp.name) / 'install'
-        (install / 'lang' / 'english').mkdir(parents=True)
-        (install / 'lang' / 'english' / 'bom-standard.sldbomtbt').write_text('template')
-        rows, app, out, entries, _ = self.run_d19(install=install, bom_nothing_with_template=True)
-        self.assertEqual(rows[0]['status'], 'ok', rows[0])
-        calls = self.calls(app, 'InsertBomTable4')
-        self.assertEqual([c[7] for c in calls], ['bom-standard.sldbomtbt', ''])
-        self.assertEqual(rows[0]['mitigations']['drawing-bom-default-template'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
-        log = self.options(entries)
-        self.assertTrue(any(l.startswith("parts list: made with no template named (SolidWorks's own default) after the install's template bom-standard.sldbomtbt returned no table") for l in log), log)
-        self.assertNotIn(str(install), json.dumps(entries))             # a file name only, never the folder
+    def refused_template(self, install, **flags):
+        rows, app, out, entries, _ = self.run_d19(install=install, **flags)
+        self.assertEqual(rows[0]['status'], 'failed')
+        self.assertIn('no usable BOM template (bom-standard.sldbomtbt) outside personal folders', rows[0]['error'])
+        self.assertEqual(rows[0]['files'], [])
+        self.assertEqual(self.calls(app, 'InsertBomTable4'), [])
+        return entries
 
-    def test_with_the_installs_template_file_it_is_the_first_rung(self):
-        install = Path(self.temp.name) / 'install'
+    def test_without_bom_standard_in_the_install_the_drawing_fails_precisely(self):
+        install = Path(self.temp.name) / 'empty-install'
         (install / 'lang' / 'english').mkdir(parents=True)
-        (install / 'lang' / 'english' / 'bom-all.sldbomtbt').write_text('template')       # not the standard name: the first .sldbomtbt there is used
-        rows, app, _, _, _ = self.run_d19(install=install)
-        self.assertEqual(rows[0]['status'], 'ok', rows[0])
-        self.assertEqual([c[7] for c in self.calls(app, 'InsertBomTable4')], ['bom-all.sldbomtbt'])
-        self.assertEqual(rows[0]['mitigations'], {k: v for k, v in rows[0]['mitigations'].items() if k != 'drawing-bom-default-template'})
+        self.refused_template(install)
+
+    def test_another_template_in_the_folder_is_never_taken_instead(self):
+        install = Path(self.temp.name) / 'other-install'
+        (install / 'lang' / 'english').mkdir(parents=True)
+        (install / 'lang' / 'english' / 'bom-all.sldbomtbt').write_text('template')
+        self.refused_template(install)
 
     def test_a_template_in_a_personal_folder_is_not_used(self):
         install = Path(self.temp.name) / 'Users' / 'jdoe' / 'sw'
         (install / 'lang' / 'english').mkdir(parents=True)
         (install / 'lang' / 'english' / 'bom-standard.sldbomtbt').write_text('template')
-        rows, app, _, entries, _ = self.run_d19(install=install)
-        self.assertEqual(rows[0]['status'], 'ok', rows[0])
-        self.assertEqual([c[7] for c in self.calls(app, 'InsertBomTable4')], [''])
+        entries = self.refused_template(install)
         self.assertIn("parts list: the install's BOM template bom-standard.sldbomtbt is in a personal folder and is not used", self.options(entries))
         self.assertNotIn('jdoe', json.dumps(entries))
 
@@ -574,6 +612,17 @@ class DrawingRun(package_tests.PackageBase):
                 self.assertRegex(rows[0]['error'], text)
                 self.assertEqual(rows[0]['files'], [])
                 self.assertEqual(sorted(p.name for p in out.iterdir()), ['FixtureDrawings.log', 'results.json'])
+
+    def test_a_quantity_is_a_whole_number_in_digits_in_both_twins(self):
+        for text in ('1.5', '1,0', '-1', 'one', '2.0'):
+            with self.subTest(text=text):
+                rows, _, _, _, _ = self.run_d19(bom_quantity_text=text)
+                self.assertEqual(rows[0]['status'], 'failed', rows[0])
+                self.assertIn('the parts list quantity %r of block is not a whole number' % text, rows[0]['error'])
+        macro = self.emitted(D19_STEPS)[BAS]
+        self.assertIn('Private Function PackageWholeNumber(', macro)
+        self.assertIn('is not a whole number"', macro)
+        self.assertIn('If Not Mid$(text, i, 1) Like "#" Then Exit Function', macro)
 
     def test_a_part_number_with_an_instance_suffix_still_reads_back(self):
         rows, _, _, entries, _ = self.run_d19(bom_part_name_suffix='<1>')
@@ -653,8 +702,11 @@ class Macro19(package_tests.PackageBase):
 
     def test_the_macro_makes_the_table_with_the_same_arguments_as_the_twin(self):
         macro = self.macro()
-        self.assertIn('Set bomTable = baseView.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, paths(number), False, '
+        self.assertIn('Set bomResult = baseView.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, '
                       'swNumberingType_Detailed, False)', macro)
+        # The answer is a BomTableAnnotation; the rows are ITableAnnotation's: a variable of that type takes it (the QueryInterface).
+        self.assertIn('Dim bomResult As Object, tableAnnotation As SldWorks.TableAnnotation', macro)
+        self.assertIn('Set tableAnnotation = bomResult', macro)
         self.assertIn('configuration = CStr(packageModelDoc.ConfigurationManager.ActiveConfiguration.Name)', macro)
         self.assertIn('Private Const BOM_TEMPLATE As String = "%s"' % drawings.BOM_TEMPLATE, macro)
         twin = self.emitted(D19_STEPS)[TWIN]
@@ -667,11 +719,12 @@ class Macro19(package_tests.PackageBase):
 
     def test_the_macro_reads_back_the_same_table_the_twin_does(self):
         macro = self.macro()
-        for text in ('bomTable.RowCount', 'bomTable.ColumnCount', 'bomTable.Text(r, c)', 'cell = "QTY" Or cell = "QTY."', 'Replace(cell, " ", "") = "PARTNUMBER"',
+        for text in ('tableAnnotation.RowCount', 'tableAnnotation.ColumnCount', 'tableAnnotation.Text(r, c)', 'cell = "QTY" Or cell = "QTY."', 'Replace(cell, " ", "") = "PARTNUMBER"',
                      'The parts list has no PART NUMBER column', 'The parts list has " & CStr(count) & " rows, the assembly has "',
                      'The parts list has no header row with a QTY. column in its '):
             self.assertIn(text, macro)
         twin = self.emitted(D19_STEPS)[TWIN]
+        self.assertIn("self.read_parts_list(api_interface(result, 'TableAnnotation'), rows)", twin)
         for text in ('table.RowCount', 'table.ColumnCount', 'table.Text(r, c)', "the parts list has no header row with a QTY. column in its %d rows and %d columns",
                      'the parts list has no PART NUMBER column', 'the parts list has %d rows, the assembly has %d components'):
             self.assertIn(text, twin)
@@ -707,6 +760,49 @@ class Macro19(package_tests.PackageBase):
         builder.read_parts_list(table, [['block', 1], ['pin', 1]])
         with self.assertRaisesRegex(RuntimeError, 'the parts list reads'):
             builder.read_parts_list(table, [['block', 1], ['pin', 2]])
+
+
+def odd_quotes(text):
+    """[(line number, line)] of the VBA lines (comments left out) with an odd number of double quotes: a stray one cannot compile."""
+    bad = []
+    for number, raw in enumerate(text.splitlines(), 1):
+        line = re.sub(r'^\s*\d+\s+', '', raw)
+        inside, count = False, 0
+        for character in line:
+            if character == '"':
+                inside = not inside
+                count += 1
+            elif character == "'" and not inside:
+                break
+        if count % 2:
+            bad.append((number, raw.strip()[:120]))
+    return bad
+
+
+class QuotesAndGuards(unittest.TestCase):
+    def test_no_line_of_either_macro_has_an_odd_number_of_double_quotes(self):
+        for path in ('builders/dist/solidworks/FixtureBuilder.bas', 'builders/dist/solidworks/FixtureDrawings.bas'):
+            with self.subTest(path=path):
+                self.assertEqual(odd_quotes((ROOT / path).read_text(encoding='utf-8')), [])
+        # And the generators' own output, so a stray quote is caught before the dist is regenerated.
+        self.assertEqual(odd_quotes(drawings.emit_files(SPEC)['builders/dist/solidworks/FixtureDrawings.bas']), [])
+        self.assertEqual(odd_quotes(builder_emitter.emit(SPEC)['builders/dist/solidworks/FixtureBuilder.bas']), [])
+
+    def test_the_checker_sees_a_stray_quote_and_ignores_comments_and_doubled_quotes(self):
+        self.assertEqual(odd_quotes('    packageComponents = Empty"'), [(1, 'packageComponents = Empty"')])
+        self.assertEqual(odd_quotes('12    x = "a ""b"" c"  \' it\'s a comment with " one quote\n\' whole comment "'), [])
+
+    def test_every_nested_block_is_taken_as_lines_and_guarded_once(self):
+        source = (ROOT / 'builders/gen/emit_solidworks.py').read_text(encoding='utf-8')
+        # A subassembly's and a component's operations are lines of the procedure that holds them; only the procedure's own pass guards the sketch calls.
+        self.assertEqual(source.count("_vb_ops(sub['ops']"), 0)
+        self.assertEqual(source.count("_vb_ops(part['ops']"), 0)
+        self.assertIn("lines += _vb_raw(sub['ops'], dict(helpers, CURRENT_PLACEMENTS=None))", source)
+        self.assertIn("lines += _vb_raw(part['ops'], dict(helpers, CURRENT_PLACEMENTS=None))", source)
+        text = builder_emitter.emit(SPEC)['builders/dist/solidworks/FixtureBuilder.bas']
+        block = re.search(r'Private Sub Build%d\(\)\n(.*?)\nEnd Sub' % [d['id'] for d in DESIGNS].index('F10a'), text, re.S).group(1)
+        self.assertEqual(block.count('CreateCornerRectangle'), 2 + 0)      # the block's rectangle: the call and its stepLabel, once
+        self.assertEqual(block.count('BeginEntity'), 2)                    # one per sketch entity (the block's rectangle, the pin's circle), not doubled
 
 
 class Dist(unittest.TestCase):

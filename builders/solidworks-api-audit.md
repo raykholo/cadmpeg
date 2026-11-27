@@ -1272,17 +1272,19 @@ and the placement answer worked out from the recipe (expect.json has none for F1
 | IView | InsertBomTable4 | UseAnchorPoint B, X D, Y D, AnchorType I (swBOMConfigurationAnchorType_e), BomType I (swBomType_e), Configuration S, TableTemplate S, Hidden B, IndentedNumberingType I (swNumberingType_e), DetailedCutList B | IBomTableAnnotation (Nothing on failure) | from memory of the API Help ("IView::InsertBomTable4"; InsertBomTable3 and 2 are its older forms) | medium |
 | IView | GetVisibleComponents | none | array of IComponent2 | from memory (IView::GetVisibleComponents) | medium |
 | IView | GetVisibleEntities2 | Component O (the component whose edges are wanted), swViewEntityType_e I | array of IEdge | as for D05a; the Help's remark that Nothing is for a part's view is from memory | medium |
-| ITableAnnotation (as IBomTableAnnotation) | RowCount, ColumnCount, Text(Row, Col) | | Long, Long, String | from memory (ITableAnnotation) | medium |
+| ITableAnnotation (queried from the IBomTableAnnotation answer) | RowCount, ColumnCount, Text(Row, Col) | | Long, Long, String | from memory (ITableAnnotation) | medium |
 
 Enum values (from memory of swconst; the mock validates them): swBOMConfigurationAnchor_TopLeft 1, TopRight 2, BottomLeft 3, BottomRight 4;
 swBomType_TopLevelOnly 2 (PartsOnly 1, Indented 3); swNumberingType_Detailed 1 (None 0, Flat 2).
 
 What the package does: opens the assembly with `OpenDoc6` as an assembly (type 2), silent and read-only (1 + 2), like the parts; the drawing's base view is selected
 (`SelectByID2`, DRAWINGVIEW) and `InsertBomTable4(False, X, Y, TopRight, TopLevelOnly, <the model's active configuration>, <template>, False, Detailed, False)`
-makes the table at the sheet corner (UseAnchorPoint False, so X and Y are the corner). The template rungs: the install's own default
-(`lang\<language>\bom-standard.sldbomtbt`, else the first `.sldbomtbt` there; a personal path is never used and only the file name is logged), then the empty
-path when SolidWorks returned no table (mitigation `drawing-bom-default-template`). Read back: the row holding a QTY. cell is the header; PART NUMBER and QTY.
-columns; every other row is (part name without `<...>` and the extension, quantity) and the multiset must equal the assembly's components (block 1, pin 1).
+makes the table at the sheet corner (UseAnchorPoint False, so X and Y are the corner). The template is the install's
+`lang\<language>\bom-standard.sldbomtbt`, exactly: absent or in a personal folder fails the drawing ("no usable BOM template (bom-standard.sldbomtbt) outside
+personal folders"); no other file and not the empty path (SolidWorks's own default) is used, and only the file name is logged. The answer is a
+BomTableAnnotation; RowCount, ColumnCount and Text are ITableAnnotation's, so the answer is queried for it (VBA: `Set tableAnnotation = result` with the variable
+typed `SldWorks.TableAnnotation`; twin: `api_interface(result, 'TableAnnotation')`; the mock answers the rows only to that query). Read back: the row holding a QTY. cell is the header; PART NUMBER and QTY.
+columns; every other row is (part name without `<...>` and the extension, quantity: digits only, "1.5" fails) and the multiset must equal the assembly's components (block 1, pin 1).
 
 Unverified, and how each fails: (a) the signature and enum values above: a wrong argument count or value is an error at `InsertBomTable4` naming the call's
 inputs; (b) that the default template names its columns PART NUMBER and QTY. and has the header in the first row: the drawing fails with the header's text

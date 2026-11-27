@@ -766,60 +766,48 @@ class PackageBuilder:
         self.views['section'] = created
         self.log('drawing: section view %s, label %s, looks along %s' % (created.GetName2(), read, axis_text(found)))
 
-    def bom_rungs(self):
-        """[(label, template path)] in the order they are tried for the parts list: the install's own default BOM table template
-        (lang/<language>/bom-standard.sldbomtbt, else the first .sldbomtbt there), then no template named (the empty path: SolidWorks's own default).
-        A template in a personal folder is not used (its path could reach the file); only file names are ever logged."""
-        rungs, chosen = [], None
+    def bom_template(self):
+        """The BOM table template: bom-standard.sldbomtbt, exactly, from the install's template folder (lang/<language>/). No other file is taken
+        instead and the empty path (SolidWorks's own default) is not asked for: a template in a personal folder could put a path in the file, so one
+        that is absent or personal fails the drawing precisely. Only the file name is ever logged."""
         try:
             install = pathlib.Path(self.app.GetExecutablePath())
             if install.suffix.lower() == '.exe':
                 install = install.parent
-            folder = install / 'lang' / self.app.GetCurrentLanguage()
-            chosen = folder / BOM_TEMPLATE
-            if not chosen.is_file():
-                chosen = next(iter(sorted(folder.glob('*.sldbomtbt'))), None)
+            chosen = install / 'lang' / self.app.GetCurrentLanguage() / BOM_TEMPLATE
+            found = chosen.is_file()
         except Exception:
-            chosen = None
-        if chosen is not None and personal_template_reason('BOM table', str(chosen)):
-            self.log('parts list: the install\'s BOM template %s is in a personal folder and is not used' % chosen.name)
-            chosen = None
-        if chosen is not None:
-            rungs.append(('the install\'s template ' + chosen.name, str(chosen)))
-        rungs.append(('no template named (SolidWorks\'s own default)', ''))
-        return rungs
+            chosen, found = None, False
+        if found and personal_template_reason('BOM table', str(chosen)):
+            self.log('parts list: the install\'s BOM template %s is in a personal folder and is not used' % BOM_TEMPLATE)
+            found = False
+        if not found:
+            raise RuntimeError('no usable BOM template (%s) outside personal folders' % BOM_TEMPLATE)
+        return str(chosen)
 
     def step_partslist(self, anchor, fraction_x, fraction_y, rows):
         """The parts list: the base view is selected and IView.InsertBomTable4 inserts a top-level BOM table hanging from the recipe's corner of
-        the sheet (UseAnchorPoint False, so X and Y are the corner), then the table is read back and must be the assembly's components."""
+        the sheet (UseAnchorPoint False, so X and Y are the corner), then the table is read back and must be the assembly's components.
+        InsertBomTable4 answers a BomTableAnnotation; RowCount, ColumnCount and Text belong to ITableAnnotation, which is asked for explicitly."""
         global call_inputs
         base = self.views['base']
         x, y = self.place(fraction_x, fraction_y)
         configuration = str(check(self.model.ConfigurationManager.ActiveConfiguration, 'the assembly has no active configuration').Name)
-        rungs = self.bom_rungs()
-        table, tried = None, []
-        for number, (label, template) in enumerate(rungs):
-            self.doc.ClearSelection2(True)
-            call_inputs = 'parts list in %s at(m)=%g,%g anchor %d top level only, configuration %s, template %s' % (
-                base.GetName2(), x, y, anchor, configuration, pathlib.PureWindowsPath(template).name or 'none')
-            check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0),
-                  'the base view could not be selected for the parts list: ' + call_inputs)
-            table = base.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
-            self.doc.ClearSelection2(True)
-            if table is not None:
-                if number:
-                    mitigations['drawing-bom-default-template']['fallback_ok'] += 1
-                    self.log('parts list: made with %s after %s returned no table' % (label, '; '.join(tried)))
-                break
-            tried.append(label)
-            if number + 1 < len(rungs):
-                record_mitigation('drawing-bom-default-template', primary_failed=True, always=True)
-        check(table, 'IView.InsertBomTable4 returned no table (tried: %s): %s' % ('; '.join(tried), call_inputs))
-        self.read_parts_list(table, rows)
+        template = self.bom_template()
+        self.doc.ClearSelection2(True)
+        call_inputs = 'parts list in %s at(m)=%g,%g anchor %d top level only, configuration %s, template %s' % (
+            base.GetName2(), x, y, anchor, configuration, pathlib.PureWindowsPath(template).name)
+        check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0),
+              'the base view could not be selected for the parts list: ' + call_inputs)
+        result = base.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
+        self.doc.ClearSelection2(True)
+        check(result, 'IView.InsertBomTable4 returned no table: ' + call_inputs)
+        self.read_parts_list(api_interface(result, 'TableAnnotation'), rows)
 
     def read_parts_list(self, table, rows):
         """The table's rows (ITableAnnotation.RowCount, ColumnCount, Text) against the assembly: its header row has PART NUMBER and QTY. columns, and
-        each other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else."""
+        each other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else. A quantity is a
+        whole number written in digits."""
         row_count, column_count = int(table.RowCount), int(table.ColumnCount)
         cells = [[str(table.Text(r, c)).strip() for c in range(column_count)] for r in range(row_count)]
         header = next((r for r in range(row_count) if any(re.fullmatch(r'qty\.?', cell, re.I) for cell in cells[r])), None)
@@ -835,10 +823,9 @@ class PackageBuilder:
         got = []
         for line in body:
             name = re.sub(r'\.sld(prt|asm)$', '', re.sub(r'<[^>]*>', '', line[name_column]).strip(), flags=re.I).lower()
-            try:
-                got.append((name, int(float(line[quantity_column]))))
-            except ValueError:
-                raise RuntimeError('the parts list quantity %r of %s is not a number' % (line[quantity_column], name))
+            if not re.fullmatch(r'[0-9]+', line[quantity_column]):
+                raise RuntimeError('the parts list quantity %r of %s is not a whole number' % (line[quantity_column], name))
+            got.append((name, int(line[quantity_column])))
         want = sorted((str(name).lower(), int(count)) for name, count in rows)
         if sorted(got) != want:
             raise RuntimeError('the parts list reads %s, not the assembly\'s components %s (part name, quantity)' % (sorted(got), want))
@@ -1565,7 +1552,7 @@ End Sub
 
 Private Sub PackageStart(ByVal partFile As String, ByVal lowMm As Variant, ByVal highMm As Variant)
     packagePart = packageFolder & "\" & partFile
-    packageComponents = Empty"
+    packageComponents = Empty
     packageLow = Array(CDbl(lowMm(0)) * 0.001, CDbl(lowMm(1)) * 0.001, CDbl(lowMm(2)) * 0.001)
     packageHigh = Array(CDbl(highMm(0)) * 0.001, CDbl(highMm(1)) * 0.001, CDbl(highMm(2)) * 0.001)
     Set packageViews = CreateObject("Scripting.Dictionary")
@@ -1588,78 +1575,63 @@ Private Sub PackageAssembly(ByVal components As Variant)
 End Sub
 
 Private Function PackageBomTemplate() As String
-    ' The install's own default BOM table template (lang\<language>\bom-standard.sldbomtbt, else the first .sldbomtbt there), or "" when there is none or it
-    ' is in a personal folder (its path could reach the file). Only file names are ever logged.
-    Dim fs As Object, install As String, language As String, candidate As String, match As String, failed As Boolean
+    ' The BOM table template: bom-standard.sldbomtbt, exactly, from the install's template folder (lang\<language>\). No other file is taken instead and the empty
+    ' path (SolidWorks's own default) is not asked for: a template in a personal folder could put a path in the file, so one that is absent or personal fails
+    ' the drawing precisely. Only the file name is ever logged.
+    Dim fs As Object, install As String, candidate As String, found As Boolean
     Set fs = CreateObject("Scripting.FileSystemObject")
     On Error Resume Next
     install = app.GetExecutablePath()
     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
-    language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
-    candidate = fs.BuildPath(language, BOM_TEMPLATE)
-    If Not fs.FileExists(candidate) Then
-        candidate = ""
-        If fs.FolderExists(language) Then
-            match = Dir$(fs.BuildPath(language, "*.sldbomtbt"))
-            If Len(match) > 0 Then candidate = fs.BuildPath(language, match)
-        End If
-    End If
+    candidate = fs.BuildPath(fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage()), BOM_TEMPLATE)
+    found = fs.FileExists(candidate)
     If Err.Number <> 0 Then
-        failed = True
+        found = False
         Err.Clear
     End If
     On Error GoTo 0
-    If failed Then candidate = ""
-    If Len(candidate) > 0 Then
+    If found Then
         If Len(PersonalTemplateReason("BOM table", candidate)) > 0 Then
-            AppendLog currentFolder, currentIdentity, "option", 0, 0, "parts list: the install's BOM template " & fs.GetFileName(candidate) & " is in a personal folder and is not used"
-            candidate = ""
+            AppendLog currentFolder, currentIdentity, "option", 0, 0, "parts list: the install's BOM template " & BOM_TEMPLATE & " is in a personal folder and is not used"
+            found = False
         End If
     End If
+    If Not found Then Err.Raise 5, , "no usable BOM template (" & BOM_TEMPLATE & ") outside personal folders"
     PackageBomTemplate = candidate
 End Function
 
 Private Sub PackagePartsList(ByVal anchor As Long, ByVal fractionX As Double, ByVal fractionY As Double, ByVal rows As Variant)
     ' The parts list: the base view is selected and IView.InsertBomTable4 inserts a top-level BOM table hanging from the recipe's corner of the sheet
-    ' (UseAnchorPoint False, so X and Y are the corner); the table is then read back and must be the assembly's components.
-    Dim fs As Object, baseView As Object, x As Double, y As Double, configuration As String, paths(1) As String, labels(1) As String, rungs As Long, number As Long
-    Dim bomTable As Object, tried As String, shown As String
+    ' (UseAnchorPoint False, so X and Y are the corner); the table is then read back and must be the assembly's components. InsertBomTable4 answers a
+    ' BomTableAnnotation; RowCount, ColumnCount and Text belong to ITableAnnotation, so the answer is assigned to a variable of that type (the query).
+    Dim fs As Object, baseView As Object, x As Double, y As Double, configuration As String, template As String
+    Dim bomResult As Object, tableAnnotation As SldWorks.TableAnnotation
     Set fs = CreateObject("Scripting.FileSystemObject")
     Set baseView = packageViews("base")
     x = fractionX * packageSheetW
     y = fractionY * packageSheetH
     configuration = CStr(packageModelDoc.ConfigurationManager.ActiveConfiguration.Name)
-    paths(0) = PackageBomTemplate()
-    If Len(paths(0)) > 0 Then
-        labels(0) = "the install's template " & fs.GetFileName(paths(0))
-        labels(1) = "no template named (SolidWorks's own default)"
-        rungs = 2
-    Else
-        labels(0) = "no template named (SolidWorks's own default)"
-        rungs = 1
-    End If
-    For number = 0 To rungs - 1
-        doc.ClearSelection2 True
-        shown = "none"
-        If Len(paths(number)) > 0 Then shown = fs.GetFileName(paths(number))
-        callInputs = "parts list in " & baseView.GetName2() & " at(m)=" & NumberList(Array(x, y)) & " anchor " & CStr(anchor) & " top level only, configuration " & configuration & ", template " & shown
-        If Not doc.Extension.SelectByID2(baseView.GetName2(), "DRAWINGVIEW", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "The base view could not be selected for the parts list: " & callInputs
-        Set bomTable = baseView.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, paths(number), False, swNumberingType_Detailed, False)
-        doc.ClearSelection2 True
-        If Not bomTable Is Nothing Then
-            If number > 0 Then
-                fallbackSuccesses("drawing-bom-default-template") = fallbackSuccesses("drawing-bom-default-template") + 1
-                AppendLog currentFolder, currentIdentity, "option", 0, 0, "parts list: made with " & labels(number) & " after " & tried & " returned no table"
-            End If
-            Exit For
-        End If
-        If Len(tried) > 0 Then tried = tried & "; "
-        tried = tried & labels(number)
-        If number + 1 < rungs Then RecordMitigation "drawing-bom-default-template", True, True
-    Next number
-    If bomTable Is Nothing Then Err.Raise 5, , "IView.InsertBomTable4 returned no table (tried: " & tried & "): " & callInputs
-    PackagePartsListCheck bomTable, rows
+    template = PackageBomTemplate()
+    doc.ClearSelection2 True
+    callInputs = "parts list in " & baseView.GetName2() & " at(m)=" & NumberList(Array(x, y)) & " anchor " & CStr(anchor) & " top level only, configuration " & configuration & ", template " & fs.GetFileName(template)
+    If Not doc.Extension.SelectByID2(baseView.GetName2(), "DRAWINGVIEW", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "The base view could not be selected for the parts list: " & callInputs
+    Set bomResult = baseView.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
+    doc.ClearSelection2 True
+    Require bomResult, "IView.InsertBomTable4 returned no table: " & callInputs
+    Set tableAnnotation = bomResult
+    Require tableAnnotation, "The parts list table does not answer ITableAnnotation: " & callInputs
+    PackagePartsListCheck tableAnnotation, rows
 End Sub
+
+Private Function PackageWholeNumber(ByVal text As String) As Boolean
+    ' Only digits: "1" is a quantity, "1.5", "1,0", "-1" and "" are not.
+    Dim i As Long
+    If Len(text) = 0 Or Len(text) > 9 Then Exit Function
+    For i = 1 To Len(text)
+        If Not Mid$(text, i, 1) Like "#" Then Exit Function
+    Next i
+    PackageWholeNumber = True
+End Function
 
 Private Function PackagePartName(ByVal text As String) As String
     ' A parts list's part number cell as a part name: without any <...> part, lower case, without .sldprt or .sldasm.
@@ -1677,20 +1649,20 @@ Private Function PackagePartName(ByVal text As String) As String
     PackagePartName = text
 End Function
 
-Private Sub PackagePartsListCheck(ByVal bomTable As Object, ByVal rows As Variant)
+Private Sub PackagePartsListCheck(ByVal tableAnnotation As SldWorks.TableAnnotation, ByVal rows As Variant)
     ' The table's rows (ITableAnnotation RowCount, ColumnCount, Text) against the assembly: its header row has PART NUMBER and QTY. columns, and each
     ' other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else.
     Dim rowCount As Long, columnCount As Long, r As Long, c As Long, header As Long, nameColumn As Long, quantityColumn As Long, cell As String
     Dim count As Long, i As Long, k As Long, names() As String, quantities() As Long, used() As Boolean, matched As Boolean, quantityText As String
     Dim got As String, headerText As String
-    rowCount = CLng(bomTable.RowCount)
-    columnCount = CLng(bomTable.ColumnCount)
+    rowCount = CLng(tableAnnotation.RowCount)
+    columnCount = CLng(tableAnnotation.ColumnCount)
     header = -1
     nameColumn = -1
     quantityColumn = -1
     For r = 0 To rowCount - 1
         For c = 0 To columnCount - 1
-            cell = UCase$(Trim$(CStr(bomTable.Text(r, c))))
+            cell = UCase$(Trim$(CStr(tableAnnotation.Text(r, c))))
             If header < 0 And (cell = "QTY" Or cell = "QTY.") Then
                 header = r
                 quantityColumn = c
@@ -1699,7 +1671,7 @@ Private Sub PackagePartsListCheck(ByVal bomTable As Object, ByVal rows As Varian
     Next r
     If header < 0 Then Err.Raise 5, , "The parts list has no header row with a QTY. column in its " & CStr(rowCount) & " rows and " & CStr(columnCount) & " columns"
     For c = 0 To columnCount - 1
-        cell = UCase$(Trim$(CStr(bomTable.Text(header, c))))
+        cell = UCase$(Trim$(CStr(tableAnnotation.Text(header, c))))
         If Len(headerText) > 0 Then headerText = headerText & " | "
         headerText = headerText & cell
         If nameColumn < 0 And Replace(cell, " ", "") = "PARTNUMBER" Then nameColumn = c
@@ -1713,10 +1685,10 @@ Private Sub PackagePartsListCheck(ByVal bomTable As Object, ByVal rows As Varian
     i = 0
     For r = 0 To rowCount - 1
         If r <> header Then
-            names(i) = PackagePartName(CStr(bomTable.Text(r, nameColumn)))
-            quantityText = Trim$(CStr(bomTable.Text(r, quantityColumn)))
-            If Not IsNumeric(quantityText) Then Err.Raise 5, , "The parts list quantity " & quantityText & " of " & names(i) & " is not a number"
-            quantities(i) = CLng(CDbl(quantityText))
+            names(i) = PackagePartName(CStr(tableAnnotation.Text(r, nameColumn)))
+            quantityText = Trim$(CStr(tableAnnotation.Text(r, quantityColumn)))
+            If Not PackageWholeNumber(quantityText) Then Err.Raise 5, , "The parts list quantity " & quantityText & " of " & names(i) & " is not a whole number"
+            quantities(i) = CLng(quantityText)
             If Len(got) > 0 Then got = got & ", "
             got = got & names(i) & " " & CStr(quantities(i))
             i = i + 1

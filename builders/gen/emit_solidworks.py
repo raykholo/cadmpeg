@@ -396,7 +396,12 @@ def _derived_placements(ops):
     if any(i['name'] not in poses for i in inserts):
         return None
     identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
-    key = dict(instances=[dict(path=i['name'], part=i['file'], t=poses[i['name']], R=identity, grounded=i['grounded']) for i in inserts],
+    # Grounded as the recipe leaves it: its insert, then any later state op (F10d ungrounds the block).
+    grounded = {i['name']: i['grounded'] for i in inserts}
+    for op in ops:
+        if op['kind'] == 'assembly' and isinstance(op.get('component'), str) and 'grounded' in op and op['component'] in grounded:
+            grounded[op['component']] = bool(op['grounded'])
+    key = dict(instances=[dict(path=i['name'], part=i['file'], t=poses[i['name']], R=identity, grounded=grounded[i['name']]) for i in inserts],
                score_R=True, score_t=True)
     boxes = [_built_part_box(parts.get(i['file'], ())) for i in inserts]
     if all(boxes):
@@ -16692,7 +16697,7 @@ def _vb_raw(ops, helpers):
             if 'subassembly' in op:
                 sub = op['subassembly']
                 lines.append('    BeginSubassembly ' + _vb(sub['file']))
-                lines.append(_vb_ops(sub['ops'], dict(helpers, CURRENT_PLACEMENTS=None)))
+                lines += _vb_raw(sub['ops'], dict(helpers, CURRENT_PLACEMENTS=None))
                 lines += ['    EndSubassembly ' + _vb(sub['file']), '    Set feature = doc']
             elif 'build_part' in op:
                 part = op['build_part']

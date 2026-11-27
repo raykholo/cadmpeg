@@ -1700,65 +1700,53 @@ class PackageBuilder:
         set_step('GetName2', 'step_section')
         self.log('drawing: section view %s, label %s, looks along %s' % (created.GetName2(), read, axis_text(found)))
 
-    def bom_rungs(self):
-        """[(label, template path)] in the order they are tried for the parts list: the install's own default BOM table template
-        (lang/<language>/bom-standard.sldbomtbt, else the first .sldbomtbt there), then no template named (the empty path: SolidWorks's own default).
-        A template in a personal folder is not used (its path could reach the file); only file names are ever logged."""
-        rungs, chosen = ([], None)
+    def bom_template(self):
+        """The BOM table template: bom-standard.sldbomtbt, exactly, from the install's template folder (lang/<language>/). No other file is taken
+        instead and the empty path (SolidWorks's own default) is not asked for: a template in a personal folder could put a path in the file, so one
+        that is absent or personal fails the drawing precisely. Only the file name is ever logged."""
         try:
             install = pathlib.Path(self.app.GetExecutablePath())
             if install.suffix.lower() == '.exe':
                 install = install.parent
-            set_step('GetCurrentLanguage', 'bom_rungs')
-            folder = install / 'lang' / self.app.GetCurrentLanguage()
-            chosen = folder / BOM_TEMPLATE
-            if not chosen.is_file():
-                chosen = next(iter(sorted(folder.glob('*.sldbomtbt'))), None)
+            set_step('GetCurrentLanguage', 'bom_template')
+            chosen = install / 'lang' / self.app.GetCurrentLanguage() / BOM_TEMPLATE
+            found = chosen.is_file()
         except Exception:
-            chosen = None
-        if chosen is not None and personal_template_reason('BOM table', str(chosen)):
-            self.log("parts list: the install's BOM template %s is in a personal folder and is not used" % chosen.name)
-            chosen = None
-        if chosen is not None:
-            rungs.append(("the install's template " + chosen.name, str(chosen)))
-        rungs.append(("no template named (SolidWorks's own default)", ''))
-        return rungs
+            chosen, found = (None, False)
+        if found and personal_template_reason('BOM table', str(chosen)):
+            self.log("parts list: the install's BOM template %s is in a personal folder and is not used" % BOM_TEMPLATE)
+            found = False
+        if not found:
+            raise RuntimeError('no usable BOM template (%s) outside personal folders' % BOM_TEMPLATE)
+        return str(chosen)
 
     def step_partslist(self, anchor, fraction_x, fraction_y, rows):
         """The parts list: the base view is selected and IView.InsertBomTable4 inserts a top-level BOM table hanging from the recipe's corner of
-        the sheet (UseAnchorPoint False, so X and Y are the corner), then the table is read back and must be the assembly's components."""
+        the sheet (UseAnchorPoint False, so X and Y are the corner), then the table is read back and must be the assembly's components.
+        InsertBomTable4 answers a BomTableAnnotation; RowCount, ColumnCount and Text belong to ITableAnnotation, which is asked for explicitly."""
         global call_inputs
         base = self.views['base']
         x, y = self.place(fraction_x, fraction_y)
         set_step('Name', 'step_partslist')
         configuration = str(check(self.model.ConfigurationManager.ActiveConfiguration, 'the assembly has no active configuration').Name)
-        rungs = self.bom_rungs()
-        table, tried = (None, [])
-        for number, (label, template) in enumerate(rungs):
-            set_step('ClearSelection2', 'step_partslist')
-            self.doc.ClearSelection2(True)
-            set_step('GetName2', 'step_partslist')
-            call_inputs = 'parts list in %s at(m)=%g,%g anchor %d top level only, configuration %s, template %s' % (base.GetName2(), x, y, anchor, configuration, pathlib.PureWindowsPath(template).name or 'none')
-            set_step('SelectByID2', 'step_partslist')
-            check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0), 'the base view could not be selected for the parts list: ' + call_inputs)
-            set_step('InsertBomTable4', 'step_partslist')
-            table = base.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
-            set_step('ClearSelection2', 'step_partslist')
-            self.doc.ClearSelection2(True)
-            if table is not None:
-                if number:
-                    mitigations['drawing-bom-default-template']['fallback_ok'] += 1
-                    self.log('parts list: made with %s after %s returned no table' % (label, '; '.join(tried)))
-                break
-            tried.append(label)
-            if number + 1 < len(rungs):
-                record_mitigation('drawing-bom-default-template', primary_failed=True, always=True)
-        check(table, 'IView.InsertBomTable4 returned no table (tried: %s): %s' % ('; '.join(tried), call_inputs))
-        self.read_parts_list(table, rows)
+        template = self.bom_template()
+        set_step('ClearSelection2', 'step_partslist')
+        self.doc.ClearSelection2(True)
+        set_step('GetName2', 'step_partslist')
+        call_inputs = 'parts list in %s at(m)=%g,%g anchor %d top level only, configuration %s, template %s' % (base.GetName2(), x, y, anchor, configuration, pathlib.PureWindowsPath(template).name)
+        set_step('SelectByID2', 'step_partslist')
+        check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0), 'the base view could not be selected for the parts list: ' + call_inputs)
+        set_step('InsertBomTable4', 'step_partslist')
+        result = base.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
+        set_step('ClearSelection2', 'step_partslist')
+        self.doc.ClearSelection2(True)
+        check(result, 'IView.InsertBomTable4 returned no table: ' + call_inputs)
+        self.read_parts_list(api_interface(result, 'TableAnnotation'), rows)
 
     def read_parts_list(self, table, rows):
         """The table's rows (ITableAnnotation.RowCount, ColumnCount, Text) against the assembly: its header row has PART NUMBER and QTY. columns, and
-        each other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else."""
+        each other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else. A quantity is a
+        whole number written in digits."""
         set_step('RowCount', 'read_parts_list')
         row_count, column_count = (int(table.RowCount), int(table.ColumnCount))
         set_step('Text', 'read_parts_list')
@@ -1776,10 +1764,9 @@ class PackageBuilder:
         got = []
         for line in body:
             name = re.sub('\\.sld(prt|asm)$', '', re.sub('<[^>]*>', '', line[name_column]).strip(), flags=re.I).lower()
-            try:
-                got.append((name, int(float(line[quantity_column]))))
-            except ValueError:
-                raise RuntimeError('the parts list quantity %r of %s is not a number' % (line[quantity_column], name))
+            if not re.fullmatch('[0-9]+', line[quantity_column]):
+                raise RuntimeError('the parts list quantity %r of %s is not a whole number' % (line[quantity_column], name))
+            got.append((name, int(line[quantity_column])))
         want = sorted(((str(name).lower(), int(count)) for name, count in rows))
         if sorted(got) != want:
             raise RuntimeError("the parts list reads %s, not the assembly's components %s (part name, quantity)" % (sorted(got), want))

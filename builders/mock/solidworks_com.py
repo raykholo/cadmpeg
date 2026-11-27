@@ -335,7 +335,7 @@ class TypeInfo:
 
 
 class TypeLibrary:
-    names = ('IModelDoc2', 'IPartDoc', 'IAssemblyDoc', 'IEntity', 'ISketchLine', 'IDrawingDoc')
+    names = ('IModelDoc2', 'IPartDoc', 'IAssemblyDoc', 'IEntity', 'ISketchLine', 'IDrawingDoc', 'ITableAnnotation')
 
     def __init__(self, owner):
         self.owner = owner
@@ -362,6 +362,12 @@ class InterfaceDispatch:
         available = _interfaces(owner)
         if isinstance(owner, (Face, Edge, Vertex)):
             available = available + ('IEntity',)
+        if isinstance(owner, BomTableAnnotation):
+            # IView.InsertBomTable4 answers a BomTableAnnotation (IBomTableAnnotation); the rows are ITableAnnotation's, so they are reached by asking for it.
+            if iid != 'ITableAnnotation' or use_iid != 'IDispatch':
+                raise AssertionError('interface not implemented: ' + iid)
+            owner.app.interface_queries.append(iid)
+            return TableAnnotation(owner)
         if isinstance(owner, DrawingDocument):
             available = ('IModelDoc2', 'IDrawingDoc')
         elif isinstance(owner, Document):
@@ -4075,7 +4081,9 @@ class VisibleComponent:
 
 
 class BomTableAnnotation:
-    """IBomTableAnnotation as the drawings package reads it: RowCount and ColumnCount (the header row counts), Text(row, column). The header row is
+    """What IView.InsertBomTable4 answers (IBomTableAnnotation). It does NOT carry RowCount, ColumnCount or Text: they belong to ITableAnnotation, which
+    is reached with QueryInterface (api_interface(result, 'TableAnnotation'); Set table = result in VBA), so code that reads them straight off the answer
+    fails here as late binding may on a real SolidWorks. The table's cells (TableAnnotation below): RowCount and ColumnCount (the header row counts), Text(row, column). The header row is
     ITEM NO. | PART NUMBER | DESCRIPTION | QTY.; a row is the component's number, its file name, no description and its quantity. Knobs on the
     application change what it reads: bom_extra_row (a row of a component the assembly does not have), bom_wrong_quantity (the first quantity + 1),
     bom_no_header (no header row), bom_part_name_suffix (the part number cell carries <1> after the name, as a configuration does)."""
@@ -4083,13 +4091,22 @@ class BomTableAnnotation:
         self.app, self.place = app, place
         header = [] if app.bom_no_header else [['ITEM NO.', 'PART NUMBER', 'DESCRIPTION', 'QTY.']]
         body = [[str(n), name + (app.bom_part_name_suffix or ''), '', str(count + (1 if app.bom_wrong_quantity and n == 1 else 0))] for n, (name, count) in enumerate(rows, 1)]
+        if app.bom_quantity_text and body:
+            body[0][3] = app.bom_quantity_text
         if app.bom_extra_row:
             body.append([str(len(body) + 1), 'washer', '', '1'])
         self.cells = header + body
+        self._oleobj_ = InterfaceDispatch(self)
+
+
+class TableAnnotation:
+    """ITableAnnotation of a BomTableAnnotation: the rows and columns read back."""
+    def __init__(self, table):
+        self.table, self.app = table, table.app
 
     @property
     def RowCount(self):
-        return len(self.cells)
+        return len(self.table.cells)
 
     @property
     def ColumnCount(self):
@@ -4097,7 +4114,7 @@ class BomTableAnnotation:
 
     def Text(self, row, column):
         self.app.record('Text', row, column)
-        return self.cells[row][column]
+        return self.table.cells[row][column]
 
 
 class DrawingView:
@@ -4212,11 +4229,11 @@ class DrawingView:
 
     def InsertBomTable4(self, use_anchor_point, x, y, anchor_type, bom_type, configuration, template, hidden, numbering_type, detailed_cut_list):
         """IView.InsertBomTable4 (the parts list of a drawing view of an assembly). The table lists the assembly's components, top level only. Knobs:
-        bom_returns_nothing (no table with any template), bom_nothing_with_template (no table when a template file is named; the empty path works),
-        bom_extra_row, bom_wrong_quantity, bom_no_header, bom_first_row_header_missing_columns (see BomTableAnnotation)."""
+        bom_returns_nothing (no table), bom_extra_row, bom_wrong_quantity, bom_no_header, bom_part_name_suffix, bom_quantity_text (see
+        BomTableAnnotation)."""
         self.app.record('InsertBomTable4', use_anchor_point, round(x, 6), round(y, 6), anchor_type, bom_type, configuration, pathlib.PurePath(template).name,
                         hidden, numbering_type, detailed_cut_list)
-        if self.wire is None or 'bom' not in self.wire or self.app.bom_returns_nothing or (self.app.bom_nothing_with_template and template):
+        if self.wire is None or 'bom' not in self.wire or self.app.bom_returns_nothing:
             return None
         table = BomTableAnnotation(self.app, self.wire['bom'], (x, y, anchor_type))
         self.doc.bom_tables.append(table)
@@ -4501,8 +4518,8 @@ class Application:
         # dxf_missing / dxf_empty: the DXF file is not written or has no data.
         self.first_angle = self.view_space_entities = self.view_scale_wrong = self.view_scale_stuck = False
         # The parts list of the drawings package (IView.InsertBomTable4, D19a): see InsertBomTable4 and BomTableAnnotation.
-        self.bom_returns_nothing = self.bom_nothing_with_template = self.bom_extra_row = self.bom_wrong_quantity = self.bom_no_header = False
-        self.bom_part_name_suffix = ''
+        self.bom_returns_nothing = self.bom_extra_row = self.bom_wrong_quantity = self.bom_no_header = False
+        self.bom_part_name_suffix = self.bom_quantity_text = ''     # bom_quantity_text: what the first row's QTY. cell reads instead of its number ('1.5')
         # An assembly's drawing view (D19a): assembly_edges_part_space: the edge points of a component are its part's own coordinates, not the assembly's;
         # assembly_view_no_components: IView.GetVisibleComponents answers nothing.
         self.assembly_edges_part_space = self.assembly_view_no_components = False
@@ -4917,7 +4934,7 @@ for _class, _owners in (
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
     (SectionData, ('IDrSection',)), (TitleBlock, ('ITitleBlock',)), (Note, ('INote',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
-    (BomTableAnnotation, ('IBomTableAnnotation',)),
+    (BomTableAnnotation, ('IBomTableAnnotation',)), (TableAnnotation, ('ITableAnnotation',)),
     (PartDimension, ('IDimension',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_dispatch(_class, _owners)
@@ -4985,7 +5002,7 @@ for _class, _owners in (
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
     (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
     (MirrorComponentFeatureData, ('IMirrorComponentFeatureData',)),
-    (BomTableAnnotation, ('IBomTableAnnotation',)),
+    (BomTableAnnotation, ('IBomTableAnnotation',)), (TableAnnotation, ('ITableAnnotation',)),
 ):
     _install_properties(_class, _owners)
 

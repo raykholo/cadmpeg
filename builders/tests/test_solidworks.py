@@ -128,10 +128,11 @@ class SolidWorksTests(unittest.TestCase):
                     while app.calls[cursor][0] != 'NewDocument':
                         cursor += 1
                     end = next(i for i in range(cursor, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
-                    if any(o['kind'] == 'assembly' and any(k in o for k in ('subassembly', 'copy_part', 'part_configuration')) for o in design['ops']):
+                    if any(o['kind'] == 'assembly' and any(k in o for k in ('subassembly', 'copy_part', 'part_configuration', 'build_part')) for o in design['ops']):
                         # Round 19: a subassembly is built and closed (its own NewDocument .. SaveAs .. CloseDoc) inside the top
                         # recipe's window; the window ends at the first CloseDoc after the top assembly is saved. Round 19b: so is a
-                        # copy of a part (A23c, A26: OpenDoc6 .. SaveAs .. CloseDoc) made before the parts are placed.
+                        # copy of a part (A23c, A26: OpenDoc6 .. SaveAs .. CloseDoc) made before the parts are placed. F10a: each component made in
+                        # the recipe is a part document (NewDocument .. SaveAs .. CloseDoc) inside the top recipe's window too.
                         saved = next(i for i in range(cursor, len(app.calls)) if app.calls[i][:2] == ('SaveAs', design['id'] + '.sldasm'))
                         end = next(i for i in range(saved, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
                     windows.append(app.calls[cursor:end])
@@ -183,6 +184,12 @@ class SolidWorksTests(unittest.TestCase):
                             expected += ['AddComponent5' if 'insert' in o else 'AddMate5' for o in sub_ops]
                             feature_ops += sub_ops
                             continue
+                        elif 'build_part' in op:
+                            # F10a: a component made in the recipe: its extrude is built in a part document of its own, before the component is placed.
+                            inner = [o for o in op['build_part']['ops'] if o['kind'] == 'extrude']
+                            expected += ['FeatureExtrusion3'] * len(inner)
+                            feature_ops += inner
+                            continue
                         elif 'move' in op:
                             # Round 23: the default mock has no drag operator (GetDragOperator answers Nothing), so each move of a part of a flexible
                             # subassembly goes on to the temporary Concentric mate (flexible-move-temporary-mate): one AddMate5 per move, before any
@@ -216,6 +223,8 @@ class SolidWorksTests(unittest.TestCase):
                 part_saves += [o['part_configuration']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'part_configuration' in o] * 2
                 # Round 19c: the edited source part is saved by the builder after the rebuild (A23c), before the assembly is.
                 part_saves += [o['source_edit']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'source_edit' in o]
+                # F10a: the components made in the recipe are saved (name.sldprt) in the order they are built, before the assembly.
+                part_saves = [o['build_part']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'build_part' in o] + part_saves
                 sub_files = part_saves + sub_files
                 self.assertEqual([calls[i][1] for i in saves], sub_files + [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
                                                                 design['id']+('.dxf' if is_drawing else '.step')])

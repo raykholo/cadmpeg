@@ -127,7 +127,7 @@ METHODS = {
     'IView': {'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
               'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': '',
               'GetVisibleComponents': '', 'InsertBomTable4': 'BDDIISSBIB'},
-    'IBomTableAnnotation': {'Text': 'II'},
+    'ITableAnnotation': {'Text': 'II'},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',
                            # Round 15: CreateMassProperty2() -> IMassProperty2 (interop 32.1.0: IModelDocExtension.CreateMassProperty2).
@@ -261,7 +261,7 @@ METHODS = {
     'IReferenceCurve': {'GetFirstSegment': '', 'GetSegmentCount': '', 'GetNextSegment': ''},
 }
 PROPERTIES = {
-    'IBomTableAnnotation': {'RowCount': ('', None), 'ColumnCount': ('', None)},
+    'ITableAnnotation': {'RowCount': ('', None), 'ColumnCount': ('', None)},
     'ISldWorks': {'Visible': ('', 'B')},
     'IModelDoc2': {'ShowFeatureErrorDialog': ('', 'B'), 'SketchManager': ('', None),
         'ConfigurationManager': ('', None),
