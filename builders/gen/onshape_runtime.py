@@ -2431,6 +2431,7 @@ _ZIP_RE = re.compile(rb"(?=PK\x03\x04)")
 # header are tried whatever their first block.
 _RAW_RE = re.compile(_byte_class(b for b in range(256) if b & 7 == 3) + b"|" + _byte_class(
     b for b in range(256) if b & 7 == 5 and (b >> 3) <= 29) + b"(?=" + _byte_class(b for b in range(256) if b & 31 <= 29) + b")")
+SKIP_COVERED_MIN_OUTPUT = 1024  # bytes a stream must inflate to before the scan skips the input it covers
 _TEXT_RE = re.compile(rb"[\t\n\r\x20-\x7e]{24}")  # a deflate stream does not start with 24 printable bytes
 
 
@@ -2534,8 +2535,11 @@ class PrivacyScan:
             found = self.inflate(view, size, offset, mode)
             if found is None:
                 continue
-            spans.append((offset, found[1]))
-            consumed = max(found[1], offset + 1)
+            # A few random bytes can form a valid tiny deflate block (03 00): only a stream with real output covers its
+            # bytes, so a short one never hides a stream that starts right behind it.
+            if len(found[0]) >= SKIP_COVERED_MIN_OUTPUT:
+                spans.append((offset, found[1]))
+                consumed = max(found[1], offset + 1)
             yield found[0], found[2]
         pos, index, count = 0, 0, 0
         while True:
@@ -2557,7 +2561,8 @@ class PrivacyScan:
             found = self.inflate(view, size, offset, -15)
             if found is None:
                 continue
-            pos = max(found[1], offset + 1)
+            if len(found[0]) >= SKIP_COVERED_MIN_OUTPUT:
+                pos = max(found[1], offset + 1)
             yield found[0], found[2]
 
     def scan(self, data, depth=0):
