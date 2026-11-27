@@ -220,6 +220,8 @@
             Next
             If idx = 0 Then Throw New Exception("the view shows no sloped edge")
             d = sh.Dimensions.AddLength(view.DVLines2d.Item(idx))
+        ElseIf DHas(spec, "by_position") Then
+            d = DByPosition(sh, views, spec, want)
         ElseIf DHas(spec, "between") Then
             Dim p As Object() = DList(spec("between"))
             Dim p0 As Object() = DList(p(0)), p1 As Object() = DList(p(1))
@@ -290,6 +292,114 @@
         Return record
     End Function
 
+    ' A dimension between two model points that are not an edge of the bounding box (a hole center, an inner wall), placed by
+    ' position. Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates (metres) are the model's own, centered on its
+    ' bounding box, so a model point maps into a view by dropping one axis. Each point picks the circle centered on it, or else the
+    ' edge through it square to the dimension. AddDistanceBetweenObjects then reads different distances by key point: key points on
+    ' both read circle to circle and most edge to circle distances, an edge's key point can read to its end instead (7.07 for 5),
+    ' and two parallel edges read their gap with key points off. So each variant is placed and read back, the first that reads the
+    ' recipe's value stays, and the others are deleted.
+    Private Function DByPosition(ByVal sh As Object, ByVal views As List(Of Object), ByVal spec As Dictionary(Of String, Object), ByVal want As Double) As Object
+        Dim pts As Object() = DList(spec("between"))
+        Dim c As Object() = DList(spec("centre"))
+        Dim p0(2), p1(2) As Double
+        For k As Integer = 0 To 2
+            p0(k) = (DNum(DList(pts(0))(k)) - DNum(c(k))) / 1000
+            p1(k) = (DNum(DList(pts(1))(k)) - DNum(c(k))) / 1000
+        Next
+        Dim along As Integer = 0
+        For k As Integer = 1 To 2
+            If Math.Abs(p1(k) - p0(k)) > Math.Abs(p1(along) - p0(along)) Then along = k
+        Next
+        Dim tried As New List(Of String)()
+        Dim pairs As Integer()() = {New Integer() {0, 1}, New Integer() {0, 2}, New Integer() {1, 2}}
+        For Each view As Object In views
+            Dim vs As Double = 1.0
+            Try
+                vs = CDbl(view.ScaleFactor)
+            Catch
+            End Try
+            For Each ax As Integer() In pairs
+                If ax(0) <> along AndAlso ax(1) <> along Then Continue For
+                For Each su As Integer In New Integer() {1, -1}
+                    For Each sv As Integer In New Integer() {1, -1}
+                        ' the natural signs (+1, +1) come first, so a mirror-image pick is only reached when the natural one has no objects
+                        Dim u0 As Double = vs * su * p0(ax(0)), v0 As Double = vs * sv * p0(ax(1)), u1 As Double = vs * su * p1(ax(0)), v1 As Double = vs * sv * p1(ax(1))
+                        Dim alongU As Boolean = (ax(0) = along)
+                        Dim o0 As Object = DObjectAt(view, u0, v0, alongU), o1 As Object = DObjectAt(view, u1, v1, alongU)
+                        If o0 Is Nothing OrElse o1 Is Nothing Then Continue For
+                        Dim c0 As Boolean = DIsCircle(o0), c1 As Boolean = DIsCircle(o1)
+                        Dim variants As New List(Of Boolean())()
+                        If c0 AndAlso c1 Then
+                            variants.Add(New Boolean() {True, True})
+                        ElseIf c0 OrElse c1 Then
+                            variants.Add(New Boolean() {True, True})
+                            variants.Add(New Boolean() {Not c0, Not c1})
+                            variants.Add(New Boolean() {False, False})
+                        Else
+                            variants.Add(New Boolean() {False, False})
+                            variants.Add(New Boolean() {True, True})
+                        End If
+                        For Each kp As Boolean() In variants
+                            For Each swap As Boolean In New Boolean() {False, True}
+                                Dim d As Object = Nothing
+                                Dim before As Integer = CInt(sh.Dimensions.Count)
+                                Try
+                                    If swap Then
+                                        d = sh.Dimensions.AddDistanceBetweenObjects(o1, u1, v1, 0, kp(1), o0, u0, v0, 0, kp(0))
+                                    Else
+                                        d = sh.Dimensions.AddDistanceBetweenObjects(o0, u0, v0, 0, kp(0), o1, u1, v1, 0, kp(1))
+                                    End If
+                                    Dim got As Double = DDimValue(d) * 1000
+                                    If Math.Abs(got - want) <= 0.01 Then Return d
+                                    tried.Add(Math.Round(got, 3).ToString(System.Globalization.CultureInfo.InvariantCulture))
+                                Catch ex As Exception
+                                    tried.Add("error")
+                                End Try
+                                ' a rejected variant must leave the sheet as it was: a stray dimension would be saved with the drawing
+                                Try
+                                    If d IsNot Nothing Then d.Delete()
+                                Catch
+                                End Try
+                                If CInt(sh.Dimensions.Count) <> before Then Throw New Exception("a rejected " & CStr(want) & " mm dimension variant could not be removed from the sheet")
+                            Next
+                        Next
+                    Next
+                Next
+            Next
+        Next
+        Throw New Exception("no view shows a circle or edge at both points of the " & CStr(want) & " mm dimension that reads " & CStr(want) & _
+                            If(tried.Count > 0, " (read " & String.Join(", ", tried.ToArray()) & ")", " (no view has an object at both points)"))
+    End Function
+    Private Function DIsCircle(ByVal o As Object) As Boolean
+        Try
+            Dim r As Double = CDbl(o.Radius)
+            Return r > 0
+        Catch
+            Return False
+        End Try
+    End Function
+    ' The circle centered on (u, v) in a view (metres), or else the edge through (u, v) that is square to the dimension: a vertical
+    ' edge for a dimension along the view's horizontal axis, a horizontal one otherwise. Nothing when the view has neither.
+    Private Function DObjectAt(ByVal view As Object, ByVal u As Double, ByVal v As Double, ByVal alongU As Boolean) As Object
+        Const tol As Double = 0.000002
+        Dim circles As Object = view.DVCircles2d
+        For i As Integer = 1 To CInt(circles.Count)
+            Dim cx, cy As Double
+            circles.Item(i).GetCenterPoint(cx, cy)
+            If Math.Abs(cx - u) < tol AndAlso Math.Abs(cy - v) < tol Then Return circles.Item(i)
+        Next
+        Dim all As List(Of Double()) = DLines(view)
+        For i As Integer = 0 To all.Count - 1
+            Dim l As Double() = all(i)
+            If alongU Then
+                If Math.Abs(l(2) - l(0)) < tol AndAlso Math.Abs(l(0) - u) < tol AndAlso v >= Math.Min(l(1), l(3)) - tol AndAlso v <= Math.Max(l(1), l(3)) + tol Then Return view.DVLines2d.Item(i + 1)
+            Else
+                If Math.Abs(l(3) - l(1)) < tol AndAlso Math.Abs(l(1) - v) < tol AndAlso u >= Math.Min(l(0), l(2)) - tol AndAlso u <= Math.Max(l(0), l(2)) + tol Then Return view.DVLines2d.Item(i + 1)
+            End If
+        Next
+        Return Nothing
+    End Function
     Private Sub DDraftRun(ByVal app As Object, ByVal id As String, ByVal data As Dictionary(Of String, Object), ByVal row As Dictionary(Of String, Object))
         Dim notes As New List(Of String)()
         Dim models As New Dictionary(Of String, Dictionary(Of String, Object))()

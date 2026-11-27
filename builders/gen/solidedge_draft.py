@@ -64,13 +64,73 @@ def normalize(design, lookup):
                      file=stem + ('.asm' if ops and ops[0].get('type') == 'assembly' else '.par'), parts=[dict(id=i, ops=p) for i, p in parts_of(stem, ops)])
         if model['kind'] == 'assembly':
             model['components'] = components_of(model)
+            if model['bbox'] is None:
+                model['bbox'] = assembly_bbox(model)
         built.append(model)
     for sheet in sheets:
         # A section line is placed from the left edge of the base view when the model is not centered on x = 0 (the view origin is not known there).
         bbox = next((m['bbox'] for m in built if m['name'] == sheet['model']), None)
-        if bbox and any(v['type'] == 'section' for v in sheet['views']) and abs(bbox[0][0] + bbox[1][0]) > 1e-9:
+        kind = next((m['kind'] for m in built if m['name'] == sheet['model']), 'part')
+        if bbox and kind == 'part' and any(v['type'] == 'section' for v in sheet['views']) and abs(bbox[0][0] + bbox[1][0]) > 1e-9:
             sheet['x_min'] = bbox[0][0]
+        # A dimension between two points that are not an edge of the bounding box (a hole center, an inner wall) is placed by
+        # position: the builder maps both points into each view and picks the circle or edge there. Measured on Solid Edge 2026
+        # (z87, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box.
+        for d in sheet['dimensions']:
+            if bbox and 'between' in d and sheet['model'] != 'D04a' and not _on_bbox_edge(d['between'][0], d['between'][1], bbox):
+                d['by_position'] = True
+                d['centre'] = [(bbox[0][k] + bbox[1][k]) / 2 for k in range(3)]
     return dict(models=built, sheets=sheets, title_block=title_block, export=export, edit=edit, update=update)
+
+
+def _extrusion_bbox(ops):
+    """The box (mm) of a part that is one XY sketch (rectangles, circles) extruded straight up, else None."""
+    if len(ops) != 2 or ops[0].get('type') != 'sketch' or ops[0].get('plane') != 'XY' or ops[1].get('type') != 'extrude':
+        return None
+    e = ops[1]
+    if set(e) - {'type', 'profile', 'distance', 'direction', 'op', 'extent'} or e.get('profile') != 'last':
+        return None
+    if e.get('direction') != '+' or e.get('extent') != 'distance' or e.get('op') != 'new':
+        return None
+    lo, hi = [float('inf')] * 2, [float('-inf')] * 2
+    for ent in ops[0]['entities']:
+        if ent.get('construction'):
+            return None
+        if ent['type'] == 'rect_center':
+            pts = [(ent['c'][0] - ent['w'] / 2, ent['c'][1] - ent['h'] / 2), (ent['c'][0] + ent['w'] / 2, ent['c'][1] + ent['h'] / 2)]
+        elif ent['type'] == 'rect_2pt':
+            pts = [tuple(ent['p1'][:2]), tuple(ent['p2'][:2])]
+        elif ent['type'] == 'circle':
+            pts = [(ent['c'][0] - ent['r'], ent['c'][1] - ent['r']), (ent['c'][0] + ent['r'], ent['c'][1] + ent['r'])]
+        else:
+            return None
+        for x, y in pts:
+            lo = [min(lo[0], x), min(lo[1], y)]; hi = [max(hi[0], x), max(hi[1], y)]
+    return [[lo[0], lo[1], 0], [hi[0], hi[1], e['distance']]]
+
+
+def assembly_bbox(model):
+    """The box (mm) of an assembly whose components are all simple straight extrusions, placed without rotation, else None."""
+    lo, hi = [float('inf')] * 3, [float('-inf')] * 3
+    names = [c['name'] for c in model['components']]
+    if len(names) != len(set(names)):
+        return None
+    joints = [o for o in model['ops'] if o.get('type') == 'app_specific' and o.get('op') == 'joint']
+    # components_of reads one joint's 'at' points only: an offset, an angle or more joints would place parts it does not model
+    if len(joints) > 1 or any((j.get('params') or {}).get(k) for j in joints for k in ('offset_z', 'angle')):
+        return None
+    places = {c['name']: c['at'] for c in model['components']}
+    for o in model['ops']:
+        if o.get('type') != 'assembly':
+            continue
+        c = o['component']
+        box = _extrusion_bbox(c.get('ops') or [])
+        if box is None or c['name'] not in places:
+            return None
+        at = places[c['name']]
+        for k in range(3):
+            lo[k] = min(lo[k], box[0][k] + at[k]); hi[k] = max(hi[k], box[1][k] + at[k])
+    return [lo, hi] if lo[0] != float('inf') else None
 
 
 def components_of(model):
@@ -101,17 +161,18 @@ def _on_bbox_edge(p, q, bbox):
 
 
 def dimension_why(spec, model_name, bbox):
-    """'' when a dimension between two model points can be made by picking a view edge (or the measured D04a hole center), else the reason."""
+    """'' when a dimension between two model points can be made: a bounding-box edge by length, other points by position; else the reason."""
     if 'between' not in spec or model_name == 'D04a':
         return ''
     p, q = spec['between']
     if not bbox:
         return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ': no bounding box is known for an assembly, '
                 'so this builder cannot tell whether the points are an edge of it, and it picks view edges by length only')
-    if _on_bbox_edge(p, q, bbox):
-        return ''
-    return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ' is not an edge of the part\'s bounding box: this builder picks the '
-            'view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center')
+    # an edge of the bounding box is picked by length; any other pair of points by position (see normalize), along one axis only
+    if sum(abs(p[i] - q[i]) > 1e-6 for i in range(3)) > 1:
+        return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ' runs along more than one axis: '
+                'this builder places dimensions between points along one model axis only')
+    return ''
 
 
 def supported(sheet, models=()):

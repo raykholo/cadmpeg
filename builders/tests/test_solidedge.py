@@ -19,10 +19,10 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b D11a').split()
-DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ('D04a','D06a','D11a')]
+SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a').split()
+COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
+DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
 DRAFTS_NOT_YET='D07a'.split()
-COMPANION_DRAFTS=['D11a']    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -624,7 +624,7 @@ class SolidEdgeTests(unittest.TestCase):
     def test_drawings_not_yet_confirmed_say_why_and_build_nothing(self):
         for rid in DRAFTS_NOT_YET:
             d=self.by_id[rid];self.assertFalse(d['scripted']);self.assertIn('Solid Edge',d['why_not'] + 'Solid Edge');self.assertTrue(len(d['why_not'])>40,rid)
-        self.assertEqual({d['id'] for d in self.designs if d['id'][0]=='D' and not d['scripted']},set(DRAFTS_NOT_YET)|{'D10a','D12a','D13a','D14a','D15a','D16a','D17a','D18a','D19a'})
+        self.assertEqual({d['id'] for d in self.designs if d['id'][0]=='D' and not d['scripted']},set(DRAFTS_NOT_YET))
 
     def test_a_drawing_that_reads_back_wrong_is_failed_and_its_files_removed(self):
         app=Application();app.readback_override['draft']=lambda m:dict(m,dimensions=[19.0,10.0])
@@ -651,21 +651,51 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(row['status'],'fail');self.assertEqual(row['files'],[])
         self.assertFalse(list(Path(self.tmp.name).glob('*/D11a.*')))
 
-    def test_companions_whose_dimensions_the_builder_cannot_pick_say_which_one_and_why(self):
-        self.assertFalse(self.by_id['D19a']['scripted']);self.assertIn('no bounding box is known for an assembly',self.by_id['D19a']['why_not'])
-        self.assertNotIn('not an edge of the part',self.by_id['D19a']['why_not'])
-        for rid in ('D10a','D12a','D13a','D14a','D15a','D16a','D17a','D18a'):
-            d=self.by_id[rid];self.assertFalse(d['scripted'],rid)
-            self.assertRegex(d['why_not'],r'^the dimension [0-9.]+ between \[.*is not an edge of the part\'s bounding box');self.assertIn('hole center or an inner edge',d['why_not'])
-        # the views and the section are fine: only the dimensions are refused
+    def test_companion_dimensions_off_the_bounding_box_are_placed_by_position(self):
+        # Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box;
+        # AddDistanceBetweenObjects reads different distances by key point, so each variant is placed, read back, kept on a match.
         from builders.gen import solidedge_draft
-        for rid in ('D10a','D13a','D17a'):
-            self.assertNotIn('file',self.by_id[rid]['draft'])
-            for v in self.by_id[rid]['draft']['sheets'][0]['views']:self.assertIn(v['type'],('base','projected','iso','section'))
-        edge={'between':[[-10,-15,10],[10,-15,10]],'value':20};inner={'between':[[0,-15,10],[0,0,10]],'value':15}
+        for rid,model,centre in (('D10a','F04a',[0,0,5]),('D17a','P06a',[0,0,5]),('D15a','P07a',[30,20,2.5]),('D19a','F10a',[0,0,15])):
+            d=self.by_id[rid];self.assertTrue(d['scripted'],(rid,d['why_not']))
+            sheet=d['draft']['sheets'][0];self.assertEqual(sheet['model'],model)
+            placed=[x for x in sheet['dimensions'] if x.get('by_position')]
+            self.assertTrue(placed,rid)
+            for x in placed:
+                self.assertEqual(x['centre'],centre,rid)
+                self.assertFalse(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
+            for x in sheet['dimensions']:
+                if x.get('between') and not x.get('by_position'):self.assertTrue(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
+        # D19a: the assembly's box is the union of its two straight extrusions where they are placed (block 20x30x10, pin r2.5 x 20 at z 10)
+        self.assertEqual(self.by_id['D19a']['draft']['models'][0]['bbox'],[[-10,-15,0],[10,15,30]])
+        self.assertEqual([x['value'] for x in self.by_id['D19a']['draft']['sheets'][0]['dimensions'] if x.get('by_position')],[10,20,5])
+        # anything else gives no box (the recipe then keeps its 'no bounding box' refusal)
+        rect=lambda **k:dict({'type':'rect_center','c':[0,0,0],'w':20,'h':30},**k)
+        ext=lambda **k:dict({'type':'extrude','profile':'last','distance':10,'direction':'+','op':'new','extent':'distance'},**k)
+        sk=lambda *e:{'type':'sketch','plane':'XY','entities':list(e)}
+        self.assertEqual(solidedge_draft._extrusion_bbox([sk(rect()),ext()]),[[-10,-15,0],[10,15,10]])
+        self.assertEqual(solidedge_draft._extrusion_bbox([sk({'type':'rect_2pt','p1':[0,0,0],'p2':[60,40,0]}),ext(distance=5)]),[[0,0,0],[60,40,5]])
+        for bad in ([sk(rect()),ext(taper=5)],[sk(rect()),ext(profile={'pick':1})],[sk(rect(construction=True)),ext()],[sk(rect()),ext(direction='-')],
+                    [{'type':'sketch','plane':'XZ','entities':[rect()]},ext()],[sk({'type':'arc'}),ext()],[sk(rect())]):
+            self.assertIsNone(solidedge_draft._extrusion_bbox(bad),bad)
+        f10a=copy.deepcopy(self.by_id['D19a']['draft']['models'][0])
+        self.assertEqual(solidedge_draft.assembly_bbox(f10a),[[-10,-15,0],[10,15,30]])
+        joint=[o for o in f10a['ops'] if o.get('op')=='joint'][0]
+        for key,value in (('offset_z',2),('angle',30)):
+            j=copy.deepcopy(f10a);[o for o in j['ops'] if o.get('op')=='joint'][0]['params'][key]=value
+            self.assertIsNone(solidedge_draft.assembly_bbox(j),key)
+        twice=copy.deepcopy(f10a);twice['ops'].append(copy.deepcopy(joint));self.assertIsNone(solidedge_draft.assembly_bbox(twice))
+        same=copy.deepcopy(f10a);same['components'][1]['name']='block';self.assertIsNone(solidedge_draft.assembly_bbox(same))
+        # no box: the reason says so; a dimension along two axes is refused before any run
         bbox=[[-10,-15,0],[10,15,10]]
-        self.assertEqual(solidedge_draft.dimension_why(edge,'P03a',bbox),'');self.assertIn('not an edge',solidedge_draft.dimension_why(inner,'P03a',bbox))
-        self.assertEqual(solidedge_draft.dimension_why(inner,'D04a',bbox),'')
+        self.assertIn('no bounding box is known',solidedge_draft.dimension_why({'between':[[0,0,0],[0,5,0]],'value':5},'X',None))
+        self.assertIn('more than one axis',solidedge_draft.dimension_why({'between':[[0,0,10],[3,4,10]],'value':5},'X',bbox))
+        self.assertEqual(solidedge_draft.dimension_why({'between':[[-10,0,10],[0,0,10]],'value':10},'X',bbox),'')
+        # D04a's measured hole center keeps its own path; a bounding-box edge is still picked by length
+        self.assertFalse([x for x in self.by_id['D11a']['draft']['sheets'][0]['dimensions'] if x.get('by_position')])
+        source=module_source(self.spec)
+        for text in ('ElseIf DHas(spec, "by_position") Then','Private Function DByPosition(','Private Function DObjectAt(','If Math.Abs(got - want) <= 0.01 Then Return d','d.Delete()',
+                     'vs = CDbl(view.ScaleFactor)','If CInt(sh.Dimensions.Count) <> before Then Throw New Exception("a rejected '):
+            self.assertIn(text,source)
 
     def test_the_iso_view_of_an_assembly_and_the_section_from_the_left_edge_are_in_the_generated_builder(self):
         vb=module_source(self.spec)
