@@ -667,6 +667,30 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(solidedge_draft.dimension_why(edge,'P03a',bbox),'');self.assertIn('not an edge',solidedge_draft.dimension_why(inner,'P03a',bbox))
         self.assertEqual(solidedge_draft.dimension_why(inner,'D04a',bbox),'')
 
+    def test_companion_dimensions_off_the_bounding_box_are_placed_by_position(self):
+        # Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box;
+        # AddDistanceBetweenObjects reads different distances by key point, so each variant is placed, read back, kept on a match.
+        from builders.gen import solidedge_draft
+        for rid,model,centre in (('D10a','F04a',[0,0,5]),('D17a','P06a',[0,0,5]),('D15a','P07a',[30,20,2.5]),('D19a','F10a',[0,0,15])):
+            d=self.by_id[rid];self.assertTrue(d['scripted'],(rid,d['why_not']))
+            sheet=d['draft']['sheets'][0];self.assertEqual(sheet['model'],model)
+            placed=[x for x in sheet['dimensions'] if x.get('by_position')]
+            self.assertTrue(placed,rid)
+            for x in placed:
+                self.assertEqual(x['centre'],centre,rid)
+                self.assertFalse(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
+            for x in sheet['dimensions']:
+                if not x.get('by_position'):self.assertTrue(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
+        # D19a: the assembly's box is the union of its two straight extrusions where they are placed (block 20x30x10, pin r2.5 x 20 at z 10)
+        self.assertEqual(self.by_id['D19a']['draft']['models'][0]['bbox'],[[-10,-15,0],[10,15,30]])
+        self.assertEqual([x['value'] for x in self.by_id['D19a']['draft']['sheets'][0]['dimensions'] if x.get('by_position')],[10,20,5])
+        self.assertIsNone(solidedge_draft._extrusion_bbox([{'type':'sketch','plane':'XZ','entities':[]},{'type':'extrude'}]))   # anything else: no box
+        # D04a's measured hole center keeps its own path; a bounding-box edge is still picked by length
+        self.assertFalse([x for x in self.by_id['D11a']['draft']['sheets'][0]['dimensions'] if x.get('by_position')])
+        source=module_source(self.spec)
+        for text in ('ElseIf DHas(spec, "by_position") Then','Private Function DByPosition(','Private Function DObjectAt(','If Math.Abs(got - want) <= 0.01 Then Return d','d.Delete()'):
+            self.assertIn(text,source)
+
     def test_the_iso_view_of_an_assembly_and_the_section_from_the_left_edge_are_in_the_generated_builder(self):
         vb=module_source(self.spec)
         for needle in ('t = "iso"','AddAssemblyView(ml, 9','x_min','Math.Max(Math.Max(dx, dy), dz)'):self.assertIn(needle,vb)
