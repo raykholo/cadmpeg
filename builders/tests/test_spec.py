@@ -294,7 +294,7 @@ class SpecTests(unittest.TestCase):
                     self.check_companion(recipe['id'], ops[0], by_model[self.COMPANIONS[recipe['id']]], expected)
         self.assertEqual(sorted(found), sorted(self.COMPANIONS))
         self.assertEqual(found['D10'], ['solidworks', 'fusion'])
-        self.assertEqual(found['D19'], ['fusion'])
+        self.assertEqual(found['D19'], ['solidworks', 'fusion'])
         self.assertEqual(found['D12'], ['inventor', 'solidworks'])
         self.assertEqual(found['D13'], ['inventor', 'solidworks', 'onshape'])
 

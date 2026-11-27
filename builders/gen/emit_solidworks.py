@@ -16581,6 +16581,10 @@ def equation_rhs(expression):
 
 
 def _vb_ops(ops, helpers):
+    return _vb_guard(_vb_raw(ops, helpers))
+
+
+def _vb_raw(ops, helpers):
     lines = []
     wanted_mates = {o['mate'] for o in ops if o['kind'] == 'assembly' and 'mate' in o}
     parameters = {}
@@ -16693,7 +16697,7 @@ def _vb_ops(ops, helpers):
             elif 'build_part' in op:
                 part = op['build_part']
                 lines.append('    BeginPart ' + _vb(part['file']))
-                lines.append(_vb_ops(part['ops'], dict(helpers, CURRENT_PLACEMENTS=None)))
+                lines += _vb_raw(part['ops'], dict(helpers, CURRENT_PLACEMENTS=None))
                 lines += ['    EndPart ' + _vb(part['file']), '    Set feature = doc']
             elif 'insert' in op:
                 insertion = op['insert']
@@ -16999,6 +17003,11 @@ def _vb_ops(ops, helpers):
             lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
         else:
             lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
+    return lines
+
+
+def _vb_guard(lines):
+    """The sketch entity calls get the inputs logged before them and the checks after them (done once, on the whole procedure's lines)."""
     guarded = []
     for line in lines:
         if '= doc.SketchManager.Create' in line:
