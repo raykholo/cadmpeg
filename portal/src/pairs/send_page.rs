@@ -166,7 +166,11 @@ fn received_html(items: &[Received]) -> String {
             _ => "checked",
         };
         let released = item.consent == "cc0" && item.held == 0;
-        let consent = if released { "Public (CC0)" } else { "Private" };
+        let consent = if released {
+            "Public (CC0)"
+        } else {
+            "Private"
+        };
         let seconds = item.created.rem_euclid(86400);
         let iso = format!(
             "{}T{:02}:{:02}:{:02}Z",

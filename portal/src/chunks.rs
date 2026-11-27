@@ -99,6 +99,11 @@ pub async fn receive(State(st): State<Arc<AppState>>, req: Request, next: Next) 
     let Some(path) = req.uri().path().strip_suffix("/part") else {
         return next.run(req).await;
     };
+    if let Some(token) = path.strip_prefix("/u/").and_then(|rest| rest.split('/').next()) {
+        if let Err(error) = crate::pairs::link_preflight(&st, token, req.headers()) {
+            return error.into_response();
+        }
+    }
     let response = match authorize(&st, path) {
         Ok((owner, cap)) => match assemble(&st, req, owner, cap).await {
             Ok(Some(req)) => next.run(req).await,

@@ -109,8 +109,11 @@
     for (const i of extras) {
       const empty = i.parts.find(([, e]) => e.file.size === 0);
       if (empty) { i.error = empty[1].file.name + ' is empty.'; i.state = 'rejected'; }
-      const oversized = i.parts.find(([role, e]) => e.file.size > 500000000);
-      if (oversized) { i.error = oversized[1].file.name + ' exceeds the ' + (oversized[0] === 'bundle' ? '500 MB bundle' : '500 MB file') + ' limit.'; i.state = 'rejected'; }
+      const total = i.parts.reduce((sum, [, entry]) => sum + entry.file.size, 0);
+      if (total + 1000000 > 500000000) {
+        i.error = 'These files exceed the 500 MB request limit, including a 1 MB form-data margin.';
+        i.state = 'rejected';
+      }
     }
     items = [...kept, ...extras];
     render();

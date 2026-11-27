@@ -59,6 +59,8 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	handle {
 		respond "Not found" 404
 	}
+	@oauth_callback path /upload/callback
+	log_skip @oauth_callback
 	log {
 		output stdout
 		format console
@@ -69,7 +71,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 http://:{$FIXTURES_ADMIN_PORT:8081} {
 	bind 127.0.0.1
 	request_body {
-		max_size 500MB
+		max_size 211MB
 	}
 	import portal
 }

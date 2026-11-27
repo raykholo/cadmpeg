@@ -51,6 +51,7 @@ fn config() -> Config {
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/upload", get(page).post(upload))
+        .route_layer(axum::middleware::from_fn(bundles::pace_upload))
         .route("/upload/login", get(login))
         .route("/upload/callback", get(callback))
         .route("/api/bot/upload-status", get(status))
@@ -145,7 +146,7 @@ pub(crate) fn page_with(st: &AppState, headers: HeaderMap, conf: &Config) -> Res
         return private_page("<h1>Send a design</h1><p>Your files stay private and are only used to improve the converter.</p><p><a href=\"/upload/login\">Sign in with Discord</a> to send a design.</p>");
     }
     private_page(
-        r#"<h1>Send a design</h1><p>Your files stay private and are only used to improve the converter. Only the owners can view them.</p><p>Up to 500 MB per file and per request, including form data. Five uploads per hour per Discord account.</p><form method="post" enctype="multipart/form-data" action="/upload"><label>Design file <input type="file" name="native" required></label><label>Note (optional) <textarea name="note" maxlength="200"></textarea></label><button>Send file</button></form>"#,
+        r#"<h1>Send a design</h1><p>Your files stay private and are only used to improve the converter. Only the owners can view them.</p><p>Up to 500 MB per file and per request, including form data. Five upload attempts per hour per Discord account.</p><form method="post" enctype="multipart/form-data" action="/upload"><label>Design file <input type="file" name="native" required></label><label>Note (optional) <textarea name="note" maxlength="200"></textarea></label><button>Send file</button></form>"#,
     )
 }
 async fn login(State(st): St) -> R {
@@ -157,15 +158,7 @@ async fn login(State(st): St) -> R {
     rand::rngs::OsRng.fill_bytes(&mut random);
     let state = URL_SAFE_NO_PAD.encode(random);
     let now = db::now();
-    let c = st.conn()?;
-    c.execute_batch("CREATE TABLE IF NOT EXISTS upload_oauth_states(state TEXT PRIMARY KEY, expires INTEGER NOT NULL);").map_err(sql)?;
-    c.execute("DELETE FROM upload_oauth_states WHERE expires<=?1", [now])
-        .map_err(sql)?;
-    c.execute(
-        "INSERT INTO upload_oauth_states VALUES(?1,?2)",
-        params![state, now + 600],
-    )
-    .map_err(sql)?;
+    reserve_state(&st, &state, now)?;
     let mut url =
         reqwest::Url::parse("https://discord.com/oauth2/authorize").expect("constant OAuth URL");
     url.query_pairs_mut().extend_pairs([
@@ -302,12 +295,35 @@ pub(crate) async fn callback_with(
     );
     Ok(response)
 }
+pub(crate) fn reserve_state(st: &AppState, state: &str, now: i64) -> Result<(), Error> {
+    let mut c = st.conn()?;
+    let tx = c
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(sql)?;
+    tx.execute("DELETE FROM upload_oauth_states WHERE expires<=?1", [now])
+        .map_err(sql)?;
+    let count: i64 = tx
+        .query_row("SELECT COUNT(*) FROM upload_oauth_states", [], |r| r.get(0))
+        .map_err(sql)?;
+    if count >= 2000 {
+        return Err(Error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Discord sign-in is busy. Please try again shortly.".into(),
+        ));
+    }
+    tx.execute(
+        "INSERT INTO upload_oauth_states VALUES(?1,?2)",
+        params![state, now + 600],
+    )
+    .map_err(sql)?;
+    tx.commit().map_err(sql)?;
+    Ok(())
+}
 pub(crate) fn claim(st: &AppState, account: &str, now: i64) -> Result<(), Error> {
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS open_upload_attempts(account TEXT NOT NULL, created INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS open_upload_account_time ON open_upload_attempts(account,created);").map_err(sql)?;
     tx.execute(
         "DELETE FROM open_upload_attempts WHERE created<=?1",
         [now - 3600],
@@ -323,7 +339,7 @@ pub(crate) fn claim(st: &AppState, account: &str, now: i64) -> Result<(), Error>
     if count >= 5 {
         return Err(Error(
             StatusCode::TOO_MANY_REQUESTS,
-            "You can send five uploads per hour. Please try again later.".into(),
+            "You can make five upload attempts per hour. Please try again later.".into(),
         ));
     }
     tx.execute(
@@ -364,6 +380,7 @@ pub(crate) async fn upload_with(
             "Open the upload page to send your design.".into(),
         ));
     }
+    guard::preflight(st, &headers, &user.id)?;
     claim(st, &user.id, db::now())?;
     let UploadParts {
         temp,

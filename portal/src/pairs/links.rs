@@ -391,6 +391,8 @@ async fn show(State(st): St, Path(token): Path<String>) -> R {
     render(&st, &token, &link)
 }
 async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
+    let link = lookup(&*st.conn()?, &token)?;
+    guard::preflight(&st, &headers, &link.discord)?;
     let mut budget = Budget::begin(&st, &token)?;
     let mut input = read_budget(
         &st,
@@ -416,6 +418,8 @@ async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp:
     render(&st, &token, &budget.link)
 }
 async fn bundle(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
+    let link = lookup(&*st.conn()?, &token)?;
+    guard::preflight(&st, &headers, &link.discord)?;
     let mut budget = Budget::begin(&st, &token)?;
     let id = bundles::receive_link(
         &st,
@@ -511,4 +515,9 @@ async fn volunteer_requests(
 pub(super) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
     let c = st.conn()?;
     lookup(&c, token).map(|link| link.id)
+}
+
+pub(super) fn preflight(st: &AppState, token: &str, headers: &HeaderMap) -> Result<(), Error> {
+    let link = lookup(&*st.conn()?, token)?;
+    guard::preflight(st, headers, &link.discord)
 }

@@ -391,7 +391,7 @@ A volunteer's own launcher uploads a run with `POST /v/<token>/builder` (multipa
 field `bundle`, optionally `consent=cc0` with an optional `consent_note`; always JSON back). The zip
 holds `results.json`, optionally `FixtureBuilder.log`, and the files named by recipe id (folders and
 backslash paths are flattened; other files are left out and listed). A path that climbs out of the
-folder, a symlink, a program or script, a repeated name, a zip over 300 MB (1 GiB unpacked), or a bad
+folder, a symlink, a program or script, a repeated name, a zip over its separate 300 MiB launcher limit (1 GiB unpacked; CAD submission requests use 500 MB), or a bad
 results.json refuses the whole zip with `{status, error, message, fix_url}` and stores nothing. Otherwise
 it is recorded exactly like a bot run (same steps, same upload notifications) as a batch with
 `via='portal'`, private unless `consent=cc0`. 201 with `{batch_id, already_recorded, flow, program,
@@ -478,7 +478,7 @@ optional `source_program` records â€œWhich program made it, and which version?â€
 It appears in owner lists/details and bot rows. It does not override detected program/version.
 `src/formats.rs` is the shared intake/reader catalogue and generates the quiet Known line on the
 send page. Creo's numbered saves (`p01a.prt.3`, `a01a.asm.2`) still count as `prt` and `asm`.
-A standalone STEP records program `STEP`. Each file must be nonempty and at most 300 MiB
+A standalone STEP records program `STEP`. Each file must be nonempty and at most 500 MB
 (`pairs::MAX_PAIR_BYTES`); errors name the file and reason. Each submitter
 may create 10 pairs per rolling 24 hours until one of their pairs is accepted (status `pass`, `partial` or `checked`), then 200; web and Discord pairs count together, and the 429 message says when the limit resets (UTC and hours from now). Pair files count toward the existing 5 GiB
 per-volunteer cap alongside recipe uploads and intercom attachments. Notes have control
@@ -618,7 +618,7 @@ each one.
 
 ### Bundles
 
-Use **A bundle** on Your own files for **one .zip, up to 1.5 GB** (1536 MiB).
+Use **A bundle** on Your own files for **one .zip, up to 500 MB** (500,000,000 bytes including multipart framing).
 Put as many designs as needed in it, ideally one folder per design. Name the drawing,
 its native parts, STEP export and DXF sheets alike, for example `Bracket.f3z`,
 `Bracket.f3d`, `Bracket-Sheet1.dxf`, and optionally `Bracket.pdf`. PDFs are always optional.
@@ -665,10 +665,10 @@ Discord users can type `/upload` in the Dutchman CAD Discord (or DM Dutchy) to g
 their permanent upload-only personal link. Keep it private. If it leaks, type
 `/upload new` to replace it. `GET /u/<token>` shows the Your own files style page:
 
-- `POST /u/<token>/files`: multipart `native` (one CAD file, up to 300 MiB), `step`
-  (optional STEP export, up to 300 MiB), optional `note` (200 characters), and
+- `POST /u/<token>/files`: multipart `native` (one CAD file, up to 500 MB), `step`
+  (optional STEP export, up to 500 MB), optional `note` (200 characters), and
   `consent` (`private`, the default, or `cc0`). No submitter or volunteer fields.
-- `POST /u/<token>/bundle`: multipart `bundle` (one ZIP, up to 1536 MiB), optional
+- `POST /u/<token>/bundle`: multipart `bundle` (one ZIP, up to 500 MB including multipart framing), optional
   `note`, and the same consent choice. ZIP validation, extraction limits, retained
   originals and background pairing work as for volunteer bundles. The selected consent
   and Discord ownership carry through to resulting pairs. Volunteer bundles stay private.
@@ -792,13 +792,13 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   `{"error":"plain sentence"}`. No files are retained on rejection.
   A STEP that can't be accepted gets its own reason, apart from the CAD file's, in a
   `step_problem` field next to `error` (or, on a saved row, next to `step_note`):
-  `too_large` (over the 300 MB limit; on `/step` that is a 413, and on a pair upload the CAD file is saved without it), `timeout` (the check took
+  `too_large` (a 413 when the 500 MB total request limit is exceeded; the whole request is rejected without saving the CAD file), `timeout` (the check took
   over 60 seconds), `unreadable` (not readable as a STEP file), or `no_solids` (only
   surfaces, curves, or a mesh; no solid body). When only the STEP fails on `POST
-  /api/bot/pairs`, the send page, or the signed-in upload (an oversized STEP is read through and
-  dropped, and its bytes are not charged to a link) and the CAD file is fine, the pair is saved without the STEP: the
+  /api/bot/pairs`, the send page, or the signed-in upload (within the request size limit) and the CAD file is fine, the pair is saved without the STEP: the
   response is 201 (or 200 for a duplicate) with `has_step` false, `step_problem`, and
   `step_note` ("Saved without the STEP: <reason>"). The STEP can be attached later.
+  Request-size 413 responses may contain only `error`, without `step_problem`; they never save a partial pair.
 - `GET /api/bot/formats`: returns `{"formats":[...]}` from the shared table, with each entry
   containing `program`, `extensions`, `aliases`, and `readers`. Bot rows carry `source_program`,
   not this catalogue. An empty `readers` list means no automatic reader.
@@ -825,7 +825,7 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
   described under Drawings above.
 - `POST /api/bot/pairs/<id>/step`: multipart with exactly `step` (one `.step` or `.stp`
   file) and `discord_user_id` (required string of 17 to 20 digits). Uses the same
-  300 MB file limit, format verification, hashing, and STEP schema reading as intake.
+  500 MB file/request limit, format verification, hashing, and STEP schema reading as intake.
   Returns 404 for an unknown row or a different submitter, or 409 with
   `{"error":"This pair already has a STEP export."}` if a STEP is already stored (or
   `{"error":"A drawing comes with DXF sheets, not a STEP export."}` for a drawing).
@@ -886,7 +886,7 @@ Google Docs files should be downloaded and sent through `/upload`. HTTP links,
 private network addresses (including the tailnet), programs, and scripts are refused.
 Every redirect is checked too, with at most five redirects.
 
-Downloads have the same limits as uploads: 300 MiB per file, 1536 MiB per ZIP,
+Downloads have the same limits as uploads: 500 MB per file, ZIP, and request,
 and 5 GiB of stored data per Discord user across DM files, fetched files, and
 personal upload links. ZIPs also use the existing bundle extraction limits and
 charge unpacked bytes. Files stream into private temporary storage. Connections
