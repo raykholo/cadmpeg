@@ -6439,6 +6439,7 @@ class Builder:
         a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
         mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
         (mirror-part-saved)."""
+        global step
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = p['plane']['normal'], float(p['plane']['offset'])
@@ -6463,11 +6464,14 @@ class Builder:
             try:
                 created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             except Exception:
-                # The mirror may have run before the error (two new components): no copies are left behind.
+                # The mirror may have run before the error (two new components): no copies are left behind. The cleanup sets its own step
+                # labels, so the failing step is put back before the error goes on (the row names the call that failed, not the cleanup).
+                failing_step = step
                 try:
                     self.mirror_restore(assembly, 'the orientation loop (orientation %s raised)' % orientation, before, tree_before)
                 except Exception as exc:
                     self.note_option('mirror cleanup after a raised try failed: %s' % safe_error(exc))
+                step = failing_step
                 raise
             problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
@@ -12048,7 +12052,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next); an empty array argument
     ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
-    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object, raisedNumber As Long, raisedText As String
+    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object, raisedNumber As Long, raisedText As String, raisedStep As String
     Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String, treeBefore As String
     Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long
     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
@@ -12080,16 +12084,19 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
         If Err.Number <> 0 Then
             raisedNumber = Err.Number
             raisedText = Err.Description
+            raisedStep = step
         End If
         Err.Clear
         On Error GoTo 0
         If raisedNumber <> 0 Then
-            ' The mirror may have run before the error (two new components): no copies are left behind.
+            ' The mirror may have run before the error (two new components): no copies are left behind. The cleanup sets its own step
+            ' labels, so the failing step is put back before the error goes on (the row names the call that failed, not the cleanup).
             On Error Resume Next
             MirrorRestore "the orientation loop (orientation " & CStr(orientationList(orientLower + number)) & " raised)", before, treeBefore
             If Err.Number <> 0 Then NoteOption "mirror cleanup after a raised try failed: " & CleanError(Err.Description)
             Err.Clear
             On Error GoTo 0
+            step = raisedStep
             Err.Raise raisedNumber, , raisedText
         End If
         problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, Array(wanted(0), wanted(1), wanted(2)), Not newPart, IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))))

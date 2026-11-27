@@ -6174,6 +6174,7 @@ class Builder:
         a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
         mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
         (mirror-part-saved)."""
+        global step
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = (p['plane']['normal'], float(p['plane']['offset']))
@@ -6196,10 +6197,12 @@ class Builder:
             try:
                 created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             except Exception:
+                failing_step = step
                 try:
                     self.mirror_restore(assembly, 'the orientation loop (orientation %s raised)' % orientation, before, tree_before)
                 except Exception as exc:
                     self.note_option('mirror cleanup after a raised try failed: %s' % safe_error(exc))
+                step = failing_step
                 raise
             problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
