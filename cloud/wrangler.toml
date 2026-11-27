@@ -7,6 +7,12 @@ routes = [
   { pattern = "progress.dutchmancad.xyz", custom_domain = true },
 ]
 
+[vars]
+# "on": the static pages of fixtures.* (front page, booklet, drawings, scoreboard, builders) come from the GitHub Pages
+# mirror dutchman-cad/fixtures-site, and a "paused" page answers while the home origin is down.
+# "off": the old routing, every path to the home origin. Switch back with this one line and a deploy.
+STATIC_PAGES = "on"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "dutchman-progress"

@@ -1,11 +1,11 @@
 import { publicScoreboard, publicDesigns, fixtureCards } from "./scoreboard.js";
-import proxy from "../worker.js";
 import { bounded, iso, validateSnapshot, validateLinks, publicSettings } from "./validation.js";
 import { card, crossings } from "./progress.js";
 import { render, renderDetail, galleryCards } from "./render.js";
 import { renderHome, renderShowcase, renderFixtures } from "./pages.js";
 import { publicDemo } from "./showcase.js";
 import { iconResponse } from "./icons.js";
+import { portalRoute } from "./static-pages.js";
 // Progress pages live on their own host; the volunteer portal is fixtures.* (the name we announce; Ray 11-21).
 // portal.* was its name for a while, so its GET links are moved permanently to the same path on the right host.
 const PROGRESS_HOST = "progress.dutchmancad.xyz";
@@ -133,7 +133,7 @@ export default {
       }).map((reg) => ({ reg, history: recent.get(`${reg.kind}:${reg.key}`) ?? [] }));
       cards.sort((a, b) => (Date.parse(b.history.at(-1)?.measured_at) || 0) -
         (Date.parse(a.history.at(-1)?.measured_at) || 0));
-      const [score, designs, demo] = await Promise.all([publicScoreboard(), publicDesigns(), publicDemo()]);
+      const [score, designs, demo] = await Promise.all([publicScoreboard(env), publicDesigns(env), publicDemo()]);
       let html;
       if (path.startsWith("/d/")) {
         const item = [...galleryCards(cards, designs), ...fixtureCards(score)].find((c) => c.url === path);
@@ -152,7 +152,7 @@ export default {
     if (path.startsWith("/s/")) {
       // Tokens the cloud does not hold go to the home portal unchanged: it
       // still serves cards issued before the move, and 404s everything else.
-      const missing = () => proxy.fetch(req);
+      const missing = () => portalRoute(req, env);
       const match = /^\/s\/([A-Za-z0-9_-]{43})(\/public)?$/.exec(path);
       const t = match?.[1];
       const settings = match?.[2] && req.method === "POST";
@@ -204,7 +204,7 @@ export default {
       "/api/progress/ack": ["POST", "READ_SECRET"],
       "/api/progress/loss-links": ["PUT", "PUSH_SECRET"],
     };
-    if (!routes[path]) return proxy.fetch(req);
+    if (!routes[path]) return portalRoute(req, env);
     const [method, secret] = routes[path];
     const auth = req.headers.get("Authorization") || "";
     if (!env[secret] || !(await equal(auth, `Bearer ${env[secret]}`)))
