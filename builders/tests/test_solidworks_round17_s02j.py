@@ -86,17 +86,17 @@ class S02jSpecTests(unittest.TestCase):
                 self.assertNotIn('S02j', capability.read_text(), name)
         capability = json.loads((ROOT / 'builders/dist/solidworks/capability.json').read_text())
         self.assertEqual(capability['S02j'], {'scripted': True, 'why_not': ''})
-        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']['designs'], 166)
+        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']['designs'], 170)
 
 
 class S02jBuildTests(Round4Base):
-    def test_s02j_is_scripted_and_the_total_is_166(self):
+    def test_s02j_is_scripted_and_the_total_is_170(self):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['S02j']['scripted'])
-        self.assertEqual(len(self.designs), 166)
+        self.assertEqual(len(self.designs), 170)
         # S02i and S04c are skipped by name; S02j is one more scripted design (round 4's count was 103); round 19 adds 29
         # scripted assembly designs (A11 to A19, A25), round 19b the other 15 (A20 to A24, A26): 104 + 29 + 15 = 148, 148 + 4 not scripted.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 153)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 156)
 
     def test_the_flange_gets_its_own_radius_and_k_factor(self):
         for revision in ('26.5.0', '34.4.0'):

@@ -63,7 +63,9 @@ def entry(**changes):
 
 DEFAULT_STEPS = {'D11a': entry()}
 COMPANIONS = ['D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a']
-MODELS = {'D10a': 'F04a', 'D11a': 'D04a', 'D12a': 'D06a', 'D13a': 'P03a', 'D14a': 'P03b', 'D15a': 'P07a', 'D16a': 'P08a', 'D17a': 'P06a', 'D18a': 'P06b'}
+MODELS = {'D10a': 'F04a', 'D11a': 'D04a', 'D12a': 'D06a', 'D13a': 'P03a', 'D14a': 'P03b', 'D15a': 'P07a', 'D16a': 'P08a', 'D17a': 'P06a', 'D18a': 'P06b', 'D19a': 'F10a'}
+# D10a to D18a are drawings of parts, each with a section view; D19a is the drawing of the F10a assembly with a parts list (test_solidworks_f10_d19.py).
+ALL_COMPANIONS = COMPANIONS + ['D19a']
 
 
 def resolve(steps):
@@ -112,7 +114,7 @@ class PackageBase(unittest.TestCase):
         run = base / RUN_NAME
         run.mkdir()
         for part in parts:
-            (run / (part + '.sldprt')).write_text('part')
+            (run / (part + ('.sldasm' if part == 'F10a' else '.sldprt'))).write_text('assembly' if part == 'F10a' else 'part')
         (run / 'results.json').write_text('[]')
         app = sw.Application(revision)
         app.sheet_space_views = True
@@ -141,7 +143,7 @@ class PackageBase(unittest.TestCase):
 class StepSourceTests(unittest.TestCase):
     def test_all_step_reading_is_in_one_function(self):
         steps = drawings.drawing_package_steps(SPEC)
-        self.assertEqual(list(steps), COMPANIONS)
+        self.assertEqual(list(steps), ALL_COMPANIONS)
         self.assertEqual({k: v['model'] for k, v in steps.items()}, MODELS)
         text = Path(drawings.__file__).read_text(encoding='utf-8')
         # The steps come from the spec's recipes, read in this one function; the interim file is gone.
@@ -149,9 +151,9 @@ class StepSourceTests(unittest.TestCase):
         self.assertNotIn('INTERIM', text)
         self.assertNotIn('drawing_package.json', text)
         self.assertFalse((ROOT / 'builders/spec/drawing_package.json').exists())
-        # Only the ids the builder never makes (D10a..D19a) are read, one drawing op each; the spec has nine of the ten (D19a, the parts list, is not in it).
+        # Only the ids the builder never makes (D10a..D19a) are read, one drawing op each; the spec has all ten (D19a, the parts list of the F10a assembly, since the SolidWorks spec has F10).
         self.assertEqual(set(steps) - drawings.PACKAGE_IDS, set())
-        self.assertEqual(sorted(drawings.PACKAGE_IDS - set(steps)), ['D19a'])
+        self.assertEqual(sorted(drawings.PACKAGE_IDS - set(steps)), [])
         for recipe_id, op in steps.items():
             with self.subTest(recipe=recipe_id):
                 self.assertEqual(op['type'], 'drawing')
@@ -183,14 +185,14 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(op['export'], {'format': 'DXF', 'pdf': True, 'version': [2018, 2000], 'scale': '1:1', 'text': 'not_exploded'})
 
     def test_the_table_says_what_each_entry_becomes(self):
-        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D12a': entry(model='D06z'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'}),
+        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D12a': entry(model='D06z'), 'D19a': entry(model='F10z', parts_list={'placement': 'top_right'}),
                  'D13a': entry(model='D04z', views=[{'type': 'base', 'orientation': 'Front', 'scale': '1:1'}, {'type': 'detail'}])}
         table = drawings.package_table(SPEC, steps, ALL_DESIGNS)
         self.assertEqual([(p, e['state'], e['model']) for p, e in table.items()],
-                         [('D10a', 'not_scripted', 'F04z'), ('D11a', 'plan', 'D04a'), ('D12a', 'not_scripted', 'D06z'), ('D19a', 'not_scripted', 'F10a'),
+                         [('D10a', 'not_scripted', 'F04z'), ('D11a', 'plan', 'D04a'), ('D12a', 'not_scripted', 'D06z'), ('D19a', 'not_scripted', 'F10z'),
                           ('D13a', 'not_scripted', 'D04z')])
         self.assertEqual(table['D10a']['reason'], 'drawing: the model F04z is not a SolidWorks builder recipe')
-        self.assertEqual(table['D19a']['reason'], 'drawing: the model F10a is not a SolidWorks builder recipe, and the drawing needs a parts list, which is not scripted yet')
+        self.assertEqual(table['D19a']['reason'], 'drawing: the model F10z is not a SolidWorks builder recipe, and the drawing needs a parts list, which is only scripted for an assembly the builder makes')
         self.assertIn('detail views are not scripted yet', table['D13a']['reason'])
 
 
@@ -221,7 +223,7 @@ class PlanTests(unittest.TestCase):
         base = {'type': 'base', 'orientation': 'Front', 'scale': '1:1'}
         section = lambda **line: {'type': 'section', 'label': 'A-A', 'line': dict(line), 'placement': 'beside'}
         self.refused('detail views are not scripted yet', views=[base, {'type': 'detail'}])
-        self.refused('parts lists are not scripted yet', parts_list={'placement': 'top_right'})
+        self.refused('a parts list needs an assembly, and the model D04a is a part', parts_list={'placement': 'top_right'})
         self.refused('several sheets are not scripted yet', sheets=[{}])
         self.refused('gives no `between` points', dimensions=[{'type': 'linear', 'value': 40}])
         self.refused('only linear dimensions', dimensions=[{'type': 'angle', 'value': 40, 'between': [[0, 0, 0], [40, 0, 0]]}])
@@ -443,19 +445,19 @@ class SkipAndIsolationTests(PackageBase):
         self.assertEqual(self.finish.splitlines()[0], '1 drawing: 0 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
 
     def test_a_model_the_builder_does_not_make_is_not_scripted_with_that_reason(self):
-        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D12a': entry(model='D06z'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'})}
+        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D12a': entry(model='D06z'), 'D19a': entry(model='F10z', parts_list={'placement': 'top_right'})}
         rows, app, out, entries, run = self.run_package(steps)
         self.assertEqual([(r['id'], r['status'], r['error']) for r in rows],
                          [('D10a', 'not_scripted', 'drawing: the model F04z is not a SolidWorks builder recipe'), ('D11a', 'ok', ''),
                           ('D12a', 'not_scripted', 'drawing: the model D06z is not a SolidWorks builder recipe'),
-                          ('D19a', 'not_scripted', 'drawing: the model F10a is not a SolidWorks builder recipe, and the drawing needs a parts list, which is not scripted yet')])
+                          ('D19a', 'not_scripted', 'drawing: the model F10z is not a SolidWorks builder recipe, and the drawing needs a parts list, which is only scripted for an assembly the builder makes')])
         self.assertEqual(len(self.calls(app, 'NewDocument')), 1)
         self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(D11A_FILES + ['FixtureDrawings.log', 'results.json']))
 
     def test_a_step_that_cannot_be_scripted_says_why_and_draws_nothing(self):
         steps = {'D11a': entry(parts_list={'placement': 'top_right'})}
         rows, app, out, entries, run = self.run_package(steps)
-        self.assertEqual([(r['status'], r['error'], r['files']) for r in rows], [('not_scripted', 'drawing: parts lists are not scripted yet', [])])
+        self.assertEqual([(r['status'], r['error'], r['files']) for r in rows], [('not_scripted', 'drawing: a parts list needs an assembly, and the model D04a is a part', [])])
         self.assertEqual(self.calls(app, 'OpenDoc6'), [])
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['FixtureDrawings.log', 'results.json'])
 
@@ -717,21 +719,21 @@ class ReuseTests(unittest.TestCase):
 class TwinTests(PackageBase):
     def test_the_vba_calls_are_the_plan_the_python_twin_runs(self):
         table = drawings.package_table(SPEC, None, ALL_DESIGNS)
-        self.assertEqual({p: e['state'] for p, e in table.items()}, {p: 'plan' for p in COMPANIONS})
+        self.assertEqual({p: e['state'] for p, e in table.items()}, {p: 'plan' for p in ALL_COMPANIONS})
         vb = self.emitted('spec')[BAS]
         text = re.sub(r'^\d+ ', '', vb, flags=re.M)
         scope = self.twin('spec')
-        for index, recipe in enumerate(COMPANIONS):
+        for index, recipe in enumerate(ALL_COMPANIONS):
             with self.subTest(recipe=recipe):
                 plan = table[recipe]['plan']
                 body = re.search(r'Private Sub BuildPackage%d\(\)\n(.*?)\nEnd Sub' % index, text, re.S).group(1)
                 lines = [l.strip() for l in body.splitlines() if l.strip() and not l.strip().startswith('stepLabel')]
-                self.assertEqual(lines, [drawings._vba_call(step[0], step[1:]).strip() for step in [('Start', MODELS[recipe], *plan['box'])] + plan['build']])
+                self.assertEqual(lines, [drawings._vba_call(step[0], step[1:]).strip() for step in [('Start', MODELS[recipe] + plan['extension'], *plan['box'])] + plan['build']])
                 self.assertEqual(json.loads(json.dumps(scope['PACKAGE'][recipe]['plan']['build'])), json.loads(json.dumps(plan['build'])))
                 title = re.search(r'Private Sub BuildPackageTitle%d\(\)\n(.*?)\nEnd Sub' % index, text, re.S).group(1)
                 self.assertEqual([l.strip() for l in title.splitlines() if 'PackageProperty' in l],
                                  [drawings._vba_call('Property', item).strip() for item in plan['title']])
-        self.assertEqual({p: e['state'] for p, e in scope['PACKAGE'].items()}, {p: 'plan' for p in COMPANIONS})
+        self.assertEqual({p: e['state'] for p, e in scope['PACKAGE'].items()}, {p: 'plan' for p in ALL_COMPANIONS})
 
     def test_both_front_ends_make_the_same_api_calls_in_each_step(self):
         vb = re.sub(r'^\d+ ', '', self.emitted()[BAS], flags=re.M)
@@ -832,8 +834,8 @@ class MacroLintTests(PackageBase):
             if re.search(r'SaveFile|ExportDrawing|WriteUtf8|DeleteFile|Open .* For Append', line) and 'Sub ' not in line and 'Function ' not in line:
                 self.assertNotIn('packageFolder', line, line)
         # The run folder's name appears only where a part is looked up or opened, and once where it is set; never next to anything that is written.
-        allowed = (r'^Private packageFolder As String$', r'^packageFolder = runFolder$', r'FileExists\(packageFolder & "\\" & PackageModel\(index\) & "\.sldprt"\)',
-                   r'OpenDoc6\(packageFolder & "\\" & PackageModel\(index\) & "\.sldprt"', r'^packagePart = packageFolder & "\\" & partId & "\.sldprt"$')
+        allowed = (r'^Private packageFolder As String$', r'^packageFolder = runFolder$', r'FileExists\(packageFolder & "\\" & PackageModel\(index\) & PackageExtension\(index\)\)',
+                   r'OpenDoc6\(packageFolder & "\\" & PackageModel\(index\) & PackageExtension\(index\)', r'^packagePart = packageFolder & "\\" & partFile$')
         for line in vb.splitlines():
             if 'packageFolder' in line:
                 self.assertTrue(any(re.search(pattern, line.strip()) for pattern in allowed), line)
@@ -1100,10 +1102,10 @@ class CompanionRecipeTests(PackageBase):
         steps = drawings.drawing_package_steps(SPEC)
         parts = tuple(p for p in MODELS.values() if p != 'P08a')
         rows, app, out, entries, run = self.run_package('spec', parts=parts)
-        self.assertEqual([(r['id'], r['status']) for r in rows], [(r, 'skipped' if r == 'D16a' else 'ok') for r in COMPANIONS])
-        self.assertEqual(self.finish.splitlines()[0], '9 drawings: 8 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
+        self.assertEqual([(r['id'], r['status']) for r in rows], [(r, 'skipped' if r == 'D16a' else 'ok') for r in ALL_COMPANIONS])
+        self.assertEqual(self.finish.splitlines()[0], '10 drawings: 9 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
         self.assertTrue(all('kind' not in r for r in rows))
-        self.assertEqual(set(steps), set(COMPANIONS))
+        self.assertEqual(set(steps), set(ALL_COMPANIONS))
 
 
 class MockGeometryTests(unittest.TestCase):

@@ -25,7 +25,7 @@ from builders.tests.test_solidworks_round4 import Round4Base
 
 BUILT = ('D04a', 'D05a')
 STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e')
-COMPANIONS = ('D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a')    # drawing companions: the drawing is not made here yet
+COMPANIONS = ('D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a')    # drawing companions: the drawing is not made here yet
 AUDIT = Path(__file__).resolve().parents[1] / 'solidworks-api-audit.md'
 NEW_MEMBERS = {
     'IDrawingDoc': ('GetCurrentSheet', 'CreateDrawViewFromModelView3', 'CreateUnfoldedViewAt3', 'ActivateView', 'GetFirstView'),
@@ -45,7 +45,7 @@ class ScopeTests(Round4Base):
         self.assertTrue(by_id['D05a']['scripted'])
         self.scope['preflight'](by_id['D05a'])
         # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); round 19b scripts the other 15 (A20 to A24, A26): 148.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 153)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 156)
         self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + COMPANIONS))
         for design_id in COMPANIONS:
             with self.subTest(design=design_id), self.assertRaises(self.scope['NotScripted']):
