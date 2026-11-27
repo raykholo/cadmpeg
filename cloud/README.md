@@ -89,6 +89,36 @@ Migration `0002_public_tracker.sql` adds `public`, `public_title`, `show_name`,
 zero. Apply migrations before deploying the updated Worker, using the command
 in the deploy section below.
 
+## Static pages from GitHub Pages
+
+With `STATIC_PAGES = "on"` (wrangler `[vars]`), the static pages of
+`fixtures.dutchmancad.xyz` come from a GitHub Pages mirror,
+`https://dutchman-cad.github.io/fixtures-site` (repository
+`dutchman-cad/fixtures-site`), so they stay up while the home origin is down:
+`/`, `/booklet.pdf`, `/agents.txt`, `/cam-recipes.json`, `/og.png`,
+`/drawings/*`, `/scoreboard*`, `/builders*` and `/assets/fonts/*`
+(`src/static-pages.js`). The mirror's `_static/headers.json` holds the origin's
+Content-Type, Content-Disposition and redirects, so downloads keep their file
+names. `/scoreboard`, `/builders` and `/builders/<app>` answer without the slash,
+as before; other folders redirect to the slash form. A path the mirror does not
+hold (a native CAD download, which is never mirrored, or a file published since
+the last refresh) comes from the home origin. The progress host's `/scoreboard*`
+and the score and picture index that the progress pages read use the mirror too.
+
+Everything else (`/v/*`, `/me/*`, `/u/*`, `/s/*`, uploads, the API) stays on the
+home origin. When that origin does not answer (a network error, a 502/503/504 or
+52x, or no headers within 30 s for a GET), the Worker answers 503 with
+`Retry-After: 300` and a short "Uploads are paused, back soon" page (JSON for
+`/api/` and JSON callers). A 500 or 501 is the portal's own answer and passes
+through. `STATIC_PAGES = "off"`, or no value, is the old routing exactly: every
+path to the home origin, no paused page.
+
+The mirror is rebuilt every 15 minutes and after each scoreboard publish by the
+fixtures lead's `static-site/refresh.sh` (user timer
+`fixtures-static-refresh.timer`): it fetches the public pages, copies the last
+pushed scoreboard tree without its non-STEP files, runs the privacy gate
+`static-site/gate.py`, and pushes only when something changed.
+
 ## Tests
 
 Node 22 with `node:sqlite` is required. No dependencies or Rust builds are needed:

@@ -1,10 +1,14 @@
 import proxy from "../worker.js";
+import { scoreboardFile } from "./static-pages.js";
 
 // Only this public endpoint supplies fixture cards; private/totals are never read.
 // Cloudflare's fetch cache is shared briefly; browsers never fetch score.json.
-export async function publicScoreboard() {
+// With the Worker's env, the static mirror answers first (so the pages keep their fixture cards while the home origin is down).
+const scoreboardJson = (path, env) => env ? scoreboardFile(path, env)
+  : proxy.fetch(new Request("https://progress.dutchmancad.xyz" + path), { cacheTtl: 60 });
+export async function publicScoreboard(env) {
   try {
-    const response = await proxy.fetch(new Request("https://progress.dutchmancad.xyz/scoreboard/score.json"), { cacheTtl: 60 });
+    const response = await scoreboardJson("/scoreboard/score.json", env);
     if (!response.ok) return { rows: [], unavailable: true };
     const score = await response.json();
     if (!Array.isArray(score.rows)) return { rows: [], unavailable: true };
@@ -17,9 +21,9 @@ export async function publicScoreboard() {
 // {projects: {<project key>: {credit, credit_url, models: {<model name>: {sc, original}}}},
 //  pairs: {<pair key>: {sc, original}}}. Paths are relative to /scoreboard/designs/.
 // Pair pictures are only ever looked up for registrations whose owner turned sharing on.
-export async function publicDesigns() {
+export async function publicDesigns(env) {
   try {
-    const response = await proxy.fetch(new Request("https://progress.dutchmancad.xyz/scoreboard/designs/index.json"), { cacheTtl: 60 });
+    const response = await scoreboardJson("/scoreboard/designs/index.json", env);
     if (!response.ok) return {};
     const index = await response.json();
     return index && typeof index === "object" && !Array.isArray(index) ? index : {};
