@@ -120,8 +120,14 @@ METHODS = {
     # IView.GetName2() -> String; GetVisibleEntities2(Component2, swViewEntityType_e) -> array of IEntity (IEdge for
     # swViewEntityType_Edge = 1); GetOutline() -> double[4] (sheet metres); SelectEntity(Entity, Append) -> Boolean;
     # GetFirstDisplayDimension5() -> IDisplayDimension; GetNextView() -> IView.
+    # The parts list (D19a). IView.GetVisibleComponents() -> array of IComponent2; IView.InsertBomTable4(UseAnchorPoint, X, Y, AnchorType
+    # (swBOMConfigurationAnchorType_e), BomType (swBomType_e), Configuration, TableTemplate, Hidden, IndentedNumberingType (swNumberingType_e),
+    # DetailedCutList) -> IBomTableAnnotation (an ITableAnnotation: RowCount, ColumnCount, Text(Row, Col)). Written from memory of the API Help and
+    # the interop (help.solidworks.com is not readable here); builders/solidworks-api-audit.md lists it as unverified.
     'IView': {'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
-              'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': ''},
+              'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': '',
+              'GetVisibleComponents': '', 'InsertBomTable4': 'BDDIISSBIB'},
+    'ITableAnnotation': {'Text': 'II'},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',
                            # Round 15: CreateMassProperty2() -> IMassProperty2 (interop 32.1.0: IModelDocExtension.CreateMassProperty2).
@@ -255,6 +261,7 @@ METHODS = {
     'IReferenceCurve': {'GetFirstSegment': '', 'GetSegmentCount': '', 'GetNextSegment': ''},
 }
 PROPERTIES = {
+    'ITableAnnotation': {'RowCount': ('', None), 'ColumnCount': ('', None)},
     'ISldWorks': {'Visible': ('', 'B')},
     'IModelDoc2': {'ShowFeatureErrorDialog': ('', 'B'), 'SketchManager': ('', None),
         'ConfigurationManager': ('', None),

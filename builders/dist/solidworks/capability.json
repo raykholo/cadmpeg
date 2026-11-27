@@ -315,6 +315,10 @@
   "scripted": false,
   "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
+ "D19a": {
+  "scripted": false,
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
  "F04a": {
   "scripted": true,
   "why_not": ""
@@ -328,6 +332,18 @@
   "why_not": ""
  },
  "F04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10e": {
   "scripted": true,
   "why_not": ""
  },
@@ -575,11 +591,11 @@
  },
  "S04d": {
   "scripted": false,
-  "why_not": "sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager defaults the recipe leaves \"as they come\". IHemFeatureData exists in both but only as the data of a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, needs explicit length, gap, angle and radius; not guessed"
+  "why_not": "sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager defaults the recipe leaves \"as they come\". IHemFeatureData exists in both but only as the data of a hem that is already built (IFeature.GetDefinition), and has no Initialize. The one creation call, InsertSheetMetalHem2 (Type swHemTypeTearDrop = 2 / swHemTypeRolled = 3), does take a hem angle (DAngle) and radius (DRad) that the Help says are valid only for tear-drop or rolled hems, but it takes them as explicit numbers: no member returns the angle and radius the PropertyManager proposes, the Help documents no default for either, and none of its examples builds a tear-drop or rolled hem. Numbers of our own would not be \"as they come\", so they are not guessed"
  },
  "S04e": {
   "scripted": false,
-  "why_not": "sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager defaults the recipe leaves \"as they come\". IHemFeatureData exists in both but only as the data of a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, needs explicit length, gap, angle and radius; not guessed"
+  "why_not": "sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager defaults the recipe leaves \"as they come\". IHemFeatureData exists in both but only as the data of a hem that is already built (IFeature.GetDefinition), and has no Initialize. The one creation call, InsertSheetMetalHem2 (Type swHemTypeTearDrop = 2 / swHemTypeRolled = 3), does take a hem angle (DAngle) and radius (DRad) that the Help says are valid only for tear-drop or rolled hems, but it takes them as explicit numbers: no member returns the angle and radius the PropertyManager proposes, the Help documents no default for either, and none of its examples builds a tear-drop or rolled hem. Numbers of our own would not be \"as they come\", so they are not guessed"
  },
  "S04f": {
   "scripted": true,

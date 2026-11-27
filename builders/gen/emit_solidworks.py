@@ -95,6 +95,8 @@ SW_CONSTANTS = {
     # (API doc 6). swFeatureNameID_e LocalLPattern 108, LocalCirPattern 109 (2024 interop only; the data route is the fallback).
     'swComponentRigidSolving': 0, 'swComponentFlexibleSolving': 1, 'swComponentFullyResolved': 2,
     'swSetValue_InThisConfiguration': 1, 'swSetValue_InSpecificConfigurations': 3,
+    # Round 28: swDeleteSelectionOptions_e Children 1, Absorbed 2 (swconst 25.5.0 and 32.1.0).
+    'swDelete_Children': 1, 'swDelete_Absorbed': 2,
     'swMirrorNameSuffix': 1, 'swMirrorNameCustom': 2, 'swFmLocalLPattern': 108, 'swFmLocalCirPattern': 109,
     # Round 22: IDragOperator.TransformType (0 translation only, 1 axial rotation only, 2 general) and IDragOperator.DragMode (0 minimum move, 1 maximum
     # move, 2 relaxation, 3 no propagation): the values of the API Help pages of IDragOperator.TransformType / DragMode and of its Drag example
@@ -265,6 +267,44 @@ def _lower_joint(joint, before):
     return ops
 
 
+def _lower_component(op):
+    """F10a: {type: assembly, component: {name, grounded, ops}} is a part made inside the assembly recipe. SolidWorks has no part made in
+    place that stays one document with the assembly, so it is built as its own part (build_part: its ops in a new part document, saved as
+    <name>.sldprt beside the assembly, the name the booklet gives the component) and then placed from that file like any other component:
+    the grounded one at the origin, the others off to the side (the mates bring them to the pose)."""
+    component = op['component']
+    grounded = bool(component.get('grounded'))
+    return [{'type': 'assembly', 'kind': 'assembly', 'build_part': {'file': component['name'], 'ops': _normalise_ops(component['ops'])}},
+            {'type': 'assembly', 'kind': 'assembly',
+             'insert': {'file': component['name'], 'name': component['name'], 'at': 'default' if grounded else 'off_to_side_default',
+                        'grounded': grounded, 'built': True}}]
+
+
+def _lower_pin_joint(op, before):
+    """The Fusion rigid joint of F10a (the pin's bottom center to the block's top-face center, axis Z, on the block's axis) as the SolidWorks mates
+    that make it: the pin's bottom face against the block's top face (anti-aligned), and the pin's Right and Top planes on the block's (the pin
+    stands on the block's axis). Returns the constraint ops, or None where the joint is not that one (it stays an app_specific op and the
+    preflight says it is not scripted)."""
+    params = op.get('params') or {}
+    first, second = params.get('a') or {}, params.get('b') or {}
+    built = {o['insert']['name'] for o in before if o['kind'] == 'assembly' and o.get('insert', {}).get('built')}
+    if params.get('type') != 'rigid' or params.get('axis') != 'Z' or set(params) - {'type', 'a', 'b', 'axis'}:
+        return None
+    if first.get('component') not in built or second.get('component') not in built or first['component'] == second['component']:
+        return None
+    if list(first.get('at', ())) != [0, 0, 0] or len(second.get('at', ())) != 3 or any(second['at'][i] != 0 for i in (0, 1)) or second['at'][2] <= 0:
+        return None
+    moving, fixed = first['component'], second['component']
+    def constraint(number, a, b, align):
+        return {'kind': 'assembly', 'type': 'assembly', 'constraint': dict(type='coincident', a=a, b=b, moving=moving, joint='rigid', align=align,
+                                                                         name='%s-rigid-%d' % (moving, number))}
+    # The planes first, the faces last: the pose of the pin is judged after the last mate, which is then the one with another alignment to retry.
+    return [constraint(1, {'plane': 'Right', 'component': moving}, {'plane': 'Right', 'component': fixed}, 'closest'),
+            constraint(2, {'plane': 'Top', 'component': moving}, {'plane': 'Top', 'component': fixed}, 'closest'),
+            constraint(3, {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': moving},
+                       {'face': {'contains': list(second['at']), 'normal': '+Z'}, 'component': fixed}, 'anti')]
+
+
 def _normalise_ops(ops):
     """Add `kind` to every op (nested ones in a subassembly too) and replace joints by the mates that make them."""
     result = []
@@ -272,6 +312,14 @@ def _normalise_ops(ops):
         if 'joint' in op:
             result += _lower_joint(op['joint'], result)
             continue
+        if op.get('type') == 'assembly' and isinstance(op.get('component'), dict):
+            result += _lower_component(op)
+            continue
+        if op.get('type') == 'app_specific' and op.get('app') == 'fusion' and op.get('op') == 'joint':
+            lowered = _lower_pin_joint(op, result)
+            if lowered:
+                result += lowered
+                continue
         op = dict(op, kind=_kind(op))
         if 'subassembly' in op:
             op['subassembly'] = dict(op['subassembly'], ops=_normalise_ops(op['subassembly']['ops']))
@@ -305,6 +353,65 @@ def _name_part_files(design_id, ops):
     return ops
 
 
+def _built_part_box(ops):
+    """The box (mm, [[x0, y0, z0], [x1, y1, z1]]) of a part made of one sketch on XY (rect_center, rect_2pt, circle) and a new-body extrude
+    along +Z, -Z or both ways, or None for any other recipe: the answer the placement check holds a component made inside an assembly recipe to."""
+    sketches = [o for o in ops if o['kind'] == 'sketch']
+    extrudes = [o for o in ops if o['kind'] == 'extrude']
+    if len(ops) != 2 or len(sketches) != 1 or len(extrudes) != 1 or sketches[0].get('plane', 'XY') != 'XY' or extrudes[0].get('op', 'new') != 'new':
+        return None
+    xs, ys = [], []
+    for entity in sketches[0].get('entities', ()):
+        kind = entity.get('type')
+        if kind == 'rect_center':
+            xs += [entity['c'][0] - entity['w'] / 2, entity['c'][0] + entity['w'] / 2]
+            ys += [entity['c'][1] - entity['h'] / 2, entity['c'][1] + entity['h'] / 2]
+        elif kind == 'rect_2pt':
+            xs += [entity['p1'][0], entity['p2'][0]]
+            ys += [entity['p1'][1], entity['p2'][1]]
+        elif kind == 'circle':
+            xs += [entity['c'][0] - entity['r'], entity['c'][0] + entity['r']]
+            ys += [entity['c'][1] - entity['r'], entity['c'][1] + entity['r']]
+        else:
+            return None
+    distance, direction = extrudes[0].get('distance'), extrudes[0].get('direction', '+')
+    if not xs or not isinstance(distance, (int, float)) or direction not in ('+', '-', 'sym'):
+        return None
+    low, high = {'+': (0, distance), '-': (-distance, 0), 'sym': (-distance / 2, distance / 2)}[direction]
+    return [[min(xs), min(ys), low], [max(xs), max(ys), high]]
+
+
+def _derived_placements(ops):
+    """The placement answer of a recipe whose components are made inside it (F10a), worked out from its own operations: the grounded one stands
+    at the origin, a moving one is where its first mate (bottom face to top face) puts its own origin. Its instances are read back and held
+    to it as expect.json's key is for A11 and up. None when the recipe has no such components or a pose cannot be worked out."""
+    inserts = [o['insert'] for o in ops if o['kind'] == 'assembly' and o.get('insert', {}).get('built')]
+    parts = {o['build_part']['file']: o['build_part']['ops'] for o in ops if o['kind'] == 'assembly' and 'build_part' in o}
+    if not inserts:
+        return None
+    poses = {i['name']: [0.0, 0.0, 0.0] for i in inserts if i['grounded']}
+    for op in ops:
+        constraint = op.get('constraint') if op['kind'] == 'assembly' else None
+        if constraint and constraint.get('joint') == 'rigid' and 'face' in constraint['a'] and constraint['b'].get('component') in poses:
+            fixed, moving = poses[constraint['b']['component']], constraint['moving']
+            poses[moving] = [fixed[i] + float(constraint['b']['face']['contains'][i]) - float(constraint['a']['face']['contains'][i]) for i in range(3)]
+    if any(i['name'] not in poses for i in inserts):
+        return None
+    identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    # Grounded as the recipe leaves it: its insert, then any later state op (F10d ungrounds the block).
+    grounded = {i['name']: i['grounded'] for i in inserts}
+    for op in ops:
+        if op['kind'] == 'assembly' and isinstance(op.get('component'), str) and 'grounded' in op and op['component'] in grounded:
+            grounded[op['component']] = bool(op['grounded'])
+    key = dict(instances=[dict(path=i['name'], part=i['file'], t=poses[i['name']], R=identity, grounded=grounded[i['name']]) for i in inserts],
+               score_R=True, score_t=True)
+    boxes = [_built_part_box(parts.get(i['file'], ())) for i in inserts]
+    if all(boxes):
+        key['bbox'] = [[min(b[0][k] + poses[i['name']][k] for b, i in zip(boxes, inserts)) for k in range(3)],
+                       [max(b[1][k] + poses[i['name']][k] for b, i in zip(boxes, inserts)) for k in range(3)]]
+    return key
+
+
 def _designs(spec):
     try:
         from .core import iter_recipes
@@ -320,6 +427,8 @@ def _designs(spec):
                           expect=_checked_expect(d.get('expect')), ops=_name_part_files(d['id'], _normalise_ops(d['ops'])))
             if assembly_key(d['id']):
                 design['placements'] = assembly_key(d['id'])
+            elif _derived_placements(design['ops']):
+                design['placements'] = _derived_placements(design['ops'])
             designs.append(design)
         return designs
     recipes = spec if isinstance(spec, list) else spec.get("recipes", [])
@@ -380,8 +489,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.26.2'
-LAST_PUBLISHED = '2026.11.26.1'
+BUILDER_VERSION = '2026.11.27.1'
+LAST_PUBLISHED = '2026.11.26.2'
 
 
 def next_version(last_published=None, today=None):
@@ -1431,10 +1540,20 @@ def preflight(design):
                     if 'subassembly' in inner:
                         raise NotScripted('assembly subassembly: a subassembly is built by its own top-level op, not inside another')
                     preflight(dict(design, ops=[inner]))
+            elif 'build_part' in op:
+                part = op['build_part']
+                if not re.fullmatch(r'[A-Za-z0-9_-]+', str(part.get('file', ''))) or not part.get('ops'):
+                    raise NotScripted('assembly component: needs a plain file name and its own ops')
+                for inner in part['ops']:
+                    if inner.get('kind') not in ('sketch', 'extrude'):
+                        raise NotScripted('assembly component: only a sketch and an extrude are implemented inside one, got ' + str(inner.get('kind')))
+                    preflight(dict(design, ops=[inner]))
             elif 'insert' in op:
                 insertion = op['insert']
-                if 'recipe' not in insertion and 'assembly' not in insertion:
+                if 'recipe' not in insertion and 'assembly' not in insertion and not insertion.get('built'):
                     raise NotScripted('assembly insert: only packaged recipe components are implemented')
+                if insertion.get('built') and not re.fullmatch(r'[A-Za-z0-9_-]+', str(insertion.get('file', ''))):
+                    raise NotScripted('assembly insert: a component made in the recipe needs a plain file name')
                 # external says every placed part is a file link (true of SolidWorks): the read-back confirms it. config names the
                 # configuration the component references (A26).
                 if insertion.get('config') is not None and not re.fullmatch(r'[A-Za-z0-9 _-]+', str(insertion['config'])):
@@ -1790,8 +1909,12 @@ def sheetmetal_preflight(op, previous):
                               'SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and '
                               'swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager '
                               'defaults the recipe leaves "as they come". IHemFeatureData exists in both but only as the data of '
-                              'a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, '
-                              'needs explicit length, gap, angle and radius; not guessed')
+                              'a hem that is already built (IFeature.GetDefinition), and has no Initialize. The one creation call, '
+                              'InsertSheetMetalHem2 (Type swHemTypeTearDrop = 2 / swHemTypeRolled = 3), does take a hem angle (DAngle) and '
+                              'radius (DRad) that the Help says are valid only for tear-drop or rolled hems, but it takes them as explicit '
+                              'numbers: no member returns the angle and radius the PropertyManager proposes, the Help documents no default '
+                              'for either, and none of its examples builds a tear-drop or rolled hem. Numbers of our own would not be '
+                              '"as they come", so they are not guessed')
         if not all(isinstance(p.get(k), (int, float)) for k in ('gap', 'length')):
             raise NotScripted('sheetmetal hem: needs a numeric gap and length')
         if not any(o['kind'] == 'sheetmetal' and o.get('action') == 'flange' for o in previous):
@@ -2203,18 +2326,8 @@ def near(a, b, tol=1e-6):
     return all(abs(x - y) <= tol for x, y in zip(a, b))
 
 
-def drawing_edges(view, bbox):
-    """The visible line and circle edges of a drawing view, in model meters, flattened along the
-    view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
-    the model's box they are tried as view coordinates (undoing the view transform), and when that
-    fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
-    name = view.GetName2()
-    matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
-    drop = drawing_axis(matrix)
-    raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
-    entities = list(raw or ())
-    if not entities:
-        raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+def view_edge_records(entities):
+    """The line and circle records (entity, points in the coordinates SolidWorks reports) of a list of IEdge."""
     found = []
     for entity in entities:
         curve = entity.GetCurve()
@@ -2227,8 +2340,72 @@ def drawing_edges(view, bbox):
             # ICurve.CircleParams (SolidWorks API help, "ICurve::CircleParams"): center x, y, z, axis x, y, z, radius.
             parameters = tuple(curve.CircleParams)
             found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
+    return found
+
+
+def assembly_view_edges(view, components):
+    """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
+    gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
+    {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
+    SolidWorks reports for a component's edges are taken as assembly coordinates when they all lie in that box, else as the part's own coordinates
+    moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
+    name = view.GetName2()
+    wanted = {c['name']: c for c in components}
+    shown = list(view.GetVisibleComponents() or ())
+    if not shown:
+        raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
+    records, seen = [], set()
+    for component in shown:
+        label = re.sub(r'-\d+$', '', str(component.Name2))
+        if label not in wanted:
+            continue
+        seen.add(label)
+        found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
+        if not found:
+            raise RuntimeError('%s: GetVisibleEntities2 returned no edges for the component %s' % (name, label))
+        box = wanted[label]
+        def fits(shift):
+            return all(box['low'][i] - 1e-6 <= p[i] + shift[i] <= box['high'][i] + 1e-6 for r in found for p in r['points'] for i in range(3))
+        for shift, rung in (((0.0, 0.0, 0.0), ''), (tuple(box['shift']), 'drawing-assembly-edges-part-space')):
+            if fits(shift):
+                break
+        else:
+            raise RuntimeError('%s: the edge points of the component %s lie outside its box %s mm in assembly coordinates and in part coordinates moved to its place'
+                               % (name, label, [[round(v / MM, 6) for v in box['low']], [round(v / MM, 6) for v in box['high']]]))
+        if rung:
+            record_mitigation(rung, primary_failed=True, always=True)
+            mitigations[rung]['fallback_ok'] += 1
+        for record in found:
+            record['points'] = [tuple(p[i] + shift[i] for i in range(3)) for p in record['points']]
+            if 'raw' in record:
+                record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
+            record['component'] = label
+        records += found
+    missing = sorted(set(wanted) - seen)
+    if missing:
+        raise RuntimeError('%s: the view shows no edges of the component %s' % (name, ', '.join(missing)))
+    return records
+
+
+def drawing_edges(view, bbox, components=None):
+    """The visible line and circle edges of a drawing view, in model meters, flattened along the
+    view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
+    the model's box they are tried as view coordinates (undoing the view transform), and when that
+    fails too the recipe fails naming both. An assembly's view is read component by component
+    (`components`, assembly_view_edges). Returns (records, drop axis, space name)."""
+    name = view.GetName2()
+    matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
+    drop = drawing_axis(matrix)
+    if components:
+        found = assembly_view_edges(view, components)
+    else:
+        raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
+        entities = list(raw or ())
+        if not entities:
+            raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+        found = view_edge_records(entities)
     if not found:
-        raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
+        raise RuntimeError('%s: none of its visible edges is a line or a circle' % name)
     low, high = ([c * MM for c in row] for row in bbox)
     def inside(point):
         return all(low[i] - 1e-6 <= point[i] <= high[i] + 1e-6 for i in range(3))
@@ -4653,6 +4830,8 @@ class Builder:
         assembly = api_interface(doc, 'AssemblyDoc')
         if 'subassembly' in op:
             return self.subassembly(op['subassembly'])
+        if 'build_part' in op:
+            return self.build_part(op['build_part'])
         if 'insert' in op:
             import pythoncom
             from win32com.client import VARIANT
@@ -4739,6 +4918,32 @@ class Builder:
         self.trees[file] = tree
         if file + '.sldasm' not in self.extra_files:
             self.extra_files.append(file + '.sldasm')
+        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        check(self.app.ActivateDoc3(top.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
+        if errors.value:
+            raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
+        return top
+
+    def build_part(self, p):
+        """F10a: a component made inside the recipe. Its ops run in a new part document of their own, which is saved under the component's name
+        beside the assembly (it is placed from that file next), closed, and the top assembly is the active document again."""
+        import pythoncom
+        from win32com.client import VARIANT
+        file, top = p['file'], self.doc
+        part_doc = check(self.app.NewDocument(resolve_template(self.app, 'part'), 0, 0.0, 0.0), 'Template could not be opened for the component ' + file)
+        part_doc.ShowFeatureErrorDialog = False
+        inner = Builder(self.app, part_doc, self.folder)
+        try:
+            for item in p['ops']:
+                inner.apply(item)
+            check(part_doc.EditRebuild3(), 'component rebuild failed')
+            privacy(part_doc)
+            save(part_doc, self.folder / (file + '.sldprt'))
+        finally:
+            self.app.CloseDoc(part_doc.GetTitle())
+        if file + '.sldprt' not in self.extra_files:
+            self.extra_files.append(file + '.sldprt')
+        self.note_option('%s.sldprt is the component %s of this assembly, made from its own operations and saved beside it' % (file, file))
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
         check(self.app.ActivateDoc3(top.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
         if errors.value:
@@ -5963,6 +6168,10 @@ class Builder:
         # passes typed empty arrays in both, so it cannot tell form 0 and form 3 apart by the arrays (only by the selection and ImportOptions).
         new_part = p.get('mode') == 'new_part'
         start, summaries = self.mirror_form, []
+        # Round 28 (field 2026.11.26.2, SolidWorks 2023: EditUndo2 did not remove a MirrorComponents3 result, so the made component was taken from the
+        # first name not in the ORIGINAL snapshot, and every try judged the first try's copy): what THIS call made is judged against the components
+        # standing right before it.
+        standing, _ = self.component_names(assembly)
         for form in range(start, len(MIRROR_FORMS)):
             text, name = MIRROR_FORMS[form]
             if form > start:
@@ -5999,6 +6208,9 @@ class Builder:
             made = None
             for item in (list(result) if isinstance(result, (tuple, list)) else [result]):
                 readable, reason = self.name2_of(item)
+                if readable and reason in standing:
+                    self.note_option('MirrorComponents3 answered %s, which stood in the assembly before this call' % reason)
+                    continue
                 if readable:
                     made = item
                     break
@@ -6007,7 +6219,11 @@ class Builder:
             if made is None:
                 self.rebuild_noted(self.doc, 'MirrorComponents3')
                 now, _ = self.component_names(assembly)
-                made = next((c for name, c in now.items() if name not in before), None)
+                fresh = [name for name in now if name not in standing]
+                if len(fresh) > 1:
+                    raise RuntimeError('MirrorComponents3 form %d (orientation %s) made %d new components (%s) where one was expected; the try is not judged on either' % (
+                        form, orientation, len(fresh), ', '.join(fresh)))
+                made = now[fresh[0]] if fresh else None
             summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % self.name2_of(made)[1] if made is not None else 'no new component',
                                                             self.last_feature_type())
             self.note_option('MirrorComponents3 form %d (%s, %s) %s' % (form, text, shown, summary))
@@ -6100,18 +6316,73 @@ class Builder:
             left.append('a changed feature tree (%s)' % (', '.join(new[:3]) or 'features missing'))
         return ', '.join(left)
 
+    def mirror_new_features(self, tree_before):
+        """The MirrorCompFeat features of the tree whose 'type:name' was not in the snapshot."""
+        found, feature = [], self.doc.FirstFeature()
+        for _ in range(5000):
+            if feature is None:
+                break
+            if feature.GetTypeName2() == 'MirrorCompFeat' and '%s:%s' % (feature.GetTypeName2(), feature.Name) not in tree_before:
+                found.append(feature)
+            feature = feature.GetNextFeature()
+        return found
+
+    def mirror_delete(self, assembly, before, tree_before):
+        """Round 28 (field 2026.11.26.2, SolidWorks 2023: EditUndo2(1) does not remove a MirrorComponents3 result): put the assembly back by deleting what
+        the try made. First the new MirrorCompFeat features (IFeature.Select2, IModelDocExtension.DeleteSelection2 with swDelete_Children +
+        swDelete_Absorbed, so the components it made go with it), then any new top-level component that is still there (IComponent2.Select4 and the
+        same delete). Each step is logged."""
+        both = swDelete_Children | swDelete_Absorbed
+        for feature in self.mirror_new_features(tree_before):
+            name = '?'
+            self.doc.ClearSelection2(True)
+            try:
+                name = str(feature.Name)
+                selected = feature.Select2(False, 0)
+                deleted = self.doc.Extension.DeleteSelection2(both)
+                self.note_option('mirror cleanup: feature %s, Select2 returned %s, DeleteSelection2 returned %s' % (name, selected, deleted))
+            except Exception as exc:
+                self.note_option('mirror cleanup: feature %s raised (%s)' % (name, safe_error(exc)))
+        self.doc.ClearSelection2(True)
+        now, _ = self.component_names(assembly)
+        for name in [n for n in now if n not in before]:
+            self.doc.ClearSelection2(True)
+            try:
+                selected = now[name].Select4(False, None, False)
+                deleted = self.doc.Extension.DeleteSelection2(both)
+                self.note_option('mirror cleanup: component %s, Select4 returned %s, DeleteSelection2 returned %s' % (name, selected, deleted))
+            except Exception as exc:
+                self.note_option('mirror cleanup: component %s raised (%s)' % (name, safe_error(exc)))
+        self.doc.ClearSelection2(True)
+
     def mirror_restore(self, assembly, rung, before, tree_before):
         """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
         undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
-        most 4 times. If they still differ the rung is named and the ladder stops (no further tries on a changed assembly)."""
+        most 4 times, and not again after one that changed nothing of the mirror (it took something else). Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features
+        and components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops (no
+        further tries on a changed assembly)."""
+        left = self.mirror_left(assembly, before, tree_before)
         for _ in range(4):
-            if not self.mirror_left(assembly, before, tree_before):
+            if not left:
                 return
             self.doc.EditUndo2(1)
-        left = self.mirror_left(assembly, before, tree_before)
-        if left:
+            after = self.mirror_left(assembly, before, tree_before)
+            if after == left:
+                # An undo that changed nothing of the mirror took something else (the mirror plane, an earlier recipe's feature): no more of them.
+                break
+            left = after
+        if not left:
+            return
+        record_mitigation('mirror-cleanup-delete', primary_failed=True, always=True)
+        self.note_option('mirror cleanup after %s: EditUndo2 left %s; deleting what the mirror made' % (rung, left))
+        self.mirror_delete(assembly, before, tree_before)
+        left_after = self.mirror_left(assembly, before, tree_before)
+        if left_after:
             set_step('the assembly after the try', 'mirror_restore')       # the snapshot reads above set their own labels
-            raise RuntimeError('the mirror rung %s left %s in the assembly' % (rung, left))
+            raise RuntimeError('the mirror rung %s left %s in the assembly (EditUndo2 left %s; deleting the mirror feature and components did not clear it)' % (
+                rung, left_after, left))
+        mitigations['mirror-cleanup-delete']['fallback_ok'] += 1
+        self.note_option('mirror cleanup after %s: the assembly is back to its snapshot' % rung)
 
     def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before):
         """Round 25: the rungs after the orientation loop, each logged and judged by the same corner test; stops at the first that is right.
@@ -6141,7 +6412,11 @@ class Builder:
                         if not problem:
                             self.rebuild_noted(self.doc, 'the mirror definition')
                             now, _ = self.component_names(assembly)
-                            created = next((c for n, c in now.items() if n not in before), created)
+                            fresh = [n for n in now if n not in before]
+                            if len(fresh) > 1:
+                                problem = '%d new components (%s) after the definition changed, where one was expected' % (len(fresh), ', '.join(fresh))
+                            elif fresh:
+                                created = now[fresh[0]]
                     else:
                         created = self.mirror_call(assembly, plane, p, source, path, orientation, before, **options)
                 except Exception as exc:
@@ -6164,6 +6439,7 @@ class Builder:
         a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
         mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
         (mirror-part-saved)."""
+        global step
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = p['plane']['normal'], float(p['plane']['offset'])
@@ -6184,8 +6460,19 @@ class Builder:
         for number, orientation in enumerate(tries):
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
-                self.doc.EditUndo2(1)
-            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
+                self.mirror_restore(assembly, 'the orientation loop', before, tree_before)
+            try:
+                created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
+            except Exception:
+                # The mirror may have run before the error (two new components): no copies are left behind. The cleanup sets its own step
+                # labels, so the failing step is put back before the error goes on (the row names the call that failed, not the cleanup).
+                failing_step = step
+                try:
+                    self.mirror_restore(assembly, 'the orientation loop (orientation %s raised)' % orientation, before, tree_before)
+                except Exception as exc:
+                    self.note_option('mirror cleanup after a raised try failed: %s' % safe_error(exc))
+                step = failing_step
+                raise
             problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
                 if number:
@@ -11329,7 +11616,8 @@ End Function
 
 Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As Object
     ' The component a MirrorComponents3 answer yields: an object in it whose Name2 reads (the array may be empty, Empty, or 1-based), else a top-level
-    ' component that is new after a rebuild.
+    ' component that is new after a rebuild. Round 28: `before` is the components standing right before THIS call; an answered item that stood there
+    ' is not what was made, and two new components are an error, not a pick.
     Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String, entry As Object
     If IsArray(result) Then
         If ArrayItems(result, lower, upper) Then
@@ -11337,7 +11625,11 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
                 If found Is Nothing Then
                     If ItemAt(result, i, entry, nameText) Then
                         If ReadName2(entry, nameText) Then
-                            Set found = entry
+                            If before.Exists(nameText) Then
+                                NoteOption "MirrorComponents3 answered " & nameText & ", which stood in the assembly before this call"
+                            Else
+                                Set found = entry
+                            End If
                         Else
                             NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
                         End If
@@ -11352,12 +11644,16 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
         ElseIf Not ReadName2(found, nameText) Then
             NoteOption "MirrorComponents3 answered an object whose Name2 cannot be read: " & nameText
             Set found = Nothing
+        ElseIf before.Exists(nameText) Then
+            NoteOption "MirrorComponents3 answered " & nameText & ", which stood in the assembly before this call"
+            Set found = Nothing
         End If
     End If
     If found Is Nothing Then
         RebuildNoted doc, "MirrorComponents3"
         fresh = NewComponents(before)
         If ArrayItems(fresh, lower, upper) Then
+            If upper > lower Then Err.Raise 5, , CStr(upper - lower + 1) & " new components where one was expected; the try is not judged on either"
             If ItemAt(fresh, lower, entry, nameText) Then Set found = entry
         End If
     End If
@@ -11461,17 +11757,88 @@ Private Function MirrorLeft(ByVal before As Object, ByVal treeBefore As String) 
     MirrorLeft = remains
 End Function
 
+Private Sub MirrorDeleteMade(ByVal before As Object, ByVal treeBefore As String)
+    ' Round 28 (field 2026.11.26.2, SolidWorks 2023: EditUndo2 1 does not remove a MirrorComponents3 result): the assembly is put back by deleting what
+    ' the try made. First the new MirrorCompFeat features (IFeature.Select2, IModelDocExtension.DeleteSelection2 with swDelete_Children +
+    ' swDelete_Absorbed, so the components it made go with it), then any new top-level component still there (IComponent2.Select4 and the same
+    ' delete). Each step is logged.
+    Dim walker As Object, doomed As Collection, item As Variant, selected As Boolean, deleted As Boolean, i As Long, itemName As String, reason As String
+    Dim fresh As Variant, lower As Long, upper As Long, entry As Object, nameText As String
+    Set doomed = New Collection
+    Set walker = doc.FirstFeature()
+    For i = 1 To 5000
+        If walker Is Nothing Then Exit For
+        If CStr(walker.GetTypeName2()) = "MirrorCompFeat" Then
+            If InStr(1, treeBefore & "|", "|MirrorCompFeat:" & CStr(walker.Name) & "|", vbBinaryCompare) = 0 Then doomed.Add walker
+        End If
+        Set walker = walker.GetNextFeature()
+    Next i
+    For Each item In doomed
+        itemName = "?"
+        doc.ClearSelection2 True
+        reason = ""
+        selected = False
+        deleted = False
+        On Error Resume Next
+        itemName = CStr(item.Name)
+        If Err.Number = 0 Then selected = item.Select2(False, 0)
+        If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
+        If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
+        Err.Clear
+        On Error GoTo 0
+        If Len(reason) = 0 Then reason = "Select2 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
+        NoteOption "mirror cleanup: feature " & itemName & ", " & reason
+    Next item
+    doc.ClearSelection2 True
+    fresh = NewComponents(before)
+    If ArrayItems(fresh, lower, upper) Then
+        For i = lower To upper
+            If ItemAt(fresh, i, entry, nameText) Then
+                ReadName2 entry, nameText
+                doc.ClearSelection2 True
+                reason = ""
+                selected = False
+                deleted = False
+                On Error Resume Next
+                selected = entry.Select4(False, Nothing, False)
+                If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
+                If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
+                Err.Clear
+                On Error GoTo 0
+                If Len(reason) = 0 Then reason = "Select4 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
+                NoteOption "mirror cleanup: component " & nameText & ", " & reason
+            End If
+        Next i
+    End If
+    doc.ClearSelection2 True
+End Sub
+
 Private Sub MirrorRestore(ByVal rungName As String, ByVal before As Object, ByVal treeBefore As String)
     ' Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an undo
     ' entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at most 4
-    ' times. If they still differ the rung is named and the ladder stops.
-    Dim attempt As Long, remains As String
-    For attempt = 1 To 4
-        If Len(MirrorLeft(before, treeBefore)) = 0 Then Exit Sub
-        doc.EditUndo2 1
-    Next attempt
+    ' times, and not again after one that changed nothing of the mirror (it took something else). Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features and
+    ' components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops.
+    Dim attempt As Long, remains As String, remainsAfter As String
     remains = MirrorLeft(before, treeBefore)
-    If Len(remains) > 0 Then Err.Raise 5, , "the mirror rung " & rungName & " left " & remains & " in the assembly"
+    For attempt = 1 To 4
+        If Len(remains) = 0 Then Exit Sub
+        doc.EditUndo2 1
+        remainsAfter = MirrorLeft(before, treeBefore)
+        ' An undo that changed nothing of the mirror took something else (the mirror plane, an earlier recipe's feature): no more of them.
+        If remainsAfter = remains Then Exit For
+        remains = remainsAfter
+    Next attempt
+    If Len(remains) = 0 Then Exit Sub
+    RecordMitigation "mirror-cleanup-delete", True, True
+    NoteOption "mirror cleanup after " & rungName & ": EditUndo2 left " & remains & "; deleting what the mirror made"
+    MirrorDeleteMade before, treeBefore
+    remainsAfter = MirrorLeft(before, treeBefore)
+    If Len(remainsAfter) > 0 Then
+        step = currentIdentity & ": MirrorRestore the assembly after the try"
+        Err.Raise 5, , "the mirror rung " & rungName & " left " & remainsAfter & " in the assembly (EditUndo2 left " & remains & "; deleting the mirror feature and components did not clear it)"
+    End If
+    fallbackSuccesses("mirror-cleanup-delete") = fallbackSuccesses("mirror-cleanup-delete") + 1
+    NoteOption "mirror cleanup after " & rungName & ": the assembly is back to its snapshot"
 End Sub
 
 Private Function MirrorCheck(ByVal madeComponent As Object, ByVal sourceComponent As Object, ByVal axisIndex As Long, ByVal offset As Double, ByVal corner As Variant, ByVal wanted As Variant, ByVal showPoint As Boolean, ByVal label As String) As String
@@ -11554,7 +11921,11 @@ Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Ob
                         RebuildNoted doc, "the mirror definition"
                         fresh = NewComponents(before)
                         If ArrayItems(fresh, freshLower, freshUpper) Then
-                            If ItemAt(fresh, freshLower, entry, nameText) Then Set madeComponent = entry
+                            If freshUpper > freshLower Then
+                                reason = CStr(freshUpper - freshLower + 1) & " new components after the definition changed, where one was expected"
+                            ElseIf ItemAt(fresh, freshLower, entry, nameText) Then
+                                Set madeComponent = entry
+                            End If
                         End If
                     End If
                 End If
@@ -11586,12 +11957,15 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
     ' orientation array (0 Long, 1 Integer, 2 Variant) and centerMode 0 puts OrientAboutCenterOfMass False (-1: as the form says).
     Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
     Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String, madeName As String
-    Dim emptyObjects As Variant, emptyLongs As Variant, emptyStrings As Variant
+    Dim emptyObjects As Variant, emptyLongs As Variant, emptyStrings As Variant, standing As Object
     ' No ReDim x(0 To -1) here: it raises Err 9 "Subscript out of range" in VBA (see TypedEmpty).
     emptyObjects = TypedEmpty(0)
     emptyLongs = TypedEmpty(1)
     emptyStrings = TypedEmpty(2)
     startForm = mirrorFormStart
+    ' Round 28 (field 2026.11.26.2, SolidWorks 2023: EditUndo2 did not remove a MirrorComponents3 result, so every try judged the first try's copy):
+    ' what THIS call made is judged against the components standing right before it.
+    Set standing = ComponentNames()
     For form = startForm To 4
         If form > startForm Then RecordMitigation MirrorFormName(form), True, True
         Select Case form
@@ -11651,7 +12025,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
             summaries = summaries & "; form " & CStr(form) & ": no IRefPlane"
         Else
             result = AssemblyDocument(doc).MirrorComponents3(planeArgument, instance, orientations, aboutCenter, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, importOptions, False, False, False)
-            Set madeComponent = MirrorMade(result, before)
+            Set madeComponent = MirrorMade(result, standing)
             If madeComponent Is Nothing Then
                 summary = "no new component"
             Else
@@ -11678,7 +12052,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next); an empty array argument
     ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
-    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
+    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object, raisedNumber As Long, raisedText As String, raisedStep As String
     Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String, treeBefore As String
     Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long
     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
@@ -11701,9 +12075,30 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     For number = 0 To orientCount - 1
         If number > 0 Then
             RecordMitigation "mirror-orientation-next", True, True
-            doc.EditUndo2 1
+            MirrorRestore "the orientation loop", before, treeBefore
         End If
+        Set madeComponent = Nothing
+        raisedNumber = 0
+        On Error Resume Next
         Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before, 0, -1)
+        If Err.Number <> 0 Then
+            raisedNumber = Err.Number
+            raisedText = Err.Description
+            raisedStep = step
+        End If
+        Err.Clear
+        On Error GoTo 0
+        If raisedNumber <> 0 Then
+            ' The mirror may have run before the error (two new components): no copies are left behind. The cleanup sets its own step
+            ' labels, so the failing step is put back before the error goes on (the row names the call that failed, not the cleanup).
+            On Error Resume Next
+            MirrorRestore "the orientation loop (orientation " & CStr(orientationList(orientLower + number)) & " raised)", before, treeBefore
+            If Err.Number <> 0 Then NoteOption "mirror cleanup after a raised try failed: " & CleanError(Err.Description)
+            Err.Clear
+            On Error GoTo 0
+            step = raisedStep
+            Err.Raise raisedNumber, , raisedText
+        End If
         problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, Array(wanted(0), wanted(1), wanted(2)), Not newPart, IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))))
         If Len(problem) = 0 Then
             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
@@ -12010,6 +12405,40 @@ Private Sub EndSubassembly(ByVal file As String)
     Set loadedDocs = saved(2)
     currentScope = CStr(saved(3))
     If InStr(extraFiles, Quote(file & ".sldasm")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldasm")
+    Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+    Require active, "Assembly activation failed"
+    If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+End Sub
+
+Private Sub BeginPart(ByVal file As String)
+    ' F10a: a component made inside the recipe is built first, in a part document of its own; the assembly's state is put aside until EndPart.
+    subStack.Add Array(doc, components, loadedDocs, currentScope)
+    Set components = CreateObject("Scripting.Dictionary")
+    Set loadedDocs = New Collection
+    currentScope = file
+    Set doc = app.NewDocument(ResolveTemplate("part"), 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the component " & file
+    doc.ShowFeatureErrorDialog = False
+End Sub
+
+Private Sub EndPart(ByVal file As String)
+    ' Save the component under its name beside the assembly, close it, and activate the assembly again.
+    Dim saved As Variant, title As Variant, errors As Long, active As Object
+    If Not doc.EditRebuild3() Then Err.Raise 5, , "Component rebuild failed"
+    BlankProperties
+    SaveFile currentFolder & "\" & file & ".sldprt"
+    app.CloseDoc doc.GetTitle()
+    For Each title In loadedDocs
+        app.CloseDoc CStr(title)
+    Next title
+    saved = subStack(subStack.Count)
+    subStack.Remove subStack.Count
+    Set doc = saved(0)
+    Set components = saved(1)
+    Set loadedDocs = saved(2)
+    currentScope = CStr(saved(3))
+    If InStr(extraFiles, Quote(file & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldprt")
+    NoteOption file & ".sldprt is the component " & file & " of this assembly, made from its own operations and saved beside it"
     Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
     Require active, "Assembly activation failed"
     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
@@ -14660,18 +15089,9 @@ Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal 
     End If
 End Function
 
-Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String) As Collection
-    ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
-    ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
-    ' are tried as view coordinates, and if that fails too the recipe fails.
-    Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
-    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
-    viewName = view.GetName2()
-    matrix = view.ModelToViewTransform.ArrayData
-    drop = ViewDrop(view)
-    raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
-    If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
-    Set found = New Collection
+Private Sub AddEdgeRecords(ByVal found As Collection, ByVal raw As Variant)
+    ' The line and circle records (entity and the points SolidWorks reports) of an array of IEdge.
+    Dim entity As Variant, curve As Object, record As Object, parameters As Variant
     For Each entity In raw
         Set curve = entity.GetCurve()
         If Not curve Is Nothing Then
@@ -14696,6 +15116,101 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
             End If
         End If
     Next entity
+End Sub
+
+Private Function ShiftPoint(ByVal point As Variant, ByVal shift As Variant) As Variant
+    ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
+End Function
+
+Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, ByVal shift As Variant) As Boolean
+    ' Do all the points of one component's edges lie in its box (meters, box(1) low, box(2) high) once moved by `shift`?
+    Dim record As Object
+    For Each record In mine
+        If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
+        If record("kind") = "line" Then
+            If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
+        End If
+    Next record
+    ComponentFits = True
+End Function
+
+Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection)
+    ' The drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing gives a part's), so each component
+    ' the view shows is asked in turn (IView.GetVisibleComponents). components(k) = Array(name, low, high, shift) in meters: the component's box in the assembly
+    ' and where its own origin stands there. The reported points are taken as assembly coordinates when they all lie in that box, else as the part's own
+    ' coordinates moved by the shift (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component.
+    Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object
+    Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long
+    viewName = view.GetName2()
+    shown = view.GetVisibleComponents()
+    If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
+    seen = ","
+    For Each component In shown
+        label = CStr(component.Name2)
+        size = Len(label)
+        Do While size > 0
+            If Mid$(label, size, 1) Like "#" Then
+                size = size - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        If size > 0 And size < Len(label) Then
+            If Mid$(label, size, 1) = "-" Then label = Left$(label, size - 1)
+        End If
+        which = -1
+        For k = 0 To UBound(components)
+            If CStr(components(k)(0)) = label Then which = k
+        Next k
+        If which >= 0 Then
+            box = components(which)
+            seen = seen & label & ","
+            raw = view.GetVisibleEntities2(component, swViewEntityType_Edge)
+            If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
+            Set mine = New Collection
+            AddEdgeRecords mine, raw
+            If mine.Count = 0 Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
+            shift = Array(0#, 0#, 0#)
+            moved = False
+            If Not ComponentFits(mine, box, shift) Then
+                shift = box(3)
+                moved = True
+                If Not ComponentFits(mine, box, shift) Then Err.Raise 5, , viewName & ": the edge points of the component " & label & " lie outside its box in assembly coordinates and in part coordinates moved to its place"
+            End If
+            If moved Then
+                RecordMitigation "drawing-assembly-edges-part-space", True, True
+                fallbackSuccesses("drawing-assembly-edges-part-space") = fallbackSuccesses("drawing-assembly-edges-part-space") + 1
+            End If
+            For Each record In mine
+                record("p0") = ShiftPoint(record("p0"), shift)
+                If record("kind") = "line" Then record("p1") = ShiftPoint(record("p1"), shift)
+                If record("kind") = "circle" Then record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(record("raw")(3)), CDbl(record("raw")(4)), CDbl(record("raw")(5)), CDbl(record("raw")(6)))
+                found.Add record
+            Next record
+        End If
+    Next component
+    For k = 0 To UBound(components)
+        If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0))
+    Next k
+End Sub
+
+Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant) As Collection
+    ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
+    ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
+    ' are tried as view coordinates, and if that fails too the recipe fails. An assembly's view is read component by component (AddAssemblyEdges).
+    Dim matrix As Variant, raw As Variant, found As Collection, record As Object
+    Dim convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
+    viewName = view.GetName2()
+    matrix = view.ModelToViewTransform.ArrayData
+    drop = ViewDrop(view)
+    Set found = New Collection
+    If IsArray(components) Then
+        AddAssemblyEdges view, components, found
+    Else
+        raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
+        If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
+        AddEdgeRecords found, raw
+    End If
     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
     chosen = -1
     For convert = 0 To 1
@@ -16267,6 +16782,10 @@ def equation_rhs(expression):
 
 
 def _vb_ops(ops, helpers):
+    return _vb_guard(_vb_raw(ops, helpers))
+
+
+def _vb_raw(ops, helpers):
     lines = []
     wanted_mates = {o['mate'] for o in ops if o['kind'] == 'assembly' and 'mate' in o}
     parameters = {}
@@ -16374,8 +16893,13 @@ def _vb_ops(ops, helpers):
             if 'subassembly' in op:
                 sub = op['subassembly']
                 lines.append('    BeginSubassembly ' + _vb(sub['file']))
-                lines.append(_vb_ops(sub['ops'], dict(helpers, CURRENT_PLACEMENTS=None)))
+                lines += _vb_raw(sub['ops'], dict(helpers, CURRENT_PLACEMENTS=None))
                 lines += ['    EndSubassembly ' + _vb(sub['file']), '    Set feature = doc']
+            elif 'build_part' in op:
+                part = op['build_part']
+                lines.append('    BeginPart ' + _vb(part['file']))
+                lines += _vb_raw(part['ops'], dict(helpers, CURRENT_PLACEMENTS=None))
+                lines += ['    EndPart ' + _vb(part['file']), '    Set feature = doc']
             elif 'insert' in op:
                 insertion = op['insert']
                 file = insertion.get('assembly') or insertion.get('file') or insertion['recipe']
@@ -16680,6 +17204,11 @@ def _vb_ops(ops, helpers):
             lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
         else:
             lines.append('    Remember ' + _vb(op.get('name',op.get('id',str(index)))) + ', feature')
+    return lines
+
+
+def _vb_guard(lines):
+    """The sketch entity calls get the inputs logged before them and the checks after them (done once, on the whole procedure's lines)."""
     guarded = []
     for line in lines:
         if '= doc.SketchManager.Create' in line:

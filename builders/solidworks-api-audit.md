@@ -813,6 +813,14 @@ done:
   Type, Position, Reverse, DLength, DGap, DAngle, DRad and DMiterGap. The recipe's "its other values as they come" are exactly the
   values these need, and the interop has no member that returns the PropertyManager's. Passing numbers of our own choosing would
   build a hem that is not "as it comes", so it is not done.
+- Round 26 re-check (hem lane, sw-hems): the route through `InsertSheetMetalHem2` with `swHemTypeTearDrop = 2` / `swHemTypeRolled = 3` was looked at again.
+  The Help (2011, 2017, 2025 pages of InsertSheetMetalHem2, read through a search summary; the page itself would not load from here) lists
+  DAngle (hem angle) and DRad (hem radius) as "valid only for tear-drop or rolled hems", so the call can make the type. Its examples
+  (Insert Sheet Metal Hem Example, VBA / VB.NET / C#, 2011 to 2021) build only an open hem (Position Outside, angle 0, radius 0.005 m), and no
+  page documents what angle or radius the PropertyManager proposes for a tear-drop or rolled hem. IHemFeatureData has no Initialize and no
+  CreateDefinition id, so nothing returns those proposals. Confidence: high that the creation call accepts the types, medium that the
+  Help has no default (a search summary, not the page), high that no member reads the PropertyManager defaults (the interop dump above).
+  S04d and S04e stay NotScripted, with the reason text now saying exactly this; the by-hand guide stays.
 - Retained: S04a and S04b (single hem, explicit gap and length) are unchanged and still use `InsertSheetMetalHem2` as before.
 - A note on the spec, not changed here (it is not this builder's file): the capability note on S04c says SolidWorks has no Double hem type.
   `swHemTypes_e` has `swHemTypeDouble = 4` in both assemblies (Open 0, Closed 1, TearDrop 2, Rolled 3, Double 4); what is missing is a
@@ -1252,6 +1260,48 @@ the arguments from `hole_arguments` (shared by the Python twin and the macro, so
   To a face) is `not_scripted` with `hole: only blind and through-all end conditions are implemented`.
 - **Checks.** Volume (relative 1e-4) and the six extreme points against expect.json: F04a 5803.65 and D06a 21214.6 mm3, boxes as in the answer key.
   `builders/tests/test_solidworks_f04_d06.py` runs both through the mock and the twin and compares the macro's feature calls with the twin's.
+
+## F10a (a block and a pin made inside the assembly recipe) and D19a (its drawing with a parts list)
+
+help.solidworks.com was not readable in this lane (the pages answer navigation only), and no interop dump was at hand. Everything below that is marked
+"from memory" is the API as the author remembers it from the Help and the interop, and is **unverified on hardware and unchecked against the interop**;
+the mock and the signature table (`builders/mock/solidworks_signatures.py`) hold exactly these names and argument counts, so a wrong one fails the
+first real run at that call, with the call's inputs in the row.
+
+**F10a** uses calls the builder already makes: `NewDocument` (part template), `CreateCornerRectangle` / `CreateCircleByRadius`, `FeatureExtrusion3`, `SaveAs`
+for each component part, then `OpenDoc6`, `AddComponent5`, `FixComponent` and `AddMate5` (Coincident, planes and faces) as A11 and up. New: the order
+(parts first, in a part document of their own, each saved as `<name>.sldprt` after the privacy blanking, then closed and the assembly activated again),
+and the placement answer worked out from the recipe (expect.json has none for F10).
+
+**D19a** (the drawings package):
+
+| Interface | Member | Arguments | Returns | Source | Confidence |
+|---|---|---|---|---|---|
+| IView | InsertBomTable4 | UseAnchorPoint B, X D, Y D, AnchorType I (swBOMConfigurationAnchorType_e), BomType I (swBomType_e), Configuration S, TableTemplate S, Hidden B, IndentedNumberingType I (swNumberingType_e), DetailedCutList B | IBomTableAnnotation (Nothing on failure) | from memory of the API Help ("IView::InsertBomTable4"; InsertBomTable3 and 2 are its older forms) | medium |
+| IView | GetVisibleComponents | none | array of IComponent2 | from memory (IView::GetVisibleComponents) | medium |
+| IView | GetVisibleEntities2 | Component O (the component whose edges are wanted), swViewEntityType_e I | array of IEdge | as for D05a; the Help's remark that Nothing is for a part's view is from memory | medium |
+| ITableAnnotation (queried from the IBomTableAnnotation answer) | RowCount, ColumnCount, Text(Row, Col) | | Long, Long, String | from memory (ITableAnnotation) | medium |
+
+Enum values (from memory of swconst; the mock validates them): swBOMConfigurationAnchor_TopLeft 1, TopRight 2, BottomLeft 3, BottomRight 4;
+swBomType_TopLevelOnly 2 (PartsOnly 1, Indented 3); swNumberingType_Detailed 1 (None 0, Flat 2).
+
+What the package does: opens the assembly with `OpenDoc6` as an assembly (type 2), silent and read-only (1 + 2), like the parts; the drawing's base view is selected
+(`SelectByID2`, DRAWINGVIEW) and `InsertBomTable4(False, X, Y, TopRight, TopLevelOnly, <the model's active configuration>, <template>, False, Detailed, False)`
+makes the table at the sheet corner (UseAnchorPoint False, so X and Y are the corner). The template is the install's
+`lang\<language>\bom-standard.sldbomtbt`, exactly: absent or in a personal folder fails the drawing ("no usable BOM template (bom-standard.sldbomtbt) outside
+personal folders"); no other file and not the empty path (SolidWorks's own default) is used, and only the file name is logged. The answer is a
+BomTableAnnotation; RowCount, ColumnCount and Text are ITableAnnotation's, so the answer is queried for it (VBA: `Set tableAnnotation = result` with the variable
+typed `SldWorks.TableAnnotation`; twin: `api_interface(result, 'TableAnnotation')`; the mock answers the rows only to that query). Read back: the row holding a QTY. cell is the header; PART NUMBER and QTY.
+columns; every other row is (part name without `<...>` and the extension, quantity: digits only, "1.5" fails) and the multiset must equal the assembly's components (block 1, pin 1).
+
+Unverified, and how each fails: (a) the signature and enum values above: a wrong argument count or value is an error at `InsertBomTable4` naming the call's
+inputs; (b) that the default template names its columns PART NUMBER and QTY. and has the header in the first row: the drawing fails with the header's text
+(a template with other column names fails the read-back, it does not guess); (c) that the part number cell reads the file name (`block`, `pin`): a table that
+shows something else fails the read-back showing what it reads; (d) the coordinates `GetVisibleEntities2(component, edge)` reports for an assembly view: taken as
+assembly coordinates when they fit the component's box, else as the part's own moved to its place (mitigation `drawing-assembly-edges-part-space`), else the
+recipe fails naming the component; (e) that `GetVisibleEntities2(Nothing, ...)` returns nothing for an assembly view: the package never relies on it (it asks per
+component); (f) that the five dimensions can be made on an assembly view's component edges by the plan D05a uses (`AddDimension2` after selecting edges with
+`Select4`): untested, a failure names the dimension and the view.
 
 ## Round 23 (SolidWorks 2021, revision 29.5.1: the base flange and its K-factor, S01a and S02a; builder 2026.11.25.1)
 

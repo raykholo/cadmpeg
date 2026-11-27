@@ -218,11 +218,14 @@ class MirrorLadderCleanup(Round19bBase):
         self.assertEqual(rows['A20b']['status'], 'failed')
         self.assertIn('the mirror rung the orientation loop left', rows['A20b']['error'])
 
-    def test_the_real_restore_names_what_is_left_when_undo_cannot_remove_it(self):
+    def test_the_real_restore_deletes_what_undo_cannot_remove_so_the_ladder_is_reached(self):
+        # Round 28: EditUndo2 that removes nothing (SolidWorks 2023) no longer ends the recipe in the restore: the mirror feature and components are deleted.
         with patch.object(sw.Document, 'EditUndo2', lambda doc, steps: None):
             rows, app, entries = self.build_b('none')
         self.assertEqual(rows['A20b']['status'], 'failed')
-        self.assertRegex(rows['A20b']['error'], r'^A20b: mirror_restore the assembly after the try: the mirror rung the orientation loop left 4 new component\(s\) \(P04a-2, .*\), a changed feature tree \(MirrorCompFeat:\w+.*\) in the assembly')
+        self.assertTrue(rows['A20b']['error'].startswith('A20b: mirror orientation ladder exhausted: '), rows['A20b']['error'][:120])
+        self.assertNotIn('left 4 new component', rows['A20b']['error'])
+        self.assertEqual(rows['A20b']['mitigations']['mirror-cleanup-delete']['primary_failed'], rows['A20b']['mitigations']['mirror-cleanup-delete']['count'])
 
     def test_a_call_that_fails_inside_the_ladder_is_cleaned_like_one_that_made_something(self):
         original = sw.Document.MirrorComponents3
@@ -288,7 +291,7 @@ class MirrorLadderCleanup(Round19bBase):
         self.assertLess(ladder.index('ladder = ladder & "; "'), ladder.index('MirrorRestore rungName, before, treeBefore'))
         self.assertNotIn('doc.EditUndo2 1', ladder)
         restore = vba_body(macro, 'Sub MirrorRestore(')
-        for text in ('For attempt = 1 To 4', 'MirrorLeft(before, treeBefore)', 'doc.EditUndo2 1', '"the mirror rung " & rungName & " left " & remains & " in the assembly"'):
+        for text in ('For attempt = 1 To 4', 'MirrorLeft(before, treeBefore)', 'doc.EditUndo2 1', '"the mirror rung " & rungName & " left " & remainsAfter & " in the assembly'):
             self.assertIn(text, restore)
         left = vba_body(macro, 'Function MirrorLeft(')
         for text in ('NewComponents(before)', 'TreeText()', 'new component(s)'):

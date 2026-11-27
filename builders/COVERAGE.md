@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 219 | 211 | 8 |
-| SolidWorks | 166 | 146 | 20 |
+| SolidWorks | 170 | 149 | 21 |
 | Fusion | 401 | 318 | 83 |
 | Solid Edge | 252 | 244 | 8 |
 | Onshape | 211 | 154 | 57 |
@@ -239,6 +239,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F04b | — | scripted | scripted | scripted | — | — |
 | F04c | — | scripted | scripted | scripted | — | — |
 | F04e | — | scripted | scripted | scripted | — | — |
+| F10a | — | scripted | scripted | scripted | — | — |
+| F10d | — | scripted | scripted | scripted | — | — |
+| F10e | — | scripted | scripted | scripted | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |
@@ -248,6 +251,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | W01g | — | scripted | — | — | — | — |
 | W01h | — | scripted | — | — | — | — |
 | D10a | — | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D19a | — | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
 | F01a | — | — | scripted | scripted | — | — |
 | F01b | — | — | scripted | scripted | — | — |
 | F02a | — | — | scripted | — | — | — |
@@ -273,11 +277,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F08g | — | — | scripted | — | — | — |
 | F08h | — | — | scripted | — | — | — |
 | F09a | — | — | scripted | — | — | — |
-| F10a | — | — | scripted | scripted | — | — |
 | F10b | — | — | scripted | scripted | — | — |
 | F10c | — | — | scripted | scripted | — | — |
-| F10d | — | — | scripted | scripted | — | — |
-| F10e | — | — | scripted | scripted | — | — |
 | F10f | — | — | scripted | scripted | — | — |
 | F10g | — | — | scripted | scripted | — | — |
 | F10h | — | — | scripted | not yet: A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on our Solid Edge test… | — | — |
@@ -399,7 +400,6 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D08b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
 | D09a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
 | D09b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D19a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |

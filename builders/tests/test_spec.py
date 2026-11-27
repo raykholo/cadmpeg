@@ -60,7 +60,7 @@ def marked_programs(text):
 PROGRAM_NAMES = {'solidworks': 'SolidWorks', 'solidedge': 'Solid Edge', 'onshape': 'Onshape', 'alibre': 'Alibre Design'}
 
 
-SOLIDWORKS_EXTRA = {('fusion', 'F04'), ('drawings', 'D06'), ('drawings', 'D10'), ('drawings', 'D12')}
+SOLIDWORKS_EXTRA = {('fusion', 'F04'), ('fusion', 'F10'), ('drawings', 'D06'), ('drawings', 'D10'), ('drawings', 'D12'), ('drawings', 'D19')}
 
 
 def booklet_rows(app):
@@ -90,6 +90,10 @@ def booklet_rows(app):
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
             if extra and rid == 'F04':
                 letters = [letter for letter in letters if letter != 'd']
+            if extra and rid == 'F10':
+                # F10 b, c (a slider and a revolute joint), f, g (driving them) and h (an offset and angle on the joint) need joints SolidWorks
+                # has no mate for with a drive; a, d (unground the block) and e (hide the pin) build the same way as a.
+                letters = [letter for letter in letters if letter in 'ade']
             if app != 'solidworks':
                 # A twin the booklet marks "SolidWorks only" (S02j) is not in any other program's spec.
                 only = re.findall(r'(?:^|\s·\s)([b-z]):\s*SolidWorks only', twins)
@@ -290,7 +294,7 @@ class SpecTests(unittest.TestCase):
                     self.check_companion(recipe['id'], ops[0], by_model[self.COMPANIONS[recipe['id']]], expected)
         self.assertEqual(sorted(found), sorted(self.COMPANIONS))
         self.assertEqual(found['D10'], ['solidworks', 'fusion'])
-        self.assertEqual(found['D19'], ['fusion'])
+        self.assertEqual(found['D19'], ['solidworks', 'fusion'])
         self.assertEqual(found['D12'], ['inventor', 'solidworks'])
         self.assertEqual(found['D13'], ['inventor', 'solidworks', 'onshape'])
 
