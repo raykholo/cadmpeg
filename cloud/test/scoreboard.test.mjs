@@ -228,3 +228,61 @@ test('demoEntries keeps the three simple FreeCAD cards off the showcase', () => 
   const ids = demoEntries(['history-block', 'counterbore-block', 'raised-pad', 'robot-arm'].map((id) => ({ ...base, id }))).map((d) => d.id);
   assert.deepEqual(ids, ['robot-arm']);
 });
+test('progress spec: one line per program, our own render or drawing as the picture, American spelling', () => {
+  const score = { recipes: [{ id: 'A01a', name: 'plate', programs: ['Fusion', 'Inventor'], drawing: 'https://fixtures.dutchmancad.xyz/drawings/A01a.png' },
+    { id: 'A02a', name: 'ring', programs: [], drawing: 'https://fixtures.dutchmancad.xyz/drawings/A02a.png' },
+    { id: 'A03a', name: 'bar', programs: [], drawing: 'https://evil.example/x.png' }, { id: 'A04a', name: 'pin', programs: [] }],
+    recipe_thumbs: ['A01a', '../x'],
+    private_results: [
+      { recipe: 'A01a', program: 'Inventor', app: 'inventor-2016', status: '✅', rebuilt: 4, total: 4, matches: true },
+      { recipe: 'A01a', program: 'Inventor', app: 'inventor-2025', status: '✅', rebuilt: 4, total: 4, matches: true },
+      { recipe: 'A01a', program: 'Inventor', app: 'inventor-2027', status: 'failed' }] };
+  const [a1, a2, a3, a4] = recipeCards(score, {});
+  assert.equal(a1.lines.filter((l) => l.program === 'Inventor').length, 1);
+  assert.match(a1.lines.find((l) => l.program === 'Inventor').text, /Full history, 4 of 4 features editable, shape matches \(best of 3 builds\)/);
+  assert.equal(a1.picture, '/scoreboard/designs/recipes/A01a.png');
+  assert.equal(a2.picture, 'https://fixtures.dutchmancad.xyz/drawings/A02a.png');
+  assert.equal(a3.picture, null);
+  assert.equal(a4.picture, null);
+  const [d] = demoEntries([{ id: 'v', title: 'V', thumb: 'demo/thumbs/v.png', design: 'v.sc', source_app: 'Fusion', what: 'Every body in its own colour', stats: 'a' }]);
+  assert.equal(d.what, 'Every body in its own color');
+});
+import { american, programKey } from '../src/showcase.js';
+const lineFor = (rows, program = 'Fusion') => recipeCards({ rows: rows.map((r) => ({ recipe: 'A01a', program, ...r })) }, {})[0].lines.find((l) => l.program === program);
+test('best-of: a differing shape never beats a matching one, "not complete" is not full, ties are stable', () => {
+  const l = lineFor([{ status: '✅', rebuilt: 4, total: 4, matches: false }, { status: 'partial', rebuilt: 2, total: 4, matches: true }]);
+  assert.equal(l.word, 'partial'); assert.match(l.text, /2 of 4 features editable, shape matches \(best of 2 builds\)/);
+  assert.equal(lineFor([{ status: '✅', matches: false }]).word, 'failing');
+  assert.equal(lineFor([{ status: 'not complete' }]).word, 'failing');
+  assert.equal(lineFor([{ status: 'incomplete' }]).word, 'failing');
+  assert.equal(lineFor([{ status: 'complete' }]).word, 'full');
+  const tie = lineFor([{ status: 'partial', rebuilt: 1, total: 4, matches: true }, { status: 'partial', rebuilt: 3, total: 4, matches: true }]);
+  assert.match(tie.text, /3 of 4/);
+});
+test('program merge: versions of one program are one line; different programs stay apart', () => {
+  const score = { rows: [{ recipe: 'A01a', program: 'SolidWorks 2021', status: 'partial', rebuilt: 1, total: 2 }, { recipe: 'A01a', program: ' SolidWorks  2026 ', status: 'partial', rebuilt: 2, total: 2 },
+    { recipe: 'A01a', program: 'Solid Edge', status: 'geometry' }, null, 7, { recipe: 'A01a', program: 5, status: 'x' }], recipe_thumbs: 'nope' };
+  const [c] = recipeCards(score, {});
+  assert.deepEqual(c.lines.map((l) => l.program).sort(), ['Solid Edge', 'SolidWorks']);
+  assert.match(c.lines.find((l) => l.program === 'SolidWorks').text, /2 of 2.*best of 2 builds/);
+  assert.equal(programKey('Solid Edge 2026'), 'Solid Edge'); assert.equal(programKey('SolidWorks'), 'SolidWorks');
+  assert.doesNotThrow(() => recipeCards({ rows: [null], recipes: [null, { id: 'A01a' }], recipe_thumbs: [null, 3, 'A01a'], private_results: [null] }, {}));
+});
+test('pictures: a private row never supplies one, our own index entry beats recipe_thumbs', () => {
+  const score = { rows: [], private_results: [{ recipe: 'A01a', program: 'Fusion', status: 'full', thumb: 'img/thumb/p.png', render: 'img/p.png' }] };
+  assert.equal(recipeCards(score, {})[0].picture, null);
+  const both = { recipes: [{ id: 'A01a' }], recipe_thumbs: ['A01a'] };
+  assert.equal(recipeCards(both, {})[0].picture, '/scoreboard/designs/recipes/A01a.png');
+  assert.equal(recipeCards({ ...both, rows: [{ recipe: 'A01a', program: 'Fusion', status: 'full', thumb: 'img/thumb/pub.png' }] }, {})[0].picture, '/scoreboard/designs/recipes/A01a.png');
+  const own = recipeCards(both, { projects: { recipes: { models: { A01a: { sc: 'A01a.png' } } } } })[0].picture;
+  assert.equal(own, '/scoreboard/designs/recipes/A01a.png');
+});
+test('american(): forms and capitals; credit, license and notice text is left alone', () => {
+  assert.equal(american('centred, Centre, centres'), 'centered, Center, centers');
+  assert.equal(american('Colour coloured colours Behaviour licence'), 'Color colored colors Behavior license');
+  assert.equal(american('Colourful decorations, a rediscovered centrepiece'), 'Colourful decorations, a rediscovered centrepiece');
+  const [d] = demoEntries([{ id: 'v', title: 'Colour test', thumb: 'demo/thumbs/v.png', design: 'v.sc', source_app: 'Fusion', what: 'centred body', stats: 'colour: 3 · parts: 2',
+    notice: 'Licence: see Centre Pompidou', credit: { author: 'Colour Works Ltd', licence: 'Licence CC0' } }]);
+  assert.equal(d.title, 'Color test'); assert.equal(d.what, 'centered body'); assert.deepEqual(d.stats, ['color: 3', 'parts: 2']);
+  assert.equal(d.notice, 'Licence: see Centre Pompidou'); assert.equal(d.credit.author, 'Colour Works Ltd'); assert.equal(d.credit.licence, 'Licence CC0');
+});
