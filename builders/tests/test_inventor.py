@@ -1387,12 +1387,14 @@ class InventorDrawingTests(unittest.TestCase):
         def no_templates(a):
             a.DesignProjectManager.ActiveDesignProject.TemplatesPath = ''
         app, row, root = self.run_drawing('D13a', configure=no_templates)
-        self.assertEqual(row['status'], 'failed')
-        self.assertIn('no templates folder', row['error'])
+        # no ISO.idw to find: the default drawing template, set to millimeters, and the row says so
+        self.assertEqual(row['status'], 'ok', row.get('error'))
+        self.assertIn(self.module.FALLBACK_NOTE, row['notes'])
+        self.assertEqual(app.last_document.UnitsOfMeasure.LengthUnits, mock.DRAWING_CONSTANTS['kMillimeterLengthUnits'])
         def not_a_folder(a):
             a.DesignProjectManager.ActiveDesignProject.TemplatesPath = str(root/'D13a.idw') + os.sep
         app, row, root = self.run_drawing('D13a', configure=not_a_folder)
-        self.assertIn('no templates folder', row['error'])
+        self.assertIn(self.module.FALLBACK_NOTE, row['notes'])
 
     def test_a_template_whose_title_block_has_no_prompts_gets_the_text_from_the_properties(self):
         app, row, root = self.run_drawing('D13a', prompted=False)

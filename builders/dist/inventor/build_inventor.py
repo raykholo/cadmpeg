@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.26.1"
+BUILDER_VERSION = "2026.11.27.1"
 RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -1125,7 +1125,7 @@ class Builder:
         return found
 
     def new_document(self, kind):
-        return typed_document(self.app.Documents.Add(kind, metric_template(self.app, kind), True), kind == 12291)
+        return typed_document(add_template_document(self.app, kind, True, self.notes), kind == 12291)
 
     def save_new(self, doc, target, assembly=False):
         """Update, blank the personal properties, save as target and close without a save prompt."""
@@ -2042,15 +2042,64 @@ def min_distance(app, entity, point):
     return result[0] if isinstance(result, tuple) else result
 
 
+FALLBACK_NOTE = "used the default template (no standard metric template found); units set to millimeters"
+
+
 def metric_template(app, doc_type):
+    """The metric template of that document type, or "" when this install has none (inch-only or custom company templates)."""
     # Autodesk SystemOfMeasureEnum: default 8961, metric 8962, English 8963.
     try:
         template = app.FileManager.GetTemplateFile(doc_type, 8962)
-        if not template or not Path(template).is_file():
-            raise RuntimeError("template file missing")
-        return template
+        return str(template) if template and Path(str(template)).is_file() else ""
+    except Exception:
+        return ""
+
+
+def default_template(app, doc_type):
+    """Inventor's own default template of that document type (default system of measure), or "" (Documents.Add then takes its built-in default)."""
+    try:
+        template = app.FileManager.GetTemplateFile(doc_type)
+        return str(template) if template and Path(str(template)).is_file() else ""
+    except Exception:
+        return ""
+
+
+def set_millimeters(doc):
+    """Length mm, angle degrees, mass grams on a document made from a template that is not metric. Parameter expressions in the builder name their
+    unit (AddByExpression "20 mm") and every geometry call is in Inventor's database cm, so only displayed values depend on these."""
+    units = doc.UnitsOfMeasure
+    units.LengthUnits = api_const("kMillimeterLengthUnits")
+    units.AngleUnits = api_const("kDegreeAngleUnits")
+    units.MassUnits = api_const("kGramMassUnits")
+    for name, const in (("LengthUnits", "kMillimeterLengthUnits"), ("AngleUnits", "kDegreeAngleUnits"), ("MassUnits", "kGramMassUnits")):
+        if int(getattr(units, name)) != api_const(const):
+            raise RuntimeError("%s did not read back as %s" % (name, const))
+
+
+def add_template_document(app, doc_type, visible, notes, template=None):
+    """Documents.Add from the metric template when it exists, else from Inventor's default template set to millimeters (noted in the row).
+    template: an already chosen metric template of a document type GetTemplateFile cannot name (drawings), "" when there is none."""
+    if template is None:
+        template = metric_template(app, doc_type)
+    if template:
+        return app.Documents.Add(doc_type, template, visible)
+    try:
+        doc = app.Documents.Add(doc_type, default_template(app, doc_type), visible)
     except Exception as exc:
-        raise RuntimeError("Metric template unavailable for document type %s; install metric part/assembly templates" % doc_type) from exc
+        raise RuntimeError("No template available for document type %s: this Inventor has no metric template and its default template could not make a document (%s)"
+                           % (doc_type, str(exc) or type(exc).__name__)) from exc
+    try:
+        set_millimeters(doc)
+    except Exception as exc:
+        try:
+            doc.Close(True)
+        except Exception:
+            pass
+        raise RuntimeError("Could not set millimeters on the document made from Inventor's default template for document type %s (%s)"
+                           % (doc_type, str(exc) or type(exc).__name__)) from exc
+    if FALLBACK_NOTE not in notes:
+        notes.append(FALLBACK_NOTE)
+    return doc
 
 
 def new_output_folder(parent, base):
@@ -2186,15 +2235,16 @@ def set_option(options, name, value):
 
 
 def drawing_template(app):
-    """The metric ISO drawing template of the active project's templates folder. FileManager.GetTemplateFile cannot say it: on Inventor
+    """The metric ISO drawing template of the active project's templates folder, or "" when it has none. FileManager.GetTemplateFile cannot say it: on Inventor
     2016 it answers Standard.dwg for a drawing and an empty name when asked for the metric system of measure (measured)."""
-    root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
-    if not str(root).strip() or str(root) == "." or not root.is_dir():
-        raise RuntimeError("the active project has no templates folder; install the metric drawing templates")
-    found = sorted(root.rglob("ISO.idw"), key=lambda path: (path.parent.name.lower() != "metric", str(path)))
-    if not found:
-        raise RuntimeError("drawing template ISO.idw is not in the templates folder; install the metric drawing templates")
-    return str(found[0])
+    try:
+        root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
+        if not str(root).strip() or str(root) == "." or not root.is_dir():
+            return ""
+        found = sorted(root.rglob("ISO.idw"), key=lambda path: (path.parent.name.lower() != "metric", str(path)))
+    except Exception:
+        return ""
+    return str(found[0]) if found else ""
 
 
 def cm_point(app, x, y):
@@ -2238,7 +2288,7 @@ class DrawingBuilder:
 
     def new_drawing(self):
         kind = api_const("kDrawingDocumentObject")
-        self.doc = typed_object(self.app.Documents.Add(kind, drawing_template(self.app), False), "DrawingDocument")
+        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, drawing_template(self.app)), "DrawingDocument")
         return self.doc
 
     def close(self):
@@ -3394,12 +3444,14 @@ def run_recipes_inner(app, output, designs, only, shared, state):
             else:
                 is_assembly = any(op["type"] == "assembly" for op in design["ops"])
                 doc_type = 12291 if is_assembly else 12290
-                doc = typed_document(app.Documents.Add(doc_type, metric_template(app, doc_type), True), is_assembly)
+                template_notes = []
+                doc = typed_document(add_template_document(app, doc_type, True, template_notes), is_assembly)
                 if any(op["type"] == "sheetmetal" for op in design["ops"]):
                     doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
                 if is_assembly:
                     activate_master_lod(doc, major)
                 builder = Builder(app, doc, root)
+                builder.notes += template_notes
                 builder.open_path_sketches = design.get("open_path_sketches", [])
                 builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
                 for position, op in enumerate(design["ops"], 1):

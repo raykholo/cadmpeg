@@ -29,27 +29,60 @@ class Inventor2016Tests(unittest.TestCase):
                     self.assertEqual(app.last_document.UnitsOfMeasure.LengthUnits, 'mm')
                     self.assertFalse(any(c[0] == 'Type.InvokeMember' for c in app.calls))
 
-    def test_missing_metric_template_fails_without_document_or_save(self):
+    def run_without_metric_template(self, module, major, assembly, failure, configure=None):
+        design = dict(id='Missing', scripted=True, ops=[
+            {'type': 'assembly', 'insert': {'recipe': 'Part', 'at': [0, 0, 0]}}] if assembly else module.DESIGNS[0]['ops'])
+        app = mock.Application(design, major=major, metric_templates=False)
+        if failure == 'missing':
+            app.FileManager.GetTemplateFile = lambda *args: str(LANE_TMP / 'absent-template.ipt')
+        elif failure == 'exception':
+            def unavailable(*args):
+                raise RuntimeError('template lookup failed')
+            app.FileManager.GetTemplateFile = unavailable
+        if configure:
+            configure(app)
+        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+            mock.prepare_design(app, design, directory, module)
+            app.calls.clear()
+            return app, module.run(app, directory, [design])[0]
+
+    def test_a_missing_metric_template_falls_back_to_the_default_template_set_to_millimeters(self):
         module = generated(SAMPLE)
+        constants = mock.DRAWING_CONSTANTS
         for major in (20, 22):
-            for kind in (12290, 12291):
+            for assembly in (False, True):
                 for failure in ('empty', 'missing', 'exception'):
-                    with self.subTest(major=major, kind=kind, failure=failure):
-                        app = mock.Application(major=major, metric_templates=False)
-                        if failure == 'missing':
-                            app.FileManager.GetTemplateFile = lambda *args: str(LANE_TMP / 'absent-template.ipt')
-                        elif failure == 'exception':
-                            def unavailable(*args):
-                                raise RuntimeError('template lookup failed')
-                            app.FileManager.GetTemplateFile = unavailable
-                        design = dict(id='Missing', scripted=True, ops=[] if kind == 12290 else [
-                            {'type': 'assembly', 'insert': {'recipe': 'Part', 'at': [0, 0, 0]}}])
-                        with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
-                            row = module.run(app, directory, [design])[0]
-                        self.assertEqual(row['status'], 'failed')
-                        self.assertEqual(row['files'], [])
-                        self.assertIn('Metric template unavailable', row['error'])
-                        self.assertFalse(any(c[0] in ('Documents.Add', 'Document.SaveAs', 'STEP.SaveCopyAs') for c in app.calls))
+                    with self.subTest(major=major, assembly=assembly, failure=failure):
+                        app, row = self.run_without_metric_template(module, major, assembly, failure)
+                        self.assertEqual(row['status'], 'ok', row['error'])
+                        self.assertIn(module.FALLBACK_NOTE, row['notes'])
+                        self.assertEqual(len([c for c in app.calls if c[0] == 'Documents.Add']), 1)
+                        units = app.last_document.UnitsOfMeasure
+                        self.assertEqual((units.LengthUnits, units.AngleUnits, units.MassUnits),
+                                         (constants['kMillimeterLengthUnits'], constants['kDegreeAngleUnits'], constants['kGramMassUnits']))
+
+    def test_a_default_template_that_cannot_make_a_document_gives_one_clear_error(self):
+        module = generated(SAMPLE)
+        for assembly in (False, True):
+            with self.subTest(assembly=assembly):
+                def refuse(app):
+                    app.fail_default_template_documents = True
+                app, row = self.run_without_metric_template(module, 22, assembly, 'empty', refuse)
+                self.assertEqual(row['status'], 'failed')
+                self.assertEqual(row['files'], [])
+                self.assertIn('No template available for document type', row['error'])
+                self.assertEqual(row['error'].count('No template available'), 1)
+                self.assertFalse(any(c[0] in ('Document.SaveAs', 'STEP.SaveCopyAs') for c in app.calls))
+
+    def test_units_that_cannot_be_set_on_the_default_template_document_fail_clearly(self):
+        module = generated(SAMPLE)
+        app = mock.Application(major=22, metric_templates=False)
+        original = app.add_document
+        doc = original(12290, 'x-inch', True)
+        doc.UnitsOfMeasure = None   # setting a unit on None raises
+        app.Documents.Add = lambda *args: doc
+        with self.assertRaisesRegex(RuntimeError, 'Could not set millimeters'):
+            module.add_template_document(app, 12290, True, [])
 
     def test_mock_refuses_vb_binder_but_accepts_invoke_member(self):
         app = mock.Application(major=20, reject_vb_late_binding=True)
@@ -88,6 +121,8 @@ class Inventor2016Tests(unittest.TestCase):
         self.assertIn('Return app.TransientGeometry.CreatePoint2d(', vb)
         self.assertIn('tg = app.TransientGeometry\n            cd = doc.ComponentDefinition', vb)
         self.assertIn('GetTemplateFile(docType, kMetricSystemOfMeasure)', vb)
+        self.assertIn('AddTemplateDocument(docType, templateNotes)', vb)
+        self.assertIn('used the default template (no standard metric template found); units set to millimeters', vb)
         self.assertIn('Const kMetricSystemOfMeasure As Integer = 8962', vb)
         # Adapter invariants: identity, default members, ByRef output and copy-back handling.
         for fragment in ('ConditionalWeakTable(Of Object, ComProxy)', 'TypeOf raw(i) Is Array',

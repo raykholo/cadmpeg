@@ -1425,6 +1425,7 @@ class Application:
         # Opt-in VB binder simulation; pywin32 uses its own dispatch and needs no proxy.
         self.reject_vb_late_binding = reject_vb_late_binding
         self.metric_templates = metric_templates
+        self.fail_default_template_documents = False
         self._templates = tempfile.mkdtemp(dir=os.environ['TMPDIR'])
         weakref.finalize(self, shutil.rmtree, self._templates)
         self.default_system = 8963  # Exercise an inch-default installation.
@@ -1536,8 +1537,12 @@ class Application:
     def add_document(self, kind, template, visible):
         validate_enum("DocumentTypeEnum", kind)
         self.calls.append(("Documents.Add", kind, template, visible))
+        if self.fail_default_template_documents and not template.endswith("-metric") and "ISO.idw" not in template:
+            raise RuntimeError("Documents.Add refused the default template")
         if kind == 12292:
             doc = MockDrawingDocument(self, self.drawing_prompted)
+            if "ISO.idw" in template:
+                doc.UnitsOfMeasure = NS(LengthUnits="mm")
             self.documents.append(doc)
             self.last_document = doc
             return DrawingGenericDocument(doc)
@@ -1548,6 +1553,8 @@ class Application:
             doc = Document(self)
         self.documents.append(doc)
         doc.UnitsOfMeasure = NS(LengthUnits="mm" if template.endswith("-metric") else "in")
+        if template.endswith("-metric"):
+            doc.UnitsOfMeasure.AngleUnits, doc.UnitsOfMeasure.MassUnits = DRAWING_CONSTANTS["kDegreeAngleUnits"], DRAWING_CONSTANTS["kGramMassUnits"]
         self.last_document = doc
         return GenericDocument(doc, kind == 12291)
     def invoke_member(self, target, name, *args):
@@ -1629,6 +1636,7 @@ def prepare_design(app, design, directory, module=None):
 # ---------------------------------------------------------------------------------------------------------------------
 DRAWING_CONSTANTS = {
     "kDrawingDocumentObject": 12292,
+    "kMillimeterLengthUnits": 90701, "kDegreeAngleUnits": 90702, "kGramMassUnits": 90703,
     "kFrontViewOrientation": 90001, "kBackViewOrientation": 90002, "kTopViewOrientation": 90003, "kBottomViewOrientation": 90004,
     "kLeftViewOrientation": 90005, "kRightViewOrientation": 90006, "kIsoTopRightViewOrientation": 90007,
     "kHiddenLineRemovedDrawingViewStyle": 90101,
@@ -1981,6 +1989,7 @@ class MockDrawingDocument(Document):
     def __init__(self, app, prompted=True):
         Document.__init__(self, app)
         self.prompted = prompted
+        self.UnitsOfMeasure = NS(LengthUnits="in")
         boxes = [NS(FormattedText="<Prompt>TITLE</Prompt>"), NS(FormattedText="<Prompt>DESIGNED BY</Prompt>"), NS(FormattedText="<Prompt>SCALE</Prompt>")] if prompted else [NS(FormattedText="PROP:Title"), NS(FormattedText="PROP:Designer")]
         self.title_definition = NS(Sketch=NS(TextBoxes=Collection(boxes)))
         # PropertySets are looked up by name for the properties a title block shows, by index for the privacy blanking.
