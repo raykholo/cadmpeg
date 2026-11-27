@@ -12,6 +12,8 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+
+from builders.gen import emit_solidworks as emitter
 from unittest.mock import patch
 
 from builders.mock import solidworks_com as sw
@@ -85,7 +87,7 @@ class SheetMetalScriptedTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(self.designs):
             if design['id'] in STILL_NOT:
-                self.assertIn('Case %d: Unsupported = "%s"' % (index, design['why_not'].replace('"', '""')), macro)
+                self.assertIn('Case %d: Unsupported = %s' % (index, emitter._vb(design['why_not'])), macro)       # 2026.11.27.2: long text in joined pieces
 
     def test_every_new_recipe_builds_checks_and_saves(self):
         for revision in ('26.5.0', '34.4.0'):

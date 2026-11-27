@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+
+from builders.gen import emit_solidworks as emitter
 from unittest.mock import patch
 
 from builders.tests.test_solidworks import runtime, source_spec, lint_vba
@@ -44,7 +46,7 @@ class NativeRound2Tests(unittest.TestCase):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):
             reason = design['why_not'] if not design['scripted'] else ''
-            self.assertIn('Case %d: Unsupported = "%s"' % (index, reason.replace('"','""')), macro)
+            self.assertIn('Case %d: Unsupported = %s' % (index, emitter._vb(reason)), macro)       # 2026.11.27.2: long text in joined pieces
             if not design['scripted']:
                 self.assertTrue(reason)
                 with self.assertRaisesRegex(self.scope['NotScripted'], '.+'):
