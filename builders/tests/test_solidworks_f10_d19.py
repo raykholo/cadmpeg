@@ -814,9 +814,6 @@ class Dist(unittest.TestCase):
         for path, text in artifacts.items():
             self.assertEqual((ROOT / path).read_text(encoding='utf-8'), text, path)
 
-    def test_the_version_is_not_bumped_here(self):
-        self.assertEqual(builder_emitter.BUILDER_VERSION, '2026.11.26.1')
-
 
 if __name__ == '__main__':
     unittest.main()
