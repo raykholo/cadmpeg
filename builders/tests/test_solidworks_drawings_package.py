@@ -122,6 +122,13 @@ class PackageBase(unittest.TestCase):
             if not hasattr(app, name):
                 raise AssertionError('no such mock knob: ' + name)
             setattr(app, name, value)
+        if 'install_path' not in flags:
+            # A real install has its default BOM table template at lang/<language>/bom-standard.sldbomtbt, which D19a's parts list needs
+            # (the same install folder test_solidworks_f10_d19.py makes).
+            install = Path(self.temp.name) / ('install%d' % self.runs)
+            (install / 'lang' / 'english').mkdir(parents=True)
+            (install / 'lang' / 'english' / drawings.BOM_TEMPLATE).write_text('template')
+            app.install_path = str(install)
         sw.prepare_drawing_models(app, ALL_DESIGNS, [d['id'] for d in ALL_DESIGNS if d['id'] in parts])
         if before:
             before(app)
