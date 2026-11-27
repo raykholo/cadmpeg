@@ -781,6 +781,12 @@ fn process_claimed(st: &AppState, id: i64) -> Result<(), Error> {
         [id],
     )
     .map_err(sql)?;
+    // The uploader's answer belongs to the pair; a reused id must not inherit it.
+    tx.execute(
+        "DELETE FROM pair_uploader_results WHERE pair_id IN (SELECT id FROM pairs WHERE bundle_id=?1)",
+        [id],
+    )
+    .map_err(sql)?;
     tx.execute("DELETE FROM pairs WHERE bundle_id=?1", [id])
         .map_err(sql)?;
     remove_directory(&markers)?;

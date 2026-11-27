@@ -660,6 +660,7 @@ pub fn open(path: &Path) -> Res<Connection> {
     }
     migrate_privacy(&c)?;
     crate::reports::migrate(&c)?;
+    crate::pairs::uploader_result::migrate(&c)?;
     Ok(c)
 }
 

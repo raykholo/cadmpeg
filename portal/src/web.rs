@@ -9317,6 +9317,177 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    async fn put_result(st: &Arc<AppState>, id: i64, token: Option<&str>, body: &str) -> Response {
+        pair_call(
+            st,
+            "PUT",
+            &format!("/api/bot/pairs/{id}/uploader-result"),
+            token,
+            "application/json",
+            axum::body::Body::from(body.to_string()),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn uploader_result_endpoint_auth_validation_and_idempotency() {
+        let st = owner_state();
+        owner_seed(&st, 1, "new", "Fusion", "private");
+        let good = r#"{"kind":"problem","text":"holes missing","dutchman_version":"0.4.0-rc.4","answered_at":1700000000}"#;
+        for token in [None, Some("wrong"), Some("")] {
+            assert_eq!(
+                put_result(&st, 1, token, good).await.status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        let stored = |st: &Arc<AppState>| {
+            st.conn()
+                .unwrap()
+                .query_row(
+                    "SELECT kind,text,dutchman_version,answered_at FROM pair_uploader_results WHERE pair_id=1",
+                    [],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, i64>(3)?)),
+                )
+                .ok()
+        };
+        assert_eq!(stored(&st), None);
+        assert_eq!(
+            put_result(&st, 2, Some("bot-secret"), good).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        for body in [
+            "nope",
+            r#"{"kind":"fine"}"#,
+            r#"{"kind":"problem"}"#,
+            r#"{"kind":"problem","text":7}"#,
+            r#"{"kind":"worked","dutchman_version":"0.4"}"#,
+            r#"{"kind":"worked","answered_at":"soon"}"#,
+        ] {
+            let r = put_result(&st, 1, Some("bot-secret"), body).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{body}");
+            assert!(pair_json(r).await["error"].is_string());
+        }
+        let long = format!(r#"{{"kind":"problem","text":"{}"}}"#, "x".repeat(1001));
+        assert_eq!(
+            put_result(&st, 1, Some("bot-secret"), &long).await.status(),
+            StatusCode::BAD_REQUEST
+        );
+        let huge = format!(r#"{{"kind":"problem","text":"{}"}}"#, "x".repeat(20_000));
+        assert_eq!(
+            put_result(&st, 1, Some("bot-secret"), &huge).await.status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(stored(&st), None);
+        // The same answer twice is one row, and the second reply says nothing changed hands.
+        let first = put_result(&st, 1, Some("bot-secret"), good).await;
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(first.headers()[header::CACHE_CONTROL], "no-store");
+        let again = put_result(&st, 1, Some("bot-secret"), good).await;
+        assert_eq!(again.status(), StatusCode::OK);
+        let want = (
+            "problem".to_string(),
+            "holes missing".to_string(),
+            Some("0.4.0-rc.4".to_string()),
+            1_700_000_000,
+        );
+        assert_eq!(stored(&st), Some(want));
+        // The latest answer wins; a late retry of an older one does not undo it.
+        let newer = r#"{"kind":"worked","answered_at":1700000100}"#;
+        assert_eq!(
+            put_result(&st, 1, Some("bot-secret"), newer).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            pair_json(put_result(&st, 1, Some("bot-secret"), good).await).await["stored"],
+            false
+        );
+        assert_eq!(
+            stored(&st),
+            Some(("worked".into(), String::new(), None, 1_700_000_100))
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM pair_uploader_results", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        // It is the uploader's own words: the bot's card row never carries them.
+        assert_eq!(
+            put_result(
+                &st,
+                1,
+                Some("bot-secret"),
+                good.replace("1700000000", "1700000200").as_str()
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        for path in ["/api/bot/pairs/1", "/api/bot/pairs"] {
+            let r = bot_call(&st, path, Some("bot-secret"), None).await;
+            let body = owner_text(r).await;
+            assert!(
+                !body.contains("holes missing") && !body.contains("uploader"),
+                "{path}"
+            );
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn uploader_result_shows_on_owner_pages_escaped_and_filters() {
+        let st = owner_state();
+        owner_seed(&st, 1, "new", "Fusion", "private");
+        owner_seed(&st, 2, "new", "Fusion", "private");
+        owner_seed(&st, 3, "new", "Fusion", "private");
+        let evil = "<script>alert(1)</script> & \"quoted\"";
+        let body = serde_json::json!({"kind":"problem","text":evil,"dutchman_version":"0.4.0"})
+            .to_string();
+        assert_eq!(
+            put_result(&st, 1, Some("bot-secret"), &body).await.status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            put_result(&st, 2, Some("bot-secret"), r#"{"kind":"worked"}"#)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let owner = Some("raykholo@github");
+        let detail = owner_text(owner_call(&st, "/owner/pairs/1", owner).await).await;
+        assert!(detail.contains("Their result"));
+        assert!(detail.contains("Reported problem"));
+        assert!(detail.contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quoted&quot;"));
+        assert!(!detail.contains("<script>alert(1)"));
+        assert!(detail.contains("Dutchman 0.4.0"));
+        let none = owner_text(owner_call(&st, "/owner/pairs/3", owner).await).await;
+        assert!(!none.contains("Their result"));
+        let list = owner_text(owner_call(&st, "/owner/pairs", owner).await).await;
+        assert!(list.contains("<th>Their result</th>"));
+        assert!(list.contains("Reported problem") && list.contains("Worked"));
+        assert!(!list.contains("<script>alert(1)"));
+        assert!(list.contains("3 submissions"));
+        let problems =
+            owner_text(owner_call(&st, "/owner/pairs?result=problem", owner).await).await;
+        assert!(problems.contains("1 submissions"));
+        assert!(problems.contains("href=\"/owner/pairs/1\""));
+        assert!(!problems.contains("href=\"/owner/pairs/2\""));
+        assert!(problems.contains("<option value=\"problem\" selected>Reported problem</option>"));
+        let worked = owner_text(owner_call(&st, "/owner/pairs?result=worked", owner).await).await;
+        assert!(
+            worked.contains("href=\"/owner/pairs/2\"")
+                && !worked.contains("href=\"/owner/pairs/1\"")
+        );
+        // Only signed-in owners see any of it.
+        assert_eq!(
+            owner_call(&st, "/owner/pairs/1", None).await.status(),
+            StatusCode::NOT_FOUND
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn owner_hides_test_pairs_and_bundles_unless_requested() {
         let st = owner_state();
@@ -12420,6 +12591,57 @@ mod tests {
         );
         drop(c);
         assert_supplementary_design_counts(&st, 1).await;
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn replacing_a_bundle_drops_its_pairs_uploader_results() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "result-bundle", None, "");
+        let zip = bundle_zip(&[("design.prt", br#"{"format":"creo"}"#)]);
+        assert_eq!(
+            bundle_upload(&st, &format!("/v/{}/files/bundle", v.token), zip)
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let pair: i64 = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT id FROM pairs WHERE bundle_id=1", [], |r| r.get(0))
+            .unwrap();
+        let body = r#"{"kind":"problem","text":"old words"}"#;
+        assert_eq!(
+            put_result(&st, pair, Some("bot-secret"), body)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET status='unpacking',claimed_at=NULL WHERE id=1",
+                [],
+            )
+            .unwrap();
+        crate::pairs::test_process_bundle(&st, 1).unwrap();
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let c = st.conn().unwrap();
+        let left: i64 = c
+            .query_row("SELECT COUNT(*) FROM pair_uploader_results", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+        // A row whose pair is gone is never shown, even if one is left behind.
+        c.execute(
+            "INSERT INTO pair_uploader_results(pair_id,kind,text,answered_at,updated) VALUES(9999,'worked','',1,1)",
+            [],
+        )
+        .unwrap();
+        assert!(crate::pairs::uploader_result::all_for_test(&c).is_empty());
+        drop(c);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
