@@ -452,6 +452,9 @@ def api_sides(feature, mode):
 
 
 def build_f(recipe):
+    import more_f
+    if recipe in more_f.F_RECIPES:
+        return more_f.build(recipe)
     if recipe in F_SOURCE:
         return build(F_SOURCE[recipe], document_recipe=recipe)
     d, b = new_doc(recipe)
@@ -511,6 +514,14 @@ def build_f(recipe):
     return d
 
 
+def record_f(d, recipe, variant, text, errors):
+    import more
+    import more_f
+    if recipe in more_f.F_RECIPES or recipe + variant == 'F20d':
+        return more.record(d, recipe, variant, text, errors)
+    return record_part(d, recipe, variant, text, errors)
+
+
 def sketch_point(s, x, y):
     i = s.addGeometry(Part.Point(V(x, y, 0)), False)
     constrain_xy(s, i, 1, x, y)
@@ -545,6 +556,9 @@ def vertex_at(feature, xyz):
 
 
 def change_f(d, recipe, variant):
+    import more_f
+    if recipe in more_f.F_RECIPES:
+        return more_f.change(d, recipe, variant)
     b = d.getObject('Body')
     if recipe in F_SOURCE and (recipe != 'F04' or variant == 'b'):
         change(d, F_SOURCE[recipe], variant)
@@ -675,6 +689,8 @@ def change_f(d, recipe, variant):
             f.UpToFace = (p, [''])
         elif variant == 'c':
             f.TaperAngle = -5
+        elif variant == 'd':
+            more_f.thin_wall(d)
     elif recipe == 'F21':
         old = d.getObject('EmbossPad')
         s = old.Profile
@@ -805,16 +821,15 @@ def f_omissions():
         'F10': 'Fusion component joints and driven positions are assembly history, not PartDesign features.',
         'F12': 'Fusion joint motion history and rest positions are not PartDesign features.',
         'F17': 'Fusion cosmetic external threads and their modeled-history switch have no direct PartDesign equivalent.',
-        'F19': 'Fusion Base Feature editing has no direct parametric PartDesign history equivalent.',
-        'F21c': 'Text emboss depends on a font and has no direct Sketcher text feature.',
-        'F22': 'Fusion Align and Move/Copy history has no direct PartDesign feature.',
-        'F23': 'PartDesign patterns features, not selected boundary faces.',
+        'F21c': 'FreeCAD text (Draft ShapeString) needs a font file, and its glyph outlines would carry that font\'s license into a CC0 file; drawing the letters as sketch lines would not be Text.',
         'F24': 'A pattern of disconnected bodies is not a direct single-body PartDesign feature.',
-        'F28': 'Fusion component and body visibility is assembly display state; FreeCAD Part and Body visibility is covered by N13.',
         'F04d': 'The native Hole DepthType supports Dimension and ThroughAll, but not a To-face extent.',
         'F15f': 'Native Revolution To-face computation returns an invalid null shape for the YZ limit in these runners.',
-        'F20d': 'A native Pad has no Thin Extrude mode; changing the profile to a ring would change the requested history.',
     }
+    if tuple(map(int, App.Version()[:2])) < (1, 1):
+        import more_f
+        for recipe in list(more_f.F_RECIPES) + ['F20d']:
+            result[recipe] = 'Made for the FreeCAD 1.1.4 set only.'
     if tuple(map(int, App.Version()[:2])) >= (1, 1):
         result.pop('F24')
     if tuple(map(int, App.Version()[:2])) < (1, 1):
@@ -1604,7 +1619,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
         if recipe in f_omit:
             manifest['not_made'].append({'recipe': recipe, 'reason': f_omit[recipe]})
         else:
-            make_family(recipe, variants, build_f, change_f, record_part, f_omit, manifest, errors)
+            make_family(recipe, variants, build_f, change_f, record_f, f_omit, manifest, errors)
 
     try:
         sheet_path, sheet_version = sheetmetal_installation()
@@ -1637,6 +1652,19 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
         else:
             make_family(recipe, variants, build_n, change_n, record_n, n_omit, manifest, errors)
 
+    import more
+    more_omit = more.omissions()
+    for series in ('X', 'E', 'W'):
+        for recipe, variants in sorted(twins(series).items()):
+            if recipe not in more.RECIPES or (selected and recipe != selected):
+                continue
+            if selected_variant:
+                variants = {v: t for v, t in variants.items() if v == selected_variant}
+            if recipe in more_omit:
+                manifest['not_made'].append({'recipe': recipe, 'reason': more_omit[recipe]})
+            else:
+                make_family(recipe, variants, more.build, more.change, more.record, more_omit, manifest, errors)
+
     if tuple(map(int, App.Version()[:2])) < (1, 0):
         manifest['not_made'].append({'recipe': 'A', 'reason': 'FreeCAD 0.21.2 has no built-in Assembly workbench'})
     else:
@@ -1657,7 +1685,7 @@ def generate_in_process(selected=None, selected_variant=None, result_path=None):
     if not errors and not selected:
         wanted_files = {f['file'] for f in manifest['fixtures']}
         for path in OUT.glob('*.FCStd'):
-            if path.stem.startswith(('A', 'F', 'N', 'S')) and path.name not in wanted_files:
+            if path.stem.startswith(('A', 'E', 'F', 'N', 'S', 'W', 'X')) and path.name not in wanted_files:
                 path.unlink()
     manifest['fixtures'].sort(key=lambda f: f['id'])
     manifest['not_made'].sort(key=lambda f: f['recipe'])
@@ -1696,6 +1724,19 @@ def recipe_jobs(manifest):
                 jobs.extend((recipe, v) for v in variants if recipe+v not in omissions)
             else:
                 jobs.append((recipe, None))
+    import more
+    more_omit = more.omissions()
+    for series in ('X', 'E', 'W'):
+        for recipe, variants in sorted(twins(series).items()):
+            if recipe not in more.RECIPES:
+                continue
+            if recipe in more_omit:
+                manifest['not_made'].append({'recipe': recipe, 'reason': more_omit[recipe]})
+                continue
+            for variant in variants:
+                if recipe+variant in more_omit:
+                    manifest['not_made'].append({'recipe': recipe+variant, 'reason': more_omit[recipe+variant]})
+            jobs.append((recipe, None))
     jobs.extend([('M01', 'a'), ('M07', 'a')])
     return jobs
 
@@ -1717,13 +1758,41 @@ def run_worker(script, arguments, log_path, timeout=120):
         raise RuntimeError('FreeCAD worker failed (%d): %s\n%s' % (code, ' '.join(arguments), tail))
 
 
+def merge_family(recipe, variant=None):
+    """Run one family and merge its fixtures and omissions into the set's manifest, leaving every other
+    fixture file and manifest row as it was."""
+    scratch = Path(tempfile.mkdtemp(prefix='add-'+VERSION+'-', dir=str(ROOT/'generated/.tmp')))
+    result = scratch/'partial.json'
+    generate_in_process(recipe, variant, str(result))
+    partial = json.loads(result.read_text())
+    path = OUT/'manifest.json'
+    manifest = json.loads(path.read_text())
+    ids = {f['id'] for f in partial['fixtures']}
+    manifest['fixtures'] = [f for f in manifest['fixtures'] if f['id'] not in ids] + partial['fixtures']
+    covered = {n['recipe'] for n in partial['not_made']}
+    manifest['not_made'] = [n for n in manifest['not_made']
+                            if n['recipe'] not in covered and not (n['recipe'] == recipe or (
+                                n['recipe'].startswith(recipe) and len(n['recipe']) > len(recipe)
+                                and (variant is None or n['recipe'] == recipe+variant)))
+                            ] + partial['not_made']
+    manifest['fixtures'].sort(key=lambda f: f['id'])
+    manifest['not_made'].sort(key=lambda f: f['recipe'])
+    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n')
+    print('merged %s: %d fixtures, %d omissions' % (recipe, len(partial['fixtures']), len(partial['not_made'])), flush=True)
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only-family')
     parser.add_argument('--only-variant')
     parser.add_argument('--result')
+    parser.add_argument('--add', action='store_true',
+                        help='with --only-family: run that family and merge it into the existing manifest')
     options = parser.parse_args()
+    if options.add:
+        merge_family(options.only_family, options.only_variant)
+        return
     if options.only_family:
         generate_in_process(options.only_family, options.only_variant, options.result)
         return
@@ -1758,7 +1827,7 @@ def main():
     if not errors:
         wanted = {f['file'] for f in manifest['fixtures']}
         for path in OUT.glob('*.FCStd'):
-            if path.stem.startswith(('A', 'F', 'N', 'S')) and path.name not in wanted:
+            if path.stem.startswith(('A', 'E', 'F', 'N', 'S', 'W', 'X')) and path.name not in wanted:
                 path.unlink()
     (OUT/'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False)+'\n')
     if errors:

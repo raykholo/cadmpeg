@@ -53,8 +53,8 @@ def supported_constraints():
 
 
 def omissions():
-    if 'Lock' not in supported_constraints()['accepted_names']:
-        return {'N36c': 'Sketcher.Constraint rejects Lock; the UI lock operation uses dimensional constraints, not a native Lock type.'}
+    # Sketcher.Constraint rejects the name Lock, but the sketch editor's Lock is two dimensional constraints
+    # on the point; N36c uses those (see change), so every N36 twin is made.
     return {}
 
 
@@ -221,8 +221,12 @@ def change(d, recipe, variant):
         if variant == 'b':
             d.getObject('Pad').Reversed = True
         else:
+            # The editor's Lock fixes a point with a DistanceX and a DistanceY from the origin; the circle's center is
+            # locked that way and its radius dimensioned, which fixes the same circle that Block fixed.
             s.delConstraint(0)
-            s.addConstraint(C('Lock', 0))
+            dimension(s, 'DistanceX', 0, 3, -6.0, name='lock_x')
+            dimension(s, 'DistanceY', 0, 3, 2.0, name='lock_y')
+            dimension(s, 'Radius', 0, 3.0, name='radius')
     else:
         name, value = {
             'N30': ('offset', -4), 'N31': ('dx' if variant == 'b' else 'dy', 8 if variant == 'b' else 6),
@@ -266,4 +270,7 @@ def measure(d, actual):
 def record(d, recipe, variant, text, errors):
     result = gen.record_part(d, recipe, variant, text, errors)
     result['sketcher_api'] = supported_constraints()
+    if recipe == 'N36' and variant == 'c':
+        result['note'] = ('Sketcher.Constraint has no Lock type; the sketch editor locks a point with a DistanceX and a DistanceY, '
+                          'so the circle center is locked that way and the radius dimensioned, giving the same fixed circle as Block.')
     return result

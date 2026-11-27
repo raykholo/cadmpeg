@@ -1,15 +1,18 @@
 These CC0-1.0 fixtures were made in FreeCAD from the P, A, S, portable F, and
 FreeCAD-only N recipes in [the booklet](../recipes.html), version 1.30, with the
-two CAM reference parts from version 1.53 added to 1.1.4. Each version
+two CAM reference parts from version 1.53 added to 1.1.4. The 1.1.4 set also has
+the X02 to X14, E01, E03 and W01 recipes and the F recipes that FreeCAD can make
+beyond the portable ones (F19, F20d, F22, F23, F28, F29, F30, F32 to F35, F37),
+and N36c; see "X, E, W and more F recipes" below. Each version
 directory contains native `.FCStd` documents and a schema-1 `manifest.json`. The
 generator, runner, verifier, and generated files are dedicated to CC0. The manifests list
 every supported fixture and give reasons for every omitted recipe or twin.
 
-| FreeCAD | P parts | F parts | S parts | A assemblies | N parts | CAM parts | Total |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 0.21.2 | 30 | 45 | 30 | 0 | 61 | 0 | 166 |
-| 1.0.2 | 30 | 45 | 30 | 16 | 61 | 0 | 182 |
-| 1.1.4 | 30 | 47 | 30 | 16 | 61 | 2 | 186 |
+| FreeCAD | P parts | F parts | S parts | A assemblies | N parts | X, E, W parts | CAM parts | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.21.2 | 30 | 45 | 30 | 0 | 61 | 0 | 0 | 166 |
+| 1.0.2 | 30 | 45 | 30 | 16 | 61 | 0 | 0 | 182 |
+| 1.1.4 | 30 | 79 | 30 | 16 | 62 | 52 | 2 | 271 |
 
 Run from the repository root:
 
@@ -88,9 +91,53 @@ a linked datum-point adapter where an older Sketcher does not expose a point as
 a vertex. F16 keeps references between bodies through a SubShapeBinder. F18
 uses native PartDesign coordinate systems for joint origins. F21 uses Pad or
 Pocket for planar emboss or deboss. F24 uses the native whole-shape LinearPattern
-with compound bodies enabled on 1.1.4. Fusion component motion, cosmetic threads,
-Base Feature edits, Align/Move history, and face patterns are omitted, along with
-unsupported feature extents. Version-specific reasons are in each manifest.
+with compound bodies enabled on 1.1.4. Fusion component motion and cosmetic threads
+are omitted, along with unsupported feature extents. Base Feature edits, Align/Move,
+face patterns, component visibility and the other 1.1.4 additions are described below. Version-specific reasons are in each manifest.
+
+## X, E, W and more F recipes (1.1.4 only)
+
+These recipes are made for FreeCAD 1.1.4 only: the 0.21.2 and 1.0.2 sets were not
+regenerated, and a full run there lists each as not made for 1.1.4 only. Their code is in [`freecad/more.py`](freecad/more.py) (X, E, W),
+[`freecad/more_f.py`](freecad/more_f.py) (F) and
+[`freecad/more_common.py`](freecad/more_common.py) (shared sketch helpers). Run one
+family into the existing set, leaving every other file and manifest row as it is:
+
+```sh
+generated/freecad/run.sh 1.1.4 generated/freecad/gen.py --add --only-family X10
+generated/freecad/run.sh 1.1.4 generated/freecad/gen.py --add --only-family F20 --only-variant d
+```
+
+A full `gen.py` run makes them too. Where `expect.json` has no value (X10 to X14,
+F30, F32 to F35, F37, and the solid and visible-body counts) the expected volume,
+bounds and counts are derived from the recipe text in `more.py` and `more_f.py`,
+with the formula beside each. A fixture is `pass` only when the saved file,
+reopened, matches them.
+
+How FreeCAD makes what it has no direct feature for (each is also written in the
+fixture's `note` in the manifest where the history differs from the booklet):
+
+- A region of a sketch (X02, X03, X05, F29, F33, F34) is chosen with the Pad's or
+  Pocket's Profile sub-elements, which name the sketch edges to take. X03's overlap
+  square and F33's strips are drawn again in a second sketch, because overlapping
+  rectangles are not one profile and edges that meet three at a point cannot be
+  picked.
+- Split (E03) is the Part workbench: Slice for Split Solid, Cut by a half-space for
+  Trim Solid, a stored face split for E03d (Part has no feature that splits one
+  face), and a Part Extrusion surface as the tool for E03e.
+- Helix and coil (X10, W01) are PartDesign's AdditiveHelix; W01's tube sits on a
+  circle perpendicular to the helix start. The flat spirals (X10f, W01f) are a Part
+  spiral swept with the circle. W01g uses the helix taper angle. W01h (a pitch that
+  changes between two regions) has no FreeCAD helix and is not made.
+- F19's base feature is a Part box set as the Body's BaseFeature. F20d has no Thin
+  Extrude mode in Pad, so its wall is a ring sketch driven by a thickness cell.
+  F23 repeats the Pocket that cut the hole. F22's Align and Move/Copy set the
+  second Body's Placement. F28, F30 and F37 use App::Part components; F30 links one
+  L-part Body into both owners; F37g consumes the box's Body as the Combine tool.
+- N36c locks the circle center with a DistanceX and a DistanceY, which is what the
+  sketch editor's Lock does, and dimensions the radius; the Sketcher.Constraint
+  constructor has no Lock type.
+- Not made: F21c (FreeCAD's text needs a font, whose outlines carry its license).
 
 To verify all saved fixtures, run:
 
