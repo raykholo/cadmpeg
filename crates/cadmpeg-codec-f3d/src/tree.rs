@@ -283,6 +283,16 @@ pub(crate) fn parent_ids_in_members(
         .collect()
 }
 
+/// The final segment of an occurrence identity: the element that names the
+/// occurrence in an operand `occurrence_path`.
+fn identity_segment(identity: &OccurrenceId) -> &str {
+    identity
+        .as_str()
+        .rsplit(['#', ':'])
+        .next()
+        .unwrap_or_default()
+}
+
 /// Whether the identity of `child` extends that of `parent`.
 fn extends(child: &OccurrenceId, parent: &OccurrenceId) -> bool {
     child
@@ -756,6 +766,7 @@ pub(crate) fn own_once(
 
     if !ir.model.assembly_joints.is_empty() {
         let mut native_keys = BTreeMap::new();
+        let mut xref_carriers = BTreeSet::new();
         if let Some(namespace) = ir.native.namespace("f3d") {
             for carrier in namespace.arena_iter_as_for_decode::<DesignComponentOccurrence>(
                 ctx,
@@ -775,6 +786,7 @@ pub(crate) fn own_once(
                     .placement_source
                     .and_then(|source| source.occurrence_guid)
                 {
+                    xref_carriers.insert(reference.id.clone());
                     native_keys.insert(reference.id, key.as_str().to_owned());
                 }
             }
@@ -843,7 +855,20 @@ pub(crate) fn own_once(
                     let target = keyed
                         .get(&(definition_id(nodes[at].owner), key.to_ascii_lowercase()))
                         .and_then(Option::as_ref);
-                    (target == Some(&identities[&nodes[at].canonical])).then_some(key)
+                    let identity = &identities[&nodes[at].canonical];
+                    // An xref occurrence is keyed in a path by the key its
+                    // identity states; the frame GUID names no occurrence.
+                    let from_xref = occurrences[nodes[nodes[at].canonical].occurrence]
+                        .native_ref
+                        .as_ref()
+                        .is_some_and(|id| xref_carriers.contains(id));
+                    (target == Some(identity)).then(|| {
+                        if from_xref {
+                            identity_segment(identity).to_owned()
+                        } else {
+                            key
+                        }
+                    })
                 })
                 .collect::<Option<Vec<_>>>();
             if let Some(keys) = keys {

@@ -782,3 +782,65 @@ fn a_child_only_one_placement_holds_is_owned_once_with_a_loss() {
         ["f3d:model:occurrence#bolt", "f3d:model:occurrence#nut"]
     );
 }
+
+#[test]
+fn a_joint_path_through_an_xref_occurrence_states_the_occurrence_key() {
+    use crate::records::xref::{XrefPlacementSource, XrefReference};
+    const GUID: &str = "e8aab9b4-3831-431a-9005-3c8c318cc873";
+    const REFERENCE: &str = "f3d:xref:reference#41-occurrence-1";
+    let mut ir = shared_bracket();
+    for row in ir
+        .model
+        .occurrences
+        .iter_mut()
+        .filter(|row| row.id.as_str().ends_with(":bolt"))
+    {
+        row.native_ref = Some(REFERENCE.to_owned());
+    }
+    let reference = XrefReference {
+        id: REFERENCE.to_owned(),
+        ordinal: 41,
+        occurrence_ordinal: 1,
+        placement_source: Some(XrefPlacementSource {
+            frame_bytes: Vec::new().into(),
+            occurrence_guid: Some(GUID.to_owned().try_into().unwrap()),
+            stream: "f3d:design:stream#0".to_owned(),
+            carrier_record_index: 1,
+            owner: None,
+        }),
+        from: "root.f3d".to_owned().try_into().unwrap(),
+        relative_path: "part.f3d".to_owned().try_into().unwrap(),
+        neutron_role: "role".to_owned().try_into().unwrap(),
+        neutron_data: String::new(),
+        transform: None,
+        current_pose: None,
+        operation_pose: None,
+        contained_poses: Vec::new(),
+        owned_poses: Vec::new(),
+    };
+    let arena = cadmpeg_core::decode::DecodeArena::new();
+    let policy = cadmpeg_core::decode::DecodePolicy::default();
+    let (ctx, _) =
+        cadmpeg_core::decode::DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+    ir.native
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"))
+        .set_arena(&ctx, "xref_references", &[reference])
+        .unwrap();
+    reference_bolt(&mut ir, "f3d:model:occurrence#b:bolt");
+    own_once(&mut ir, &BTreeMap::new());
+    let cadmpeg_ir::products::OperandContainer::Occurrence {
+        occurrence,
+        occurrence_path,
+    } = &ir.model.assembly_joints[0]
+        .connectors()
+        .nth(1)
+        .unwrap()
+        .operand
+        .container
+    else {
+        panic!("occurrence operand")
+    };
+    assert_eq!(occurrence.as_str(), "f3d:model:occurrence#b");
+    assert_eq!(occurrence_path, &["bolt".to_owned()]);
+    assert!(!occurrence_path.iter().any(|key| key == GUID));
+}
