@@ -15,6 +15,8 @@ from more_common import (edge_names, own, sk, rect, edges, pad_of, pocket_of, wi
 
 F_RECIPES = ('F19', 'F22', 'F23', 'F28', 'F29', 'F30', 'F32', 'F33', 'F34', 'F35', 'F37')
 NOTES = {}
+UNION_NOTE = ('The volume is the sum of the separate bodies, so overlaps are counted twice (a body per Fusion body, as the recipe says); '
+              'the volume of their union is %s mm3.')
 
 
 def local_point(s, x, y, z):
@@ -385,6 +387,7 @@ def change_f37(d, v):
             d.removeObject(o.Name)
         cylinder_from(d, cyl, support, face, z0, shift=shift)
 
+    NOTES.update({'F37b': UNION_NOTE % 10251.33, 'F37c': UNION_NOTE % 10000, 'F37e': UNION_NOTE % 18502.65})
     if v == 'b':
         restart(pad_a, gen.face_at(pad_a, 'Z', 0), 0)
     elif v == 'c':

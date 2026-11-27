@@ -168,6 +168,8 @@ def x09(d, b):
     spline.interpolate([V(-20, 0, 0), V(0, -10, 0), V(20, 0, 0), V(0, 10, 0)], PeriodicFlag=True)
     s.addConstraint(C('Block', s.addGeometry(spline, False)))
     pad_of(b, s, 5)
+    NOTES['X09a'] = ('The volume (3200) is the area of the closed periodic spline OpenCASCADE interpolates through the four points (C1) times 5; '
+                     'it is specific to that kernel, and a C2 spline through the same points gives about 3050. The bounds are exact.')
 
 
 def helix_profile(b, cx, cy, name='Sketch'):
@@ -183,12 +185,6 @@ def x10(d, b, variant='a'):
         s.addConstraint([C('Coincident', i, 1, -1, 1), C('DistanceX', i, 2, 30), C('DistanceY', i, 2, 40)])
         gen.circle(s, 8, -6, 1)
         axis = (s, ['Axis0'])
-    elif variant == 'f':
-        # Part's Sweep may not link into a PartDesign body, so the flat spiral's profile sketch is free-standing.
-        s = free_sketch(d)
-        gen.circle(s, 10, 0, 1)
-        spiral_coil(d, b, s)
-        return
     else:
         s = helix_profile(b, 10, 0)
         axis = (own(b, 'Y_Axis'), [''])
@@ -207,6 +203,11 @@ def x10(d, b, variant='a'):
     elif variant == 'e':
         f.Mode = 'pitch-height-angle'
         f.Height = 20
+    elif variant == 'f':
+        # A flat spiral: the helix with no height, whose radius grows 5 per turn, keeps the circle in the axial plane.
+        f.Mode = 'height-turns-growth'
+        f.Height = 0
+        f.Growth = 5
     d.recompute()
 
 
@@ -720,8 +721,8 @@ def measure_more(d, ident):
         actual['final'] = {'name': final.Name, 'type': final.TypeId}
         return actual
     actual = gen.measure(d)
-    if ident[:3] in ('X10', 'W01'):
-        # A swept helix has a loose bounding box from its approximating B-splines; use the exact one.
+    if ident[:3] in ('X09', 'X10', 'W01'):
+        # A swept helix or a spline has a loose bounding box from its B-splines; use the exact one.
         actual.update(gen.shape_measure(d.getObject('Body').Shape, topology=True))
     links = [o for o in d.Objects if o.TypeId == 'App::Link']
     if len(bodies) > 1 or links:
