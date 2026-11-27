@@ -808,6 +808,15 @@ and tailnet access as the roster. Responses use `Cache-Control: no-store`.
 - `GET /api/bot/pairs?after=<id>&limit=N`: returns `{"pairs":[row,...]}` for IDs
   greater than `after`, ascending. Default `after` is 0; default limit is 50, capped
   at 100. A limit of 0 returns an empty list.
+- `PUT /api/bot/pairs/<id>/uploader-result`: the uploader's own answer to "Did you try converting it?",
+  sent by the bot. JSON body `{"kind":"problem"|"worked"|"not_tried","text":"...","dutchman_version":"0.4.0-rc.4","answered_at":<unix seconds>}`.
+  `text` (up to 1,000 characters; control and invisible characters are removed) is required for
+  `problem` and ignored otherwise; `dutchman_version` is optional and must be `x.y.z` or `x.y.z-rc.N`;
+  `answered_at` defaults to now and may not be in the future. Replies `{"ok":true,"stored":bool}`:
+  idempotent, the latest `answered_at` wins (`stored` is false for an older retry); 400 for a bad
+  body, 404 for an unknown pair. It is shown only on the owner pages (the Their result column and
+  filter, and the submission page), never in the bot's card row, the scoreboard, or the mirror, and
+  never logged.
 - `GET /api/bot/pairs/<id>/preview`: returns the stored PNG with `Content-Type: image/png`
   and `Cache-Control: no-store`, or 404 when absent. Native and STEP downloads remain
   available only to the checker and admin.

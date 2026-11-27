@@ -6,6 +6,7 @@ mod links;
 mod owner;
 mod send_page;
 pub(crate) mod thumbnails;
+pub(crate) mod uploader_result;
 mod zipsplit;
 pub(crate) use owner::gate as owner_gate;
 pub(crate) use zipsplit::expand_existing;
@@ -19,7 +20,7 @@ use axum::{
     extract::{DefaultBodyLimit, Multipart, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use rusqlite::{params, Connection};
@@ -157,6 +158,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/bot/pairs/{id}", get(bot_get))
         .route("/api/bot/pairs/{id}/step", post(bot_step))
         .route("/api/bot/pairs/{id}/files", post(companions::upload))
+        .route(
+            "/api/bot/pairs/{id}/uploader-result",
+            put(uploader_result::put).layer(DefaultBodyLimit::max(uploader_result::MAX_BODY_BYTES)),
+        )
         .route("/v/{token}/files/{id}", get(companions::page))
         .route("/api/check/pairs", get(check_list))
         .route("/api/check/pairs/{id}/claim", post(check_claim))

@@ -1,4 +1,5 @@
 //! Token-free owner pages, reachable only through the identity-aware tailnet front.
+use super::uploader_result as result;
 use super::*;
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
@@ -87,6 +88,39 @@ fn download_button(base: &str, file: &str, name: &str, size: i64) -> String {
         send_page::mb(size),
     )
 }
+/// The uploader's own answer (Dutchy asks after the upload), as escaped HTML; empty when there is none.
+/// `full` adds their words, version, and when they answered; the list shows the badge and a short excerpt.
+fn result_html(p: &Value, full: bool) -> String {
+    let r = &p["uploader_result"];
+    let Some(kind) = r["kind"].as_str() else {
+        return String::new();
+    };
+    let mut html = result::pill(kind);
+    let words = r["text"].as_str().unwrap_or("");
+    if full {
+        if !words.is_empty() {
+            html.push_str(&format!("<p class=\"uploader-result\">{}</p>", esc(words)));
+        }
+        if let Some(v) = r["dutchman_version"].as_str() {
+            html.push_str(&format!("<small>Dutchman {}</small> ", esc(v)));
+        }
+        if let Some(at) = r["answered_at"].as_str() {
+            html.push_str(&format!(
+                "<small>answered {}</small>",
+                send_page::time_html(at, false)
+            ));
+        }
+    } else if !words.is_empty() {
+        let short: String = words.chars().take(80).collect();
+        let dots = if words.chars().count() > 80 {
+            "…"
+        } else {
+            ""
+        };
+        html.push_str(&format!("<small>{}{dots}</small>", esc(&short)));
+    }
+    html
+}
 fn detail_html(
     p: &Value,
     extras: &[(String, i64, String, i64)],
@@ -147,6 +181,7 @@ fn detail_html(
             "Checked",
             send_page::time_html(p["checked_at"].as_str().unwrap_or(""), false),
         ),
+        ("Their result", result_html(p, true)),
         ("Note", text(p, "note")),
         ("Reason", text(p, "reason")),
         ("Checker revision", text(p, "cadmpeg_rev")),
@@ -168,7 +203,9 @@ fn detail_html(
 }
 async fn show(State(st): St, Path(id): Path<i64>) -> R {
     let c = st.conn()?;
-    let p = row(&c, id)?;
+    let mut p = [row(&c, id)?];
+    result::attach(&c, &mut p)?;
+    let [p] = p;
     let notes = notes_html(&c, id, &format!("/owner/pairs/{id}"))?;
     let bundle = p["bundle_id"]
         .as_i64()
@@ -233,6 +270,8 @@ struct Filters {
     program: Option<String>,
     consent: Option<String>,
     route: Option<String>,
+    /// problem, worked, or not_tried: what the uploader said about converting it.
+    result: Option<String>,
     page: Option<usize>,
     tests: Option<u8>,
 }
@@ -257,6 +296,11 @@ impl Filters {
                 .as_deref()
                 .filter(|s| !s.is_empty())
                 .is_none_or(|s| route(p) == s)
+            && self
+                .result
+                .as_deref()
+                .filter(|s| !s.is_empty())
+                .is_none_or(|s| p["uploader_result"]["kind"].as_str() == Some(s))
     }
     fn url(&self, page: usize) -> String {
         let mut url = reqwest::Url::parse("http://localhost/owner/pairs").unwrap();
@@ -266,6 +310,7 @@ impl Filters {
             ("program", &self.program),
             ("consent", &self.consent),
             ("route", &self.route),
+            ("result", &self.result),
         ] {
             if let Some(value) = value.as_deref().filter(|s| !s.is_empty()) {
                 serializer.append_pair(key, value);
@@ -291,6 +336,23 @@ fn select(label: &str, key: &str, selected: Option<&str>, options: &[String]) ->
             "<option value=\"{}\"{checked}>{}</option>",
             esc(value),
             esc(value)
+        ));
+    }
+    html.push_str("</select></label>");
+    html
+}
+fn result_select(selected: Option<&str>) -> String {
+    let mut html =
+        "<label>Their result<select name=\"result\"><option value=\"\">All</option>".to_string();
+    for kind in ["problem", "worked", "not_tried"] {
+        let picked = if selected == Some(kind) {
+            " selected"
+        } else {
+            ""
+        };
+        html.push_str(&format!(
+            "<option value=\"{kind}\"{picked}>{}</option>",
+            result::label(kind)
         ));
     }
     html.push_str("</select></label>");
@@ -335,9 +397,10 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
             &options.into_iter().collect::<Vec<_>>(),
         ));
     }
+    body.push_str(&result_select(q.result.as_deref()));
     let checked = if q.tests == Some(1) { " checked" } else { "" };
     body.push_str(&format!("<label class=\"test-toggle\"><input type=\"checkbox\" name=\"tests\" value=\"1\"{checked}>Show tests</label><noscript><button>Apply filters</button></noscript></form>"));
-    body.push_str(&format!("<p class=\"page-meta\">{} submissions · Page {page_number}</p><div class=\"table-wrap\"><table><thead><tr><th aria-label=\"Preview\"></th><th>Submission</th><th>Who</th><th>Route</th><th>Program</th><th>Size</th><th>Consent</th><th>Status</th></tr></thead><tbody>", filtered.len()));
+    body.push_str(&format!("<p class=\"page-meta\">{} submissions · Page {page_number}</p><div class=\"table-wrap\"><table><thead><tr><th aria-label=\"Preview\"></th><th>Submission</th><th>Who</th><th>Route</th><th>Program</th><th>Size</th><th>Consent</th><th>Status</th><th>Their result</th></tr></thead><tbody>", filtered.len()));
     for p in filtered.iter().skip(offset).take(50) {
         let id = p["id"].as_i64().unwrap_or(0);
         let thumb = if previews.contains(&id) {
@@ -348,7 +411,7 @@ fn dashboard_html(q: &Filters, all: &[Value], previews: &[i64]) -> String {
         let size = p["native_size"].as_i64().unwrap_or(0)
             + p["step_size"].as_i64().unwrap_or(0)
             + p["extra_size"].as_i64().unwrap_or(0);
-        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), text(p, "source_program"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::pair_status_pill(p)));
+        body.push_str(&format!("<tr><td>{thumb}</td><td><a class=\"file-name\" href=\"/owner/pairs/{id}\">#{id} · {}</a><small>{}</small></td><td>{}</td><td>{}</td><td>{} {}<small>{}</small></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>", text(p, "native_name"), send_page::time_html(p["created_at"].as_str().unwrap_or(""), false), who(p), route_label(p), text(p, "program"), text(p, "version"), text(p, "source_program"), send_page::mb(size), if p["consent"] == "cc0" { "Public (CC0)" } else { "Private" }, send_page::pair_status_pill(p), result_html(p, false)));
     }
     body.push_str("</tbody></table></div><nav aria-label=\"Pages\">");
     if page_number > 1 {
@@ -370,7 +433,8 @@ async fn dashboard(State(st): St, Query(q): Query<Filters>) -> R {
     let c = st.conn()?;
     let page_number = q.page.unwrap_or(1).max(1);
     let offset = page_number.saturating_sub(1).saturating_mul(50);
-    let all = rows(&c)?;
+    let mut all = rows(&c)?;
+    result::attach(&c, &mut all)?;
     let previews: Vec<_> = all
         .iter()
         .filter_map(|p| p["id"].as_i64())
@@ -458,6 +522,36 @@ mod tests {
             )
             .unwrap();
         }
+    }
+
+    #[test]
+    fn uploader_result_badge_filter_and_escaping() {
+        let rows = [
+            json!({"id":2,"native_name":"a.f3d","program":"Fusion","source":"discord","status":"new","is_test":false,
+                   "uploader_result":{"kind":"problem","text":format!("<b>x</b> {}", "y".repeat(200)),"dutchman_version":"0.4.0","answered_at":"2026-11-27T10:00:00Z"}}),
+            json!({"id":1,"native_name":"b.f3d","program":"Fusion","source":"discord","status":"new","is_test":false}),
+        ];
+        let all = dashboard_html(&Filters::default(), &rows, &[]);
+        assert!(all.contains("<th>Their result</th>") && all.contains("2 submissions"));
+        assert!(
+            all.contains("Reported problem")
+                && all.contains("&lt;b&gt;x&lt;/b&gt;")
+                && all.contains("…")
+        );
+        assert!(!all.contains("<b>x</b>") && !all.contains(&"y".repeat(100)));
+        let only = Filters {
+            result: Some("problem".into()),
+            ..Filters::default()
+        };
+        let filtered = dashboard_html(&only, &rows, &[]);
+        assert!(
+            filtered.contains("1 submissions")
+                && filtered.contains("/owner/pairs/2")
+                && !filtered.contains("/owner/pairs/1\"")
+        );
+        assert!(only.url(1).contains("result=problem"));
+        assert!(detail_html(&rows[0], &[], false, "").contains("Dutchman 0.4.0"));
+        assert!(!detail_html(&rows[1], &[], false, "").contains("Their result"));
     }
 
     #[test]
