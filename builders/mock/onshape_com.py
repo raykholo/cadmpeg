@@ -535,6 +535,13 @@ class Application:
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide."""
+        if feat.get("featureType") == "fillet":
+            q = {x["parameterId"]: x for x in feat["parameters"]}
+            if q.get("isVariable", {}).get("value"):
+                # opFillet: smoothTransition is required once isVariable is set, and fillet.fs shows isVariable, vertexSettings and
+                # smoothTransition only while blendControlType is RADIUS.
+                if "smoothTransition" not in q or q.get("blendControlType", {}).get("value") != "RADIUS":
+                    return "ERROR"
         if feat.get("featureType") == "circularPattern":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             ids = q["instanceFunction"]["featureIds"]

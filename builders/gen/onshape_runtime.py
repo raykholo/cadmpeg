@@ -1300,10 +1300,13 @@ class Builder:
         items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"])), boolean("vertexFlipAsymmetric", False),
                   qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", mm(r["r"])), qty("variableRho", "0.5")]
                  for v, r in ((start, op["r_start"]), (end, op["r_end"]))]
+        # fillet.fs shows isVariable, vertexSettings and smoothTransition only when blendControlType is RADIUS, and opFillet
+        # requires smoothTransition once isVariable is set: all three are posted, with the UI's empty pointOnEdgeSettings.
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(edge["ids"])]), enum("filletType", "FilletType", "EDGE"),
-            enum("crossSection", "FilletCrossSection", "CIRCULAR"), boolean("isVariable", True), array("vertexSettings", items),
-            boolean("tangentPropagation", False)]))
+            enum("blendControlType", "BlendControlType", "RADIUS"), enum("crossSection", "FilletCrossSection", "CIRCULAR"),
+            boolean("isVariable", True), array("vertexSettings", items), array("pointOnEdgeSettings", []),
+            boolean("smoothTransition", False), boolean("tangentPropagation", False)]))
 
     def chamfer(self, op):
         sels = op.get("edges") or [op["edge"]]
