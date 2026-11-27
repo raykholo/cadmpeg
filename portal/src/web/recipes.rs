@@ -929,7 +929,7 @@ pub(super) fn expected_words(e: Option<&Expect>) -> Vec<String> {
     };
     let mut out = Vec::new();
     if let Some(v) = e.volume {
-        out.push(format!("Its volume is {} cubic millimetres (mm³).", num(v)));
+        out.push(format!("Its volume is {} cubic millimeters (mm³).", num(v)));
     }
     if let Some(bb) = &e.bbox {
         let axes: Vec<String> = ["x", "y", "z"]
@@ -1044,6 +1044,13 @@ fn twin_block(d: &Data, r: &Recipe, letter: char, id: &str) -> String {
         )
     } else {
         String::new()
+    };
+    // A volunteer's remade drawing (portal/recipe-drawings.json), credited to the handle they chose.
+    let volunteer = super::volunteer_drawing_links(id);
+    let drawing = if volunteer.is_empty() {
+        drawing
+    } else {
+        format!("{drawing}<p>{volunteer}</p>")
     };
 
     let mut rows = String::new();
