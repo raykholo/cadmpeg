@@ -3379,6 +3379,12 @@ class Document:
         if self.mirror_undo:
             # Round 19b: undo the mirror made last (its new components go away).
             if self.app.mirror_undo_does_nothing:
+                if self.app.mirror_undo_takes_other:
+                    # Round 28 review: with no mirror undoable the undo takes the newest feature that is not a mirror (the mirror plane, an earlier feature).
+                    others = [f for f in self.tree if f.kind != 'MirrorCompFeat']
+                    if others:
+                        self.tree.remove(others[-1])
+                        self.app.undone_other.append(others[-1])
                 return          # Round 28 (field 2026.11.26.2, SolidWorks 2023): EditUndo2 leaves a MirrorComponents3 result where it is
             undone = self.mirror_undo.pop()
             for component in undone:
@@ -4497,6 +4503,7 @@ class Application:
         self.mirror_orientation_shift = 0
         # Round 28 (field 2026.11.26.2, SolidWorks 2023): EditUndo2 does not remove a MirrorComponents3 result (its components and MirrorCompFeat stay).
         self.mirror_undo_does_nothing = False
+        self.mirror_undo_takes_other, self.undone_other = False, []
         # Round 25 (field 2026.11.25.3, SolidWorks 2023, A20b): where the orientation argument of MirrorComponents3 reaches SolidWorks. 'any' (default):
         # always; 'none': nowhere (the instance is turned by mirror_ignored_orientation, 0 = the half turn about Y that is right for A20a, whatever is passed, and the feature definition is ignored too);
         # 'int_array' (the array is VT_I2), 'variant_array' (VT_VARIANT), 'center_of_mass_off' (OrientAboutCenterOfMass False), 'definition' (only

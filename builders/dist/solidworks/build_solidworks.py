@@ -6064,11 +6064,12 @@ class Builder:
         same delete). Each step is logged."""
         both = swDelete_Children | swDelete_Absorbed
         for feature in self.mirror_new_features(tree_before):
-            set_step('Name', 'mirror_delete')
-            name = str(feature.Name)
+            name = '?'
             set_step('ClearSelection2', 'mirror_delete')
             self.doc.ClearSelection2(True)
             try:
+                set_step('Name', 'mirror_delete')
+                name = str(feature.Name)
                 set_step('Select2', 'mirror_delete')
                 selected = feature.Select2(False, 0)
                 set_step('DeleteSelection2', 'mirror_delete')
@@ -6096,24 +6097,28 @@ class Builder:
     def mirror_restore(self, assembly, rung, before, tree_before):
         """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
         undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
-        most 4 times. Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features
+        most 4 times, and not again after one that changed nothing of the mirror (it took something else). Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features
         and components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops (no
         further tries on a changed assembly)."""
+        left = self.mirror_left(assembly, before, tree_before)
         for _ in range(4):
-            if not self.mirror_left(assembly, before, tree_before):
+            if not left:
                 return
             set_step('EditUndo2', 'mirror_restore')
             self.doc.EditUndo2(1)
-        left = self.mirror_left(assembly, before, tree_before)
+            after = self.mirror_left(assembly, before, tree_before)
+            if after == left:
+                break
+            left = after
         if not left:
             return
         record_mitigation('mirror-cleanup-delete', primary_failed=True, always=True)
-        self.note_option('mirror cleanup after %s: EditUndo2 x4 left %s; deleting what the mirror made' % (rung, left))
+        self.note_option('mirror cleanup after %s: EditUndo2 left %s; deleting what the mirror made' % (rung, left))
         self.mirror_delete(assembly, before, tree_before)
         left_after = self.mirror_left(assembly, before, tree_before)
         if left_after:
             set_step('the assembly after the try', 'mirror_restore')
-            raise RuntimeError('the mirror rung %s left %s in the assembly (EditUndo2 x4 left %s; deleting the mirror feature and components did not clear it)' % (rung, left_after, left))
+            raise RuntimeError('the mirror rung %s left %s in the assembly (EditUndo2 left %s; deleting the mirror feature and components did not clear it)' % (rung, left_after, left))
         mitigations['mirror-cleanup-delete']['fallback_ok'] += 1
         self.note_option('mirror cleanup after %s: the assembly is back to its snapshot' % rung)
 
@@ -6188,7 +6193,14 @@ class Builder:
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 self.mirror_restore(assembly, 'the orientation loop', before, tree_before)
-            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
+            try:
+                created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
+            except Exception:
+                try:
+                    self.mirror_restore(assembly, 'the orientation loop (orientation %s raised)' % orientation, before, tree_before)
+                except Exception as exc:
+                    self.note_option('mirror cleanup after a raised try failed: %s' % safe_error(exc))
+                raise
             problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
                 if number:

@@ -50,7 +50,7 @@ class UndoDoesNothingField(FieldBase):
     def test_the_cleanup_by_delete_is_logged_and_the_mitigation_counted(self):
         rows, app, entries = self.build_b()
         texts = self.texts(entries)
-        self.assertTrue(any(t.startswith('mirror cleanup after the orientation loop: EditUndo2 x4 left ') for t in texts), texts)
+        self.assertTrue(any(t.startswith('mirror cleanup after the orientation loop: EditUndo2 left ') for t in texts), texts)
         self.assertTrue(any(t.startswith('mirror cleanup: feature ') and 'DeleteSelection2 returned True' in t for t in texts), texts)
         self.assertTrue(any('the assembly is back to its snapshot' in t for t in texts), texts)
         self.assertEqual(rows['A20b']['mitigations']['mirror-cleanup-delete'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
@@ -102,7 +102,7 @@ class CleanupCannotClear(FieldBase):
         self.assertEqual(rows['A20b']['status'], 'failed')
         error = rows['A20b']['error']
         self.assertRegex(error, r'^A20b: mirror_restore the assembly after the try: the mirror rung the orientation loop left 1 new component\(s\) \(P04a-2\), a changed feature tree \(MirrorCompFeat:\w+.*\) in the assembly '
-                                r'\(EditUndo2 x4 left 1 new component\(s\) \(P04a-2\), a changed feature tree \(MirrorCompFeat:\w+.*\); deleting the mirror feature and components did not clear it\)')
+                                r'\(EditUndo2 left 1 new component\(s\) \(P04a-2\), a changed feature tree \(MirrorCompFeat:\w+.*\); deleting the mirror feature and components did not clear it\)')
         self.assertEqual(rows['A20b']['mitigations']['mirror-cleanup-delete'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
         texts = self.texts(entries)
         self.assertTrue(any(t.startswith('mirror cleanup: feature ') and 'DeleteSelection2 returned False' in t for t in texts), texts)
@@ -129,6 +129,105 @@ class CleanupCannotClear(FieldBase):
             rows, app, entries = self.build_b(mirror_undo_does_nothing=False, mirror_orientation_shift=0)
         self.assertEqual(rows['A20b']['status'], 'failed')
         self.assertRegex(rows['A20b']['error'], r'MirrorComponents3 form \d \(orientation 3\) made 2 new components \(P04a-2, P04a-3\) where one was expected')
+
+
+class ReviewFixes(FieldBase):
+    """Review of the cleanup: no useless undo chain, no copies left by a raised try, and the judged component is this call's."""
+
+    def spy(self):
+        seen, real = [], self.scope['Builder'].mirror_restore
+
+        def wrapped(builder, assembly, rung, before, tree_before):
+            undos = lambda: sum(1 for c in builder.doc.app.calls if c[0] == 'EditUndo2')
+            start = undos()
+            try:
+                return real(builder, assembly, rung, before, tree_before)
+            finally:
+                seen.append((rung, undos() - start))
+        return seen, wrapped
+
+    def test_one_useless_undo_per_restore_when_undo_does_nothing(self):
+        seen, wrapped = self.spy()
+        with patch.object(self.scope['Builder'], 'mirror_restore', wrapped):
+            rows, app, entries = self.build_b()
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        self.assertEqual(seen, [('the orientation loop', 1)])
+
+    def test_the_ladder_restores_use_one_undo_each_too(self):
+        seen, wrapped = self.spy()
+        with patch.object(self.scope['Builder'], 'mirror_restore', wrapped):
+            rows, app, entries = self.build_b(mirror_orientation_works_with='int_array', mirror_orientation_shift=0)
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        self.assertGreaterEqual(len(seen), 4)
+        self.assertEqual({n for _, n in seen}, {1})
+
+    def test_an_undo_that_takes_another_feature_is_not_repeated(self):
+        seen, wrapped = self.spy()
+        with patch.object(self.scope['Builder'], 'mirror_restore', wrapped):
+            rows, app, entries = self.build_b(mirror_undo_takes_other=True)
+        self.assertTrue(seen)
+        self.assertEqual({n for _, n in seen}, {1}, seen)
+        # one feature lost per restore at most (the field's worry was up to four per try)
+        self.assertLessEqual(len(app.undone_other), len(seen))
+        self.assertTrue(any('mirror cleanup after the orientation loop: EditUndo2 left ' in t for t in self.texts(entries)))
+
+    def test_a_try_that_raises_after_the_mirror_ran_is_restored_and_the_error_is_kept(self):
+        original = sw.Document.MirrorComponents3
+
+        def makes_two(document, *args):
+            original(document, *args)
+            original(document, *args)
+            return ()
+        rungs = []
+        real = self.scope['Builder'].mirror_restore
+
+        def spy(builder, assembly, rung, before, tree_before):
+            rungs.append(rung)
+            return real(builder, assembly, rung, before, tree_before)
+        with patch.object(sw.Document, 'MirrorComponents3', makes_two), patch.object(self.scope['Builder'], 'mirror_restore', spy):
+            rows, app, entries = self.build_b(mirror_undo_does_nothing=False, mirror_orientation_shift=0)
+        self.assertEqual(rows['A20b']['status'], 'failed')
+        self.assertRegex(rows['A20b']['error'], r'made 2 new components \(P04a-2, P04a-3\) where one was expected')
+        self.assertEqual(rungs, ['the orientation loop (orientation 3 raised)'])
+        self.assertEqual(rows['A20b']['mitigations'].get('mirror-cleanup-delete'), None)       # undo worked, so no delete was needed
+
+    def test_with_the_restore_a_no_op_the_second_try_is_not_judged_on_the_first_copy(self):
+        for empty in (False, True):
+            with self.subTest(empty_answer=empty), patch.object(self.scope['Builder'], 'mirror_restore', lambda *a: None):
+                rows, app, entries = self.build_b(mirror_empty_variant_one_based=empty)
+                made = [m for t in self.texts(entries) for m in re.findall(r'made (P04a-\d+)', t)]
+                self.assertGreaterEqual(len(made), 2, made)
+                self.assertEqual(made[0], 'P04a-2')
+                self.assertNotEqual(made[1], 'P04a-2', 'the second try was judged on the first try\'s copy')
+                if empty:
+                    self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+
+    def test_an_answered_component_that_stood_before_the_call_is_ignored_and_the_new_one_is_found(self):
+        original = sw.Document.MirrorComponents3
+
+        def answers_an_old_one(document, *args):
+            original(document, *args)
+            return (next(c for c in document.state.components if c.Name2 == 'P04a-1'),)
+        with patch.object(sw.Document, 'MirrorComponents3', answers_an_old_one):
+            rows, app, entries = self.build_b(mirror_undo_does_nothing=False, mirror_orientation_shift=0)
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        texts = self.texts(entries)
+        self.assertTrue(any('MirrorComponents3 answered P04a-1, which stood in the assembly before this call' in t for t in texts), texts)
+        self.assertTrue(any('made P04a-2' in t for t in texts), texts)
+
+    def test_the_macro_stops_undoing_restores_after_a_raised_try_and_guards_the_delete(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        restore = vba_body(macro, 'Sub MirrorRestore(')
+        self.assertIn('If remainsAfter = remains Then Exit For', restore)
+        loop = vba_body(macro, 'Sub MirrorComponent(')
+        self.assertLess(loop.index('Set madeComponent = MirrorCall('), loop.index('raised)", before, treeBefore'))
+        self.assertIn('Err.Raise raisedNumber, , raisedText', loop)
+        delete = vba_body(macro, 'Sub MirrorDeleteMade(')
+        self.assertIn('If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)', delete)
+        self.assertEqual(delete.count('If Err.Number = 0 Then deleted ='), 2)
+        twin = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+        self.assertIn('if after == left:', twin)
+        self.assertIn('raised)', twin)
 
 
 class Unchanged(FieldBase):
@@ -172,7 +271,7 @@ class SignaturesAndParity(Round19bBase):
         self.assertNotIn('doc.EditUndo2 1', loop)
         self.assertIn('MirrorRestore "the orientation loop", before, treeBefore', loop)
         restore = vba_body(self.macro, 'Sub MirrorRestore(')
-        for text in ('RecordMitigation "mirror-cleanup-delete", True, True', 'MirrorDeleteMade before, treeBefore', 'EditUndo2 x4 left ',
+        for text in ('RecordMitigation "mirror-cleanup-delete", True, True', 'MirrorDeleteMade before, treeBefore', 'EditUndo2 left ',
                      'deleting the mirror feature and components did not clear it', 'fallbackSuccesses("mirror-cleanup-delete")'):
             self.assertIn(text, restore)
         self.assertLess(restore.index('doc.EditUndo2 1'), restore.index('MirrorDeleteMade'))
@@ -192,7 +291,7 @@ class SignaturesAndParity(Round19bBase):
         self.assertIn('Private Const swDelete_Absorbed As Long = 2', self.macro)
 
     def test_the_twin_and_the_macro_carry_the_same_logs_and_mitigation(self):
-        for text in ('mirror-cleanup-delete', 'mirror cleanup: feature ', 'mirror cleanup: component ', 'EditUndo2 x4 left ',
+        for text in ('mirror-cleanup-delete', 'mirror cleanup: feature ', 'mirror cleanup: component ', 'EditUndo2 left ',
                      'deleting the mirror feature and components did not clear it', 'the assembly is back to its snapshot',
                      'which stood in the assembly before this call', 'where one was expected'):
             with self.subTest(text=text):

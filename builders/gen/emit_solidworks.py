@@ -6334,9 +6334,10 @@ class Builder:
         same delete). Each step is logged."""
         both = swDelete_Children | swDelete_Absorbed
         for feature in self.mirror_new_features(tree_before):
-            name = str(feature.Name)
+            name = '?'
             self.doc.ClearSelection2(True)
             try:
+                name = str(feature.Name)
                 selected = feature.Select2(False, 0)
                 deleted = self.doc.Extension.DeleteSelection2(both)
                 self.note_option('mirror cleanup: feature %s, Select2 returned %s, DeleteSelection2 returned %s' % (name, selected, deleted))
@@ -6357,23 +6358,28 @@ class Builder:
     def mirror_restore(self, assembly, rung, before, tree_before):
         """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
         undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
-        most 4 times. Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features
+        most 4 times, and not again after one that changed nothing of the mirror (it took something else). Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features
         and components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops (no
         further tries on a changed assembly)."""
+        left = self.mirror_left(assembly, before, tree_before)
         for _ in range(4):
-            if not self.mirror_left(assembly, before, tree_before):
+            if not left:
                 return
             self.doc.EditUndo2(1)
-        left = self.mirror_left(assembly, before, tree_before)
+            after = self.mirror_left(assembly, before, tree_before)
+            if after == left:
+                # An undo that changed nothing of the mirror took something else (the mirror plane, an earlier recipe's feature): no more of them.
+                break
+            left = after
         if not left:
             return
         record_mitigation('mirror-cleanup-delete', primary_failed=True, always=True)
-        self.note_option('mirror cleanup after %s: EditUndo2 x4 left %s; deleting what the mirror made' % (rung, left))
+        self.note_option('mirror cleanup after %s: EditUndo2 left %s; deleting what the mirror made' % (rung, left))
         self.mirror_delete(assembly, before, tree_before)
         left_after = self.mirror_left(assembly, before, tree_before)
         if left_after:
             set_step('the assembly after the try', 'mirror_restore')       # the snapshot reads above set their own labels
-            raise RuntimeError('the mirror rung %s left %s in the assembly (EditUndo2 x4 left %s; deleting the mirror feature and components did not clear it)' % (
+            raise RuntimeError('the mirror rung %s left %s in the assembly (EditUndo2 left %s; deleting the mirror feature and components did not clear it)' % (
                 rung, left_after, left))
         mitigations['mirror-cleanup-delete']['fallback_ok'] += 1
         self.note_option('mirror cleanup after %s: the assembly is back to its snapshot' % rung)
@@ -6454,7 +6460,15 @@ class Builder:
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 self.mirror_restore(assembly, 'the orientation loop', before, tree_before)
-            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
+            try:
+                created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
+            except Exception:
+                # The mirror may have run before the error (two new components): no copies are left behind.
+                try:
+                    self.mirror_restore(assembly, 'the orientation loop (orientation %s raised)' % orientation, before, tree_before)
+                except Exception as exc:
+                    self.note_option('mirror cleanup after a raised try failed: %s' % safe_error(exc))
+                raise
             problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
                 if number:
@@ -11756,12 +11770,15 @@ Private Sub MirrorDeleteMade(ByVal before As Object, ByVal treeBefore As String)
         Set walker = walker.GetNextFeature()
     Next i
     For Each item In doomed
-        itemName = CStr(item.Name)
+        itemName = "?"
         doc.ClearSelection2 True
         reason = ""
+        selected = False
+        deleted = False
         On Error Resume Next
-        selected = item.Select2(False, 0)
-        deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
+        itemName = CStr(item.Name)
+        If Err.Number = 0 Then selected = item.Select2(False, 0)
+        If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
         If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
         Err.Clear
         On Error GoTo 0
@@ -11776,9 +11793,11 @@ Private Sub MirrorDeleteMade(ByVal before As Object, ByVal treeBefore As String)
                 ReadName2 entry, nameText
                 doc.ClearSelection2 True
                 reason = ""
+                selected = False
+                deleted = False
                 On Error Resume Next
                 selected = entry.Select4(False, Nothing, False)
-                deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
+                If Err.Number = 0 Then deleted = doc.Extension.DeleteSelection2(swDelete_Children + swDelete_Absorbed)
                 If Err.Number <> 0 Then reason = "raised (Err " & CStr(Err.Number) & " " & CleanError(Err.Description) & ")"
                 Err.Clear
                 On Error GoTo 0
@@ -11793,22 +11812,26 @@ End Sub
 Private Sub MirrorRestore(ByVal rungName As String, ByVal before As Object, ByVal treeBefore As String)
     ' Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an undo
     ' entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at most 4
-    ' times. Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features and
+    ' times, and not again after one that changed nothing of the mirror (it took something else). Round 28: where that leaves them different (SolidWorks 2023 does not undo a MirrorComponents3 result) the new mirror features and
     ' components are deleted (mirror-cleanup-delete). If they still differ the rung is named, with what was left, and the ladder stops.
     Dim attempt As Long, remains As String, remainsAfter As String
-    For attempt = 1 To 4
-        If Len(MirrorLeft(before, treeBefore)) = 0 Then Exit Sub
-        doc.EditUndo2 1
-    Next attempt
     remains = MirrorLeft(before, treeBefore)
+    For attempt = 1 To 4
+        If Len(remains) = 0 Then Exit Sub
+        doc.EditUndo2 1
+        remainsAfter = MirrorLeft(before, treeBefore)
+        ' An undo that changed nothing of the mirror took something else (the mirror plane, an earlier recipe's feature): no more of them.
+        If remainsAfter = remains Then Exit For
+        remains = remainsAfter
+    Next attempt
     If Len(remains) = 0 Then Exit Sub
     RecordMitigation "mirror-cleanup-delete", True, True
-    NoteOption "mirror cleanup after " & rungName & ": EditUndo2 x4 left " & remains & "; deleting what the mirror made"
+    NoteOption "mirror cleanup after " & rungName & ": EditUndo2 left " & remains & "; deleting what the mirror made"
     MirrorDeleteMade before, treeBefore
     remainsAfter = MirrorLeft(before, treeBefore)
     If Len(remainsAfter) > 0 Then
         step = currentIdentity & ": MirrorRestore the assembly after the try"
-        Err.Raise 5, , "the mirror rung " & rungName & " left " & remainsAfter & " in the assembly (EditUndo2 x4 left " & remains & "; deleting the mirror feature and components did not clear it)"
+        Err.Raise 5, , "the mirror rung " & rungName & " left " & remainsAfter & " in the assembly (EditUndo2 left " & remains & "; deleting the mirror feature and components did not clear it)"
     End If
     fallbackSuccesses("mirror-cleanup-delete") = fallbackSuccesses("mirror-cleanup-delete") + 1
     NoteOption "mirror cleanup after " & rungName & ": the assembly is back to its snapshot"
@@ -12025,7 +12048,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next); an empty array argument
     ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
-    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
+    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object, raisedNumber As Long, raisedText As String
     Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String, treeBefore As String
     Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long
     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
@@ -12050,7 +12073,25 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
             RecordMitigation "mirror-orientation-next", True, True
             MirrorRestore "the orientation loop", before, treeBefore
         End If
+        Set madeComponent = Nothing
+        raisedNumber = 0
+        On Error Resume Next
         Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before, 0, -1)
+        If Err.Number <> 0 Then
+            raisedNumber = Err.Number
+            raisedText = Err.Description
+        End If
+        Err.Clear
+        On Error GoTo 0
+        If raisedNumber <> 0 Then
+            ' The mirror may have run before the error (two new components): no copies are left behind.
+            On Error Resume Next
+            MirrorRestore "the orientation loop (orientation " & CStr(orientationList(orientLower + number)) & " raised)", before, treeBefore
+            If Err.Number <> 0 Then NoteOption "mirror cleanup after a raised try failed: " & CleanError(Err.Description)
+            Err.Clear
+            On Error GoTo 0
+            Err.Raise raisedNumber, , raisedText
+        End If
         problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, Array(wanted(0), wanted(1), wanted(2)), Not newPart, IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))))
         If Len(problem) = 0 Then
             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
