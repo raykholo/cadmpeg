@@ -142,7 +142,7 @@ By hand, the same two parts: draw the sketch, extrude 10, then use the Hole Wiza
 
 ## Making S04d and S04e by hand
 
-The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)
+The builder can't script these two hems, because the SolidWorks API cannot make a Teardrop or Rolled hem with the values SolidWorks proposes. `InsertSheetMetalHem2` does accept the hem type, an angle and a radius, but only as numbers we would have to choose ourselves; nothing in the API returns the angle and radius the Hem panel shows, and the SolidWorks Help documents no default for them. Until that changes, the by-hand steps below are the way. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)
 
 1. Find **S02a.SLDPRT** from your last builder run. It is in `C:\Users\Public\Documents\FixtureBuilder\FixtureBuilder-SolidWorks-<version>\` (or `Documents\FixtureBuilder\...` if you built with an older version), or inside the zip the builder made (unzip it first).
 2. Open S02a.SLDPRT in SolidWorks. You see a flat plate 100 × 60 with one wall 20 high standing up along its long top edge.

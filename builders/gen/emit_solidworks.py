@@ -1907,8 +1907,12 @@ def sheetmetal_preflight(op, previous):
                               'SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and '
                               'swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager '
                               'defaults the recipe leaves "as they come". IHemFeatureData exists in both but only as the data of '
-                              'a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, '
-                              'needs explicit length, gap, angle and radius; not guessed')
+                              'a hem that is already built (IFeature.GetDefinition), and has no Initialize. The one creation call, '
+                              'InsertSheetMetalHem2 (Type swHemTypeTearDrop = 2 / swHemTypeRolled = 3), does take a hem angle (DAngle) and '
+                              'radius (DRad) that the Help says are valid only for tear-drop or rolled hems, but it takes them as explicit '
+                              'numbers: no member returns the angle and radius the PropertyManager proposes, the Help documents no default '
+                              'for either, and none of its examples builds a tear-drop or rolled hem. Numbers of our own would not be '
+                              '"as they come", so they are not guessed')
         if not all(isinstance(p.get(k), (int, float)) for k in ('gap', 'length')):
             raise NotScripted('sheetmetal hem: needs a numeric gap and length')
         if not any(o['kind'] == 'sheetmetal' and o.get('action') == 'flange' for o in previous):

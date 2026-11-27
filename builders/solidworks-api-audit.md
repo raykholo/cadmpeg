@@ -813,6 +813,14 @@ done:
   Type, Position, Reverse, DLength, DGap, DAngle, DRad and DMiterGap. The recipe's "its other values as they come" are exactly the
   values these need, and the interop has no member that returns the PropertyManager's. Passing numbers of our own choosing would
   build a hem that is not "as it comes", so it is not done.
+- Round 26 re-check (hem lane, sw-hems): the route through `InsertSheetMetalHem2` with `swHemTypeTearDrop = 2` / `swHemTypeRolled = 3` was looked at again.
+  The Help (2011, 2017, 2025 pages of InsertSheetMetalHem2, read through a search summary; the page itself would not load from here) lists
+  DAngle (hem angle) and DRad (hem radius) as "valid only for tear-drop or rolled hems", so the call can make the type. Its examples
+  (Insert Sheet Metal Hem Example, VBA / VB.NET / C#, 2011 to 2021) build only an open hem (Position Outside, angle 0, radius 0.005 m), and no
+  page documents what angle or radius the PropertyManager proposes for a tear-drop or rolled hem. IHemFeatureData has no Initialize and no
+  CreateDefinition id, so nothing returns those proposals. Confidence: high that the creation call accepts the types, medium that the
+  Help has no default (a search summary, not the page), high that no member reads the PropertyManager defaults (the interop dump above).
+  S04d and S04e stay NotScripted, with the reason text now saying exactly this; the by-hand guide stays.
 - Retained: S04a and S04b (single hem, explicit gap and length) are unchanged and still use `InsertSheetMetalHem2` as before.
 - A note on the spec, not changed here (it is not this builder's file): the capability note on S04c says SolidWorks has no Double hem type.
   `swHemTypes_e` has `swHemTypeDouble = 4` in both assemblies (Open 0, Closed 1, TearDrop 2, Rolled 3, Double 4); what is missing is a
