@@ -12595,6 +12595,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replacing_a_bundle_drops_its_pairs_uploader_results() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "result-bundle", None, "");
+        let zip = bundle_zip(&[("design.prt", br#"{"format":"creo"}"#)]);
+        assert_eq!(
+            bundle_upload(&st, &format!("/v/{}/files/bundle", v.token), zip)
+                .await
+                .status(),
+            StatusCode::SEE_OTHER
+        );
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let pair: i64 = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT id FROM pairs WHERE bundle_id=1", [], |r| r.get(0))
+            .unwrap();
+        let body = r#"{"kind":"problem","text":"old words"}"#;
+        assert_eq!(
+            put_result(&st, pair, Some("bot-secret"), body)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE bundles SET status='unpacking',claimed_at=NULL WHERE id=1",
+                [],
+            )
+            .unwrap();
+        crate::pairs::test_process_bundle(&st, 1).unwrap();
+        assert_eq!(bundle_finished(&st, 1).await.0, "done");
+        let c = st.conn().unwrap();
+        let left: i64 = c
+            .query_row("SELECT COUNT(*) FROM pair_uploader_results", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+        // A row whose pair is gone is never shown, even if one is left behind.
+        c.execute(
+            "INSERT INTO pair_uploader_results(pair_id,kind,text,answered_at,updated) VALUES(9999,'worked','',1,1)",
+            [],
+        )
+        .unwrap();
+        assert!(crate::pairs::uploader_result::all_for_test(&c).is_empty());
+        drop(c);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn pairs_notes_attach_private_download_and_reclassify() {
         let mut st = pair_state();
         Arc::get_mut(&mut st).unwrap().owner_logins = vec!["owner@example.test".into()];

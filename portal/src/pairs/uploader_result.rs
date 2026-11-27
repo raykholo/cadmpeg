@@ -37,7 +37,19 @@ pub(super) fn valid_version(v: &str) -> bool {
 
 /// Zero-width and direction-changing characters, which can make text read differently from what it is.
 fn invisible(c: char) -> bool {
-    matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{34f}'
+            | '\u{61c}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{feff}'
+            | '\u{e0000}'..='\u{e007f}'
+    )
 }
 
 /// Control characters become spaces, invisible ones go, and runs of whitespace collapse, so the text is one
@@ -149,7 +161,8 @@ pub(super) fn all(c: &Connection) -> Result<HashMap<i64, Value>, Error> {
     let mut stmt = c
         .prepare(
             "SELECT pair_id,kind,text,dutchman_version,
-               strftime('%Y-%m-%dT%H:%M:%SZ',answered_at,'unixepoch') FROM pair_uploader_results",
+               strftime('%Y-%m-%dT%H:%M:%SZ',answered_at,'unixepoch') FROM pair_uploader_results
+               WHERE pair_id IN (SELECT id FROM pairs)",
         )
         .map_err(sql)?;
     let rows = stmt
@@ -165,6 +178,11 @@ pub(super) fn all(c: &Connection) -> Result<HashMap<i64, Value>, Error> {
         .collect::<Result<HashMap<_, _>, _>>()
         .map_err(sql)?;
     Ok(rows)
+}
+
+#[cfg(test)]
+pub(crate) fn all_for_test(c: &Connection) -> HashMap<i64, Value> {
+    all(c).unwrap()
 }
 
 /// Puts each pair's stored answer on its row, for the owner pages only.
@@ -232,6 +250,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(a.text, "holes missing <b>x</b>");
+        let hidden = parse(
+            "{\"kind\":\"problem\",\"text\":\"a\u{ad}b\u{61c}c\u{34f}d\u{180e}e\u{3164}f\u{e0041}g\"}".as_bytes(),
+            1,
+        )
+        .unwrap();
+        assert_eq!(hidden.text, "abcdefg");
         assert_eq!(
             (a.kind, a.version.as_deref(), a.answered_at),
             ("problem", Some("0.4.0-rc.4"), 1_700_000_000)
