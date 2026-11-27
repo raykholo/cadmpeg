@@ -664,15 +664,37 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertEqual(x['centre'],centre,rid)
                 self.assertFalse(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
             for x in sheet['dimensions']:
-                if not x.get('by_position'):self.assertTrue(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
+                if x.get('between') and not x.get('by_position'):self.assertTrue(solidedge_draft._on_bbox_edge(x['between'][0],x['between'][1],d['draft']['models'][0]['bbox']),rid)
         # D19a: the assembly's box is the union of its two straight extrusions where they are placed (block 20x30x10, pin r2.5 x 20 at z 10)
         self.assertEqual(self.by_id['D19a']['draft']['models'][0]['bbox'],[[-10,-15,0],[10,15,30]])
         self.assertEqual([x['value'] for x in self.by_id['D19a']['draft']['sheets'][0]['dimensions'] if x.get('by_position')],[10,20,5])
-        self.assertIsNone(solidedge_draft._extrusion_bbox([{'type':'sketch','plane':'XZ','entities':[]},{'type':'extrude'}]))   # anything else: no box
+        # anything else gives no box (the recipe then keeps its 'no bounding box' refusal)
+        rect=lambda **k:dict({'type':'rect_center','c':[0,0,0],'w':20,'h':30},**k)
+        ext=lambda **k:dict({'type':'extrude','profile':'last','distance':10,'direction':'+','op':'new','extent':'distance'},**k)
+        sk=lambda *e:{'type':'sketch','plane':'XY','entities':list(e)}
+        self.assertEqual(solidedge_draft._extrusion_bbox([sk(rect()),ext()]),[[-10,-15,0],[10,15,10]])
+        self.assertEqual(solidedge_draft._extrusion_bbox([sk({'type':'rect_2pt','p1':[0,0,0],'p2':[60,40,0]}),ext(distance=5)]),[[0,0,0],[60,40,5]])
+        for bad in ([sk(rect()),ext(taper=5)],[sk(rect()),ext(profile={'pick':1})],[sk(rect(construction=True)),ext()],[sk(rect()),ext(direction='-')],
+                    [{'type':'sketch','plane':'XZ','entities':[rect()]},ext()],[sk({'type':'arc'}),ext()],[sk(rect())]):
+            self.assertIsNone(solidedge_draft._extrusion_bbox(bad),bad)
+        f10a=copy.deepcopy(self.by_id['D19a']['draft']['models'][0])
+        self.assertEqual(solidedge_draft.assembly_bbox(f10a),[[-10,-15,0],[10,15,30]])
+        joint=[o for o in f10a['ops'] if o.get('op')=='joint'][0]
+        for key,value in (('offset_z',2),('angle',30)):
+            j=copy.deepcopy(f10a);[o for o in j['ops'] if o.get('op')=='joint'][0]['params'][key]=value
+            self.assertIsNone(solidedge_draft.assembly_bbox(j),key)
+        twice=copy.deepcopy(f10a);twice['ops'].append(copy.deepcopy(joint));self.assertIsNone(solidedge_draft.assembly_bbox(twice))
+        same=copy.deepcopy(f10a);same['components'][1]['name']='block';self.assertIsNone(solidedge_draft.assembly_bbox(same))
+        # no box: the reason says so; a dimension along two axes is refused before any run
+        bbox=[[-10,-15,0],[10,15,10]]
+        self.assertIn('no bounding box is known',solidedge_draft.dimension_why({'between':[[0,0,0],[0,5,0]],'value':5},'X',None))
+        self.assertIn('more than one axis',solidedge_draft.dimension_why({'between':[[0,0,10],[3,4,10]],'value':5},'X',bbox))
+        self.assertEqual(solidedge_draft.dimension_why({'between':[[-10,0,10],[0,0,10]],'value':10},'X',bbox),'')
         # D04a's measured hole center keeps its own path; a bounding-box edge is still picked by length
         self.assertFalse([x for x in self.by_id['D11a']['draft']['sheets'][0]['dimensions'] if x.get('by_position')])
         source=module_source(self.spec)
-        for text in ('ElseIf DHas(spec, "by_position") Then','Private Function DByPosition(','Private Function DObjectAt(','If Math.Abs(got - want) <= 0.01 Then Return d','d.Delete()'):
+        for text in ('ElseIf DHas(spec, "by_position") Then','Private Function DByPosition(','Private Function DObjectAt(','If Math.Abs(got - want) <= 0.01 Then Return d','d.Delete()',
+                     'vs = CDbl(view.ScaleFactor)','If CInt(sh.Dimensions.Count) <> before Then Throw New Exception("a rejected '):
             self.assertIn(text,source)
 
     def test_the_iso_view_of_an_assembly_and_the_section_from_the_left_edge_are_in_the_generated_builder(self):

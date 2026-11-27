@@ -314,11 +314,17 @@
         Dim tried As New List(Of String)()
         Dim pairs As Integer()() = {New Integer() {0, 1}, New Integer() {0, 2}, New Integer() {1, 2}}
         For Each view As Object In views
+            Dim vs As Double = 1.0
+            Try
+                vs = CDbl(view.ScaleFactor)
+            Catch
+            End Try
             For Each ax As Integer() In pairs
                 If ax(0) <> along AndAlso ax(1) <> along Then Continue For
                 For Each su As Integer In New Integer() {1, -1}
                     For Each sv As Integer In New Integer() {1, -1}
-                        Dim u0 As Double = su * p0(ax(0)), v0 As Double = sv * p0(ax(1)), u1 As Double = su * p1(ax(0)), v1 As Double = sv * p1(ax(1))
+                        ' the natural signs (+1, +1) come first, so a mirror-image pick is only reached when the natural one has no objects
+                        Dim u0 As Double = vs * su * p0(ax(0)), v0 As Double = vs * sv * p0(ax(1)), u1 As Double = vs * su * p1(ax(0)), v1 As Double = vs * sv * p1(ax(1))
                         Dim alongU As Boolean = (ax(0) = along)
                         Dim o0 As Object = DObjectAt(view, u0, v0, alongU), o1 As Object = DObjectAt(view, u1, v1, alongU)
                         If o0 Is Nothing OrElse o1 Is Nothing Then Continue For
@@ -337,6 +343,7 @@
                         For Each kp As Boolean() In variants
                             For Each swap As Boolean In New Boolean() {False, True}
                                 Dim d As Object = Nothing
+                                Dim before As Integer = CInt(sh.Dimensions.Count)
                                 Try
                                     If swap Then
                                         d = sh.Dimensions.AddDistanceBetweenObjects(o1, u1, v1, 0, kp(1), o0, u0, v0, 0, kp(0))
@@ -349,10 +356,12 @@
                                 Catch ex As Exception
                                     tried.Add("error")
                                 End Try
+                                ' a rejected variant must leave the sheet as it was: a stray dimension would be saved with the drawing
                                 Try
                                     If d IsNot Nothing Then d.Delete()
                                 Catch
                                 End Try
+                                If CInt(sh.Dimensions.Count) <> before Then Throw New Exception("a rejected " & CStr(want) & " mm dimension variant could not be removed from the sheet")
                             Next
                         Next
                     Next
