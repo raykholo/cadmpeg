@@ -535,14 +535,31 @@ class Application:
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide."""
+        if feat.get("featureType") == "fillet":
+            q = {x["parameterId"]: x for x in feat["parameters"]}
+            if q.get("isVariable", {}).get("value"):
+                # opFillet: smoothTransition is required once isVariable is set, and fillet.fs shows isVariable, vertexSettings and
+                # smoothTransition only while blendControlType is RADIUS.
+                if "smoothTransition" not in q or q.get("blendControlType", {}).get("value") != "RADIUS":
+                    return "ERROR"
+            if q.get("blendControlType", {}).get("value", "RADIUS") == "RADIUS" and "radius" not in q:
+                return "ERROR"  # a RADIUS fillet, variable or not, regenerates with an error without its edge radius
         if feat.get("featureType") == "circularPattern":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             ids = q["instanceFunction"]["featureIds"]
             if any(self.feature_types.get(i) == "hole" for i in ids) and not q.get("fullFeaturePattern", {}).get("value"):
                 return "ERROR"  # a hole is made again at each instance ("Reapply features")
+            if not q.get("equalSpace", {}).get("value") and abs(float(q["angle"]["expression"].split()[0])) >= 360:
+                return "ERROR"  # the angle is the step between instances: every instance lands on the seed
         if feat.get("featureType") == "sheetMetalStart":
             if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "CONVERT":
                 return "ERROR"
+            if {"flipDirectionUp", "kFactorRolled", "defaultBendReliefStyle", "defaultBendReliefDepthScale",
+                "defaultBendReliefScale"} - {x["parameterId"] for x in feat["parameters"]}:
+                return "ERROR"  # the UI posts these; a model without them fails its precondition
+            if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "THICKEN" and \
+                    "bends" not in {x["parameterId"] for x in feat["parameters"]}:
+                return "ERROR"  # Thicken needs its "Edges or cylinders to bend" selection, empty or not
         return "OK"
 
     def sketch_point(self, fid, name):
