@@ -2271,7 +2271,7 @@ class Extension:
         if str(path).endswith('.pdf'):
             if self.app.pdf_missing:
                 return True
-            pathlib.Path(path).write_text('' if self.app.pdf_empty else 'recording fake PDF file', encoding='utf-8')
+            pathlib.Path(path).write_text('' if self.app.pdf_empty else 'recording fake PDF file' + self.app.pdf_extra, encoding='utf-8')
             return not bool(errors.value)
         if str(path).endswith('.step'):
             pathlib.Path(path).write_bytes(step_file_bytes(self.app, path))
@@ -4094,9 +4094,12 @@ class SectionData:
 
 class VisibleComponent:
     """IComponent2 as IView.GetVisibleComponents answers it: only a name here (Name2 is <part>-<instance>)."""
-    def __init__(self, name):
+    def __init__(self, name, form=''):
         self.name = name
-        self.Name2 = name + '-1'
+        # form (app.assembly_view_name_form): how SolidWorks may write the name: 'upper' (BLOCK-1), 'prefix' (F10a/block-1), 'suffix' (block-1@F10a),
+        # 'renamed' (a name that is none of the recipe's, ghost-<name>-1), 'subassembly' (inside another subassembly: sub-1/block-1, not top-level).
+        self.Name2 = {'': name + '-1', 'upper': name.upper() + '-1', 'prefix': 'F10a/' + name + '-1', 'suffix': name + '-1@F10a',
+                      'renamed': 'ghost-' + name + '-1', 'subassembly': 'sub-1/' + name + '-1'}[form]
 
 
 class BomTableAnnotation:
@@ -4244,7 +4247,7 @@ class DrawingView:
         self.app.record('GetVisibleComponents')
         if self.wire is None or 'components' not in self.wire or self.app.assembly_view_no_components:
             return None
-        return tuple(VisibleComponent(name) for name in self.wire['components'])
+        return tuple(VisibleComponent(name, self.app.assembly_view_name_form) for name in self.wire['components'])
 
     def InsertBomTable4(self, use_anchor_point, x, y, anchor_type, bom_type, configuration, template, hidden, numbering_type, detailed_cut_list):
         """IView.InsertBomTable4 (the parts list of a drawing view of an assembly). The table lists the assembly's components, top level only. Knobs:
@@ -4545,6 +4548,8 @@ class Application:
         # An assembly's drawing view (D19a): assembly_edges_part_space: the edge points of a component are its part's own coordinates, not the assembly's;
         # assembly_view_no_components: IView.GetVisibleComponents answers nothing.
         self.assembly_edges_part_space = self.assembly_view_no_components = False
+        self.pdf_extra = ''        # text the PDF carries besides its own (a personal name, to test the privacy scan)
+        self.assembly_view_name_form = ''        # how GetVisibleComponents writes Name2: see VisibleComponent
         self.edge_on_rims_as_lines = self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0

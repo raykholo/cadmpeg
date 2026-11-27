@@ -116,7 +116,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.27.2'
+BUILDER_VERSION = '2026.11.27.3'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -339,7 +339,7 @@ def make_zip(app, folder, results, archive):
     before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
     every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
-    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))
     if (folder / LOG_FILE).exists():
         names.append(LOG_FILE)
     error_file = folder.parent / (folder.name + '-zip-error.txt')
@@ -479,7 +479,17 @@ def view_edge_records(entities):
                 found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
     return found
 
-def assembly_view_edges(view, components):
+def view_component_label(name2, assembly=''):
+    """The component name a drawing view's IComponent2.Name2 stands for: a prefix that is exactly the assembly's own name (F10a/block-1) and any
+    "@..." suffix (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case. A component under any
+    other prefix (sub-1/pin-1) is not top-level: its label keeps the "/", so it never matches a top-level name."""
+    text = str(name2).split('@')[0]
+    head, slash, tail = text.partition('/')
+    if slash and assembly and (head.lower() == str(assembly).lower()) and ('/' not in tail):
+        text = tail
+    return re.sub('-\\d+$', '', text)
+
+def assembly_view_edges(view, components, assembly=''):
     """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
     gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
     {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
@@ -487,17 +497,22 @@ def assembly_view_edges(view, components):
     moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
     set_step('GetName2', 'assembly_view_edges')
     name = view.GetName2()
-    wanted = {c['name']: c for c in components}
+    wanted = {c['name'].lower(): c for c in components}
     set_step('GetVisibleComponents', 'assembly_view_edges')
     shown = list(view.GetVisibleComponents() or ())
     if not shown:
         raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
+    set_step('Name2', 'assembly_view_edges')
+    names = [str(component.Name2) for component in shown]
+    if run_folder:
+        log_line(run_folder[0], 'option', 'drawing: view %s shows %d component%s: %s' % (name, len(names), '' if len(names) == 1 else 's', ', '.join(names)))
     records, seen = ([], set())
     for component in shown:
         set_step('Name2', 'assembly_view_edges')
-        label = re.sub('-\\d+$', '', str(component.Name2))
-        if label not in wanted:
+        key = view_component_label(component.Name2, assembly).lower()
+        if key not in wanted:
             continue
+        label = wanted[key]['name']
         seen.add(label)
         set_step('GetVisibleEntities2', 'assembly_view_edges')
         found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
@@ -521,12 +536,12 @@ def assembly_view_edges(view, components):
                 record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
             record['component'] = label
         records += found
-    missing = sorted(set(wanted) - seen)
+    missing = sorted((c['name'] for c in components if c['name'] not in seen))
     if missing:
-        raise RuntimeError('%s: the view shows no edges of the component %s' % (name, ', '.join(missing)))
+        raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
     return records
 
-def drawing_edges(view, bbox, components=None):
+def drawing_edges(view, bbox, components=None, assembly=''):
     """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
@@ -538,7 +553,7 @@ def drawing_edges(view, bbox, components=None):
     matrix = tuple((float(v) for v in view.ModelToViewTransform.ArrayData))
     drop = drawing_axis(matrix)
     if components:
-        found = assembly_view_edges(view, components)
+        found = assembly_view_edges(view, components, assembly)
     else:
         set_step('GetVisibleEntities2', 'drawing_edges')
         raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
@@ -718,6 +733,9 @@ def export_guard(path):
     except Exception:
         problem = 'could not be checked'
     if problem:
+        if private_run and suffix == '.pdf' and (problem == 'carried a personal name'):
+            private_kept.append(path.name)
+            return
         if not sweep_try(sweep_delete, path):
             sweep_try(sweep_truncate, path)
         raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
@@ -752,7 +770,8 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
 
     def failed(exc):
         log_error(folder, exc)
-        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        reason = diagnostic_error(exc)
+        row.update(status='failed', error=row['error'] + '; then closing failed: ' + reason if row.get('error') else reason, files=[])
         write_results(folder, results)
     if doc is not None:
         try:
@@ -775,6 +794,9 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
 class UserCancelled(RuntimeError):
     """Cancel at the up-front notice: nothing is built."""
 notices = []
+private_run = []
+private_kept = []
+private_stuck = []
 
 class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
@@ -1126,6 +1148,8 @@ def privacy_sweep(folder, expected=None):
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
+            if note.endswith(('could not be cleaned or removed', 'could not be removed')):
+                sweep_failed.append(True)
     if ansi_skipped:
         notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
         ansi_skipped.clear()
@@ -1174,6 +1198,7 @@ def readback_text():
     if not readback_state:
         return 'summary info read-back: no file was saved'
     return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
+SHARED_NOTE = 'in the shared Public Documents folder, which other users of this computer can read'
 RUN_PREFIX = 'FixtureBuilder-SolidWorks-'
 OUTPUT_PREFIX = 'FixtureDrawings-SolidWorks-'
 LOG_FILE = 'FixtureDrawings.log'
@@ -1203,8 +1228,9 @@ def new_output_folder(parent):
                 pass
         number += 1
 
-def log_setup(folder, run_name, revision):
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s; personal-path check: passed (output folder and run folder)' % (revision, run_name, folder.name)})
+def log_setup(folder, run_name, revision, personal=False):
+    run_name = '(personal, name not logged)' if personal else run_name
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s; personal-path check: passed (%s)' % (revision, run_name, folder.name, 'output folder; the run folder is personal, see its option line' if personal else 'output folder and run folder')})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
         stream.write(dump_json(entry) + '\n')
 
@@ -1224,13 +1250,89 @@ def output_root():
     return pathlib.Path(default_output_root())
 
 def run_folder_reason(run_dir):
-    """'' when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
-    so drawings made from a run in a personal folder would carry that path. The text never repeats the folder."""
+    """'' unless the run folder is not a full path starting with a drive letter, which is refused. A personal run folder is not refused: see
+    personal_run_notice. The text never repeats the folder."""
     if personal_why_drive(run_dir):
         return 'The run folder was refused because the folder must be a full path starting with a drive letter. Nothing was drawn.'
-    if not personal_why(str(run_dir)):
-        return ''
-    return "This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " + BUILDER_VERSION + ' or later first; it saves to ' + default_output_root() + '.'
+    return ''
+
+def move_private(folder, names):
+    """Move a private drawing's files out of the zipped output folder into the sibling folder <output folder name>-private (same neutral output root).
+    Returns the row's files list: the names with the note that they are on this computer, not in the zip."""
+    target = folder.parent / (folder.name + '-private')
+    target.mkdir(exist_ok=True)
+    for name in names:
+        (folder / name).replace(target / name)
+    return ['%s (kept in %s, %s; not in the zip and not published)' % (name, target.name, SHARED_NOTE) for name in names]
+
+def personal_run_notice(run_dir):
+    """(go, option line). When the run folder is personal (the builder's own rule text, never the path) one OK/Cancel box says which rule fired:
+    OK draws (the output still goes to the neutral root and stays private), Cancel or an unattended run draws nothing. ('' line: not personal.)"""
+    why = personal_why(str(run_dir))
+    if not why:
+        return (True, '')
+    answer = ask_ok_cancel('The run folder looks personal: ' + why + ". Drawings store their part's full path, so these drawings would carry it. If you press OK they are drawn and kept private (not published). Press Cancel to draw nothing.")
+    if answer is None:
+        return (False, 'run folder: personal (%s); cancelled (unattended run, not asked)' % why)
+    return (bool(answer), 'run folder: personal (%s); %s' % (why, 'drawing anyway on OK' if answer else 'cancelled'))
+
+def model_files():
+    """The model file name each drawing needs (one per distinct model), as the run folder must hold them."""
+    names = []
+    for entry in PACKAGE.values():
+        name = str(entry['model']) + (entry['plan']['extension'] if entry['plan'] else '.sldprt')
+        if name not in names:
+            names.append(name)
+    return names
+
+def is_link(path):
+    """True for a symbolic link, a junction or any other reparse point (never descended into)."""
+    try:
+        if os.path.islink(path) or getattr(os.path, 'isjunction', lambda p: False)(path):
+            return True
+        return bool(getattr(os.lstat(path), 'st_file_attributes', 0) & 1024)
+    except OSError:
+        return False
+
+def folder_listing(folder):
+    """(file names, folder names) directly inside folder; both empty when it cannot be listed."""
+    try:
+        children = list(pathlib.Path(folder).iterdir())
+    except OSError:
+        return ([], [])
+    return ([p.name for p in children if p.is_file()], [p.name for p in children if p.is_dir()])
+
+def held_models(folder):
+    """The model files of the package that folder holds, in package order (names compared without regard to case)."""
+    have = {name.lower() for name in folder_listing(folder)[0]}
+    return [name for name in model_files() if name.lower() in have]
+
+def descend_run_folder(run_dir, hide=False):
+    """(folder to draw from, log line). A zip extracted inside a folder of its own name leaves the parts one folder down: when the chosen folder
+    holds none of the model files and exactly one folder named like it (or FixtureBuilder-SolidWorks-*) that holds some, that folder is used.
+    One level only; a folder that holds parts is never descended from. The line names folders by name only, and not at all (hide) when the
+    run folder is personal: a leaf such as "OneDrive - Acme" or another user's name must not reach the log."""
+    run_dir = pathlib.Path(run_dir)
+    if held_models(run_dir):
+        return (run_dir, '')
+    own = run_dir.name
+    named = [n for n in folder_listing(run_dir)[1] if (n.lower() == own.lower() or n.lower().startswith(RUN_PREFIX.lower())) and (not is_link(run_dir / n))]
+    if len(named) != 1 or not held_models(run_dir / named[0]):
+        return (run_dir, '')
+    shown_own, shown_inner = ('(personal, name not logged)',) * 2 if hide else (own, named[0])
+    if named[0].lower() == own.lower():
+        note = 'run folder: %s holds no part files but one folder of the same name that does (a zip extracted inside a folder of its own name); drawing from that folder' % shown_own
+    else:
+        note = 'run folder: %s holds no part files but one folder, %s, that does (a zip extracted inside another folder); drawing from that folder' % (shown_own, shown_inner)
+    return (run_dir / named[0], note)
+
+def holds_text(folder):
+    """What the run folder holds, in counts and model file names only (never a path), for a run with a skipped drawing."""
+    files, folders = folder_listing(folder)
+    held = held_models(folder)
+    wanted = model_files()
+    shown = ', '.join(held) if held else ', '.join(wanted[:2] + ['...'])
+    return 'run folder holds %d of the %d model files (%s); it holds %d folder%s and %d other file%s' % (len(held), len(wanted), shown, len(folders), '' if len(folders) == 1 else 's', len(files) - len(held), '' if len(files) - len(held) == 1 else 's')
 
 def check_drawing_template(app):
     """The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format)."""
@@ -1257,8 +1359,17 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
         return sum((1 for row in rows if row['status'] == status))
     counts = '%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped'))
     counts += emptied_line()
+    kept = [row['id'] for row in rows if row.get('private')]
+    if kept:
+        set_step('PurePath', 'finish_message')
+        counts += '\n%d drawing%s (%s) %s in the folder %s-private, %s; %s not in the zip and not published. %s a personal name or path (the run folder is personal, as you agreed).' % (len(kept), '' if len(kept) == 1 else 's', ', '.join(kept), 'is' if len(kept) == 1 else 'are', pathlib.PurePath(str(zip_path)).name[:-4], SHARED_NOTE, 'it is' if len(kept) == 1 else 'they are', 'It carries' if len(kept) == 1 else 'They carry')
+    counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
+    if private_stuck:
+        return counts + '\nThe zip was not made because these private files could not be moved out of the output folder or removed: %s; nothing was sent.' % ', '.join(private_stuck)
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+    if zip_made and kept and (not any((row['status'] == 'ok' and (not row.get('private')) for row in rows))):
+        return counts + '\nNothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send:\n' + str(zip_path)
     if zip_made:
         return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
     return counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:\n%s' % (folder, folder)
@@ -1570,7 +1681,8 @@ class PackageBuilder:
         for label in self.search:
             view = self.views[label]
             if label not in self.cache:
-                self.cache[label] = drawing_edges(view, self.box, self.components)
+                set_step('PureWindowsPath', 'step_dimension')
+                self.cache[label] = drawing_edges(view, self.box, self.components, pathlib.PureWindowsPath(self.part).stem)
             records, drop, space = self.cache[label]
             try:
                 plan = dimension_plan(records, flat(first, drop), flat(second, drop))
@@ -1841,9 +1953,25 @@ def run(app, run_dir, output=None):
     sweep_failed.clear()
     ansi_skipped.clear()
     root = pathlib.Path(output) if output else output_root()
+    run_dir = pathlib.Path(run_dir)
+    private_run.clear()
+    private_kept.clear()
+    private_stuck.clear()
     reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
+    descend_note = ''
+    if not reason:
+        chosen = run_dir
+        run_dir, descend_note = descend_run_folder(chosen, bool(personal_why(str(chosen))))
+        if descend_note:
+            reason = run_folder_reason(run_dir)
+            if personal_why(str(run_dir)):
+                descend_note = descend_run_folder(chosen, True)[1]
     if reason:
         raise PersonalPathError(reason)
+    go, personal_note = personal_run_notice(run_dir)
+    if not go:
+        raise UserCancelled('Canceled at the run folder notice (%s). Nothing was drawn.' % personal_note)
+    private_run[:] = [True] if personal_note.endswith('drawing anyway on OK') else []
     check_drawing_template(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
@@ -1863,7 +1991,7 @@ def run(app, run_dir, output=None):
         set_step('SetUserPreferenceIntegerValue', 'run')
         check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
         try:
-            return run_quiet(app, pathlib.Path(run_dir), root)
+            return run_quiet(app, run_dir, root, descend_note, personal_note)
         finally:
             final_sweep()
     finally:
@@ -1873,7 +2001,7 @@ def run(app, run_dir, output=None):
             set_step('SetUserPreferenceToggle', 'run')
             app.SetUserPreferenceToggle(key, value)
 
-def run_quiet(app, run_dir, root):
+def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations
     api_inputs = call_inputs = ''
     set_step('RevisionNumber', 'run_quiet')
@@ -1887,8 +2015,12 @@ def run_quiet(app, run_dir, root):
     run_folder[:] = [folder]
     swept.clear()
     current_identity = 'setup'
-    log_setup(folder, run_dir.name, revision)
+    log_setup(folder, run_dir.name, revision, bool(personal_note))
     log_line(folder, 'setup', 'template path: neutral')
+    if descend_note:
+        log_line(folder, 'option', descend_note)
+    if personal_note:
+        log_line(folder, 'option', personal_note)
     for note in notices:
         log_line(folder, 'setup', note)
     results = []
@@ -1949,11 +2081,14 @@ def run_quiet(app, run_dir, root):
                     set_step('dxf export')
                     builder.export_drawing(folder / dxf_file)
                     row.update(status='ok', files=[native, pdf_file, dxf_file])
+                    if private_run:
+                        row.update(files=move_private(folder, [native, pdf_file, dxf_file]), private=True)
+                        log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, %s; not in the zip and not published' % (folder.name, SHARED_NOTE))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
                 log_error(folder, exc)
-                row.update(status='failed', error=diagnostic_error(exc))
+                row.update(status='failed', error=diagnostic_error(exc), files=[])
             finally:
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 results.append(row)
@@ -1965,10 +2100,17 @@ def run_quiet(app, run_dir, root):
                             (folder / (part + extension)).unlink(missing_ok=True)
                         except Exception as exc:
                             log_error(folder, exc)
-                            row.update(status='failed', error=diagnostic_error(exc), files=[])
+                            reason = getattr(exc, 'strerror', '') or safe_error(exc)
+                            row['error'] = (row['error'] + '; then ' if row['error'] else '') + 'removing the files failed: %s (%s)' % (reason, part + extension)
+                            row.update(status='failed' if row['status'] == 'ok' else row['status'], files=[])
+                            if private_run:
+                                private_stuck.append(part + extension)
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
                 log_mitigations(folder)
+        current_identity = 'setup'
+        if any((r['status'] == 'skipped' and r['error'] == NO_PART for r in results)):
+            log_line(folder, 'option', holds_text(run_dir))
         counts = {}
         for r in results:
             counts[r['status']] = counts.get(r['status'], 0) + 1
@@ -1981,7 +2123,7 @@ def run_quiet(app, run_dir, root):
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
-        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)
+        zip_made = False if sweep_failed or private_stuck else make_zip(app, folder, results, archive)
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)

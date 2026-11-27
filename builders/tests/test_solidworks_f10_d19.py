@@ -645,13 +645,13 @@ class DrawingRun(package_tests.PackageBase):
 class Privacy(DrawingRun):
     """The package's privacy holds for an assembly: the same run-folder check, the same neutral output, the same notice, nothing personal in any file."""
 
-    def test_a_run_folder_in_a_personal_path_is_refused_before_solidworks_is_touched(self):
+    def test_a_run_folder_in_a_personal_path_is_not_drawn_from_without_an_ok_and_solidworks_is_not_touched(self):
         scope = self.twin(D19_STEPS)
         scope['environment_value'] = sw.Environment(USERPROFILE='C:\\Users\\jdoe', USERNAME='jdoe', PUBLIC='C:\\Users\\Public')
         app = sw.Application('26.5.0')
-        with self.assertRaises(scope['PersonalPathError']) as caught:
+        with self.assertRaises(scope['UserCancelled']) as caught:       # unattended: nobody to ask, so nothing is drawn
             scope['run'](app, Path('C:\\Users\\jdoe\\Documents\\FixtureBuilder\\' + RUN_NAME), output=Path(self.temp.name) / 'out')
-        self.assertIn("This run was made in a personal folder, so its parts carry that folder's path.", str(caught.exception))
+        self.assertIn('Canceled at the run folder notice (run folder: personal (it is inside your user profile folder); cancelled', str(caught.exception))
         self.assertNotIn('jdoe', str(caught.exception))
         self.assertEqual(app.calls, [])
 
