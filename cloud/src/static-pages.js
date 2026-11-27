@@ -56,7 +56,7 @@ async function manifest() {
 }
 export function resetManifestCache() { manifestCache = { at: 0, value: null }; }
 
-// The origin serves /scoreboard, /builders and /builders/<app> without the slash too (200, no redirect); every other
+// The origin serves /scoreboard, /builders and /builders/<app> without the slash too (200, no redirect), but the mirror's relative links need the slash, so they get a 301 here; every other
 // folder (/scoreboard/why, /builders/<app>/<sub>) redirects to its slash form, 308 under /scoreboard and 301 under /builders.
 const servesWithoutSlash = (path) => path === "/scoreboard" || path === "/builders" || /^\/builders\/[^/]+$/.test(path);
 
@@ -94,8 +94,8 @@ export async function staticResponse(req) {
           if (path.startsWith("/builders/")) headers["Cache-Control"] = "no-cache";
           return new Response(null, { status: path.startsWith("/builders/") ? 301 : 308, headers });
         }
-        served = path + "/";
-        r = await fromPages(served, req);
+        // Mirrored pages use page-relative links, which resolve one level too high on a no-slash URL: send the slash form.
+        return new Response(null, { status: 301, headers: { Location: u.pathname + "/" + u.search, "Cache-Control": "no-cache" } });
       }
     }
   } catch {

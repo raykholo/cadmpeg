@@ -71,20 +71,37 @@ test("static pages come from the mirror with the origin's headers; the origin is
   assert.equal(pdf.status, 200);
   assert.equal(await pdf.text(), "");
   assert.match(pdf.headers.get("Content-Disposition"), /cad-fixture-recipes-v1\.83\.pdf/);
-  // /builders without the slash is the same page, as on the origin; no redirect.
-  const b = await get("/builders");
+  // /builders without the slash: the mirror's relative links need the slash, so 301 to it; the slash form is served.
+  const nb = await get("/builders");
+  assert.equal(nb.status, 301);
+  assert.equal(nb.headers.get("Location"), "/builders/");
+  const b = await get("/builders/");
   assert.equal(b.status, 200);
   assert.equal(await b.text(), "builders");
   assert.equal(originCalls(calls).length, 0);
 });
 
-test("folders: the origin's no-slash pages answer 200, other folders redirect to the slash; recorded redirects replay", async (t) => {
-  network(t, { pages: { "/scoreboard/": "board", "/scoreboard/why/": "why", "/builders/onshape/": "guide" } });
-  for (const [path, body] of [["/scoreboard", "board"], ["/builders/onshape", "guide"]]) {
+test("folders: no-slash folder pages 301 to the slash form (relative links), the slash forms are served; recorded redirects replay", async (t) => {
+  network(t, { pages: { "/scoreboard/": "board", "/scoreboard/why/": "why", "/builders/onshape/": "guide", "/builders/inventor/": "inv" } });
+  for (const [path, body] of [["/scoreboard/", "board"], ["/builders/onshape/", "guide"]]) {
     const r = await get(path);
     assert.equal(r.status, 200, path);
     assert.equal(await r.text(), body);
   }
+  for (const [path, to] of [["/scoreboard", "/scoreboard/"], ["/builders/onshape", "/builders/onshape/"]]) {
+    for (const method of ["GET", "HEAD"]) {
+      const r = await get(path, ON, { method });
+      assert.equal(r.status, 301, path);
+      assert.equal(r.headers.get("Location"), to);
+    }
+  }
+  const q = await get("/scoreboard?x=1");
+  assert.equal(q.status, 301);
+  assert.equal(q.headers.get("Location"), "/scoreboard/?x=1");
+  const inv = await get("/builders/inventor");
+  assert.equal(inv.status, 301);
+  assert.equal(inv.headers.get("Location"), "/builders/inventor/");
+  assert.equal(await (await get("/builders/inventor/")).text(), "inv");
   const why = await get("/scoreboard/why");
   assert.equal(why.status, 308);
   assert.equal(why.headers.get("Location"), "/scoreboard/why/");
@@ -267,7 +284,10 @@ test("slash handling matches the origin: only /scoreboard, /builders and /builde
   const repro = await get("/builders/solidedge/repro?x=1");
   assert.equal(repro.status, 301);
   assert.equal(repro.headers.get("Location"), "/builders/solidedge/repro/?x=1");
-  assert.equal((await get("/builders/solidedge")).status, 200);
+  const se = await get("/builders/solidedge");
+  assert.equal(se.status, 301);
+  assert.equal(se.headers.get("Location"), "/builders/solidedge/");
+  assert.equal((await get("/builders/solidedge/")).status, 200);
   const why = await get("/scoreboard/why");
   assert.equal(why.status, 308);
   assert.equal(why.headers.get("Location"), "/scoreboard/why/");
