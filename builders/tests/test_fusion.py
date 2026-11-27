@@ -494,6 +494,97 @@ class FusionPrivacyTests(unittest.TestCase):
             self.assertEqual(after[name], before[name], name)
         self.assertEqual(self.ns['privacy_scan_file'](p, self.WIN)[0], set())
 
+    def messagelog_f3d(self, path, line, name='Toolpath/Iron.MessageLog/3.messagelog'):
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('Manifest.xml', b'<Design/>')
+            z.writestr(name, line)
+            z.writestr('Toolpath/Iron.Data/toolpath.bin', bytes(range(256)) * 4)
+
+    def test_a_cam_messagelog_with_the_home_path_is_scrubbed_and_the_toolpath_data_is_kept(self):
+        p = self.out / 'M02a.f3d'
+        self.messagelog_f3d(p, b'12:00:01 Using CAM kernel from: /Users/alice/Library/Application Support/Autodesk/x\nready\n')
+        self.assertTrue(self.ns['privacy_scan_file'](p, self.POSIX)[0])        # the check is unchanged: it sees the path
+        results = [dict(id='M02a', status='ok', files=['M02a.f3d'], error='')]
+        self.assertEqual(self.ns['privacy_finish'](self.out, results, self.POSIX), 0)
+        self.assertEqual(results[0]['status'], 'ok')
+        with zipfile.ZipFile(p) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(z.namelist(), ['Manifest.xml', 'Toolpath/Iron.MessageLog/3.messagelog', 'Toolpath/Iron.Data/toolpath.bin'])
+            log = z.read('Toolpath/Iron.MessageLog/3.messagelog').decode()
+            self.assertEqual(z.read('Toolpath/Iron.Data/toolpath.bin'), bytes(range(256)) * 4)
+        self.assertNotIn('alice', log)
+        self.assertIn('Using CAM kernel from: ', log)
+        self.assertEqual(self.ns['privacy_scan_file'](p, self.POSIX)[0], set())
+
+    def test_a_messagelog_this_block_cannot_read_as_text_is_emptied(self):
+        p = self.out / 'M02a.f3d'
+        self.messagelog_f3d(p, b'\0\0/Users/alice/Library/x\0')
+        self.ns['privacy_clean_file'](p, self.POSIX)
+        with zipfile.ZipFile(p) as z:
+            self.assertEqual(z.read('Toolpath/Iron.MessageLog/3.messagelog'), b'')
+            self.assertEqual(len(z.read('Toolpath/Iron.Data/toolpath.bin')), 1024)
+        self.assertEqual(self.ns['privacy_scan_file'](p, self.POSIX)[0], set())
+
+    def test_a_home_path_in_another_member_of_the_f3d_is_still_refused(self):
+        p = self.out / 'M02a.f3d'
+        with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('Toolpath/Iron.MessageLog/3.messagelog', b'Using CAM kernel from: /Users/alice/x\n')
+            z.writestr('Toolpath/Iron.Data/toolpath.bin', b'\0\0/Users/alice/Library/x/\0')
+        results = [dict(id='M02a', status='ok', files=['M02a.f3d'], error='')]
+        self.assertEqual(self.ns['privacy_finish'](self.out, results, self.POSIX), 1)
+        self.assertEqual((results[0]['status'], results[0]['files']), ('failed', []))
+        self.assertFalse((self.out / 'M02a.f3d').exists())
+
+    def test_clear_description_skips_with_a_note_only_when_fusion_is_offline(self):
+        class Part:
+            def __init__(self, message):
+                self.message, self.value = message, 'x'
+
+            def __setattr__(self, name, value):
+                if name == 'description' and self.message:
+                    raise RuntimeError(self.message)
+                object.__setattr__(self, name, value)
+        online = Part('')
+        self.assertEqual(self.ns['clear_description'](online), '')
+        self.assertEqual(online.description, '')
+        self.assertIn('offline', self.ns['clear_description'](Part('RuntimeError: Description cannot be changed while offline')))
+        with self.assertRaises(RuntimeError):
+            self.ns['clear_description'](Part('something else broke'))
+        with self.assertRaises(RuntimeError):
+            self.ns['clear_description'](Part('The offline cache is full'))
+
+    def check_messagelog(self, ident, content, name='Toolpath/Iron.MessageLog/3.messagelog', ok_bytes=None):
+        p = self.out / 'M02a.f3d'
+        self.messagelog_f3d(p, content, name=name)
+        results = [dict(id='M02a', status='ok', files=['M02a.f3d'], error='')]
+        self.assertEqual(self.ns['privacy_finish'](self.out, results, ident), 0)
+        self.assertEqual(results[0]['status'], 'ok')
+        with zipfile.ZipFile(p) as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(z.read('Toolpath/Iron.Data/toolpath.bin'), bytes(range(256)) * 4)
+            log = z.read(name)
+        self.assertNotIn(b'alice', log)
+        self.assertNotIn('a\0l\0i\0c\0e'.encode('latin-1'), log)
+        self.assertEqual(self.ns['privacy_scan_file'](p, ident)[0], set())
+        return log
+
+    def test_a_utf16_messagelog_with_a_bom_is_scrubbed(self):
+        log = self.check_messagelog(self.POSIX, '\ufeffCAM kernel from: /Users/alice/x\n'.encode('utf-16'))
+        self.assertIn('CAM kernel from', log.decode('utf-16'))
+
+    def test_a_messagelog_with_a_windows_path_without_a_drive_letter_is_scrubbed(self):
+        self.check_messagelog(self.WIN, b'CAM kernel from: \\Users\\alice\\x\n')
+
+    def test_a_messagelog_with_a_linux_home_path_is_scrubbed(self):
+        ident = {'home': '/home/alice', 'user': 'alice', 'windows': False}
+        self.check_messagelog(ident, b'CAM kernel from: /home/alice/x\n')
+
+    def test_a_messagelog_member_name_in_another_case_is_scrubbed(self):
+        self.check_messagelog(self.POSIX, b'CAM kernel from: /Users/alice/x\n', name='Toolpath/Iron.MessageLog/3.MessageLog')
+
+    def test_a_zero_length_messagelog_stays_valid(self):
+        self.assertEqual(self.check_messagelog(self.POSIX, b''), b'')
+
     def test_a_path_in_a_binary_f3d_member_fails_the_row_and_removes_its_files(self):
         self.fake_f3d(self.out / 'P01a.f3d')
         self.fake_f3d(self.out / 'P02a.f3d', binary=b'\0\0/Users/alice/Library/x/\0')

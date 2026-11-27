@@ -22,8 +22,8 @@ except ImportError:
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.11.26.1'
-LAST_PUBLISHED = '2026.11.25.2'
+BUILDER_VERSION = '2026.11.27.1'
+LAST_PUBLISHED = '2026.11.26.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -730,7 +730,9 @@ def build(design, recipe, adsk, component=None):
             obj = occurrence.component
             settings = spec['component']
             obj.name = settings['name']
-            obj.description = ''
+            note = clear_description(obj)
+            if note:
+                observations['description'] = note
             if hasattr(occurrence,'isGroundToParent'):
                 occurrence.isGroundToParent = settings.get('grounded',False)
             else:
@@ -3038,6 +3040,19 @@ def reveal_file(path):
         pass
 
 
+def clear_description(obj):
+    """Blank a component's description. Fusion refuses ("Description cannot be changed while offline") when it has no
+    connection to the data service; the build then goes on and the note says so (a new local design has no description to blank).
+    Any other failure is still an error. Returns a note or ''."""
+    try:
+        obj.description = ''
+    except Exception as exc:
+        if 'cannot be changed while offline' not in str(exc).lower():
+            raise
+        return 'description not cleared: Fusion is offline'
+    return ''
+
+
 def settle(adsk):
     """Keep Fusion's event loop running for a moment (a plain sleep is not enough: the asset load needs the events).
     The real adsk module has no SETTLE_SECONDS; the offline mock sets it to 0."""
@@ -3117,7 +3132,9 @@ def run_main(app, adsk):
                 pass
             # Unsaved LOCAL designs have no DataFile author/owner properties to blank.
             # Remove editable descriptions; do not access currentUser or the data service.
-            design.rootComponent.description = ''
+            note = clear_description(design.rootComponent)
+            if note:
+                row['observations'].append(note)
             for body in design.rootComponent.bRepBodies:
                 body.name = recipe['id']
             # Let Fusion finish loading the design's default material asset before it is written out. Exported right after
