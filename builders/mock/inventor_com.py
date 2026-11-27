@@ -866,6 +866,10 @@ class Document:
 # Assembly recipes A11 and up. Deliberately small kinematics: the joints apply their position to the moving occurrence
 # so that read-backs mean something; everything else records. Rules are the ones INVENTOR-PROBES.md measured on 2016.
 # ---------------------------------------------------------------------------------------------------------------------
+class ComError(Exception):
+    """pywintypes.com_error: args[0] is the HRESULT."""
+
+
 def e_fail(text):
     return RuntimeError("E_FAIL 0x80004005: " + text)
 
@@ -1426,6 +1430,7 @@ class Application:
         self.reject_vb_late_binding = reject_vb_late_binding
         self.metric_templates = metric_templates
         self.fail_default_template_documents = False
+        self.default_drawing_is_dwg = False   # Inventor 2016: GetTemplateFile(kDrawingDocumentObject) answers a .dwg
         self._templates = tempfile.mkdtemp(dir=os.environ['TMPDIR'])
         weakref.finalize(self, shutil.rmtree, self._templates)
         self.default_system = 8963  # Exercise an inch-default installation.
@@ -1523,7 +1528,7 @@ class Application:
         if system == 8962 and not self.metric_templates:
             return ""
         units = system if system != 8961 else self.default_system
-        template = Path(self._templates) / (str(kind) + ("-metric" if units == 8962 else "-inch"))
+        template = Path(self._templates) / (str(kind) + ("-metric" if units == 8962 else "-inch") + (".dwg" if kind == 12292 and self.default_drawing_is_dwg else ""))
         template.write_text("recording template")
         return str(template)
 
@@ -1543,6 +1548,7 @@ class Application:
             doc = MockDrawingDocument(self, self.drawing_prompted)
             if "ISO.idw" in template:
                 doc.UnitsOfMeasure = NS(LengthUnits="mm")
+            doc.made_from_dwg = template.lower().endswith(".dwg")
             self.documents.append(doc)
             self.last_document = doc
             return DrawingGenericDocument(doc)
@@ -1554,7 +1560,7 @@ class Application:
         self.documents.append(doc)
         doc.UnitsOfMeasure = NS(LengthUnits="mm" if template.endswith("-metric") else "in")
         if template.endswith("-metric"):
-            doc.UnitsOfMeasure.AngleUnits, doc.UnitsOfMeasure.MassUnits = DRAWING_CONSTANTS["kDegreeAngleUnits"], DRAWING_CONSTANTS["kGramMassUnits"]
+            doc.UnitsOfMeasure.AngleUnits, doc.UnitsOfMeasure.MassUnits = DRAWING_CONSTANTS["kDegreeAngleUnits"], DRAWING_CONSTANTS["kKilogramMassUnits"]
         self.last_document = doc
         return GenericDocument(doc, kind == 12291)
     def invoke_member(self, target, name, *args):
@@ -1636,7 +1642,7 @@ def prepare_design(app, design, directory, module=None):
 # ---------------------------------------------------------------------------------------------------------------------
 DRAWING_CONSTANTS = {
     "kDrawingDocumentObject": 12292,
-    "kMillimeterLengthUnits": 90701, "kDegreeAngleUnits": 90702, "kGramMassUnits": 90703,
+    "kMillimeterLengthUnits": 90701, "kDegreeAngleUnits": 90702, "kKilogramMassUnits": 90703,
     "kFrontViewOrientation": 90001, "kBackViewOrientation": 90002, "kTopViewOrientation": 90003, "kBottomViewOrientation": 90004,
     "kLeftViewOrientation": 90005, "kRightViewOrientation": 90006, "kIsoTopRightViewOrientation": 90007,
     "kHiddenLineRemovedDrawingViewStyle": 90101,
@@ -2015,6 +2021,8 @@ class MockDrawingDocument(Document):
         self.Sheets.Add = add_sheet
         self.ActiveSheet = first
     def SaveAs(self, path, copy):
+        if getattr(self, "made_from_dwg", False):   # Inventor 2016: a document made from the default .dwg drawing template cannot be saved as .idw
+            raise ComError(-2147467259, "Unspecified error", None, None)
         for group in self.PropertySets.values:
             for prop in group.values:
                 assert prop.Value in ("", "Fixture Builder") or prop.Name in ("Title", "Designer"), "privacy properties are neutral before the drawing is saved: " + prop.Name

@@ -59,7 +59,7 @@ class Inventor2016Tests(unittest.TestCase):
                         self.assertEqual(len([c for c in app.calls if c[0] == 'Documents.Add']), 1)
                         units = app.last_document.UnitsOfMeasure
                         self.assertEqual((units.LengthUnits, units.AngleUnits, units.MassUnits),
-                                         (constants['kMillimeterLengthUnits'], constants['kDegreeAngleUnits'], constants['kGramMassUnits']))
+                                         (constants['kMillimeterLengthUnits'], constants['kDegreeAngleUnits'], constants['kKilogramMassUnits']))
 
     def test_a_default_template_that_cannot_make_a_document_gives_one_clear_error(self):
         module = generated(SAMPLE)
@@ -122,6 +122,7 @@ class Inventor2016Tests(unittest.TestCase):
         self.assertIn('tg = app.TransientGeometry\n            cd = doc.ComponentDefinition', vb)
         self.assertIn('GetTemplateFile(docType, kMetricSystemOfMeasure)', vb)
         self.assertIn('AddTemplateDocument(docType, templateNotes)', vb)
+        self.assertIn('Case "kKilogramMassUnits"\n            Return 11283', vb)
         self.assertIn('used the default template (no standard metric template found); units set to millimeters', vb)
         self.assertIn('Const kMetricSystemOfMeasure As Integer = 8962', vb)
         # Adapter invariants: identity, default members, ByRef output and copy-back handling.
