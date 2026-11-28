@@ -10,9 +10,10 @@ use super::super::feature_history::outputs::owned_section_feature_id;
 use super::super::native::annotate;
 use super::super::sketch::coordinates::resolved_section_coordinates;
 use super::super::sketch::geometry::{
-    resolved_section_reference_line_geometry, resolved_section_segment_geometry_with_missing_line,
-    saved_profile_chains, saved_section_missing_line_geometry, section_centered_line_geometry,
-    section_circle_geometry, section_point_row_geometry,
+    generated_section_line_geometries, resolved_section_reference_line_geometry,
+    resolved_section_segment_geometry_with_missing_line, saved_profile_chains,
+    saved_section_missing_line_geometry, section_centered_line_geometry, section_circle_geometry,
+    section_point_row_geometry,
 };
 use super::super::sketch::intersect::{
     resolved_trim_vertex_coordinates, trimmed_section_segment_geometry_with_missing_line,
@@ -192,6 +193,9 @@ pub(in super::super) fn transfer_sketches(
                 points.insert(*point, [*u, *v]);
             }
         }
+        let generated_lines = transform.map_or_else(BTreeMap::new, |transform| {
+            generated_section_line_geometries(scan, definition, transform)
+        });
         let radii = resolved_section_radii(ctx, definition)?;
         let missing_line_geometry = saved_section_missing_line_geometry(definition);
         let solved = collect_numeric_set(
@@ -211,7 +215,8 @@ pub(in super::super) fn transfer_sketches(
                     &points,
                     segment,
                     missing_line_geometry.as_ref(),
-                ),
+                )
+                .or_else(|| generated_lines.get(&segment.offset).cloned()),
             );
         }
         let mut segment_geometries = BTreeMap::new();
@@ -233,6 +238,7 @@ pub(in super::super) fn transfer_sketches(
                     .and_then(Option::as_ref)
                     .cloned()
             };
+            let geometry = geometry.or_else(|| generated_lines.get(&segment.offset).cloned());
             let geometry = match geometry {
                 Some(geometry) => Some(geometry),
                 None => section_axis_reference_line_geometry(definition, &variable_points, segment),

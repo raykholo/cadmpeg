@@ -963,6 +963,110 @@ pub(in crate::decode) fn saved_profile_chains(
     Ok(profiles)
 }
 
+const EPS_SECTION_PLANE_PARALLEL: f64 = 1.0e-10;
+const EPS_SECTION_CARRIER_PARALLEL: f64 = 1.0e-10;
+
+type SectionCarrier = ([u32; 2], [f64; 3]);
+
+fn carrier_endpoint(carriers: &[SectionCarrier], point: u32) -> Option<[f64; 2]> {
+    let mut incident = carriers.iter().filter(|(ids, _)| ids.contains(&point));
+    let (_, first) = incident.next()?;
+    let (_, second) = incident.next()?;
+    if incident.next().is_some() {
+        return None;
+    }
+    let determinant = first[0] * second[1] - first[1] * second[0];
+    if determinant.abs() <= EPS_SECTION_CARRIER_PARALLEL {
+        return None;
+    }
+    let point = [
+        (first[2] * second[1] - first[1] * second[2]) / determinant,
+        (first[0] * second[2] - first[2] * second[0]) / determinant,
+    ];
+    point.into_iter().all(f64::is_finite).then_some(point)
+}
+
+fn section_plane_carrier(
+    transform: &crate::placement::FeatureSectionTransform,
+    origin: [f64; 3],
+    normal: [f64; 3],
+) -> Option<[f64; 3]> {
+    let normal = crate::vecmath::normalize(normal)?;
+    let a = crate::vecmath::dot(normal, transform.u_axis());
+    let b = crate::vecmath::dot(normal, transform.v_axis());
+    let length = a.hypot(b);
+    if !length.is_finite() || length <= EPS_SECTION_PLANE_PARALLEL {
+        return None;
+    }
+    let section_origin = transform.origin();
+    let offset = std::array::from_fn(|index| origin[index] - section_origin[index]);
+    let c = crate::vecmath::dot(normal, offset);
+    c.is_finite()
+        .then_some([a / length, b / length, c / length])
+}
+
+pub(in crate::decode) fn generated_section_line_geometries(
+    scan: &crate::container::ContainerScan,
+    definition: &crate::feature::definitions::FeatureDefinition,
+    transform: &crate::placement::FeatureSectionTransform,
+) -> BTreeMap<usize, SketchGeometry> {
+    let mut geometries = BTreeMap::new();
+    let Some(owner) = definition.identity.owner_feature_id() else {
+        return geometries;
+    };
+    let Some(table) = definition
+        .segments
+        .as_ref()
+        .filter(|table| table.is_complete())
+    else {
+        return geometries;
+    };
+    let mut carriers = Vec::new();
+    let mut joined = Vec::new();
+    for segment in table.rows.ordinary() {
+        let crate::feature::definitions::FeatureSegmentKind::Line(ids) = segment.kind else {
+            continue;
+        };
+        if ids[0] == ids[1]
+            || table
+                .rows
+                .ordinary()
+                .filter(|row| row.external_id == segment.external_id)
+                .count()
+                != 1
+        {
+            continue;
+        }
+        let Some(surface) = crate::decode::feature_history::link::generated_surface_id_for_feature(
+            &scan.features.entity_tables,
+            owner,
+            segment.external_id,
+        ) else {
+            continue;
+        };
+        joined.push((segment, ids));
+        let carrier = crate::decode::sweep::planes::feature_outline_plane(scan, owner, surface)
+            .and_then(|(_, origin, normal)| section_plane_carrier(transform, origin, normal));
+        if let Some(carrier) = carrier {
+            carriers.push((ids, carrier));
+        }
+    }
+    for (segment, ids) in &joined {
+        let mut points = BTreeMap::new();
+        for id in ids {
+            if joined.iter().filter(|(_, pair)| pair.contains(id)).count() == 2 {
+                if let Some(point) = carrier_endpoint(&carriers, *id) {
+                    points.insert(*id, point);
+                }
+            }
+        }
+        if let Some(geometry) = section_line_geometry(&points, segment) {
+            geometries.insert(segment.offset, geometry);
+        }
+    }
+    geometries
+}
+
 pub(in crate::decode) fn resolved_section_segment_geometry(
     definition: &crate::feature::definitions::FeatureDefinition,
     points: &BTreeMap<u32, [f64; 2]>,

@@ -3,7 +3,7 @@
 use super::super::saved_section_missing_line_geometry;
 use cadmpeg_ir::sketches::{SketchGeometry, SketchGeometryDefinition};
 
-fn fixture() -> crate::feature::definitions::FeatureDefinition {
+pub(super) fn fixture() -> crate::feature::definitions::FeatureDefinition {
     use crate::feature::definitions::{
         DefinitionIdentity, FeatureDefinition, FeatureOrderRow, FeatureOrderTable,
         FeatureSavedEntity, FeatureSavedLine, FeatureSavedSection, FeatureSegment,
