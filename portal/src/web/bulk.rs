@@ -9,7 +9,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v/{token}/bulk", post(upload))
         .route_layer(axum::middleware::from_fn(bundles::pace_upload))
-        .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES + 16384))
+        .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES))
         .route("/v/{token}/bulk/{id}", get(receipt))
         .layer(axum::middleware::from_fn(json_errors))
 }

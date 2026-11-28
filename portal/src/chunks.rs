@@ -16,7 +16,6 @@ use std::{io, os::fd::AsRawFd, path::PathBuf};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 pub const PART_BYTES: usize = 64 * 1024 * 1024;
-const OVERHEAD: usize = 16384;
 
 #[derive(Serialize, Deserialize)]
 struct Assembly {
@@ -100,6 +99,11 @@ pub async fn receive(State(st): State<Arc<AppState>>, req: Request, next: Next) 
     let Some(path) = req.uri().path().strip_suffix("/part") else {
         return next.run(req).await;
     };
+    if let Some(token) = path.strip_prefix("/u/").and_then(|rest| rest.split('/').next()) {
+        if let Err(error) = crate::pairs::link_preflight(&st, token, req.headers()) {
+            return error.into_response();
+        }
+    }
     let response = match authorize(&st, path) {
         Ok((owner, cap)) => match assemble(&st, req, owner, cap).await {
             Ok(Some(req)) => next.run(req).await,
@@ -125,27 +129,13 @@ pub async fn receive(State(st): State<Arc<AppState>>, req: Request, next: Next) 
 fn authorize(st: &AppState, path: &str) -> Result<(String, usize), Response> {
     let segments: Vec<_> = path.trim_start_matches('/').split('/').collect();
     let result = match segments.as_slice() {
-        ["u", token, kind @ ("files" | "bundle")] => {
+        ["u", token, "files" | "bundle"] => {
             let id = crate::pairs::chunk_link(st, token).map_err(IntoResponse::into_response)?;
-            (
-                format!("u{id}"),
-                if *kind == "bundle" {
-                    1536 * 1024 * 1024 + OVERHEAD
-                } else {
-                    640 * 1024 * 1024
-                },
-            )
+            (format!("u{id}"), crate::pairs::MAX_PAIR_BYTES)
         }
         ["v", token, "files"] | ["v", token, "files", "bundle"] => {
             let v = st.volunteer(token).map_err(IntoResponse::into_response)?;
-            (
-                format!("v{}", v.id),
-                if segments.len() == 4 {
-                    1536 * 1024 * 1024 + OVERHEAD
-                } else {
-                    640 * 1024 * 1024
-                },
-            )
+            (format!("v{}", v.id), crate::pairs::MAX_PAIR_BYTES)
         }
         ["v", token, "step", _, "upload"] => {
             let v = st.volunteer(token).map_err(IntoResponse::into_response)?;

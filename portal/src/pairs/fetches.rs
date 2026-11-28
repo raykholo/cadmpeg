@@ -459,9 +459,7 @@ fn cap(name: &str, network: Network) -> usize {
 }
 fn size_check(size: u64, limit: usize) -> Result<(), Error> {
     if size > limit as u64 {
-        Err(bad(
-            "The file exceeds the download limit (300 MB, or 1.5 GB for a ZIP).",
-        ))
+        Err(bad("The file exceeds the download limit (500 MB)."))
     } else {
         Ok(())
     }
@@ -574,7 +572,7 @@ async fn download(
         return Err(bad(&crate::upload_policy::message(&name)).into());
     }
     let declared = response.content_length();
-    // With no name, defer the 300 MB check until the first bytes can identify a ZIP.
+    // With no name, defer the 500 MB check until the first bytes can identify a ZIP.
     size_check(
         declared.unwrap_or(0),
         if nameless {
@@ -751,6 +749,7 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                 bundles::start(st.clone(), bundle);
             } else {
                 let input = Intake {
+                    force_private: false,
                     report_id,
                     temp,
                     native: file,
@@ -920,12 +919,17 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(clean_name(&disposition(&h).unwrap()), "my part.zip");
-        assert!(size_check(301 * 1024 * 1024, MAX_PAIR_BYTES).is_err());
-        assert!(size_check(
-            bundles::MAX_BUNDLE_BYTES as u64 + 1,
-            bundles::MAX_BUNDLE_BYTES
-        )
-        .is_err());
+        // CAD files and ZIPs share the decimal 500 MB ceiling. The former
+        // 300 MiB limit must not reject files that fit the current contract.
+        assert!(size_check(301 * 1024 * 1024, MAX_PAIR_BYTES).is_ok());
+        for name in ["part.prt", "parts.zip"] {
+            let limit = cap(name, Network::default());
+            assert_eq!(limit, 500_000_000);
+            for size in [499_999_999, 500_000_000] {
+                assert!(size_check(size, limit).is_ok(), "{name}: {size}");
+            }
+            assert!(size_check(500_000_001, limit).is_err(), "{name}");
+        }
     }
     #[tokio::test]
     async fn literal_and_resolved_private_hosts_and_redirect_guard() {

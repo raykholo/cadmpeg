@@ -10711,14 +10711,14 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
     #[tokio::test]
-    async fn upload_links_file_cap_is_streamed_and_rejects_over_300_mb() {
+    async fn upload_links_file_cap_is_streamed_and_rejects_over_500_mb() {
         let st = pair_state();
         let path = upload_link_path(&st).await;
         let head = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"large.prt\"\r\n\r\n".to_vec();
         let dir = st.data_dir.clone();
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head))
-            .chain((0..301).map(move |i| {
-                if i == 299 {
+            .chain((0..478).map(move |i| {
+                if i == 475 {
                     let incoming = std::fs::read_dir(dir.join("pairs"))
                         .unwrap()
                         .filter_map(Result::ok)
@@ -10728,7 +10728,7 @@ mod tests {
                         std::fs::metadata(incoming.path().join("native-0.prt"))
                             .unwrap()
                             .len()
-                            > 290 * 1024 * 1024
+                            > 470 * 1024 * 1024
                     );
                 }
                 Ok(vec![b'x'; 1024 * 1024])
@@ -10745,7 +10745,7 @@ mod tests {
         .await;
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let html = upload_link_html(r).await;
-        assert!(html.contains("300 MB"));
+        assert!(html.contains("500 MB"));
         let c = st.conn().unwrap();
         assert_eq!(
             c.query_row("SELECT bytes_used FROM upload_links", [], |r| r
@@ -12052,6 +12052,592 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    #[tokio::test]
+    async fn upload_links_open_oauth_state_session_and_mock_callback() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        let st = pair_state();
+        let now = db::now();
+        let state = seal(&st, "state", serde_json::json!("nonce"), now + 600);
+        assert!(valid_state(&st, &state, "nonce", now));
+        assert!(!valid_state(&st, &state, "wrong", now));
+        assert!(!valid_state(&st, &state, "nonce", now + 600));
+        assert!(unseal(&st, "session", &state, now).is_none());
+        assert!(unseal(&st, "state", &(state.clone() + "x"), now).is_none());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route(
+                "/token",
+                axum::routing::post(|body: String| async move {
+                    assert!(body.contains("grant_type=authorization_code"));
+                    assert!(body.contains("client_secret=secret"));
+                    assert!(body.contains("code=code"));
+                    axum::Json(serde_json::json!({"access_token":"test-token"}))
+                }),
+            )
+            .route(
+                "/user",
+                axum::routing::get(|headers: HeaderMap| async move {
+                    assert_eq!(headers[header::AUTHORIZATION], "Bearer test-token");
+                    axum::Json(serde_json::json!({"id":"12345678901234567","username":"designer"}))
+                }),
+            );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let conf = Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: format!("http://{addr}/token"),
+            user_url: format!("http://{addr}/user"),
+        };
+        st.conn().unwrap().execute_batch("CREATE TABLE IF NOT EXISTS upload_oauth_states(state TEXT PRIMARY KEY, expires INTEGER NOT NULL)").unwrap();
+        st.conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO upload_oauth_states VALUES('nonce',?1)",
+                [now + 600],
+            )
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("__Host-fx_upload_state={state}").parse().unwrap(),
+        );
+        let response = callback_with(
+            &st,
+            headers.clone(),
+            Callback {
+                code: Some("code".into()),
+                state: Some("nonce".into()),
+            },
+            &conf,
+        )
+        .await
+        .unwrap();
+        assert!(response.status().is_redirection());
+        let cookies: Vec<_> = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .collect();
+        assert_eq!(cookies.len(), 2);
+        let session = cookies[0];
+        for flag in [
+            "HttpOnly",
+            "Secure",
+            "SameSite=Lax",
+            "Max-Age=604800",
+            "Path=/",
+        ] {
+            assert!(session.contains(flag));
+        }
+        let token = session
+            .split(';')
+            .next()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1;
+        let value = unseal(&st, "session", token, now).unwrap();
+        assert_eq!(value["id"], "12345678901234567");
+        assert!(unseal(&st, "session", token, now + 7 * 86400 + 1).is_none());
+        assert!(callback_with(
+            &st,
+            headers,
+            Callback {
+                code: Some("code".into()),
+                state: Some("nonce".into())
+            },
+            &conf
+        )
+        .await
+        .is_err());
+        server.abort();
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_secret_appears_without_restart_and_account_limit() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        let st = pair_state();
+        let path = st.data_dir.join("client-secret");
+        let missing = Config::read(&path, "client".into());
+        assert!(!missing.open());
+        let response = page_with(&st, HeaderMap::new(), &missing);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(upload_link_html(response)
+            .await
+            .contains("Uploads here are not open yet"));
+        std::fs::write(&path, "secret\n").unwrap();
+        let present = Config::read(&path, "client".into());
+        assert!(present.open());
+        assert!(upload_link_html(page_with(&st, HeaderMap::new(), &present))
+            .await
+            .contains("Sign in with Discord"));
+        std::fs::remove_file(&path).unwrap();
+        assert!(!Config::read(&path, "client".into()).open());
+        for _ in 0..5 {
+            claim(&st, "12345678901234567", 10000).unwrap();
+        }
+        assert_eq!(
+            claim(&st, "12345678901234567", 10000).unwrap_err().0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        claim(&st, "22345678901234567", 10000).unwrap();
+        claim(&st, "12345678901234567", 13600).unwrap();
+        for ext in ["ipt", "f3d", "step", "stp", "zip"] {
+            assert!(allowed(ext));
+        }
+        for ext in ["exe", "txt", "js"] {
+            assert!(!allowed(ext));
+        }
+        assert_eq!(crate::pairs::MAX_PAIR_BYTES, 500_000_000);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_submission_is_private_and_credited_to_discord() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        use tower::ServiceExt;
+        let st = pair_state();
+        let conf = Arc::new(Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: String::new(),
+            user_url: String::new(),
+        });
+        let handler_conf = conf.clone();
+        let handler_st = st.clone();
+        let base = axum::Router::new().route(
+            "/upload",
+            axum::routing::post(
+                move |headers: HeaderMap,
+                      mp: Result<
+                    axum::extract::Multipart,
+                    axum::extract::multipart::MultipartRejection,
+                >| {
+                    let st = handler_st.clone();
+                    let conf = handler_conf.clone();
+                    async move { upload_with(&st, headers, mp, &conf).await }
+                },
+            ),
+        );
+        let app = base.clone().layer(axum::extract::DefaultBodyLimit::max(
+            crate::pairs::MAX_PAIR_BYTES,
+        ));
+        let token = seal(
+            &st,
+            "session",
+            serde_json::json!({"id":"12345678901234567","username":"designer"}),
+            db::now() + 604800,
+        );
+        for (file, code) in [
+            ("bad.txt", StatusCode::BAD_REQUEST),
+            ("part.prt", StatusCode::OK),
+        ] {
+            let body = pair_body(
+                &[("native", file, r#"{"format":"creo","version":"1"}"#)],
+                &[("note", "converter example")],
+            );
+            let req = axum::http::Request::post("/upload")
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .header(header::COOKIE, format!("__Host-fx_upload={token}"))
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            assert_eq!(app.clone().oneshot(req).await.unwrap().status(), code);
+        }
+        let pair =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(pair["discord_user_id"], "12345678901234567");
+        assert_eq!(pair["discord_username"], "designer");
+        assert_eq!(pair["consent"], "private");
+        assert_eq!(pair["source"], "discord");
+
+        let dirty = pair_body(
+            &[("native", "dirty.prt", r"C:\Users\alice\private.prt")],
+            &[],
+        );
+        let req = axum::http::Request::post("/upload")
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .header(header::COOKIE, format!("__Host-fx_upload={token}"))
+            .body(axum::body::Body::from(dirty))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let held = pair_privacy(&st, 2);
+        assert_eq!(held.0, "private");
+        assert!(held.2);
+        assert_eq!(held.3, Some(1));
+        // Exercise multipart limit edges using the real intake handler with a small cap;
+        // the production cap is asserted separately, avoiding three 500 MB fixtures.
+        let edge_token = seal(
+            &st,
+            "session",
+            serde_json::json!({"id":"22345678901234567","username":"edge"}),
+            db::now() + 604800,
+        );
+        let body = pair_body(
+            &[(
+                "native",
+                "edge.prt",
+                r#"{"format":"creo","version":"edge"}"#,
+            )],
+            &[],
+        );
+        for (limit, expected) in [
+            (body.len() - 1, StatusCode::PAYLOAD_TOO_LARGE),
+            (body.len(), StatusCode::OK),
+            (body.len() + 1, StatusCode::OK),
+        ] {
+            let req = axum::http::Request::post("/upload")
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .header(header::COOKIE, format!("__Host-fx_upload={edge_token}"))
+                .body(axum::body::Body::from(body.clone()))
+                .unwrap();
+            assert_eq!(
+                base.clone()
+                    .layer(axum::extract::DefaultBodyLimit::max(limit))
+                    .oneshot(req)
+                    .await
+                    .unwrap()
+                    .status(),
+                expected
+            );
+        }
+        let req = axum::http::Request::post("/upload")
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from(pair_body(
+                &[("native", "part.prt", "x")],
+                &[],
+            )))
+            .unwrap();
+        assert_eq!(
+            app.oneshot(req).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        // The bot status endpoint uses the existing bot-token gate.
+        assert_eq!(
+            bot_call(&st, "/api/bot/upload-status", None, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let status =
+            pair_json(bot_call(&st, "/api/bot/upload-status", Some("bot-secret"), None).await)
+                .await;
+        assert_eq!(status["url"], URL);
+        assert!(status["open"].is_boolean());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_review_admission_and_oauth_state_bound() {
+        use crate::pairs::{guard, open};
+        use tower::ServiceExt;
+        assert_eq!(
+            guard::check(4_999_999_999, 0, 0).unwrap_err().0,
+            StatusCode::INSUFFICIENT_STORAGE
+        );
+        guard::check(5_000_000_000, 100, MAX_BYTES_PER_VOLUNTEER as u64 - 100).unwrap();
+        assert_eq!(
+            guard::check(5_000_000_000, 101, MAX_BYTES_PER_VOLUNTEER as u64 - 100)
+                .unwrap_err()
+                .0,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(
+            guard::check(5_999_999_999, 3_000_000_000, 0).unwrap_err().0,
+            StatusCode::INSUFFICIENT_STORAGE
+        );
+        let st = pair_state();
+        let now = db::now();
+        st.conn().unwrap().execute("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<2000) INSERT INTO upload_oauth_states SELECT 'state-'||x,?1 FROM n", [now+600]).unwrap();
+        assert_eq!(
+            open::reserve_state(&st, "overflow", now).unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        open::reserve_state(&st, "after-expiry", now + 600).unwrap();
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM upload_oauth_states", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        let path = upload_link_path(&st).await;
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE upload_links SET bytes_used=?1",
+                [MAX_BYTES_PER_VOLUNTEER - 100],
+            )
+            .unwrap();
+        let never_poll = || {
+            axum::body::Body::from_stream(futures_util::stream::poll_fn(
+                |_| -> std::task::Poll<Option<Result<Vec<u8>, std::io::Error>>> {
+                    panic!("admission must not poll the body")
+                },
+            ))
+        };
+        let request = axum::http::Request::post(format!("{path}/files"))
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .header(header::CONTENT_LENGTH, "101")
+            .body(never_poll())
+            .unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(request).await.unwrap().status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+        let request = axum::http::Request::post(format!("{path}/files"))
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(never_poll())
+            .unwrap();
+        assert_eq!(
+            router(st.clone()).oneshot(request).await.unwrap().status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+
+    #[tokio::test]
+    async fn upload_review_production_http_pacing_rate_abort_and_chunked_cap() {
+        use crate::pairs::open;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        // This production-router test is the only test that changes these config variables.
+        // Other upload tests use explicit Config values.
+        struct EnvRestore(Vec<(&'static str, Option<std::ffi::OsString>)>);
+        impl Drop for EnvRestore {
+            fn drop(&mut self) {
+                for (key, value) in &self.0 {
+                    match value {
+                        Some(value) => std::env::set_var(key, value),
+                        None => std::env::remove_var(key),
+                    }
+                }
+            }
+        }
+        let st = pair_state();
+        let secret = st.data_dir.join("oauth-secret");
+        std::fs::write(&secret, "test-secret").unwrap();
+        let _restore = EnvRestore(
+            [
+                "FIXTURE_DISCORD_CLIENT_ID",
+                "FIXTURE_DISCORD_CLIENT_SECRET_FILE",
+            ]
+            .into_iter()
+            .map(|key| (key, std::env::var_os(key)))
+            .collect(),
+        );
+        std::env::set_var("FIXTURE_DISCORD_CLIENT_ID", "test-client");
+        std::env::set_var("FIXTURE_DISCORD_CLIENT_SECRET_FILE", &secret);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // No test replacement handlers or layers: exercise the production router and middleware.
+        let app = router(st.clone());
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let token = open::seal(
+            &st,
+            "session",
+            serde_json::json!({"id":"32345678901234567","username":"http-designer"}),
+            db::now() + 604800,
+        );
+        let send = |file: &str| {
+            client
+                .post(format!("http://{addr}/upload"))
+                .header(header::COOKIE, format!("__Host-fx_upload={token}"))
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .body(pair_body(
+                    &[("native", file, r#"{"format":"creo","version":"http"}"#)],
+                    &[],
+                ))
+        };
+        assert_eq!(
+            send("part.prt").send().await.unwrap().status(),
+            reqwest::StatusCode::OK
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT discord_user_id FROM pairs WHERE id=1", [], |r| {
+                    r.get::<_, String>(0)
+                })
+                .unwrap(),
+            "32345678901234567"
+        );
+        for _ in 0..4 {
+            assert_eq!(
+                send("bad.txt").send().await.unwrap().status(),
+                reqwest::StatusCode::BAD_REQUEST
+            );
+        }
+        assert_eq!(
+            send("part.prt").send().await.unwrap().status(),
+            reqwest::StatusCode::TOO_MANY_REQUESTS
+        );
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE open_upload_attempts SET created=?1",
+                [db::now() - 3600],
+            )
+            .unwrap();
+        assert_eq!(
+            send("part.prt").send().await.unwrap().status(),
+            reqwest::StatusCode::OK
+        );
+
+        let size: i64 = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT native_size FROM pairs WHERE id=1", [], |r| r.get(0))
+            .unwrap();
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE pairs SET native_size=?1 WHERE id=1",
+                [MAX_BYTES_PER_VOLUNTEER - 100],
+            )
+            .unwrap();
+        assert_eq!(
+            send("part.prt").send().await.unwrap().status(),
+            reqwest::StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM open_upload_attempts", [], |r| r
+                    .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        st.conn()
+            .unwrap()
+            .execute("UPDATE pairs SET native_size=?1 WHERE id=1", [size])
+            .unwrap();
+
+        let path = upload_link_path(&st).await;
+        let incoming = || {
+            std::fs::read_dir(st.data_dir.join("pairs"))
+                .unwrap()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_name().to_string_lossy().starts_with(".incoming-"))
+                .map(|e| e.path())
+                .collect::<Vec<_>>()
+        };
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let prefix = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"aborted.prt\"\r\n\r\n";
+        let headers = format!("POST {path}/files HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=pairs-boundary\r\nContent-Length: 1000000\r\n\r\n");
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        socket.write_all(prefix).await.unwrap();
+        socket.write_all(&vec![b'x'; 65536]).await.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            loop {
+                if incoming()
+                    .iter()
+                    .any(|p| std::fs::metadata(p.join("native-0.prt")).is_ok_and(|m| m.len() > 0))
+                {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        // EOF partway through the declared body must clean the temporary directory and budget.
+        socket.shutdown().await.unwrap();
+        let mut response = Vec::new();
+        let _ = socket.read_to_end(&mut response).await;
+        tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while !incoming().is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            st.conn()
+                .unwrap()
+                .query_row("SELECT bytes_used FROM upload_links WHERE id=1", [], |r| {
+                    r.get::<_, i64>(0)
+                })
+                .unwrap(),
+            0
+        );
+
+        let mut socket = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let headers = format!("POST {path}/files HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary=pairs-boundary\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n");
+        socket.write_all(headers.as_bytes()).await.unwrap();
+        let (mut reader, mut writer) = socket.into_split();
+        let response_task = tokio::spawn(async move {
+            let mut response = Vec::new();
+            let _ = reader.read_to_end(&mut response).await;
+            response
+        });
+        let head = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"too-big.prt\"\r\n\r\n";
+        writer
+            .write_all(format!("{:x}\r\n", head.len()).as_bytes())
+            .await
+            .unwrap();
+        writer.write_all(head).await.unwrap();
+        writer.write_all(b"\r\n").await.unwrap();
+        let block = vec![b'x'; 1024 * 1024];
+        for _ in 0..478 {
+            if writer.write_all(b"100000\r\n").await.is_err()
+                || writer.write_all(&block).await.is_err()
+                || writer.write_all(b"\r\n").await.is_err()
+            {
+                break;
+            }
+        }
+        let _ = writer.write_all(b"0\r\n\r\n").await;
+        drop(writer);
+        let response = tokio::time::timeout(std::time::Duration::from_secs(90), response_task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&response).starts_with("HTTP/1.1 413"),
+            "{}",
+            String::from_utf8_lossy(&response)
+        );
+        assert!(incoming().is_empty());
+        server.abort();
+        let _ = server.await;
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     async fn pair_call(
         st: &Arc<AppState>,
         method: &str,
@@ -13206,7 +13792,7 @@ mod tests {
         use futures_util::StreamExt;
         let head = "--pairs-boundary\r\nContent-Disposition: form-data; name=\"step\"; filename=\"big.step\"\r\n\r\n";
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
-            .chain((0..301).map(|_| Ok(vec![b'x'; 1024 * 1024])))
+            .chain((0..478).map(|_| Ok(vec![b'x'; 1024 * 1024])))
             .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
         let r = pair_call(
             &st,
@@ -13219,8 +13805,7 @@ mod tests {
         .await;
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let too_large = pair_json(r).await;
-        assert_eq!(too_large["error"], crate::pairs::STEP_TOO_LARGE);
-        assert_eq!(too_large["step_problem"], "too_large");
+        assert!(too_large["error"].is_string());
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert_eq!(
             std::fs::read_dir(st.data_dir.join("pairs"))
@@ -13232,7 +13817,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_oversized_step_is_dropped_and_the_cad_file_saved_in_either_part_order() {
+    async fn an_oversized_request_is_rejected_in_either_part_order() {
         use futures_util::StreamExt;
         let st = pair_state();
         let user = [("discord_user_id", "12345678901234567")];
@@ -13248,7 +13833,7 @@ mod tests {
             v
         };
         let big = || {
-            (0..301)
+            (0..478)
                 .map(|_| vec![b'x'; 1024 * 1024])
                 .collect::<Vec<_>>()
         };
@@ -13284,15 +13869,7 @@ mod tests {
                 stream(parts),
             )
             .await;
-            assert_eq!(r.status(), StatusCode::CREATED);
-            let saved = pair_json(r).await;
-            assert_eq!(saved["has_step"], false);
-            assert_eq!(saved["step_problem"], "too_large");
-            assert_eq!(
-                saved["step_note"],
-                format!("Saved without the STEP: {}", crate::pairs::STEP_TOO_LARGE)
-            );
-            assert!(!crate::pairs::STEP_TOO_LARGE.contains("Nothing was saved"));
+            assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         }
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert!(std::fs::read_dir(st.data_dir.join("pairs"))
@@ -13302,7 +13879,7 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with(".incoming-")));
-        // The send page: the dropped STEP's bytes are not charged to the link.
+        // Rejected requests leave no charged storage.
         let native = part(
             "native",
             "link.prt",
@@ -13317,13 +13894,13 @@ mod tests {
             stream(vec![part("step", "big.step", big()), native]),
         )
         .await;
-        assert!(r.status().is_redirection() || r.status().is_success());
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let used: i64 = st
             .conn()
             .unwrap()
             .query_row("SELECT bytes_used FROM upload_links", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(used, br#"{"format":"creo","version":"9"}"#.len() as i64);
+        assert_eq!(used, 0);
         // An oversized CAD file still refuses the whole upload.
         let r = pair_call(
             &st,
@@ -14812,7 +15389,7 @@ mod tests {
         }
         let head="--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"big.prt\"\r\n\r\n";
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
-            .chain((0..301).map(|_| Ok(vec![0; 1024 * 1024])))
+            .chain((0..478).map(|_| Ok(vec![0; 1024 * 1024])))
             .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
         let r = pair_call(
             &st,

@@ -20,7 +20,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
                 .route("/u/{token}/volunteer", post(volunteer))
                 .route_layer(axum::middleware::from_fn(private_response))
                 .route_layer(axum::middleware::from_fn(bundles::pace_upload))
-                .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES + 16384)),
+                .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES)),
         )
 }
 async fn private_response(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -391,6 +391,8 @@ async fn show(State(st): St, Path(token): Path<String>) -> R {
     render(&st, &token, &link)
 }
 async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
+    let link = lookup(&*st.conn()?, &token)?;
+    guard::preflight(&st, &headers, &link.discord)?;
     let mut budget = Budget::begin(&st, &token)?;
     let mut input = read_budget(
         &st,
@@ -416,10 +418,12 @@ async fn files(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp:
     render(&st, &token, &budget.link)
 }
 async fn bundle(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp: Upload) -> R {
+    let link = lookup(&*st.conn()?, &token)?;
+    guard::preflight(&st, &headers, &link.discord)?;
     let mut budget = Budget::begin(&st, &token)?;
     let id = bundles::receive_link(
         &st,
-        mp.map_err(|_| bad("Send one .zip, up to 1.5 GB."))?,
+        mp.map_err(|_| bad("Send one .zip, up to 500 MB."))?,
         &mut budget,
     )
     .await?;
@@ -511,4 +515,9 @@ async fn volunteer_requests(
 pub(super) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
     let c = st.conn()?;
     lookup(&c, token).map(|link| link.id)
+}
+
+pub(super) fn preflight(st: &AppState, token: &str, headers: &HeaderMap) -> Result<(), Error> {
+    let link = lookup(&*st.conn()?, token)?;
+    guard::preflight(st, headers, &link.discord)
 }

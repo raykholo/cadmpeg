@@ -128,9 +128,12 @@ Only one assembly per identity is staged in `FH_DATA/chunks`; abandoned bodies e
 an hour and are cleaned on subsequent chunk requests. A retry starts a fresh assembly.
 Caddy limits `/part` requests to 70 MB and keeps the large origin limits below.
 
-Caddy limits other request bodies to 211 MB, except a single-set upload on Your own files (`/me/files`, `/v/<link>/files`, `/u/<token>/files`: up to 640 MB, two 300 MiB files plus overhead) and a bundle upload (`/me/files/bundle`, `/v/<link>/files/bundle`, `/u/<token>/bundle`), which may be up to 1650 MB for its 1.5 GiB zip (the portal caps recipe uploads
-at 50 MiB). The front page, volunteer pages, progress links, upload links and the PDF
-are public paths; `/admin/<token>` and unknown links answer 404.
+Caddy limits other request bodies to 211 MB, except CAD single-set and bundle uploads
+(`/me/files`, `/v/<link>/files`, `/u/<token>/files`, their bundle routes, and `/upload`),
+which have a 500 MB total request limit (500,000,000 bytes, including multipart framing).
+Individual files have the same 500 MB ceiling; recipe uploads retain their separate 50 MiB cap.
+The admin port retains its 211 MB limit. The front page, volunteer pages, progress links,
+upload links and the PDF are public paths; `/admin/<token>` and unknown links answer 404.
 
 ## Move from another box
 
@@ -331,14 +334,14 @@ Caddy allowlist and are available through the tailnet address on :8443.
 Pair inspection reuses `FH_CADMPEG_INVENTOR=/opt/fixture-portal/bin/cadmpeg` (0.6.6 at `66550bbc598e`, including STEP, IGES, ACIS, and Creo View support),
 bubblewrap, and a 60-second timeout. Ensure `timeout`, `nice`, and `bwrap` are installed.
 A STEP that fails inspection is reported with its own `step_problem` code (`too_large`,
-`timeout`, `unreadable`, `no_solids`; a STEP over the file cap is read through and dropped, not stored or charged to a link), and a good CAD file is still saved without it; the
+`timeout`, `unreadable`, `no_solids`). An oversized request returns 413 and saves nothing; inspection failures within the size limit can save a good CAD file without its STEP. The
 bot turns the code into its reply (see the README).
 The SQLite migration runs at startup. Files live under `FH_DATA/pairs/`, outside served
-paths, and the backup command includes them. Each file has a 300 MiB application cap;
+paths, and the backup command includes them. Each CAD intake file has a 500 MB application cap, including a 500 MB total request ceiling;
 the per-submitter rate is 10 new pairs per rolling 24 hours, and pair files count toward
 portal volunteers' 5 GiB total storage cap. Changing the file cap requires changing
 `pairs::MAX_PAIR_BYTES`, rebuilding, and adjusting Caddy's body limit if necessary.
-Reload `deploy/stack/Caddyfile` (640 MB for single sets) when deploying this change.
+Reload `deploy/stack/Caddyfile` (500 MB for CAD single-set, bundle, and public uploads) when deploying this change.
 Publishing stays manual, including for rows whose submitters chose CC0.
 
 Full builds now produce `fixture-portal` and `fixture-check`. Both live in each release under
@@ -736,7 +739,7 @@ systemctl --user enable --now fixtures-cli-watch.timer
 
 `--large` reads `FIXTURE_LARGE_CHECK_TOKEN_FILE`, never the ordinary token file. Its defaults
 are 3600 seconds per tool, 16 GiB address space and a 5 GiB download cap (the portal still
-caps each uploaded file at 300 MiB). Override the deadline with `FIXTURE_CHECK_TIMEOUT_SECS`
+caps each CAD intake file and request at 500 MB). Override the deadline with `FIXTURE_CHECK_TIMEOUT_SECS`
 and address space with `FIXTURE_CHECK_MEMORY_BYTES`; the existing cap, scratch, state, tool
 path and URL settings also apply. It never posts `large`: an actual timeout fails with
 `large-file worker timed out`, and a resource refusal fails with

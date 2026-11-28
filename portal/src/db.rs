@@ -575,6 +575,11 @@ pub fn open(path: &Path) -> Res<Connection> {
           ) GROUP BY discord_user_id;
 ").map_err(e)?;
 
+    c.execute_batch("CREATE TABLE IF NOT EXISTS upload_oauth_states(
+        state TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS open_upload_attempts(account TEXT NOT NULL, created INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS open_upload_account_time ON open_upload_attempts(account,created);").map_err(e)?;
+
     // Added after the first release: the booklet version each file was made with.
     let has_booklet: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('uploads') WHERE name='booklet'")

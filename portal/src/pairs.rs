@@ -3,6 +3,8 @@ pub(crate) mod bundles;
 mod companions;
 pub(crate) mod fetches;
 mod links;
+pub(crate) mod guard;
+pub(crate) mod open;
 mod owner;
 mod send_page;
 pub(crate) mod thumbnails;
@@ -33,7 +35,7 @@ use tokio::io::AsyncWriteExt;
 #[cfg(test)]
 pub type Inspector = fn(PathBuf, PathBuf, String) -> Result<(String, Option<String>), Error>;
 
-pub const MAX_PAIR_BYTES: usize = 300 * 1024 * 1024;
+pub const MAX_PAIR_BYTES: usize = 500_000_000;
 const RULE: &str =
     "Send one design file in any format and, if you have it, one STEP export of the same design.";
 const DRAWING_RULE: &str = "Send a drawing with the part or assembly it shows and a DXF export of each sheet (or one .zip of them); a PDF is optional.";
@@ -81,7 +83,7 @@ impl From<std::io::Error> for Error {
 /// Why a STEP export can't be accepted, apart from the CAD file's own reasons. The code goes in
 /// the JSON as `step_problem`; the text is the sentence a person reads.
 pub(crate) const STEP_TOO_LARGE: &str =
-    "The STEP export is over the 300 MB limit; send a smaller part's STEP, or the CAD file alone.";
+    "The STEP export is over the 500 MB limit; send a smaller part's STEP, or the CAD file alone.";
 pub(crate) const STEP_TIMEOUT: &str = "The STEP export took too long to check (over 60 seconds).";
 pub(crate) const STEP_UNREADABLE: &str = "The STEP export could not be read as a STEP file.";
 pub(crate) const STEP_NO_SOLIDS: &str =
@@ -169,10 +171,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/check/pairs/{id}/status", post(check_status))
         .route("/admin/{token}/pairs/{id}/{file}", get(admin_file))
         .route_layer(axum::middleware::from_fn(bundles::pace_upload))
-        .layer(DefaultBodyLimit::max(2 * MAX_PAIR_BYTES + 16384))
+        .layer(DefaultBodyLimit::max(MAX_PAIR_BYTES))
         .merge(fetches::routes())
         .merge(bundles::routes())
         .merge(links::routes())
+        .merge(open::routes())
         .merge(owner::routes())
 }
 
@@ -201,6 +204,7 @@ fn valid_report_id(id: &str) -> bool {
 }
 
 struct Intake {
+    force_private: bool,
     report_id: Option<String>,
     temp: Temporary,
     native: File,
@@ -472,11 +476,12 @@ async fn read_parts_budget(
     let mut seen_files = std::collections::HashSet::new();
     let mut fields = std::collections::HashMap::new();
     let mut step_dropped = false;
-    while let Some(mut f) = mp
-        .next_field()
-        .await
-        .map_err(|e| Error(e.status(), "Could not read the upload.".into()))?
-    {
+    while let Some(mut f) = mp.next_field().await.map_err(|e| {
+        Error(
+            e.status(),
+            "Could not read the upload (500 MB request limit).".into(),
+        )
+    })? {
         let name = f.name().unwrap_or("").to_string();
         if companions_only && (name != "companion" || f.file_name().is_none()) {
             return Err(bad(
@@ -542,11 +547,12 @@ async fn read_parts_budget(
             let mut prefix = Vec::new();
             let mut charged = 0i64;
             let mut dropped = false;
-            while let Some(chunk) = f
-                .chunk()
-                .await
-                .map_err(|e| Error(e.status(), "Could not read the upload.".into()))?
-            {
+            while let Some(chunk) = f.chunk().await.map_err(|e| {
+                Error(
+                    e.status(),
+                    "Could not read the upload (500 MB request limit).".into(),
+                )
+            })? {
                 if dropped {
                     continue;
                 }
@@ -577,7 +583,7 @@ async fn read_parts_budget(
                         if name == "step" {
                             STEP_TOO_LARGE.into()
                         } else {
-                            format!("{} exceeds the 300 MB file limit.", saved_name)
+                            format!("{} exceeds the 500 MB file limit.", saved_name)
                         },
                     ));
                 }
@@ -822,6 +828,7 @@ async fn read_budget(
     let discord_display_name = identity_field(fields.remove("discord_display_name"))?;
     let operator = bot && fields.remove("operator").as_deref() == Some("1");
     Ok(Intake {
+        force_private: false,
         operator,
         report_id: fields.remove("report_id").filter(|id| valid_report_id(id)),
         temp,
@@ -982,7 +989,7 @@ pub(crate) fn inspect(
 
 const INSPECT_SECONDS: u32 = 60;
 /// STEP entities that make a closed solid body. A file with none holds only surfaces, curves, or a
-/// mesh. Read whole (the upload is capped at 300 MB) in blocks, so the names that straddle two blocks are found.
+/// mesh. Read whole (the upload is capped at 500 MB) in blocks, so the names that straddle two blocks are found.
 const SOLID_ENTITIES: [&[u8]; 5] = [
     b"MANIFOLD_SOLID_BREP",
     b"BREP_WITH_VOIDS",
@@ -1435,10 +1442,19 @@ async fn save_checked_input(
             input.discord_username.as_deref(),
             input.discord_display_name.as_deref(),
         )?;
+        if input.force_private {
+            tx.execute("UPDATE pairs SET consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END WHERE id=?1 OR parent_pair_id=?1", [p["id"].as_i64().ok_or_else(missing)?]).map_err(sql)?;
+        }
         // A file added to an existing pair that holds a path makes the pair private too.
         if scan.hold() {
-            db::set_privacy(&tx, "pairs", p["id"].as_i64().ok_or_else(missing)?, true, scan.state())
-                .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+            db::set_privacy(
+                &tx,
+                "pairs",
+                p["id"].as_i64().ok_or_else(missing)?,
+                true,
+                scan.state(),
+            )
+            .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
         }
         let p = &row(&tx, p["id"].as_i64().ok_or_else(missing)?)?;
         if let Some(link) = link {
@@ -3265,4 +3281,8 @@ mod bundle_tests {
 /// Validate the same bearer link before accepting transport chunks. Final intake rechecks it.
 pub(crate) fn chunk_link(st: &AppState, token: &str) -> Result<i64, Error> {
     links::chunk_link(st, token)
+}
+
+pub(crate) fn link_preflight(st: &AppState, token: &str, headers: &HeaderMap) -> Result<(), Error> {
+    links::preflight(st, token, headers)
 }
