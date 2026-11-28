@@ -91,7 +91,7 @@ pub(in super::super) type FeatureOutlinePlane = (u32, [f64; 3], [f64; 3]);
 
 /// Resolve one uniquely identified plane row to one unambiguous placed plane
 /// equation. The equation may be carried by one outline and one positional
-/// frame; both carriers are valid only when they agree on origin and normal.
+/// frame; reconcile the normal direction before comparing the carriers.
 pub(in super::super) fn feature_outline_plane(
     scan: &ContainerScan,
     feature_id: u32,
@@ -119,6 +119,11 @@ pub(in super::super) fn feature_outline_plane(
         return None;
     }
     let agrees = |left: &crate::surface::OutlinePlane, right: &crate::surface::OutlinePlane| {
+        let orientation = if dot(left.normal(), right.normal()) < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
         left.origin
             .into_iter()
             .zip(right.origin)
@@ -131,7 +136,7 @@ pub(in super::super) fn feature_outline_plane(
                 .into_iter()
                 .zip(right.normal())
                 .all(|(left, right)| {
-                    (left - right).abs()
+                    (left - orientation * right).abs()
                         <= EPS_GEOMETRY_AGREEMENT * left.abs().max(right.abs()).max(1.0)
                 })
     };

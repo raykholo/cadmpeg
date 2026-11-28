@@ -169,3 +169,30 @@ fn endpoint_with_three_joined_carriers_is_unresolved() {
     ];
     assert!(super::super::carrier_endpoint(&carriers, 1).is_none());
 }
+
+#[test]
+fn opposite_positional_normals_preserve_closed_profile() {
+    let (mut scan, definition, transform) = fixture();
+    for index in [0, 3] {
+        let mut positional = scan.planes.outlines[index].clone();
+        let normal = positional.normal().map(|value| -value);
+        positional.normal = cadmpeg_ir::units::UnitVector3::new(normal.into()).unwrap();
+        scan.planes.positional_frames.push(positional);
+    }
+    let lines = generated_section_line_geometries(&scan, &definition, &transform);
+    assert_eq!(lines.len(), 4);
+    assert_eq!(profiles(&lines), 1);
+}
+
+#[test]
+fn opposite_positional_normal_with_disagreeing_origin_stays_unresolved() {
+    let (mut scan, definition, transform) = fixture();
+    let mut positional = scan.planes.outlines[0].clone();
+    let normal = positional.normal().map(|value| -value);
+    positional.normal = cadmpeg_ir::units::UnitVector3::new(normal.into()).unwrap();
+    positional.origin[1] += 2.0;
+    scan.planes.positional_frames.push(positional);
+    let lines = generated_section_line_geometries(&scan, &definition, &transform);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(profiles(&lines), 0);
+}
