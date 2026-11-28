@@ -389,6 +389,21 @@ fn sweep(c: &Connection, data: &FsPath, now: i64) -> Res<()> {
     tx.commit().map_err(err)
 }
 
+enum RequestError {
+    Transit,
+    Refused(StatusCode),
+}
+impl From<RequestError> for String {
+    fn from(error: RequestError) -> Self {
+        match error {
+            RequestError::Transit => "reports request failed".into(),
+            RequestError::Refused(status) => {
+                format!("reports request refused (HTTP {})", status.as_u16())
+            }
+        }
+    }
+}
+
 struct Worker {
     client: reqwest::Client,
     url: String,
@@ -446,7 +461,7 @@ impl Worker {
         method: reqwest::Method,
         path: &str,
         body: Option<Value>,
-    ) -> Res<reqwest::Response> {
+    ) -> Result<reqwest::Response, RequestError> {
         let mut req = self
             .client
             .request(method, format!("{}{path}", self.url))
@@ -454,15 +469,11 @@ impl Worker {
         if let Some(body) = body {
             req = req.json(&body);
         }
-        let r = req.send().await.map_err(|_| "reports request failed")?;
+        let r = req.send().await.map_err(|_| RequestError::Transit)?;
         if !r.status().is_success() {
-            return Err("reports request refused".into());
+            return Err(RequestError::Refused(r.status()));
         }
         Ok(r)
-    }
-    async fn json(&self, path: &str) -> Res<Value> {
-        let r = self.send(reqwest::Method::GET, path, None).await?;
-        read_json(r, 1024 * 1024).await
     }
     async fn remove(&self, path: &str) -> Res<()> {
         let r = self
@@ -475,7 +486,10 @@ impl Worker {
         if r.status().is_success() || r.status() == StatusCode::NOT_FOUND {
             Ok(())
         } else {
-            Err("reports delete refused".into())
+            Err(format!(
+                "reports delete refused (HTTP {})",
+                r.status().as_u16()
+            ))
         }
     }
 }
@@ -661,7 +675,27 @@ async fn flush(c: &Connection, w: &Worker) -> Res<()> {
 }
 async fn pull(c: &Connection, data: &FsPath, w: &Worker) -> Res<()> {
     flush(c, w).await?;
-    let list = w.json("/internal/reports?limit=50").await?;
+    let response = match w
+        .send(reqwest::Method::GET, "/internal/reports?limit=50", None)
+        .await
+    {
+        Ok(response) => response,
+        Err(RequestError::Transit) => {
+            eprintln!("reports: worker request failed in transit, will retry next run");
+            return Ok(());
+        }
+        Err(RequestError::Refused(status))
+            if status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error() =>
+        {
+            eprintln!(
+                "reports: worker busy (HTTP {}), will retry next run",
+                status.as_u16()
+            );
+            return Ok(());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let list = read_json(response, 1024 * 1024).await?;
     let rows = list
         .as_array()
         .or_else(|| list.get("reports").and_then(Value::as_array))
@@ -1301,6 +1335,7 @@ mod tests {
         bundles: Mutex<std::collections::HashMap<String, Vec<u8>>>,
         calls: Mutex<Vec<(String, String, Value)>>,
         fail: AtomicBool,
+        list_status: Mutex<Option<StatusCode>>,
     }
     async fn fake(State(f): State<Arc<Fake>>, req: Request) -> Response {
         if req
@@ -1320,6 +1355,9 @@ mod tests {
             .unwrap()
             .push((method.clone(), path.clone(), body));
         if path == "/internal/reports" && method == "GET" {
+            if let Some(status) = *f.list_status.lock().unwrap() {
+                return status.into_response();
+            }
             return Json(json!({"reports":*f.records.lock().unwrap()})).into_response();
         }
         if method == "GET" && path.ends_with("/bundle") {
@@ -1351,6 +1389,55 @@ mod tests {
                 .unwrap();
         });
         (w, task)
+    }
+    #[tokio::test]
+    async fn list_refusals_retry_only_transient_statuses() {
+        for status in [
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::UNAUTHORIZED,
+        ] {
+            let c = db::open(FsPath::new(":memory:")).unwrap();
+            let dir = Folder::new();
+            // Keep a bundle to verify that a later refusal skips sweep.
+            let folder = dir.0.join("reports").join(A);
+            std::fs::create_dir_all(&folder).unwrap();
+            let stale = folder.join(".pull-abandoned");
+            std::fs::write(&stale, b"keep").unwrap();
+            let f = Arc::new(Fake::default());
+            *f.list_status.lock().unwrap() = Some(status);
+            let (w, task) = server(f).await;
+            let result = pull(&c, &dir.0, &w).await;
+            if status == StatusCode::UNAUTHORIZED {
+                assert!(result.unwrap_err().contains("HTTP 401"));
+            } else {
+                result.unwrap();
+            }
+            assert_eq!(
+                c.query_row("SELECT COUNT(*) FROM reports", [], |r| r.get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            c.execute(
+                "INSERT INTO reports(id,received,status,delete_after) VALUES (?1,0,'fixed',0)",
+                [A],
+            )
+            .unwrap();
+            let _ = pull(&c, &dir.0, &w).await;
+            assert!(stale.exists());
+            task.abort();
+        }
+    }
+    #[tokio::test]
+    async fn delete_refusal_includes_status() {
+        let f = Arc::new(Fake::default());
+        f.fail.store(true, Ordering::SeqCst);
+        let (w, task) = server(f).await;
+        assert_eq!(
+            w.remove("/internal/reports/test").await.unwrap_err(),
+            "reports delete refused (HTTP 503)"
+        );
+        task.abort();
     }
     #[tokio::test]
     async fn pull_verifies_each_report_and_repeats_only_delete() {
