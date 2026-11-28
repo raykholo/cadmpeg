@@ -447,9 +447,12 @@ pub(crate) enum F3dLossCode {
     ThreadDetailNative,
     /// A Hole-owned Thread retains its specification in native records.
     ThreadHoleNative,
+    /// A Thread keeps its native construction because its v11 operation has no admitted face selection or owner.
+    ThreadV11Unprojected,
     /// The nominal diameter of a Thread with a fractional nominal size is
     /// read as its stored major diameter.
     ThreadFractionalSizeDiameterAssumed,
+    ThreadNominalUnitUnresolved,
     /// A stored-body operation has an empty proven body set.
     FeatureStoredBodiesEmpty,
     /// A decoded body snapshot supplies no construction recipe.
@@ -2037,6 +2040,8 @@ impl F3dLossCode {
             Self::ThreadAngleNative => "feature.thread-angle-native",
             Self::ThreadDetailNative => "feature.thread-detail-native",
             Self::ThreadHoleNative => "feature.thread-hole-native",
+            Self::ThreadV11Unprojected => "feature.thread-design-unprojected",
+            Self::ThreadNominalUnitUnresolved => "feature.thread-nominal-unit-unresolved",
             Self::ThreadFractionalSizeDiameterAssumed => {
                 "feature.thread-fractional-size-diameter-assumed"
             }
@@ -3246,6 +3251,8 @@ impl F3dLossCode {
             | Self::ThreadAngleNative
             | Self::ThreadDetailNative
             | Self::ThreadHoleNative
+            | Self::ThreadV11Unprojected
+            | Self::ThreadNominalUnitUnresolved
             | Self::ThreadFractionalSizeDiameterAssumed
             | Self::HoleStandardSizingAssumed
             | Self::HoleClearanceFieldsAssumed
@@ -4075,6 +4082,8 @@ impl F3dLossCode {
             | Self::ThreadAngleNative
             | Self::ThreadDetailNative
             | Self::ThreadHoleNative
+            | Self::ThreadV11Unprojected
+            | Self::ThreadNominalUnitUnresolved
             | Self::ThreadFractionalSizeDiameterAssumed
             | Self::HoleStandardSizingAssumed
             | Self::HoleClearanceFieldsAssumed
@@ -4908,7 +4917,9 @@ mod tests {
                 "feature.thread-angle-native",
                 "feature.thread-detail-native",
                 "feature.thread-hole-native",
+                "feature.thread-design-unprojected",
                 "feature.thread-fractional-size-diameter-assumed",
+                "feature.thread-nominal-unit-unresolved",
                 "feature.stored-bodies-empty",
                 "feature.stored-bodies-recipe-absent",
                 "feature.history-body-bounded",
