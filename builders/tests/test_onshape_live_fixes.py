@@ -23,6 +23,30 @@ class Without(Recorder):
         return super().call(method, path, query, body, raw)
 
 
+class ExtrudeDraftTest(unittest.TestCase):
+    def test_negative_recipe_taper_pulls_inward(self):
+        # The mock returns answer-key measurements, so assert the posted direction:
+        # the old false value produces outward draft even though its status is OK.
+        row, client = build('E01f')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        extrude, = [f for f in client.features if f['featureType'] == 'extrude']
+        p = params(extrude)
+        self.assertIs(p['hasDraft']['value'], True)
+        self.assertIs(p['draftPullDirection']['value'], True)
+        self.assertEqual(p['draftAngle']['expression'], '5.0 deg')
+        self.assertEqual(p['depth']['expression'], '10.0 mm')
+        self.assertEqual(p['endBound']['value'], 'BLIND')
+        self.assertEqual(p['operationType']['value'], 'NEW')
+        self.assertIs(p['oppositeDirection']['value'], False)
+
+    def test_other_e01_extents_do_not_enable_draft(self):
+        for design_id in ('E01a', 'E01b', 'E01c', 'E01d', 'E01e'):
+            row, client = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            extrude, = [f for f in client.features if f['featureType'] == 'extrude']
+            self.assertNotIn('hasDraft', params(extrude))
+
+
 class VariableFilletTest(unittest.TestCase):
     def test_a_variable_fillet_posts_the_radius_blend_and_the_smooth_transition_choice(self):
         for design_id in ('P04d', 'P04e'):
