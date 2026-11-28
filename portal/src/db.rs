@@ -235,13 +235,32 @@ fn schema_current(c: &Connection) -> Res<bool> {
 
 pub fn open(path: &Path) -> Res<Connection> {
     let c = Connection::open(path).map_err(e)?;
-    c.busy_timeout(std::time::Duration::from_secs(30))
+    c.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(e)?;
-    c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
-        .map_err(e)?;
+    // Concurrent first opens can race to switch journal modes. SQLite may return
+    // BUSY immediately for that lock upgrade even with a busy handler installed.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        match c.execute_batch("PRAGMA journal_mode=WAL;") {
+            Ok(()) => break,
+            Err(rusqlite::Error::SqliteFailure(err, _))
+                if matches!(
+                    err.code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                ) && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(err) => return Err(e(err)),
+        }
+    }
+    c.execute_batch("PRAGMA foreign_keys=ON;").map_err(e)?;
     if schema_current(&c)? {
+        finish_open(&c)?;
         return Ok(c);
     }
+    c.busy_timeout(std::time::Duration::from_secs(30))
+        .map_err(e)?;
     // Foreign keys must be disabled before BEGIN for the table rebuilds.
     c.execute_batch("PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE;")
         .map_err(e)?;
@@ -259,7 +278,28 @@ pub fn open(path: &Path) -> Res<Connection> {
     }
     c.execute_batch("COMMIT; PRAGMA foreign_keys=ON;")
         .map_err(e)?;
+    finish_open(&c)?;
     Ok(c)
+}
+
+// Data corrections apply to rows inserted since the last open as well as migrated rows.
+fn finish_open(c: &Connection) -> Res<()> {
+    c.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(e)?;
+    const PENDING: &str = "is_test=0 AND (reason='Internal test upload, not a submission.' OR note='Internal test upload, not a submission.')";
+    let pending = c
+        .query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM pairs WHERE {PENDING})"),
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(e)?;
+    // Avoid even a no-op write when no rows need correction.
+    if pending {
+        c.execute(&format!("UPDATE pairs SET is_test=1 WHERE {PENDING}"), [])
+            .map_err(e)?;
+    }
+    Ok(())
 }
 
 const DISCORD_STORAGE_SQL: &str = r#"CREATE VIEW discord_storage AS
@@ -370,7 +410,6 @@ fn migrate_schema(c: &Connection) -> Res<()> {
         .map_err(e)?;
     if !has_kind {
         c.execute_batch("DROP VIEW IF EXISTS discord_storage;
-            
             CREATE TABLE pair_files_cam(
                 pair_id INTEGER NOT NULL REFERENCES pairs(id),
                 role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf','nc','post')),
@@ -510,7 +549,6 @@ fn migrate_schema(c: &Connection) -> Res<()> {
         // Rebuild to allow a Discord-owned bundle without relaxing volunteer ownership.
         // Keep the table name stable for pairs.bundle_id on existing databases.
         c.execute_batch("
-          
           CREATE TABLE bundles_link_migration(
             id INTEGER PRIMARY KEY, volunteer_id INTEGER REFERENCES volunteers(id),
             original_name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
@@ -526,7 +564,6 @@ fn migrate_schema(c: &Connection) -> Res<()> {
           DROP TABLE bundles;
           ALTER TABLE bundles_link_migration RENAME TO bundles;
           CREATE INDEX bundles_volunteer ON bundles(volunteer_id,id);
-          
           ").map_err(e)?;
     }
     // Older link-aware schemas restricted volunteer bundles to private consent. The
@@ -540,7 +577,6 @@ fn migrate_schema(c: &Connection) -> Res<()> {
         .map_err(e)?;
     if bundle_schema.contains("AND consent='private'") {
         c.execute_batch("
-          
           CREATE TABLE bundles_consent_migration(
             id INTEGER PRIMARY KEY, volunteer_id INTEGER REFERENCES volunteers(id),
             original_name TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
@@ -556,7 +592,6 @@ fn migrate_schema(c: &Connection) -> Res<()> {
           DROP TABLE bundles;
           ALTER TABLE bundles_consent_migration RENAME TO bundles;
           CREATE INDEX bundles_volunteer ON bundles(volunteer_id,id);
-          
           ").map_err(e)?;
     }
     for table in ["pairs", "bundles"] {
@@ -572,11 +607,6 @@ fn migrate_schema(c: &Connection) -> Res<()> {
             )).map_err(e)?;
         }
     }
-    c.execute(
-        "UPDATE pairs SET is_test=1 WHERE reason='Internal test upload, not a submission.' OR note='Internal test upload, not a submission.'",
-        [],
-    )
-    .map_err(e)?;
     // Added later: the schema declared in a pair's STEP header.
     let has_step_schema: bool = c
         .prepare("SELECT 1 FROM pragma_table_info('pairs') WHERE name='step_schema'")
@@ -794,10 +824,7 @@ fn migrate_privacy(c: &Connection) -> Res<()> {
     let result = (|| -> Res<()> {
         for table in PRIVACY_TABLES {
             for (col, def) in [
-                (
-                    "privacy_hit",
-                    "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))",
-                ),
+                ("privacy_hit", "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))"),
                 ("privacy_scan", "INTEGER"),
                 // When a rescan of this row was last tried, so `privacy-rescan --held` rotates through the rows.
                 ("privacy_tried", "INTEGER"),
@@ -881,9 +908,7 @@ pub fn set_privacy_rescan(c: &Connection, table: &str, id: i64, hit: bool, state
         return Err("not a table with a privacy scan".into());
     }
     c.execute(
-        &format!(
-            "UPDATE {table} SET privacy_hit=?2, privacy_scan=?3, privacy_tried=?4 WHERE id=?1"
-        ),
+        &format!("UPDATE {table} SET privacy_hit=?2, privacy_scan=?3, privacy_tried=?4 WHERE id=?1"),
         params![id, hit as i64, state, now()],
     )
     .map_err(e)?;
@@ -2121,6 +2146,170 @@ mod pair_format_tests {
             .unwrap()
     }
 
+    fn assert_connection_pragmas(c: &Connection) {
+        assert_eq!(
+            c.query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        assert_eq!(
+            c.query_row("PRAGMA busy_timeout", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            5000
+        );
+    }
+
+    fn cleanup_db(path: &Path) {
+        std::fs::remove_file(path).unwrap();
+        for suffix in ["-wal", "-shm"] {
+            let sidecar = format!("{}{suffix}", path.display());
+            match std::fs::remove_file(sidecar) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => panic!("remove SQLite sidecar: {err}"),
+            }
+        }
+    }
+
+    fn old_schema_fixture(path: &Path) {
+        let c = open(path).unwrap();
+        assert_connection_pragmas(&c);
+        create_volunteer(&c, "old-schema", "old-token").unwrap();
+        c.execute_batch("DROP VIEW discord_storage;
+            DROP TABLE pair_files;
+            CREATE TABLE pair_files(pair_id INTEGER NOT NULL REFERENCES pairs(id),
+                role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf')),seq INTEGER NOT NULL,
+                name TEXT NOT NULL,ext TEXT NOT NULL,sha256 TEXT NOT NULL,size INTEGER NOT NULL,
+                PRIMARY KEY(pair_id,role,seq));
+            INSERT INTO pairs(id,volunteer_id,source,program,native_ext,native_sha256,native_size,created,updated)
+                VALUES(1,1,'portal','Creo','prt','old-native',10,0,0);
+            INSERT INTO pair_files VALUES(1,'model',0,'old.prt','prt','old-file',3);").unwrap();
+    }
+
+    fn assert_old_data(c: &Connection) {
+        assert_eq!(
+            c.query_row("SELECT name FROM pair_files WHERE pair_id=1", [], |r| {
+                r.get::<_, String>(0)
+            })
+            .unwrap(),
+            "old.prt"
+        );
+        assert_eq!(
+            c.query_row("SELECT native_sha256 FROM pairs WHERE id=1", [], |r| r
+                .get::<_, String>(
+                0
+            ))
+            .unwrap(),
+            "old-native"
+        );
+        assert!(!c
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
+    }
+
+    #[test]
+    fn concurrent_old_schema_migration_preserves_data() {
+        let path =
+            std::env::temp_dir().join(format!("portal-old-{:032x}.db", rand::random::<u128>()));
+        old_schema_fixture(&path);
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let threads: Vec<_> = (0..2)
+            .map(|_| {
+                let path = path.clone();
+                let barrier = barrier.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let c = open(&path).unwrap();
+                    assert_connection_pragmas(&c);
+                    assert_old_data(&c);
+                    assert_eq!(
+                        c.query_row(
+                            "SELECT sql FROM sqlite_master WHERE name='discord_storage'",
+                            [],
+                            |r| r.get::<_, String>(0)
+                        )
+                        .unwrap(),
+                        DISCORD_STORAGE_SQL
+                    );
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        cleanup_db(&path);
+    }
+
+    #[test]
+    fn migration_failure_rolls_back_schema_and_data() {
+        let path = std::env::temp_dir().join(format!(
+            "portal-rollback-{:032x}.db",
+            rand::random::<u128>()
+        ));
+        old_schema_fixture(&path);
+        let c = Connection::open(&path).unwrap();
+        // Fail when saving the snapshot, after table rebuilding and all other DDL.
+        c.execute_batch(
+            "CREATE TRIGGER fail_migration BEFORE INSERT ON settings
+            WHEN NEW.key='portal_schema_snapshot'
+            BEGIN SELECT RAISE(ABORT, 'injected migration failure'); END;",
+        )
+        .unwrap();
+        let before = schema_rows(&c);
+        let version: i64 = c
+            .query_row("PRAGMA schema_version", [], |r| r.get(0))
+            .unwrap();
+        assert!(open(&path)
+            .unwrap_err()
+            .contains("injected migration failure"));
+        assert_eq!(schema_rows(&c), before);
+        assert_eq!(
+            c.query_row("PRAGMA schema_version", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            version
+        );
+        assert_old_data(&c);
+        assert!(!c
+            .prepare("SELECT 1 FROM pragma_table_info('pair_files') WHERE name='kind'")
+            .unwrap()
+            .exists([])
+            .unwrap());
+        c.execute_batch("DROP TRIGGER fail_migration").unwrap();
+        drop(c);
+        let c = open(&path).unwrap();
+        assert_connection_pragmas(&c);
+        assert_old_data(&c);
+        drop(c);
+        cleanup_db(&path);
+    }
+
+    #[test]
+    fn reopen_corrects_new_internal_test_rows() {
+        let path =
+            std::env::temp_dir().join(format!("portal-fixup-{:032x}.db", rand::random::<u128>()));
+        old_schema_fixture(&path);
+        let c = open(&path).unwrap();
+        c.execute(
+            "UPDATE pairs SET note='Internal test upload, not a submission.' WHERE id=1",
+            [],
+        )
+        .unwrap();
+        assert!(schema_current(&c).unwrap());
+        drop(c);
+        let c = open(&path).unwrap();
+        assert_connection_pragmas(&c);
+        assert_eq!(
+            c.query_row("SELECT is_test FROM pairs WHERE id=1", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
+        drop(c);
+        cleanup_db(&path);
+    }
+
     #[test]
     fn concurrent_open_and_read_only_reopen() {
         let path =
@@ -2131,9 +2320,10 @@ mod pair_format_tests {
                 let path = path.clone();
                 let barrier = barrier.clone();
                 std::thread::spawn(move || {
+                    barrier.wait();
                     for _ in 0..40 {
-                        barrier.wait();
                         let c = open(&path).unwrap();
+                        assert_connection_pragmas(&c);
                         let sql: String = c
                             .query_row(
                                 "SELECT sql FROM sqlite_master WHERE name='discord_storage'",
@@ -2158,6 +2348,7 @@ mod pair_format_tests {
         // A normal open must succeed even while another connection owns the writer lock.
         c.execute_batch("BEGIN IMMEDIATE").unwrap();
         let reopened = open(&path).unwrap();
+        assert_connection_pragmas(&reopened);
         assert_eq!(before, schema_rows(&reopened));
         assert_eq!(
             version,
@@ -2185,7 +2376,7 @@ mod pair_format_tests {
             DISCORD_STORAGE_SQL
         );
         drop(repaired);
-        std::fs::remove_file(path).unwrap();
+        cleanup_db(&path);
     }
 
     #[test]
@@ -2230,7 +2421,7 @@ mod pair_format_tests {
             .exists([])
             .unwrap());
         drop(c);
-        std::fs::remove_file(path).unwrap();
+        cleanup_db(&path);
     }
 
     #[test]
