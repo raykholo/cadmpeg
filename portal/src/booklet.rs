@@ -448,13 +448,8 @@ mod tests {
                 .count(),
             10
         );
-        assert!(
-            skipped("S02", 'j').len() == 8
-                && !skipped("S02", 'j').contains(&"solidworks".to_string())
-        );
-        assert!(b
-            .sw_table
-            .contains("S04c: SolidWorks has no Double hem type"));
+        assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
+        assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
         // The assembly recipes A11 to A26 and the skip marks in their tool tables (v1.80).
         let a_skipped = |id: &str, letter: char| {
             b.recipe(id)
@@ -467,20 +462,10 @@ mod tests {
         assert!(a_skipped("A20", 'c').is_empty() && a_skipped("A20", 'a').is_empty());
         assert_eq!(a_skipped("A21", 'b'), ["alibre"]);
         assert_eq!(a_skipped("A24", 'b'), ["fusion", "freecad", "alibre"]);
-        assert_eq!(
-            a_skipped("A23", 'b'),
-            ["inventor", "creo", "solidedge", "alibre", "onshape"]
-        );
-        assert!(b
-            .recipe("A24")
-            .and_then(|r| r.only.clone())
-            .is_some_and(|o| o.contains("Alibre Design")));
+        assert_eq!(a_skipped("A23", 'b'), ["inventor", "creo", "solidedge", "alibre", "onshape"]);
+        assert!(b.recipe("A24").and_then(|r| r.only.clone()).is_some_and(|o| o.contains("Alibre Design")));
         assert!(a_skipped("A26", 'a').is_empty());
-        let base = |id: &str| {
-            b.recipe(id)
-                .map(|r| r.skipped_a.clone())
-                .unwrap_or_default()
-        };
+        let base = |id: &str| b.recipe(id).map(|r| r.skipped_a.clone()).unwrap_or_default();
         // Fusion's A23 and A26 limits are the builder account's, not the program's: no skip marks.
         assert!(base("A26").is_empty() && base("A23").is_empty());
         assert!(!a_skipped("A23", 'b').contains(&"fusion".to_string()));

@@ -824,10 +824,7 @@ fn migrate_privacy(c: &Connection) -> Res<()> {
     let result = (|| -> Res<()> {
         for table in PRIVACY_TABLES {
             for (col, def) in [
-                (
-                    "privacy_hit",
-                    "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))",
-                ),
+                ("privacy_hit", "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))"),
                 ("privacy_scan", "INTEGER"),
                 // When a rescan of this row was last tried, so `privacy-rescan --held` rotates through the rows.
                 ("privacy_tried", "INTEGER"),
@@ -911,9 +908,7 @@ pub fn set_privacy_rescan(c: &Connection, table: &str, id: i64, hit: bool, state
         return Err("not a table with a privacy scan".into());
     }
     c.execute(
-        &format!(
-            "UPDATE {table} SET privacy_hit=?2, privacy_scan=?3, privacy_tried=?4 WHERE id=?1"
-        ),
+        &format!("UPDATE {table} SET privacy_hit=?2, privacy_scan=?3, privacy_tried=?4 WHERE id=?1"),
         params![id, hit as i64, state, now()],
     )
     .map_err(e)?;

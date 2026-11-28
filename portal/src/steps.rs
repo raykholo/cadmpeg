@@ -234,8 +234,8 @@ impl App {
         });
         !skipped
             && (self.kind != Kind::Onshape
-                || !matches!(r.group, 'P' | 'X')
-                || ONSHAPE_BUILDER.split_whitespace().any(|f| f == file_id))
+            || !matches!(r.group, 'P' | 'X')
+            || ONSHAPE_BUILDER.split_whitespace().any(|f| f == file_id))
     }
 }
 
@@ -939,14 +939,8 @@ mod tests {
         assert!(!file(sw, "S04c") && file(se, "S04c") && !file(se, "S03f"));
         assert!(file(sw, "S03f") && file(sw, "S02h") && file(se, "S02h"));
         assert!(file(inv, "S02i") && file(inv, "S04c") && file(inv, "S03f"));
-        assert!(!is_valid(
-            &b,
-            &Step::parse("solidworks-2024:S04c").expect("step")
-        ));
-        assert!(!is_valid(
-            &b,
-            &Step::parse("solidedge-2026:S03f").expect("step")
-        ));
+        assert!(!is_valid(&b, &Step::parse("solidworks-2024:S04c").expect("step")));
+        assert!(!is_valid(&b, &Step::parse("solidedge-2026:S03f").expect("step")));
         assert!(is_valid(&b, &Step::parse("creo-13:S02i").expect("step")));
         // W01 (helix and spiral) is SolidWorks only.
         assert!(has(sw, "W01") && !has(inv, "W01"));
@@ -1224,39 +1218,17 @@ mod tests {
         let ids: Vec<String> = steps_for(&b, &[app]).iter().map(Step::file_id).collect();
         // The P and X files its builder makes (portal/src/onshape-files.txt, generated from the builder), in booklet
         // order, then its own O recipes.
-        let listed: Vec<&str> = include_str!("onshape-files.txt")
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .collect();
-        let want: Vec<String> = ids
-            .iter()
-            .filter(|id| !id.starts_with('O'))
-            .cloned()
-            .collect();
-        assert!(
-            !want.is_empty() && want.iter().all(|id| listed.contains(&id.as_str())),
-            "{want:?}"
-        );
-        assert_eq!(
-            ids.iter()
-                .filter(|id| id.starts_with('O'))
-                .cloned()
-                .collect::<Vec<_>>(),
-            (1..=9).map(|n| format!("O0{n}a")).collect::<Vec<_>>()
-        );
+        let listed: Vec<&str> = include_str!("onshape-files.txt").lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let want: Vec<String> = ids.iter().filter(|id| !id.starts_with('O')).cloned().collect();
+        assert!(!want.is_empty() && want.iter().all(|id| listed.contains(&id.as_str())), "{want:?}");
+        assert_eq!(ids.iter().filter(|id| id.starts_with('O')).cloned().collect::<Vec<_>>(), (1..=9).map(|n| format!("O0{n}a")).collect::<Vec<_>>());
         let step = Step::parse("onshape:O09a").unwrap();
         assert!(is_valid(&b, &step) && deps(&b, &step).is_empty());
         assert_eq!(step.extensions(), ["onshape-bundle"]);
         assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
         assert_eq!(section("O05"), "Onshape");
         // Not in its builder's list (X09a, X10f), not an Onshape group (F01a), or not a twin (O01b).
-        for key in [
-            "onshape:X09a",
-            "onshape:X10f",
-            "onshape:F01a",
-            "onshape:O01b",
-        ] {
+        for key in ["onshape:X09a", "onshape:X10f", "onshape:F01a", "onshape:O01b"] {
             assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for key in [
