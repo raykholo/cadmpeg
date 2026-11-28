@@ -380,7 +380,7 @@ async fn bot_uploads(State(st): St, Query(q): Query<UploadsQuery>) -> R {
                     "file_name": r.get::<_, String>(5)?,
                     "size": r.get::<_, i64>(6)?,
                     "check": match verdict.as_str() {
-                        "match" | "mismatch" | "not_needed" => verdict.as_str(),
+                        "match" | "mismatch" | "not_needed" | "sample" => verdict.as_str(),
                         _ => "pending",
                     },
                     "checked_on": null,
@@ -2150,6 +2150,10 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     });
     let mut latest: HashMap<String, Upload> = HashMap::new();
     for u in db::uploads_for(c, v.id)? {
+        // Samples remain in the upload history, but cannot satisfy or reopen a recipe.
+        if u.verdict == "sample" {
+            continue;
+        }
         if u.step.starts_with("fusion:M")
             && matches!(
                 ext_of(&u.stored_path).as_str(),
@@ -4215,6 +4219,7 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Cont
         Verdict::Unchecked => ("ok", "Received"),
         Verdict::Unreadable => ("note", "Received; our reader couldn't open it"),
         Verdict::NotNeeded => ("neutral", ""),
+        Verdict::Sample => ("neutral", "Version sample"),
     };
     let head = if o.verdict == Verdict::NotNeeded {
         format!("Not needed in {}", s.app.label())
@@ -4610,6 +4615,7 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
+    let samples = db::uploads_for(&c, v.id)?;
     drop(c);
     let app_steps = p.app_steps(s.app);
     let pos = app_steps
@@ -4736,6 +4742,13 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     // Column 3: the result (if uploaded) and the drop zone; questions fold up underneath.
     let mut drop_col = String::from(r#"<div class="col dropcol">"#);
     let mut done_ok = false;
+    for u in samples {
+        if u.step == s.key() && u.verdict == "sample" {
+            if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
+                drop_col.push_str(&outcome_html(&u, &o, &v, &s, &content));
+            }
+        }
+    }
     if let Some(u) = p.latest.get(&s.key()) {
         if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
             if redo.is_none() {
@@ -7231,7 +7244,8 @@ pub fn hand_verdict_word(word: Option<&str>) -> Result<&'static str, String> {
         Some("match") => Ok("match"),
         Some("mismatch") => Ok("mismatch"),
         Some("not_needed") => Ok("not_needed"),
-        _ => Err("say match, mismatch or not_needed".into()),
+        Some("sample") => Ok("sample"),
+        _ => Err("say match, mismatch, not_needed or sample".into()),
     }
 }
 
@@ -7239,6 +7253,7 @@ pub fn hand_verdict_word(word: Option<&str>) -> Result<&'static str, String> {
 pub fn hand_verdict_summary(verdict: &str) -> &'static str {
     match verdict {
         "match" => "Checked by hand: it matches the recipe.",
+        "sample" => "Checked by hand: a version sample, not a recipe file.",
         "not_needed" => {
             "Checked by hand: not needed in this program (the booklet skips this recipe here)."
         }
@@ -21529,8 +21544,8 @@ esac
     }
 
     #[test]
-    fn hand_verdict_words_include_not_needed_and_reject_the_rest() {
-        for w in ["match", "mismatch", "not_needed"] {
+    fn hand_verdict_words_include_sample_and_not_needed_and_reject_the_rest() {
+        for w in ["match", "mismatch", "not_needed", "sample"] {
             assert_eq!(hand_verdict_word(Some(w)).unwrap(), w);
         }
         for w in [
@@ -21543,6 +21558,53 @@ esac
             assert!(hand_verdict_word(w).is_err(), "{w:?}");
         }
         assert!(hand_verdict_summary("not_needed").contains("not needed in this program"));
+    }
+
+    #[test]
+    fn a_sample_upload_is_stored_but_the_recipe_is_still_requested() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "sampler", &"7".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "sampler").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor-2025").unwrap();
+        let v = db::volunteer_by_handle(&c, "sampler").unwrap().unwrap();
+        fake_upload(&c, v.id, "inventor-2025:P01a");
+        let u = db::uploads_for(&c, v.id).unwrap().pop().unwrap();
+        let outcome = serde_json::json!({
+            "verdict": "sample",
+            "summary": hand_verdict_summary("sample"),
+            "notes": [], "measured": null, "internal": "",
+            "checked_by_hand": 1795000000
+        })
+        .to_string();
+        db::set_outcome(&c, u.id, "sample", &outcome).unwrap();
+        let after = db::upload(&c, u.id).unwrap().unwrap();
+        let step = Step::parse(&u.step).unwrap();
+        let p = progress(&c, &content, &v).unwrap();
+        assert!(p.app_wanted(step.app).iter().any(|s| s.key() == step.key()));
+        assert_eq!(p.of(&step), Status::Todo);
+        assert!(!p.finished(&step));
+        assert!(!p.latest.contains_key(&step.key()));
+        assert!(redo_suggestions(&c, &content).unwrap().is_empty());
+        assert!(!needs_redecode(&after, &step));
+        assert!(recheck(&c, &content, None).unwrap().is_empty());
+        assert_eq!(db::uploads_for(&c, v.id).unwrap().len(), 1);
+        assert_eq!(db::upload(&c, u.id).unwrap().unwrap().outcome, outcome);
+        assert!(db::step_helpers(&c, -1).unwrap().is_empty());
+        let data = coverage_data(&c, &content.booklet).unwrap();
+        assert!(data.totals.get(&step.app).copied().unwrap() > 0);
+        assert_eq!(data.sets[&step.app], vec![(v.id, 0)]);
+        assert!(data.scoreboard.programs.iter().flat_map(|p| &p.versions)
+            .all(|v| v.label != "Inventor 2025"));
+        let out: Outcome = serde_json::from_str(&after.outcome).unwrap();
+        assert_eq!(out.verdict, Verdict::Sample);
+        let html = outcome_html(&after, &out, &v, &step, &content);
+        assert!(html.contains("Checked by hand: a version sample, not a recipe file."));
+        assert!(!html.contains("Not quite yet"));
     }
 
     #[test]

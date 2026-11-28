@@ -75,5 +75,30 @@ fn a_hand_verdict_is_recorded_on_the_upload_and_logged() {
         })
         .unwrap();
     assert_eq!(verdict, "mismatch");
+    let sample = run(&["verdict", &id, "sample", "a release sample for decoding"]);
+    assert!(sample.status.success(), "{sample:?}");
+    let (verdict, outcome): (String, String) = conn
+        .query_row(
+            "SELECT verdict, outcome FROM uploads WHERE id=?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(verdict, "sample");
+    let o: serde_json::Value = serde_json::from_str(&outcome).unwrap();
+    assert_eq!(
+        o["summary"],
+        "Checked by hand: a version sample, not a recipe file."
+    );
+    assert_eq!(o["notes"][0], "a release sample for decoding");
+    assert!(o["checked_by_hand"].as_i64().unwrap() > 0);
+    let logged: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM events WHERE kind='hand verdict' AND detail LIKE '%sample%'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(logged, 1);
     let _ = fs::remove_dir_all(&dir);
 }
