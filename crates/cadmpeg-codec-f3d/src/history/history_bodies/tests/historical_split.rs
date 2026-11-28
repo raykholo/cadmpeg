@@ -1,10 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use crate::records::feature::scope::DesignFeatureKind;
+use cadmpeg_ir::features::extents::{
+    ExtrudeDirection, ExtrudeExtent, ExtrudeSide, ExtrudeStart, LinearTermination,
+};
+use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
 use std::io::{Cursor, Write};
 
 #[test]
 fn a_base_and_later_historical_split_share_one_history_body() {
+    historical_split(false, 13);
+}
+
+#[test]
+fn an_extrude_and_later_historical_split_share_one_history_body() {
+    historical_split(true, 13);
+    historical_split(true, 12);
+}
+
+fn historical_split(extrude: bool, input_state: i64) {
     for width in [RefWidth::Four, RefWidth::Eight] {
         let mut bytes = Vec::new();
         put_header(&mut bytes, width);
@@ -57,8 +71,17 @@ fn a_base_and_later_historical_split_share_one_history_body() {
         split.ordinal = 1;
         let mut scopes = Vec::new();
         for (feature, kind, state, previous) in [
-            (&mut base, DesignFeatureKind::BaseFeature, 12, None),
-            (&mut split, DesignFeatureKind::Split, 14, Some(13)),
+            (
+                &mut base,
+                if extrude {
+                    DesignFeatureKind::Extrude
+                } else {
+                    DesignFeatureKind::BaseFeature
+                },
+                12,
+                None,
+            ),
+            (&mut split, DesignFeatureKind::Split, 14, Some(input_state)),
         ] {
             let mut scope = DesignParameterScope::empty(
                 &format!("f3d:Design/BulkStream.dat:design-parameter-scope#{state}"),
@@ -87,7 +110,37 @@ fn a_base_and_later_historical_split_share_one_history_body() {
                 },
             },
         ));
-        let prefix = crate::ids::feature_input_prefix(&split.id, 13);
+        if extrude {
+            base.evaluation.set_definition(FeatureDefinition::Operation(
+                FeatureOperation::Extrude {
+                    profile: ProfileRef::Planar(PlanarProfileRef::Native("native:profile".into())),
+                    direction: ExtrudeDirection::ProfileNormal {},
+                    start: ExtrudeStart::ProfilePlane {},
+                    extent: ExtrudeExtent::OneSided {
+                        side: ExtrudeSide {
+                            termination: LinearTermination::Blind {
+                                length: cadmpeg_ir::scalar::NonZeroLength::new(1.0).unwrap(),
+                            },
+                            draft: None,
+                        },
+                    },
+                    op: BooleanOp::NewBody,
+                    solid: Some(true),
+                    face_maker: None,
+                    inner_wire_taper: None,
+                    length_along_profile_normal: None,
+                    allow_multi_profile_faces: None,
+                },
+            ));
+            base.evaluation.set_outputs(
+                DistinctMembers::try_from(vec![cadmpeg_ir::ids::BodyId::mint(
+                    "f3d:brep/a.smbh/brep:entity#1",
+                )
+                .unwrap()])
+                .unwrap(),
+            );
+        }
+        let prefix = crate::ids::feature_input_prefix(&split.id, input_state);
         split
             .evaluation
             .set_definition(FeatureDefinition::Operation(FeatureOperation::SplitBody {

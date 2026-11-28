@@ -231,9 +231,8 @@ pub(crate) fn fill(
     } = inputs;
     let mut wants = BTreeMap::<usize, Vec<Want<'_>>>::new();
     for feature in features {
-        let Some(bodies) = super::stored_bodies::base_feature_result_bodies(feature, scopes) else {
-            continue;
-        };
+        let bodies = super::stored_bodies::base_feature_result_bodies(feature, scopes)
+            .unwrap_or_else(|| feature.evaluation.outputs().as_slice());
         if let Some((history_index, feature_wants)) =
             result_state_wants(feature, bodies.iter(), inputs, false)
                 .filter(|(_, feature_wants)| !feature_wants.is_empty())
@@ -304,6 +303,9 @@ pub(crate) fn fill(
             capture_current: false,
             consumed: false,
         });
+    }
+    for requests in wants.values_mut() {
+        requests.sort_by_key(|want| want.consumer.is_none());
     }
     let work = WorkBudget::new(MAX_HISTORY_BODY_WORK);
     let finals = super::stored_bodies::ActiveBodies::new(model_bodies, inputs.primary_brep);
