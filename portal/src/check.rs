@@ -70,6 +70,8 @@ pub enum Verdict {
     Unreadable,
     /// Set by hand only: the booklet skips this recipe in this program, so no file is needed.
     NotNeeded,
+    /// Set by hand only: a version sample, not an attempt at the recipe.
+    Sample,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
