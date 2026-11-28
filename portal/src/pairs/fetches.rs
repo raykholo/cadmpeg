@@ -919,12 +919,17 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(clean_name(&disposition(&h).unwrap()), "my part.zip");
-        assert!(size_check(301 * 1024 * 1024, MAX_PAIR_BYTES).is_err());
-        assert!(size_check(
-            bundles::MAX_BUNDLE_BYTES as u64 + 1,
-            bundles::MAX_BUNDLE_BYTES
-        )
-        .is_err());
+        // CAD files and ZIPs share the decimal 500 MB ceiling. The former
+        // 300 MiB limit must not reject files that fit the current contract.
+        assert!(size_check(301 * 1024 * 1024, MAX_PAIR_BYTES).is_ok());
+        for name in ["part.prt", "parts.zip"] {
+            let limit = cap(name, Network::default());
+            assert_eq!(limit, 500_000_000);
+            for size in [499_999_999, 500_000_000] {
+                assert!(size_check(size, limit).is_ok(), "{name}: {size}");
+            }
+            assert!(size_check(500_000_001, limit).is_err(), "{name}");
+        }
     }
     #[tokio::test]
     async fn literal_and_resolved_private_hosts_and_redirect_guard() {
