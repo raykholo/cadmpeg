@@ -1226,9 +1226,10 @@ class Builder:
             params += [boolean("hasSecondDirection", True), enum("secondDirectionBound", "BoundingType", "BLIND"),
                        qty("secondDirectionDepth", mm(op["distance2"]))]
         if op.get("taper"):
-            # Onshape states a draft as a positive angle and a pull direction; the answer key checks which way it tapers.
+            # Onshape uses a positive draft magnitude; pull=true narrows away from the sketch.
+            # Recipe taper is negative for inward draft, positive for outward draft.
             params += [boolean("hasDraft", True), qty("draftAngle", "%r deg" % abs(float(op["taper"]))),
-                       boolean("draftPullDirection", float(op["taper"]) > 0)]
+                       boolean("draftPullDirection", float(op["taper"]) < 0)]
         if kind != "NEW":
             params.append(boolean("defaultScope", True))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
