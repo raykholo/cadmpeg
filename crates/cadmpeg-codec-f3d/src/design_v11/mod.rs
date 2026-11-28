@@ -318,7 +318,7 @@ pub(crate) fn project(
     let mut root = None;
     let mut unwalked = Vec::new();
     for (prefix, (definition, mut projected)) in scopes {
-        let Span { bodies } = spans.remove(&prefix).unwrap_or_default();
+        let Span { bodies, .. } = spans.remove(&prefix).unwrap_or_default();
         if let Some(joints) = &joints {
             restated.extend(joint::project(
                 &mut projected.features,
@@ -877,6 +877,7 @@ fn root_definition(definitions: &[ProductDefinition]) -> ProductDefinitionId {
 /// The bodies of a scope's current state.
 #[derive(Default)]
 struct Span {
+    definitions: BTreeSet<ProductDefinitionId>,
     bodies: BTreeSet<BodyId>,
 }
 
@@ -905,6 +906,7 @@ fn span<T>(
         };
         if let Some(prefix) = prefix {
             let span = out.entry(prefix).or_default();
+            span.definitions.insert(definition.id.clone());
             span.bodies.extend(definition.bodies.iter().cloned());
         }
     }
