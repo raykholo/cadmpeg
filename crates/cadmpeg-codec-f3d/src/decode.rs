@@ -5888,6 +5888,7 @@ fn decode_result(
             .losses
             .extend(crate::tree::state_root_definition(ctx, &mut ir)?);
     }
+    crate::cam::project::collect(ctx, scan, &mut ir, &mut report.losses)?;
     let source = crate::report::classify_document(
         scan,
         report_scope,

@@ -489,6 +489,7 @@ impl MergeSession<'_, '_> {
                         child_table
                     },
                 };
+                crate::cam::project::merge_native(&mut parent_ir.native, &mut component_ir.native);
                 extend_native(
                     self.ctx,
                     &mut parent_ir.native,
