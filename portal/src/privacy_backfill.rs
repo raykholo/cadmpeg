@@ -25,7 +25,9 @@ const MAX_FILES_PER_PAIR: usize = 2000;
 /// Rows looked at per table in one run, so a pile of rows whose files are missing cannot starve the rest.
 const MAX_CANDIDATES: usize = 20_000;
 /// Companion exports kept beside a recipe upload, as the page lists them.
-const UPLOAD_COMPANIONS: [&str; 9] = ["pdf", "dxf", "zip", "tools", "nc", "tap", "txt", "step", "stp"];
+const UPLOAD_COMPANIONS: [&str; 9] = [
+    "pdf", "dxf", "zip", "tools", "nc", "tap", "txt", "step", "stp",
+];
 
 /// Which rows a run takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,7 +106,8 @@ fn safe_relative(stored: &str) -> bool {
     let p = Path::new(stored);
     !stored.is_empty()
         && !p.is_absolute()
-        && p.components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+        && p.components()
+            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
 /// What to scan for one row.
@@ -150,7 +153,10 @@ fn pair_files(data: &Path, id: i64) -> Files {
             continue;
         };
         let mut parts = rel.components();
-        let first = parts.next().and_then(|c| c.as_os_str().to_str()).unwrap_or("");
+        let first = parts
+            .next()
+            .and_then(|c| c.as_os_str().to_str())
+            .unwrap_or("");
         let single = parts.next().is_none();
         let wanted = if single {
             first == "step.step" || first == "sheet.pdf" || first.starts_with("native.")
@@ -175,7 +181,8 @@ fn was_released(c: &Connection, table: &str, id: i64) -> Result<bool, String> {
     } else {
         "SELECT consent='cc0' OR status='public' FROM pairs WHERE id=?1"
     };
-    c.query_row(sql, [id], |r| r.get(0)).map_err(|e| e.to_string())
+    c.query_row(sql, [id], |r| r.get(0))
+        .map_err(|e| e.to_string())
 }
 
 /// Scans one row and records it. Never panics out: a panic or an error holds the row.
@@ -188,44 +195,53 @@ fn one(
     explicit: bool,
     out: &mut Summary,
 ) {
-    let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Option<Scan>, String> {
-        let files = if table == "uploads" {
-            let stored: String = c
-                .query_row("SELECT stored_path FROM uploads WHERE id=?1", [id], |r| r.get(0))
-                .map_err(|e| e.to_string())?;
-            upload_files(data, &stored)
-        } else {
-            pair_files(data, id)
-        };
-        let scan = match files {
-            Files::Missing => {
-                // Left NULL (never clean), but marked as tried so a rotating rescan does not stay on it.
-                let _ = c.execute(&format!("UPDATE {table} SET privacy_tried=?2 WHERE id=?1"), rusqlite::params![id, crate::db::now()]);
-                return Ok(None);
+    let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<Option<Scan>, String> {
+            let files = if table == "uploads" {
+                let stored: String = c
+                    .query_row("SELECT stored_path FROM uploads WHERE id=?1", [id], |r| {
+                        r.get(0)
+                    })
+                    .map_err(|e| e.to_string())?;
+                upload_files(data, &stored)
+            } else {
+                pair_files(data, id)
+            };
+            let scan = match files {
+                Files::Missing => {
+                    // Left NULL (never clean), but marked as tried so a rotating rescan does not stay on it.
+                    let _ = c.execute(
+                        &format!("UPDATE {table} SET privacy_tried=?2 WHERE id=?1"),
+                        rusqlite::params![id, crate::db::now()],
+                    );
+                    return Ok(None);
+                }
+                Files::Refused => Scan {
+                    hit: false,
+                    complete: false,
+                },
+                Files::Some(files) => {
+                    privacy_scan::scan_files(files.iter().map(PathBuf::as_path), limits)
+                }
+            };
+            let released = was_released(c, table, id)?;
+            // Recorded after the scan: a crash in between leaves the row NULL, and the next run takes it again.
+            // Only an explicit rescan may clear a hit or a cap; the ordinary pass only fills in rows never scanned, and
+            // cannot undo a flag a late attachment set while it was scanning.
+            if explicit {
+                crate::db::set_privacy_rescan(c, table, id, scan.hold(), scan.state())?;
+            } else {
+                crate::db::set_privacy(c, table, id, scan.hold(), scan.state())?;
             }
-            Files::Refused => Scan {
-                hit: false,
-                complete: false,
-            },
-            Files::Some(files) => privacy_scan::scan_files(files.iter().map(PathBuf::as_path), limits),
-        };
-        let released = was_released(c, table, id)?;
-        // Recorded after the scan: a crash in between leaves the row NULL, and the next run takes it again.
-        // Only an explicit rescan may clear a hit or a cap; the ordinary pass only fills in rows never scanned, and
-        // cannot undo a flag a late attachment set while it was scanning.
-        if explicit {
-            crate::db::set_privacy_rescan(c, table, id, scan.hold(), scan.state())?;
-        } else {
-            crate::db::set_privacy(c, table, id, scan.hold(), scan.state())?;
-        }
-        if scan.hold() && released {
-            out.demoted.push((table, id));
-        }
-        if !scan.hold() && table == "pairs" && requeue_public(c, data, id)? {
-            out.requeued.push(id);
-        }
-        Ok(Some(scan))
-    }));
+            if scan.hold() && released {
+                out.demoted.push((table, id));
+            }
+            if !scan.hold() && table == "pairs" && requeue_public(c, data, id)? {
+                out.requeued.push(id);
+            }
+            Ok(Some(scan))
+        },
+    ));
     let scan = match attempt {
         Ok(Ok(Some(scan))) => scan,
         Ok(Ok(None)) => {
@@ -274,8 +290,12 @@ fn requeue_public(c: &Connection, data: &Path, id: i64) -> Result<bool, String> 
             .append(true)
             .open(data.join("requeue.log"))
             .map_err(|e| format!("requeue.log: {e}"))?;
-        writeln!(log, "{}\tpublic\tpair {id}\tprivacy scan finished clean", crate::db::now())
-            .map_err(|e| format!("requeue.log: {e}"))?;
+        writeln!(
+            log,
+            "{}\tpublic\tpair {id}\tprivacy scan finished clean",
+            crate::db::now()
+        )
+        .map_err(|e| format!("requeue.log: {e}"))?;
     }
     let n = c
         .execute(
@@ -285,7 +305,12 @@ fn requeue_public(c: &Connection, data: &Path, id: i64) -> Result<bool, String> 
         .map_err(|e| e.to_string())?;
     if n == 1 {
         if let Some(vid) = volunteer {
-            let _ = crate::db::log_event(c, vid, "public requeue", &format!("pair {id}: privacy scan finished clean"));
+            let _ = crate::db::log_event(
+                c,
+                vid,
+                "public requeue",
+                &format!("pair {id}: privacy scan finished clean"),
+            );
         }
     }
     Ok(n == 1)
@@ -309,7 +334,11 @@ fn fail(c: &Connection, table: &'static str, id: i64, why: &str, out: &mut Summa
 
 /// The rows to take in one table: (released, last tried, id), at most `MAX_CANDIDATES`. For held rows the ones tried longest ago
 /// first, so `privacy-rescan --held` rotates through them instead of taking the same rows every time.
-fn candidates(c: &Connection, table: &'static str, select: Select) -> Result<Vec<(bool, i64, i64)>, String> {
+fn candidates(
+    c: &Connection,
+    table: &'static str,
+    select: Select,
+) -> Result<Vec<(bool, i64, i64)>, String> {
     let released = if table == "uploads" {
         "consent='cc0'"
     } else {
@@ -317,7 +346,11 @@ fn candidates(c: &Connection, table: &'static str, select: Select) -> Result<Vec
     };
     let (filter, order, one_id) = match select {
         Select::Unscanned => ("privacy_scan IS NULL".to_string(), "id", None),
-        Select::Held => ("privacy_scan=2".to_string(), "COALESCE(privacy_tried,0), id", None),
+        Select::Held => (
+            "privacy_scan=2".to_string(),
+            "COALESCE(privacy_tried,0), id",
+            None,
+        ),
         Select::One(t, id) if t == table => ("id=?1".to_string(), "id", Some(id)),
         Select::One(..) => return Ok(Vec::new()),
     };
@@ -325,7 +358,13 @@ fn candidates(c: &Connection, table: &'static str, select: Select) -> Result<Vec
         "SELECT {released}, COALESCE(privacy_tried,0), id FROM {table} WHERE {filter} ORDER BY {order} LIMIT {MAX_CANDIDATES}"
     );
     let mut q = c.prepare(&sql).map_err(|e| e.to_string())?;
-    let map = |r: &rusqlite::Row| Ok((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?));
+    let map = |r: &rusqlite::Row| {
+        Ok((
+            r.get::<_, bool>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, i64>(2)?,
+        ))
+    };
     let ids: Result<Vec<(bool, i64, i64)>, rusqlite::Error> = match one_id {
         Some(id) => q.query_map([id], map).and_then(|rows| rows.collect()),
         None => q.query_map([], map).and_then(|rows| rows.collect()),
@@ -334,7 +373,12 @@ fn candidates(c: &Connection, table: &'static str, select: Select) -> Result<Vec
 }
 
 /// Scans up to `max_rows` rows in at most `max_time` (a row in progress finishes).
-pub(crate) fn run(data: &Path, select: Select, max_rows: usize, max_time: Duration) -> Result<Summary, String> {
+pub(crate) fn run(
+    data: &Path,
+    select: Select,
+    max_rows: usize,
+    max_time: Duration,
+) -> Result<Summary, String> {
     run_with(data, select, max_rows, max_time, Limits::BACKFILL)
 }
 
@@ -346,7 +390,8 @@ pub(crate) fn run_with(
     limits: Limits,
 ) -> Result<Summary, String> {
     let c = Connection::open(data.join("portal.db")).map_err(|e| format!("database: {e}"))?;
-    c.busy_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
+    c.busy_timeout(Duration::from_secs(10))
+        .map_err(|e| e.to_string())?;
     let started = Instant::now();
     let mut out = Summary::default();
     // One list over both tables: every row that is or was released (CC0 or public) first, wherever it lives, then
@@ -409,7 +454,12 @@ pub(crate) fn locked<T>(data: &Path, f: impl FnOnce() -> T) -> Result<Option<T>,
 /// One pass of the running site, if no other copy is doing one. Returns None when there was nothing to do.
 pub(crate) fn run_locked(data: &Path) -> Result<Option<Summary>, String> {
     let done = locked(data, || {
-        run(data, Select::Unscanned, DEFAULT_ROWS, Duration::from_secs(DEFAULT_SECONDS))
+        run(
+            data,
+            Select::Unscanned,
+            DEFAULT_ROWS,
+            Duration::from_secs(DEFAULT_SECONDS),
+        )
     })?;
     match done {
         Some(summary) => {
@@ -429,7 +479,10 @@ mod tests {
     const WIN: &str = "C:\\Users\\alice\\Documents\\bracket.ipt";
 
     fn data_dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("privbackfill-{tag}-{:032x}", rand::random::<u128>()));
+        let d = std::env::temp_dir().join(format!(
+            "privbackfill-{tag}-{:032x}",
+            rand::random::<u128>()
+        ));
         std::fs::create_dir_all(d.join("uploads")).expect("uploads");
         std::fs::create_dir_all(d.join("pairs")).expect("pairs");
         d
@@ -476,11 +529,16 @@ mod tests {
         let id = c.last_insert_rowid();
         assert_eq!(state(&c, "uploads", id).0, "private");
         // A later update to CC0 is turned back, and its evidence cleared.
-        c.execute("UPDATE uploads SET consent='cc0',consent_note='n',consent_at=9 WHERE id=?1", [id])
-            .expect("update");
+        c.execute(
+            "UPDATE uploads SET consent='cc0',consent_note='n',consent_at=9 WHERE id=?1",
+            [id],
+        )
+        .expect("update");
         assert_eq!(state(&c, "uploads", id).0, "private");
         let note: Option<String> = c
-            .query_row("SELECT consent_note FROM uploads WHERE id=?1", [id], |r| r.get(0))
+            .query_row("SELECT consent_note FROM uploads WHERE id=?1", [id], |r| {
+                r.get(0)
+            })
             .expect("note");
         assert_eq!(note, None);
         // An unflagged CC0 row is released as before, until it is flagged.
@@ -490,11 +548,18 @@ mod tests {
         assert_eq!(state(&c, "uploads", ok), ("private".into(), true, Some(1)));
         // Pairs: the same, and a pair already waiting for the public runner goes back to the ordinary check.
         let waiting = pair(&c, 1, "cc0", "public");
-        c.execute("UPDATE pairs SET checked_on='public',large_claims=2 WHERE id=?1", [waiting])
-            .expect("claim");
+        c.execute(
+            "UPDATE pairs SET checked_on='public',large_claims=2 WHERE id=?1",
+            [waiting],
+        )
+        .expect("claim");
         db::set_privacy(&c, "pairs", waiting, true, 1).expect("flag");
         let (consent, status): (String, String) = c
-            .query_row("SELECT consent,status FROM pairs WHERE id=?1", [waiting], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT consent,status FROM pairs WHERE id=?1",
+                [waiting],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .expect("pair");
         assert_eq!((consent.as_str(), status.as_str()), ("private", "new"));
         c.execute(
@@ -503,20 +568,30 @@ mod tests {
         )
         .expect("insert pair");
         assert_eq!(state(&c, "pairs", 9).0, "private");
-        c.execute("UPDATE pairs SET consent='cc0' WHERE id=9", []).expect("update");
+        c.execute("UPDATE pairs SET consent='cc0' WHERE id=9", [])
+            .expect("update");
         assert_eq!(state(&c, "pairs", 9).0, "private");
         // The columns and triggers survive being opened again.
         drop(c);
         let c = db::open(&dir.join("portal.db")).expect("reopen");
-        c.execute("UPDATE pairs SET consent='cc0' WHERE id=9", []).expect("update");
+        c.execute("UPDATE pairs SET consent='cc0' WHERE id=9", [])
+            .expect("update");
         assert_eq!(state(&c, "pairs", 9).0, "private");
         // A status-only update to 'public' on a flagged pair is turned back too (the trigger watches status).
-        c.execute("UPDATE pairs SET consent='private',status='new' WHERE id=9", []).expect("reset");
-        c.execute("UPDATE pairs SET status='public' WHERE id=9", []).expect("status only");
+        c.execute(
+            "UPDATE pairs SET consent='private',status='new' WHERE id=9",
+            [],
+        )
+        .expect("reset");
+        c.execute("UPDATE pairs SET status='public' WHERE id=9", [])
+            .expect("status only");
         let status: String = c
             .query_row("SELECT status FROM pairs WHERE id=9", [], |r| r.get(0))
             .expect("status");
-        assert_eq!(status, "new", "a flagged pair cannot be set public by a status-only update");
+        assert_eq!(
+            status, "new",
+            "a flagged pair cannot be set public by a status-only update"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -540,14 +615,26 @@ mod tests {
         let a = upload(&c, "a.ipt", "cc0");
         write(&dir, "uploads/a.ipt", wrapped(&raw_deflate(&document(WIN))));
         let b = upload(&c, "b.ipt", "cc0");
-        write(&dir, "uploads/b.ipt", wrapped(&raw_deflate(&document("a bracket"))));
+        write(
+            &dir,
+            "uploads/b.ipt",
+            wrapped(&raw_deflate(&document("a bracket"))),
+        );
         let d = upload(&c, "d.ipt", "cc0");
         write(&dir, "uploads/d.ipt", noise(500, 4));
-        write(&dir, "uploads/d.pdf", wrapped(&zlib(&document("/home/alice/work/"))));
+        write(
+            &dir,
+            "uploads/d.pdf",
+            wrapped(&zlib(&document("/home/alice/work/"))),
+        );
         let gone = upload(&c, "gone.ipt", "cc0");
         let p5 = pair(&c, 5, "cc0", "new");
         write(&dir, "pairs/5/native.ipt", noise(300, 7));
-        write(&dir, "pairs/5/models/m.bin", zip_of(&[("x.txt", document(WIN))], false));
+        write(
+            &dir,
+            "pairs/5/models/m.bin",
+            zip_of(&[("x.txt", document(WIN))], false),
+        );
         let p6 = pair(&c, 6, "cc0", "new");
         write(&dir, "pairs/6/native.ipt", noise(300, 8));
         drop(c);
@@ -555,7 +642,10 @@ mod tests {
         // One row per run: resumable, and capped.
         let first = quick(&dir, Select::Unscanned, 1);
         assert_eq!(first.scanned, 1);
-        assert_eq!(first.remaining, 5, "five rows wait, the row without a file among them");
+        assert_eq!(
+            first.remaining, 5,
+            "five rows wait, the row without a file among them"
+        );
         let second = quick(&dir, Select::Unscanned, 100);
         assert_eq!(second.scanned, 4, "the first row is never taken again");
         assert_eq!(second.missing, 1, "the row with no file is left for later");
@@ -601,7 +691,11 @@ mod tests {
         let one = quick(&dir, Select::Unscanned, 1);
         assert_eq!(one.scanned, 1);
         let c = Connection::open(dir.join("portal.db")).expect("open");
-        assert_eq!(state(&c, "uploads", cc0_new).2, Some(1), "the released row is scanned first");
+        assert_eq!(
+            state(&c, "uploads", cc0_new).2,
+            Some(1),
+            "the released row is scanned first"
+        );
         assert_eq!(state(&c, "uploads", private_old).2, None);
         assert_eq!(state(&c, "uploads", private_new).2, None);
         let _ = std::fs::remove_dir_all(&dir);
@@ -626,10 +720,17 @@ mod tests {
         write(&dir, "pairs/2/preview.png", noise(100, 5));
         // A stored path that climbs out of the data folder (or is absolute) is refused: the row is held.
         let up = upload(&c, "x.ipt", "cc0");
-        c.execute("UPDATE uploads SET stored_path='../outside.txt' WHERE id=?1", [up]).expect("path");
+        c.execute(
+            "UPDATE uploads SET stored_path='../outside.txt' WHERE id=?1",
+            [up],
+        )
+        .expect("path");
         let abs = upload(&c, "y.ipt", "cc0");
-        c.execute("UPDATE uploads SET stored_path=?2 WHERE id=?1", rusqlite::params![abs, outside.to_str().expect("utf8")])
-            .expect("path");
+        c.execute(
+            "UPDATE uploads SET stored_path=?2 WHERE id=?1",
+            rusqlite::params![abs, outside.to_str().expect("utf8")],
+        )
+        .expect("path");
         drop(c);
         let out = quick(&dir, Select::Unscanned, 100);
         assert_eq!(out.missing, 1, "the pair without a native file");
@@ -659,8 +760,14 @@ mod tests {
         assert!(out.demoted.contains(&("uploads", poison)));
         let c = Connection::open(dir.join("portal.db")).expect("open");
         // The panic is caught inside the scan: the files are held (scan 2), never clean.
-        assert_eq!(state(&c, "uploads", poison), ("private".into(), true, Some(2)));
-        assert_eq!(state(&c, "uploads", fine), ("private".into(), false, Some(1)));
+        assert_eq!(
+            state(&c, "uploads", poison),
+            ("private".into(), true, Some(2))
+        );
+        assert_eq!(
+            state(&c, "uploads", fine),
+            ("private".into(), false, Some(1))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -672,24 +779,42 @@ mod tests {
         let held = upload(&c, "h.ipt", "private");
         write(&dir, "uploads/h.ipt", noise(300, 6));
         // It was held by a cap earlier; now the cap is not hit.
-        c.execute("UPDATE uploads SET privacy_hit=1, privacy_scan=2 WHERE id=?1", [held]).expect("held");
+        c.execute(
+            "UPDATE uploads SET privacy_hit=1, privacy_scan=2 WHERE id=?1",
+            [held],
+        )
+        .expect("held");
         let done = upload(&c, "d.ipt", "private");
         write(&dir, "uploads/d.ipt", wrapped(&raw_deflate(&document(WIN))));
-        c.execute("UPDATE uploads SET privacy_hit=0, privacy_scan=1 WHERE id=?1", [done]).expect("scanned");
+        c.execute(
+            "UPDATE uploads SET privacy_hit=0, privacy_scan=1 WHERE id=?1",
+            [done],
+        )
+        .expect("scanned");
         drop(c);
         let nothing = quick(&dir, Select::Unscanned, 100);
         assert_eq!(nothing.scanned, 0);
         let out = quick(&dir, Select::Held, 100);
         assert_eq!(out.scanned, 1);
         let c = Connection::open(dir.join("portal.db")).expect("open");
-        assert_eq!(state(&c, "uploads", held), ("private".into(), false, Some(1)), "the rescan cleared the cap");
-        assert!(!state(&c, "uploads", done).1, "--held does not touch scanned rows");
+        assert_eq!(
+            state(&c, "uploads", held),
+            ("private".into(), false, Some(1)),
+            "the rescan cleared the cap"
+        );
+        assert!(
+            !state(&c, "uploads", done).1,
+            "--held does not touch scanned rows"
+        );
         drop(c);
         // One named row is scanned again whatever its state, and now it hits.
         let one = quick(&dir, Select::One("uploads", done), 100);
         assert_eq!(one.scanned, 1);
         let c = Connection::open(dir.join("portal.db")).expect("open");
-        assert_eq!(state(&c, "uploads", done), ("private".into(), true, Some(1)));
+        assert_eq!(
+            state(&c, "uploads", done),
+            ("private".into(), true, Some(1))
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -699,14 +824,19 @@ mod tests {
         let c = db::open(&dir.join("portal.db")).expect("open");
         db::create_volunteer(&c, "maker", "tok").expect("volunteer");
         let id = upload(&c, "bomb.ipt", "cc0");
-        write(&dir, "uploads/bomb.ipt", wrapped(&raw_deflate(&vec![0u8; 32 << 20])));
+        write(
+            &dir,
+            "uploads/bomb.ipt",
+            wrapped(&raw_deflate(&vec![0u8; 32 << 20])),
+        );
         drop(c);
         let tight = Limits {
             stream: 1 << 20,
             output: 4 << 20,
             ..Limits::BACKFILL
         };
-        let out = run_with(&dir, Select::Unscanned, 10, Duration::from_secs(60), tight).expect("run");
+        let out =
+            run_with(&dir, Select::Unscanned, 10, Duration::from_secs(60), tight).expect("run");
         assert_eq!((out.scanned, out.flagged, out.capped), (1, 1, 1));
         let c = Connection::open(dir.join("portal.db")).expect("open");
         assert_eq!(state(&c, "uploads", id), ("private".into(), true, Some(2)));
@@ -722,8 +852,14 @@ mod tests {
         write(&dir, "uploads/n.ipt", noise(100, 1));
         drop(c);
         // While the command (or another copy) holds the lock, the site's pass does nothing.
-        let inside = locked(&dir, || run_locked(&dir)).expect("lock").expect("got the lock");
-        assert_eq!(inside.expect("pass"), None, "the lock was held, so the pass skipped");
+        let inside = locked(&dir, || run_locked(&dir))
+            .expect("lock")
+            .expect("got the lock");
+        assert_eq!(
+            inside.expect("pass"),
+            None,
+            "the lock was held, so the pass skipped"
+        );
         let done = run_locked(&dir).expect("run").expect("something to scan");
         assert_eq!(done.scanned, 1);
         assert_eq!(run_locked(&dir).expect("again"), None);
@@ -748,8 +884,16 @@ mod tests {
         let out = quick(&dir, Select::Unscanned, 2);
         assert_eq!(out.scanned, 2);
         let c = Connection::open(dir.join("portal.db")).expect("open");
-        assert_eq!(state(&c, "pairs", cc0).2, Some(1), "the CC0 pair goes first, across tables");
-        assert_eq!(state(&c, "pairs", public).2, Some(1), "so does the public one");
+        assert_eq!(
+            state(&c, "pairs", cc0).2,
+            Some(1),
+            "the CC0 pair goes first, across tables"
+        );
+        assert_eq!(
+            state(&c, "pairs", public).2,
+            Some(1),
+            "so does the public one"
+        );
         assert_eq!(state(&c, "uploads", u1).2, None);
         assert_eq!(state(&c, "uploads", u2).2, None);
         let _ = std::fs::remove_dir_all(&dir);
@@ -762,7 +906,11 @@ mod tests {
         db::create_volunteer(&c, "maker", "tok").expect("volunteer");
         let mk = |n: i64, consent: &str, status: &str, checked_on: Option<&str>, files: Vec<u8>| {
             pair(&c, n, consent, status);
-            c.execute("UPDATE pairs SET checked_on=?2, reason='old result' WHERE id=?1", rusqlite::params![n, checked_on]).expect("set");
+            c.execute(
+                "UPDATE pairs SET checked_on=?2, reason='old result' WHERE id=?1",
+                rusqlite::params![n, checked_on],
+            )
+            .expect("set");
             write(&dir, &format!("pairs/{n}/native.ipt"), files);
         };
         // 1: CC0, checked on the VM only because it was unscanned: handed back. 2: judged by the public runner already.
@@ -772,20 +920,38 @@ mod tests {
         mk(2, "cc0", "fail", Some("public"), noise(300, 2));
         mk(3, "cc0", "pass", Some("large-file worker"), noise(300, 3));
         mk(4, "private", "pass", None, noise(300, 4));
-        mk(5, "cc0", "pass", None, wrapped(&raw_deflate(&document(WIN))));
+        mk(
+            5,
+            "cc0",
+            "pass",
+            None,
+            wrapped(&raw_deflate(&document(WIN))),
+        );
         mk(6, "cc0", "new", None, noise(300, 6));
         mk(7, "cc0", "pass", None, noise(300, 7));
-        c.execute("UPDATE pairs SET is_test=1 WHERE id=7", []).expect("test pair");
+        c.execute("UPDATE pairs SET is_test=1 WHERE id=7", [])
+            .expect("test pair");
         drop(c);
         let out = quick(&dir, Select::Unscanned, 100);
         assert_eq!(out.requeued, vec![1]);
         assert!(out.line().contains("queued for the public runner 1"));
         let c = Connection::open(dir.join("portal.db")).expect("open");
         let status = |n: i64| -> (String, Option<String>) {
-            c.query_row("SELECT status,checked_on FROM pairs WHERE id=?1", [n], |r| Ok((r.get(0)?, r.get(1)?))).expect("row")
+            c.query_row(
+                "SELECT status,checked_on FROM pairs WHERE id=?1",
+                [n],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .expect("row")
         };
-        assert_eq!(status(1), ("public".into(), None), "queued for the public runner, as requeue-public does");
-        let reason: Option<String> = c.query_row("SELECT reason FROM pairs WHERE id=1", [], |r| r.get(0)).expect("reason");
+        assert_eq!(
+            status(1),
+            ("public".into(), None),
+            "queued for the public runner, as requeue-public does"
+        );
+        let reason: Option<String> = c
+            .query_row("SELECT reason FROM pairs WHERE id=1", [], |r| r.get(0))
+            .expect("reason");
         assert_eq!(reason, None);
         assert_eq!(status(2).0, "fail");
         assert_eq!(status(3).0, "pass");
@@ -818,12 +984,19 @@ mod tests {
         let clean = pair(&c, 3, "private", "new");
         db::set_privacy(&c, "pairs", clean, false, 1).expect("clean");
         db::set_privacy(&c, "pairs", clean, true, 2).expect("capped");
-        assert_eq!(state(&c, "pairs", clean), ("private".into(), true, Some(1)), "the hit stays, the state is the first");
+        assert_eq!(
+            state(&c, "pairs", clean),
+            ("private".into(), true, Some(1)),
+            "the hit stays, the state is the first"
+        );
         // Only an explicit rescan may clear a hit or a cap.
         db::set_privacy_rescan(&c, "pairs", id, false, 1).expect("rescan");
         assert!(!state(&c, "pairs", id).1);
         db::set_privacy_rescan(&c, "pairs", other, false, 1).expect("rescan");
-        assert_eq!(state(&c, "pairs", other), ("private".into(), false, Some(1)));
+        assert_eq!(
+            state(&c, "pairs", other),
+            ("private".into(), false, Some(1))
+        );
         // The ordinary pass skips a row that is no longer unscanned: the flag set mid-scan survives a run.
         let late = pair(&c, 4, "cc0", "new");
         write(&dir, "pairs/4/native.ipt", noise(200, 9));
@@ -846,30 +1019,60 @@ mod tests {
             let id = upload(&c, &format!("h{n}.ipt"), "private");
             write(&dir, &format!("uploads/h{n}.ipt"), noise(200, n as u64));
             // Held by a cap that a rescan with these limits cannot get past.
-            c.execute("UPDATE uploads SET privacy_hit=1, privacy_scan=2 WHERE id=?1", [id]).expect("held");
+            c.execute(
+                "UPDATE uploads SET privacy_hit=1, privacy_scan=2 WHERE id=?1",
+                [id],
+            )
+            .expect("held");
             ids.push(id);
         }
         drop(c);
         // A time budget of nothing makes every rescan end held again, so the same rows would be taken every time
         // unless the ones tried longest ago go first.
-        let none = Limits { time: Duration::ZERO, ..Limits::BACKFILL };
+        let none = Limits {
+            time: Duration::ZERO,
+            ..Limits::BACKFILL
+        };
         let mut taken = Vec::new();
         for _ in 0..3 {
             let before = {
                 let c = Connection::open(dir.join("portal.db")).expect("open");
-                ids.iter().map(|id| c.query_row("SELECT COALESCE(privacy_tried,0) FROM uploads WHERE id=?1", [id], |r| r.get::<_, i64>(0)).expect("tried")).collect::<Vec<_>>()
+                ids.iter()
+                    .map(|id| {
+                        c.query_row(
+                            "SELECT COALESCE(privacy_tried,0) FROM uploads WHERE id=?1",
+                            [id],
+                            |r| r.get::<_, i64>(0),
+                        )
+                        .expect("tried")
+                    })
+                    .collect::<Vec<_>>()
             };
             std::thread::sleep(Duration::from_millis(1100));
             let out = run_with(&dir, Select::Held, 1, Duration::from_secs(60), none).expect("run");
             assert_eq!(out.scanned, 1);
             let c = Connection::open(dir.join("portal.db")).expect("open");
-            let after: Vec<i64> = ids.iter().map(|id| c.query_row("SELECT COALESCE(privacy_tried,0) FROM uploads WHERE id=?1", [id], |r| r.get::<_, i64>(0)).expect("tried")).collect();
+            let after: Vec<i64> = ids
+                .iter()
+                .map(|id| {
+                    c.query_row(
+                        "SELECT COALESCE(privacy_tried,0) FROM uploads WHERE id=?1",
+                        [id],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .expect("tried")
+                })
+                .collect();
             let changed: Vec<usize> = (0..3).filter(|i| after[*i] != before[*i]).collect();
             assert_eq!(changed.len(), 1);
             taken.push(changed[0]);
         }
         taken.sort();
-        assert_eq!(taken, vec![0, 1, 2], "each held row was taken once, not the same one three times");
+        assert_eq!(
+            taken,
+            vec![0, 1, 2],
+            "each held row was taken once, not the same one three times"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

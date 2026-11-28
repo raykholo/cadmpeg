@@ -374,7 +374,9 @@ async fn run() -> Result<(), String> {
                 loop {
                     tick.tick().await;
                     let dir = backfill_dir.clone();
-                    match tokio::task::spawn_blocking(move || privacy_backfill::run_locked(&dir)).await {
+                    match tokio::task::spawn_blocking(move || privacy_backfill::run_locked(&dir))
+                        .await
+                    {
                         Ok(Ok(Some(summary))) => {
                             println!("{}", summary.line());
                             for (table, id) in &summary.demoted {
@@ -1078,7 +1080,11 @@ async fn run() -> Result<(), String> {
             while let Some(a) = rest.next() {
                 match a.as_str() {
                     "--limit" | "--seconds" => {
-                        let n = rest.next().and_then(|v| v.parse::<u64>().ok()).filter(|n| *n > 0).ok_or(usage)?;
+                        let n = rest
+                            .next()
+                            .and_then(|v| v.parse::<u64>().ok())
+                            .filter(|n| *n > 0)
+                            .ok_or(usage)?;
                         if a == "--limit" {
                             rows = n as usize;
                         } else {
@@ -1090,7 +1096,10 @@ async fn run() -> Result<(), String> {
                         named = true;
                     }
                     "upload" | "pair" if rescan && !named => {
-                        let id = rest.next().and_then(|v| v.parse::<i64>().ok()).ok_or(usage)?;
+                        let id = rest
+                            .next()
+                            .and_then(|v| v.parse::<i64>().ok())
+                            .ok_or(usage)?;
                         select = Select::One(if a == "upload" { "uploads" } else { "pairs" }, id);
                         named = true;
                     }

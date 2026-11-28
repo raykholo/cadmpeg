@@ -2,8 +2,8 @@
 pub(crate) mod bundles;
 mod companions;
 pub(crate) mod fetches;
-mod links;
 pub(crate) mod guard;
+mod links;
 pub(crate) mod open;
 mod owner;
 mod send_page;
@@ -1424,7 +1424,11 @@ async fn save_checked_input(
         );
         crate::privacy_scan::scan_files_blocking(files, crate::privacy_scan::Limits::INTAKE).await
     };
-    let consent: &str = if scan.hold() { "private" } else { &input.consent };
+    let consent: &str = if scan.hold() {
+        "private"
+    } else {
+        &input.consent
+    };
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1737,7 +1741,13 @@ async fn bot_latest_note(State(st): St, mp: Upload) -> R {
                 .acquire()
                 .await
                 .map_err(|_| bad("Try again later."))?;
-            Some(crate::privacy_scan::scan_bytes_blocking(bytes.clone(), crate::privacy_scan::Limits::INTAKE).await)
+            Some(
+                crate::privacy_scan::scan_bytes_blocking(
+                    bytes.clone(),
+                    crate::privacy_scan::Limits::INTAKE,
+                )
+                .await,
+            )
         }
         None => None,
     };
@@ -1908,13 +1918,21 @@ fn attach_pair_note(c: &Connection, id: i64, target: i64) -> Result<i64, String>
     }
     // The submission becomes a note of the target: if it was held by the privacy scan, so is the target.
     let held: Option<(bool, Option<i64>)> = c
-        .query_row("SELECT privacy_hit, privacy_scan FROM pairs WHERE id=?1", [id], |r| {
-            Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))
-        })
+        .query_row(
+            "SELECT privacy_hit, privacy_scan FROM pairs WHERE id=?1",
+            [id],
+            |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?)),
+        )
         .map_err(sql)?
         .into();
     if let Some((true, scan)) = held {
-        db::set_privacy(c, "pairs", target, true, scan.unwrap_or(crate::privacy_scan::SCAN_CAPPED))?;
+        db::set_privacy(
+            c,
+            "pairs",
+            target,
+            true,
+            scan.unwrap_or(crate::privacy_scan::SCAN_CAPPED),
+        )?;
     }
     let now = db::now();
     c.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
@@ -2235,7 +2253,11 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
 }
 /// Keeps a pair private for good when a scan of something added to it held. A clean scan changes nothing: it says
 /// nothing about the files the pair already had.
-pub(crate) fn flag_pair(c: &Connection, id: i64, scan: crate::privacy_scan::Scan) -> Result<(), Error> {
+pub(crate) fn flag_pair(
+    c: &Connection,
+    id: i64,
+    scan: crate::privacy_scan::Scan,
+) -> Result<(), Error> {
     if scan.hold() {
         db::set_privacy(c, "pairs", id, true, scan.state())
             .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;

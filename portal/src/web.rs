@@ -1090,7 +1090,14 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
-        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape" | "freecad" | "alibre" | "creo"
+        "inventor"
+            | "solidworks"
+            | "fusion"
+            | "solidedge"
+            | "onshape"
+            | "freecad"
+            | "alibre"
+            | "creo"
     ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
@@ -17904,8 +17911,15 @@ esac
         // is still O01a, because the starting set (`baseline_for`) is Onshape's own recipes.
         assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
         // The P and X files listed in portal/src/onshape-files.txt plus its nine O recipes.
-        let listed = include_str!("onshape-files.txt").lines().filter(|l| !l.trim().is_empty()).count();
-        assert!(p.app_wanted(app).len() > 9 && p.app_wanted(app).len() <= listed + 9, "{}", p.app_wanted(app).len());
+        let listed = include_str!("onshape-files.txt")
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count();
+        assert!(
+            p.app_wanted(app).len() > 9 && p.app_wanted(app).len() <= listed + 9,
+            "{}",
+            p.app_wanted(app).len()
+        );
         let step = Step::parse("onshape:O09a").unwrap();
         let (goal, items) = step_items(&p, &step, "fixtures");
         let text = items.join(" ");
@@ -18995,12 +19009,17 @@ esac
             })
         };
         let results = serde_json::Value::Array(vec![row("P01a", vec!["P01a.par"])]).to_string();
-        let dirty = wrapped(&raw_deflate(&document("C:\\Users\\alice\\Documents\\a.par")));
+        let dirty = wrapped(&raw_deflate(&document(
+            "C:\\Users\\alice\\Documents\\a.par",
+        )));
         let clean = wrapped(&raw_deflate(&document("a clean part")));
         let mut states = Vec::new();
         for (handle, body) in [("priv-hit", &dirty), ("priv-clean", &clean)] {
             let v = bot_volunteer(&st, handle, None, "solidedge-2026");
-            let zip = zip_of(&[("results.json", results.as_bytes()), ("P01a.par", body.as_slice())]);
+            let zip = zip_of(&[
+                ("results.json", results.as_bytes()),
+                ("P01a.par", body.as_slice()),
+            ]);
             let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
             assert_eq!(r.status(), StatusCode::CREATED, "{handle}");
             let j = pair_json(r).await;
@@ -19018,7 +19037,10 @@ esac
         assert_eq!(states[0], ("private".to_string(), true, Some(1), 1));
         assert_eq!(states[1], ("cc0".to_string(), false, Some(1), 0));
         // The release command refuses a flagged upload, and the database refuses it under any other path.
-        let hit_vid = db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit").unwrap().unwrap().id;
+        let hit_vid = db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit")
+            .unwrap()
+            .unwrap()
+            .id;
         let hit = db::uploads_for(&st.conn().unwrap(), hit_vid).unwrap();
         st.conn()
             .unwrap()
@@ -19061,46 +19083,112 @@ esac
             let native = format!(r#"{{"format":"creo","version":"{i}","title":"clean"}}"#);
             let r = pair_upload(&st, &[("native", "part.prt", &native)], &user).await;
             assert_eq!(r.status(), StatusCode::CREATED);
-            assert_eq!(pair_privacy(&st, i + 1), ("cc0".into(), "new".into(), false, Some(1)));
+            assert_eq!(
+                pair_privacy(&st, i + 1),
+                ("cc0".into(), "new".into(), false, Some(1))
+            );
         }
         let owner = [("discord_user_id", "12345678901234567")];
         let clean_step = "ISO-10303-21; HEADER; FILE_SCHEMA(('AP242')); ENDSEC;";
-        let dirty_step = "ISO-10303-21; HEADER; FILE_NAME('C:\\Users\\alice\\Documents\\part.step'); ENDSEC;";
+        let dirty_step =
+            "ISO-10303-21; HEADER; FILE_NAME('C:\\Users\\alice\\Documents\\part.step'); ENDSEC;";
         // A clean late STEP changes nothing.
         let r = pair_attach(&st, 1, &[("step", "part.stp", clean_step)], &owner).await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 1),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
         // A late STEP with a path: attached, but the pair is private and flagged.
         let r = pair_attach(&st, 2, &[("step", "part.stp", dirty_step)], &owner).await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(pair_privacy(&st, 2), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 2),
+            ("private".into(), "new".into(), true, Some(1))
+        );
         // It cannot be handed to the public runner afterwards either.
         let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"x","metrics":{},"losses":[]}).to_string();
-        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/2/status",
+            Some("check-secret"),
+            Some(&handed),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         // A late companion with a path.
         let path = "/api/bot/pairs/3/files";
         let upload = |name: &str, body: &str| pair_body(&[("companion", name, body)], &[]);
-        let clean = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("a.nc", "G0 X0").into()).await;
+        let clean = pair_call(
+            &st,
+            "POST",
+            path,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload("a.nc", "G0 X0").into(),
+        )
+        .await;
         assert_eq!(clean.status(), StatusCode::CREATED);
-        assert_eq!(pair_privacy(&st, 3), ("cc0".into(), "new".into(), false, Some(1)));
-        let dirty = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("b.nc", "(C:\\Users\\alice\\job.nc)").into()).await;
+        assert_eq!(
+            pair_privacy(&st, 3),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
+        let dirty = pair_call(
+            &st,
+            "POST",
+            path,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload("b.nc", "(C:\\Users\\alice\\job.nc)").into(),
+        )
+        .await;
         assert_eq!(dirty.status(), StatusCode::CREATED);
-        assert_eq!(pair_privacy(&st, 3), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 3),
+            ("private".into(), "new".into(), true, Some(1))
+        );
         // A pair that was already handed to the public runner goes back to the ordinary check when a late file hits.
-        let r = bot_call(&st, "/api/check/pairs/4/status", Some("check-secret"), Some(&handed)).await;
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/4/status",
+            Some("check-secret"),
+            Some(&handed),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::NO_CONTENT);
         assert_eq!(pair_privacy(&st, 4).1, "public");
         let path4 = "/api/bot/pairs/4/files";
-        let dirty = pair_call(&st, "POST", path4, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("c.nc", "/home/alice/job/").into()).await;
+        let dirty = pair_call(
+            &st,
+            "POST",
+            path4,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload("c.nc", "/home/alice/job/").into(),
+        )
+        .await;
         assert_eq!(dirty.status(), StatusCode::CREATED);
-        assert_eq!(pair_privacy(&st, 4), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 4),
+            ("private".into(), "new".into(), true, Some(1))
+        );
         // A note attachment with a path flags its pair (the newest one from that person).
-        let r = latest_note(&st, &[("file", "note.txt", "C:\\Users\\alice\\x")], &[("discord_user_id", "12345678901234567")]).await;
+        let r = latest_note(
+            &st,
+            &[("file", "note.txt", "C:\\Users\\alice\\x")],
+            &[("discord_user_id", "12345678901234567")],
+        )
+        .await;
         assert!(r.status().is_success(), "{}", r.status());
         let flagged: Vec<i64> = (1..=6).filter(|i| pair_privacy(&st, *i).2).collect();
-        assert!(flagged.contains(&6), "the newest pair took the note: {flagged:?}");
-        assert_eq!(pair_privacy(&st, 5), ("cc0".into(), "new".into(), false, Some(1)));
+        assert!(
+            flagged.contains(&6),
+            "the newest pair took the note: {flagged:?}"
+        );
+        assert_eq!(
+            pair_privacy(&st, 5),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
     }
 
     /// The public runner reaches only pairs whose privacy scan finished clean: an unscanned (or flagged, or capped)
@@ -19111,19 +19199,36 @@ esac
         let mut st = pair_state();
         Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
         let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
-        let r = pair_upload(&st, &[("native", "one.prt", r#"{"format":"creo","title":"clean"}"#)], &user).await;
+        let r = pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo","title":"clean"}"#)],
+            &user,
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::CREATED);
         let set = |sql: &str| {
             st.conn().unwrap().execute(sql, []).unwrap();
         };
         let token = Some("large-secret");
         let reach = |st: Arc<AppState>| async move {
-            let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
+            let listed =
+                pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
             let listed = listed["pairs"].as_array().unwrap().len();
-            let claim = bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status();
-            let native = bot_call(&st, "/api/check/pairs/1/native", token, None).await.status();
-            let step = bot_call(&st, "/api/check/pairs/1/step", token, None).await.status();
-            format!("{listed} {} {} {}", claim.as_u16(), native.as_u16(), step.as_u16())
+            let claim = bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status();
+            let native = bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status();
+            let step = bot_call(&st, "/api/check/pairs/1/step", token, None)
+                .await
+                .status();
+            format!(
+                "{listed} {} {} {}",
+                claim.as_u16(),
+                native.as_u16(),
+                step.as_u16()
+            )
         };
         // Scanned clean and public: the runner reaches it.
         set("UPDATE pairs SET status='public'");
@@ -19145,13 +19250,33 @@ esac
         }
         // A large pair is not a release: reachable without a scan.
         set("UPDATE pairs SET status='large', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
-        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=large", token, None).await).await;
+        let listed =
+            pair_json(bot_call(&st, "/api/check/pairs?status=large", token, None).await).await;
         assert_eq!(listed["pairs"].as_array().unwrap().len(), 1);
-        assert_eq!(bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status(), StatusCode::NO_CONTENT);
-        assert_eq!(bot_call(&st, "/api/check/pairs/1/native", token, None).await.status(), StatusCode::OK);
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
         // The VM checker's own token cannot list a pair for the public runner before its scan either.
         set("UPDATE pairs SET status='public', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
-        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", Some("check-secret"), None).await).await;
+        let listed = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=public",
+                Some("check-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(listed["pairs"].as_array().unwrap().len(), 0);
     }
 
@@ -19169,11 +19294,17 @@ esac
             let c = st.conn().unwrap();
             db::set_privacy(&c, "pairs", 2, true, 1).unwrap();
         }
-        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 1),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
         let mut c = st.conn().unwrap();
         crate::pairs::pair_note_of(&mut c, 2, 1).unwrap();
         drop(c);
-        assert_eq!(pair_privacy(&st, 1), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 1),
+            ("private".into(), "new".into(), true, Some(1))
+        );
     }
 
     /// A pair that holds a folder path is stored, listed to the checkers as private and flagged, never handed
@@ -19184,7 +19315,11 @@ esac
         Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
         let r = pair_upload(
             &st,
-            &[("native", "one.prt", r#"{"format":"creo","title":"C:\\Users\\alice\\x"}"#)],
+            &[(
+                "native",
+                "one.prt",
+                r#"{"format":"creo","title":"C:\\Users\\alice\\x"}"#,
+            )],
             &[("discord_user_id", "12345678901234567"), ("consent", "cc0")],
         )
         .await;
@@ -19192,15 +19327,21 @@ esac
         let (consent, hit, scan): (String, bool, Option<i64>) = st
             .conn()
             .unwrap()
-            .query_row("SELECT consent,privacy_hit,privacy_scan FROM pairs WHERE id=1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+            .query_row(
+                "SELECT consent,privacy_hit,privacy_scan FROM pairs WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .unwrap();
         assert_eq!((consent.as_str(), hit, scan), ("private", true, Some(1)));
         // A clean pair in the same request shape stays CC0.
         let r = pair_upload(
             &st,
-            &[("native", "two.prt", r#"{"format":"creo","title":"a clean part"}"#)],
+            &[(
+                "native",
+                "two.prt",
+                r#"{"format":"creo","title":"a clean part"}"#,
+            )],
             &[("discord_user_id", "12345678901234567"), ("consent", "cc0")],
         )
         .await;
@@ -19213,21 +19354,68 @@ esac
         assert_eq!(clean, "cc0");
         // The checkers' list shows the flag and the effective consent.
         let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"cadmpeg 1","metrics":{},"losses":[]}).to_string();
-        let r = bot_call(&st, "/api/check/pairs/1/status", Some("check-secret"), Some(&handed)).await;
-        assert_eq!(r.status(), StatusCode::NOT_FOUND, "a flagged pair cannot be handed to the public runner");
-        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
-        assert_eq!(r.status(), StatusCode::NO_CONTENT);
-        let listed = pair_json(
-            bot_call(&st, "/api/check/pairs?status=public", Some("large-secret"), None).await,
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/1/status",
+            Some("check-secret"),
+            Some(&handed),
         )
         .await;
-        let ids: Vec<i64> = listed["pairs"].as_array().unwrap().iter().filter_map(|p| p["id"].as_i64()).collect();
+        assert_eq!(
+            r.status(),
+            StatusCode::NOT_FOUND,
+            "a flagged pair cannot be handed to the public runner"
+        );
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/2/status",
+            Some("check-secret"),
+            Some(&handed),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let listed = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=public",
+                Some("large-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let ids: Vec<i64> = listed["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["id"].as_i64())
+            .collect();
         assert_eq!(ids, vec![2]);
         assert_eq!(listed["pairs"][0]["privacy_hit"], false);
         // The owner-side list (which the bot API serves from) carries the flag.
-        let all = pair_json(bot_call(&st, "/api/check/pairs?status=new", Some("check-secret"), None).await).await;
-        let flagged = all["pairs"].as_array().unwrap().iter().find(|p| p["id"] == 1).unwrap();
-        assert_eq!((flagged["consent"].as_str(), flagged["privacy_hit"].as_bool()), (Some("private"), Some(true)));
+        let all = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=new",
+                Some("check-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let flagged = all["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == 1)
+            .unwrap();
+        assert_eq!(
+            (
+                flagged["consent"].as_str(),
+                flagged["privacy_hit"].as_bool()
+            ),
+            (Some("private"), Some(true))
+        );
     }
 
     #[tokio::test]
@@ -21255,7 +21443,11 @@ esac
                 // Its nine O recipes are independent documents with no twins or bases; the P and X twins its
                 // builder makes (portal/src/onshape-files.txt) get the same copy guidance as everywhere, and
                 // some P recipes derive from an earlier file.
-                assert!(twins > 0 && derived > 0, "{}: ({twins}, {derived})", app.key());
+                assert!(
+                    twins > 0 && derived > 0,
+                    "{}: ({twins}, {derived})",
+                    app.key()
+                );
                 assert_eq!(p.app_steps(app).len(), p.app_wanted(app).len());
             } else {
                 assert!(twins > 0, "{}", app.key());
@@ -21598,7 +21790,11 @@ esac
         let data = coverage_data(&c, &content.booklet).unwrap();
         assert!(data.totals.get(&step.app).copied().unwrap() > 0);
         assert_eq!(data.sets[&step.app], vec![(v.id, 0)]);
-        assert!(data.scoreboard.programs.iter().flat_map(|p| &p.versions)
+        assert!(data
+            .scoreboard
+            .programs
+            .iter()
+            .flat_map(|p| &p.versions)
             .all(|v| v.label != "Inventor 2025"));
         let out: Outcome = serde_json::from_str(&after.outcome).unwrap();
         assert_eq!(out.verdict, Verdict::Sample);
