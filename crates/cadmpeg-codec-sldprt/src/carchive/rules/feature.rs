@@ -8,8 +8,10 @@ use super::{ctx, sketch};
 use crate::layout::axis_tail_version_15000_prefix as tail_prefix;
 use crate::layout::cut_list_folder_tail as cut_tail;
 use crate::layout::cut_list_sort_head as sort_head;
+use crate::layout::from_end_spec_stamped_start as from_end;
 use crate::layout::revolution_line_reference_record_tail as record_tail;
 use crate::layout::revolution_turn_block as turn;
+use crate::layout::sheet_metal_flag_words as sheet_flags;
 use crate::layout::weldment_feature_own_bytes as weldment_own;
 
 mod hole_data;
@@ -2046,6 +2048,9 @@ fn turn_block_after_zeros(reader: &Reader<'_>, at: usize) -> Res<Option<usize>> 
     Ok(None)
 }
 
+/// The byte counts a base flange writes between its `moCompSheetmetalFeat_c` and the next object.
+const BASE_FLANGE_TAILS: &[usize] = &[71, 74, 75, 77, 79];
+
 /// The extrusion family (`moExtrusion_c`, `moRevolution_c`, `moSweepCut_c`,
 /// `moSMBaseFlange_c`, ...).
 pub(crate) fn extrusion(reader: &mut Reader<'_>, class: &str) -> Res<V> {
@@ -2103,7 +2108,7 @@ pub(crate) fn extrusion(reader: &mut Reader<'_>, class: &str) -> Res<V> {
         } else {
             reader.slice(reader.p, entry - reader.p).len()
         };
-        if !matches!(tail, 71 | 74 | 75) {
+        if !BASE_FLANGE_TAILS.contains(&tail) {
             return Err(bad(format!("base flange tail {tail}")));
         }
         reader.p = entry;
@@ -2599,7 +2604,11 @@ pub(crate) fn fromendspec(r: &mut Reader<'_>) -> Res<V> {
             return Err(bad("fromend form"));
         }
     } else {
-        r.expect_zeros(20, "fromend zeros")?;
+        // The start-type word `0` is followed by a 16-byte stamp, all zero in some files.
+        if r.pu32(r.p + from_end::START_TYPE)? != from_end::START_TYPE_VALUE {
+            return Err(bad("fromend start type zero"));
+        }
+        r.skip(from_end::LEN);
     }
     if r.ver.is_none_or(|v| v >= 16000) {
         r.u32()?;
@@ -3393,8 +3402,7 @@ pub(crate) fn cutlist(r: &mut Reader<'_>) -> Res<V> {
         let Some(k) = k else {
             return Err(bad("cut list item"));
         };
-        let ff = r.slice(r.p, k - r.p).windows(4).any(|w| w == [0xff; 4]);
-        if !ff || items.len() > 64 {
+        if !cut_item_lead(r, k)? || items.len() > 64 {
             return Err(bad("cut list item"));
         }
         r.p = k;
@@ -3408,6 +3416,39 @@ pub(crate) fn cutlist(r: &mut Reader<'_>) -> Res<V> {
         ("items", V::from(items)),
         ("tail_word", V::from(tail_word)),
     ]))
+}
+
+/// The most identifiers a cut-list item's lead holds.
+const MAX_CUT_ITEM_IDS: u32 = 64;
+
+/// The byte length of a u32.
+const U32_LEN: usize = 4;
+
+/// The three u32 words after the identifiers of a cut-list item's lead.
+const CUT_ITEM_TRIPLE_LEN: usize = 12;
+
+/// Whether the bytes from the reader's position to the component of a cut-list item at `end` are the item's lead:
+/// bytes that hold an i32 `-1`, or zero bytes, a u32 count *n*, *n* u32 identifiers, three u32 words, u32 `1` and
+/// zero bytes. The three words are i32 `-1` and two u32 `0` in the lead's null form.
+fn cut_item_lead(r: &Reader<'_>, end: usize) -> Res<bool> {
+    if r.slice(r.p, end - r.p).windows(4).any(|w| w == [0xff; 4]) {
+        return Ok(true);
+    }
+    let mut at = r.p;
+    while at < end && r.byte(at)? == 0 {
+        at += 1;
+    }
+    if at >= end {
+        return Ok(false);
+    }
+    let count = r.pu32(at)?;
+    if count == 0 || count > MAX_CUT_ITEM_IDS {
+        return Ok(false);
+    }
+    let count = usize::try_from(count).map_err(|_| bad("cut list item count exceeds usize"))?;
+    let one = at + U32_LEN + count * U32_LEN + CUT_ITEM_TRIPLE_LEN;
+    let after = one + U32_LEN;
+    Ok(after <= end && r.pu32(one)? == 1 && r.zeros(after, end - after))
 }
 
 /// Whether the bytes at the reader's position are a cut-list folder's tail.
@@ -3435,7 +3476,12 @@ pub(crate) fn cutlistsort(reader: &mut Reader<'_>) -> Res<V> {
     let first = reader.u32()?;
     let second = reader.u16()?;
     let class = reader.u16()?;
-    let distance = reader.u16()?;
+    // The last u16 is absent when the next object follows the class word at once.
+    let distance = if objat(reader, reader.p) {
+        None
+    } else {
+        Some(reader.u16()?)
+    };
     Ok(list(vec![
         V::from(first),
         V::from(second),
@@ -3463,6 +3509,16 @@ fn upto(r: &mut Reader<'_>, lim: usize) -> Res<()> {
     Ok(())
 }
 
+/// The flag word (`0` or `1`) and the u32 `0` after a sheet-metal feature's display objects.
+fn sheet_metal_flags(r: &mut Reader<'_>) -> Res<()> {
+    let flag = r.pu32(r.p + sheet_flags::FLAG)?;
+    if flag > 1 || r.pu32(r.p + sheet_flags::ZERO)? != sheet_flags::ZERO_VALUE {
+        return Err(bad("sheet metal flag words"));
+    }
+    r.skip(sheet_flags::LEN);
+    Ok(())
+}
+
 /// `moTemplateSheetMetal_c`, `moSheetMetal_c`.
 pub(crate) fn sheetmetal(r: &mut Reader<'_>) -> Res<V> {
     let n = feature(r, "moTemplateSheetMetal_c")?;
@@ -3475,7 +3531,7 @@ pub(crate) fn sheetmetal(r: &mut Reader<'_>) -> Res<V> {
     r.skip(5);
     let mut d2 = Vec::new();
     displays(r, &mut d2)?;
-    r.expect_bytes(&[1, 0, 0, 0, 0, 0, 0, 0], "sheet metal 1 0")?;
+    sheet_metal_flags(r)?;
     for _ in 0..4 {
         r.cstring()?;
     }
