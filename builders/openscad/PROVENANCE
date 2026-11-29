@@ -1,0 +1,4 @@
+purpose-made
+These .scad files were written from scratch by the Dutchman fixtures program from the CAD Fixture Recipes booklet.
+No third-party files, no user files, no code from OpenSCAD itself. License: CC0 1.0.
+OpenSCAD 2021.01 was used only as a tool (command line, to STL) to verify volumes and bounding boxes.
