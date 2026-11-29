@@ -307,11 +307,12 @@ pub(crate) struct OrdinaryRigidGroupTail {
 }
 
 impl OrdinaryRigidGroupTail {
-    fn new(additional_reference: bool, wide_field: bool) -> Self {
+    fn new(additional_reference: bool, wide_field: bool, history_padding: bool) -> Self {
         use crate::layout::ordinary_rigid_group_tail_76 as short;
         use crate::layout::ordinary_rigid_group_tail_88 as long;
         let reference_width = long::PREVIOUS_HISTORY_STATE_ID - long::ADDITIONAL_REFERENCE;
-        let reference_shift = usize::from(additional_reference) * reference_width;
+        let reference_shift =
+            usize::from(additional_reference) * reference_width + usize::from(history_padding);
         let second_reference = short::SECOND_REFERENCE + reference_shift;
         let prefix = second_reference + reference_width;
         let narrow_width = short::THIRD_REFERENCE - short::SECOND_REFERENCE - reference_width;
@@ -341,12 +342,19 @@ impl OrdinaryRigidGroupTail {
     }
 
     pub(crate) fn for_length(length: usize) -> Option<Self> {
+        Self::for_length_with_padding(length, false)
+    }
+
+    pub(crate) fn for_length_with_padding(length: usize, history_padding: bool) -> Option<Self> {
+        if history_padding {
+            return Self::unique_closed(length, [Self::new(false, false, true)].into_iter());
+        }
         Self::unique_closed(
             length,
             [false, true].into_iter().flat_map(|additional| {
                 [false, true]
                     .into_iter()
-                    .map(move |wide| Self::new(additional, wide))
+                    .map(move |wide| Self::new(additional, wide, false))
             }),
         )
     }
@@ -371,17 +379,26 @@ impl OrdinaryRigidGroupTail {
         if additional && !target(short::PREVIOUS_HISTORY_STATE_ID) {
             return None;
         }
+        let padded_history = !additional
+            && tail.len() == short::LEN + 1
+            && tail.get(short::PREVIOUS_HISTORY_STATE_ID) == Some(&0)
+            && target(short::SECOND_REFERENCE + 1);
+        let base = Self::new(additional, false, padded_history);
         let mut field = cadmpeg_core::decode::View::over_retained(tail);
-        field.seek(Self::new(additional, false).prefix)?;
+        field.seek(base.prefix)?;
         let wide = match field.u8()? {
             0 => false,
             1 => true,
             _ => return None,
         };
-        let mut layout = Self::new(additional, wide);
-        if !additional && !wide && tail.len() == layout.end + 1 {
-            layout.end += 1;
+        if padded_history && wide {
+            return None;
         }
+        let layout = if padded_history {
+            base
+        } else {
+            Self::new(additional, wide, false)
+        };
         (layout.end == tail.len()
             && target(layout.second_reference)
             && target(layout.final_reference)

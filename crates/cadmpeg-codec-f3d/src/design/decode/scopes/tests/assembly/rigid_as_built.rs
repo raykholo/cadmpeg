@@ -1025,22 +1025,24 @@ fn rigid_group_lengths_and_dynamic_classes_do_not_select_owner_generations() {
     }
 }
 
-/// Field-tag offset in the 77-byte ordinary rigid-group tail, from its kind end.
-const TAIL_77_FIELD_TAG: usize = 61;
-
 #[test]
 fn ordinary_rigid_group_zero_tag_uses_exact_tail_length() {
     use crate::design::assembly::OrdinaryRigidGroupTail;
-    for wide in [false, true] {
-        let mut tail = Vec::new();
-        push_ordinary_tail(&mut tail, false, wide);
-        tail[TAIL_77_FIELD_TAG] = 0;
-        assert_eq!(OrdinaryRigidGroupTail::read(&tail).is_some(), !wide);
-        tail.push(0);
-        assert_eq!(OrdinaryRigidGroupTail::read(&tail).is_some(), !wide);
-        tail.push(0);
-        assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
-    }
+    use crate::layout::ordinary_rigid_group_tail_76 as short;
+    let mut tail = Vec::new();
+    push_ordinary_tail(&mut tail, false, false);
+    assert!(OrdinaryRigidGroupTail::read(&tail).is_some());
+    tail.push(0);
+    assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
+    tail.pop();
+    tail.insert(short::PREVIOUS_HISTORY_STATE_ID, 0);
+    let layout = OrdinaryRigidGroupTail::read(&tail).unwrap();
+    assert_eq!(
+        layout.previous_history,
+        short::PREVIOUS_HISTORY_STATE_ID + 1
+    );
+    tail.push(0);
+    assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
 }
 
 #[test]
@@ -1306,17 +1308,19 @@ fn five_member_rigid_group_zero_tag_reaches_scope_reader() {
     push_lp_utf16(&mut bytes, "As-built");
     bytes.extend_from_slice(&1_u32.to_le_bytes());
     bytes.extend_from_slice(&[0; 15]);
-    push_marked(&mut bytes, 869);
+    push_marked(&mut bytes, 873);
+    bytes.push(0);
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
     bytes.extend_from_slice(&95_u32.to_le_bytes());
     bytes.extend_from_slice(&0.0011950000000000016_f64.to_le_bytes());
     bytes.extend_from_slice(&95_u32.to_le_bytes());
-    push_marked(&mut bytes, 868);
+    push_marked(&mut bytes, 872);
     bytes.extend_from_slice(&[0; 2]);
-    push_marked(&mut bytes, 867);
-    bytes.extend_from_slice(&[0; 3]);
+    push_marked(&mut bytes, 871);
+    bytes.extend_from_slice(&[0; 2]);
     assert_eq!(bytes.len(), 291);
     push_header(&mut bytes, b"260", 852);
+    assert_eq!(bytes.len(), 302);
     let records = crate::design::decode::sketch::IndexedRecordOffsets::build(&bytes);
     let headers =
         crate::design::decode::scopes::parameter_scope::parameter_scope_candidate_headers(
@@ -1340,6 +1344,8 @@ fn five_member_rigid_group_zero_tag_reaches_scope_reader() {
         .unwrap();
     let layout = crate::design::assembly::RigidGroupLayout::for_scope(&scope).unwrap();
     assert_eq!(layout.members, 5);
+    assert_eq!(scope.previous_history_state_id_offset(), Some(245));
+    assert_eq!(scope.previous_history_state_id(), None);
     for (ordinal, member) in [853, 856, 859, 862, 865].into_iter().enumerate() {
         assert_eq!(
             crate::bytes::local_reference_target(
