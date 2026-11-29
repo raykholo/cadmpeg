@@ -157,7 +157,7 @@ class PrivateDrawings(PersonalRun):
         self.assertEqual(sorted(p.name for p in (base / OUT_NAME).iterdir()), ['FixtureDrawings.log', 'results.json'])
         self.assertEqual(len(list((base / (OUT_NAME + '-private')).iterdir())), 3 * len(made))
 
-    def test_a_failed_move_fails_the_row_and_leaves_no_file_to_zip(self):
+    def test_a_failed_move_keeps_originals_and_blocks_zip(self):
         original = Path.replace
 
         def replace(path, target):
@@ -168,9 +168,9 @@ class PrivateDrawings(PersonalRun):
             rows, boxes, app, base, log = self.go(True)
         self.assertEqual(rows[0]['status'], 'failed')
         self.assertNotIn('private', rows[0])
-        self.assertEqual(rows[0]['files'], [])
-        self.assertEqual(self.zip_names(base), sorted(OUT_NAME + '/' + n for n in ('FixtureDrawings.log', 'results.json')))
-        self.assertEqual(sorted(p.name for p in (base / OUT_NAME).iterdir()), ['FixtureDrawings.log', 'results.json'])
+        self.assertEqual(rows[0]['files'], ['D11a.slddrw','D11a.pdf','D11a.dxf'])
+        self.assertFalse((base / (OUT_NAME + '.zip')).exists())
+        self.assertTrue(all((base/OUT_NAME/n).exists() for n in rows[0]['files']))
 
     def test_a_removal_that_fails_after_a_failed_move_blocks_the_zip(self):
         original, unlink = Path.replace, Path.unlink
@@ -187,10 +187,10 @@ class PrivateDrawings(PersonalRun):
         with patch.object(Path, 'replace', replace), patch.object(Path, 'unlink', locked):
             rows, boxes, app, base, log = self.go(True)
         self.assertEqual(rows[0]['status'], 'failed')
-        self.assertIn('removing the files failed: Permission denied (D11a.pdf)', rows[0]['error'])
+        self.assertIn('kept in place, not zipped: could not move to the -private folder (Permission denied)', rows[0]['error'])
         self.assertFalse((base / (OUT_NAME + '.zip')).exists())              # a private file is still in the folder: no zip
         finish = self.scope['LAST_FINISH'][0]
-        self.assertIn('The zip was not made because these private files could not be moved out of the output folder or removed: D11a.pdf; nothing was sent.', finish)
+        self.assertIn('kept in place, not zipped: could not move to the -private folder', finish)
         self.assertNotIn('post this zip', finish)
 
     def test_the_log_never_names_a_personal_run_folder(self):
