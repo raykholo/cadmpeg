@@ -471,6 +471,9 @@ pub(crate) fn project_parameter_design_with_edge_identities(
                     &mut projection_losses,
                 )?,
                 Some(DesignFeatureFamily::Revolve) => {
+                    if std::env::var_os("CADMPEG_DIAG_REGION").is_some() {
+                        eprintln!("CADMPEG_DIAG_REGION kind=revolve_projection ordinal={} scope_ordinal={}", source_ordinals[&(native_stream(&scope.id).unwrap_or(ids::DEFAULT_STREAM), scope.record_index)], scope.feature_ordinal);
+                    }
                     let mut definition = project_fixed_revolve_with_entities(
                         scope,
                         construction_groups,
