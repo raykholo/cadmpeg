@@ -4590,6 +4590,7 @@ pub(crate) fn decode_scanned(
                 ctx,
             )?;
             decoded.ir.finalize();
+            crate::diag_probe::report(&decoded.ir.model);
             Ok(decoded.into_decoded())
         }
     }

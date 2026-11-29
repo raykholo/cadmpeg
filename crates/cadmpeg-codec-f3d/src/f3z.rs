@@ -277,6 +277,7 @@ fn finalize_result(
         },
     )?;
     ir.finalize();
+    crate::diag_probe::report(&ir.model);
     ir.source = Some(source);
     Ok(Decoded {
         ir,
