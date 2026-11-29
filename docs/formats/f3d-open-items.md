@@ -4337,12 +4337,12 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
 
-### DR-1104. Persistent Extrude member without a sketch or history identity match
+### DR-1104. Counted profile boundary with an unresolved curve identity
 
-**Question.** What selected region does a fixed persistent Extrude member name when its local identity matches neither a Sketch point or curve nor a retained historical topology identity?
+**Question.** Which record supplies a counted profile boundary curve whose primary and secondary identities have no retained Sketch curve match?
 
-**Known.** The member has the 190-byte fixed frame of §3.1, a local identity of `1342`, two LP-UTF16 UUIDs of 36 code units, and an absent optional slot. It has no scope tail. A construction-operand identity wrapper terminates at this same member, with the same local, asset, and context identity. The wrapper supplies no second geometric target. The owning Extrude selection group uses plain references, has one member and variant `false`, and names the member by record index. The class tag is segment-local and does not identify a profile-region type by itself. The same local value occurs in a topology transition's stable-slot and record-reference lanes, but no retained archived record has that revision identity. A snapshot-local record ordinal with that value belongs to a coedge with a different revision identity.
+**Known.** A counted Sketch-profile operand stores two boundary loops of one region. The outer loop and hole loop each contain one curve member. The outer member has one primary identity match with arc geometry and class `293`. The hole member has zero primary and secondary identity matches among the retained curve identities. The profile construction group contains one persistent member of class `256`. The retained Sketch has two profiles. The construction-operand wrapper repeats its persistent member identity.
 
-**Need.** Save one Sketch with two adjacent closed regions. Select each region separately for a Cut in each direction, then select a boundary curve and a planar face in separate Extrudes. Compare the fixed persistent members, their identity wrappers, the Sketch persistent identities, and the complete topology history. This must establish the target namespace and the relation from the stored identity to one region.
+**Need.** Save an annular Sketch profile and a Cut. Split its selected region with an ordinary line. Compare the counted boundary members, retained curve identities, and atomic faces before and after the split. Identify the record that supplies each counted boundary curve, including a projected inner boundary.
 
 **Conflict.** None.

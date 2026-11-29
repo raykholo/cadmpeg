@@ -657,3 +657,56 @@ fn same_sketch_profile_group_composes_merged_regions_and_charges_union_assumptio
         .iter()
         .any(|note| note.code == F3dLossCode::FeatureExtrudeProfileGroupUnionAssumed.kind()));
 }
+
+#[test]
+fn counted_exterior_loop_selects_both_regions_of_a_line_split() {
+    let geometry = vec![
+        json!({"kind": "line", "start": {"u": 0.0, "v": 0.0}, "end": {"u": 4.0, "v": 0.0}}),
+        json!({"kind": "line", "start": {"u": 4.0, "v": 0.0}, "end": {"u": 4.0, "v": 3.0}}),
+        json!({"kind": "line", "start": {"u": 4.0, "v": 3.0}, "end": {"u": 0.0, "v": 3.0}}),
+        json!({"kind": "line", "start": {"u": 0.0, "v": 3.0}, "end": {"u": 0.0, "v": 0.0}}),
+        json!({"kind": "line", "start": {"u": 2.0, "v": 0.0}, "end": {"u": 2.0, "v": 3.0}}),
+    ];
+    let (sketch, entities, curves, mut scope) =
+        fixture_with(geometry, &[&[0, 1, 2, 3]], &[1, 2, 3, 4]);
+    let DesignScopePayload::Extrude(Some(extrude)) = &mut scope.payload else {
+        panic!("Extrude scope");
+    };
+    let selection = extrude
+        .extrude_profile
+        .as_mut()
+        .unwrap()
+        .region_selection
+        .as_mut()
+        .unwrap();
+    for member in &mut selection.regions[0].members {
+        member.incidence_values = [1, 1].map(|value| {
+            crate::records::topology::sketch_profile::DesignRegionIncidence::try_from(value)
+                .unwrap()
+        });
+    }
+    let divider = entities[4].id().clone();
+    let profile = bound_fixture((sketch, entities, curves, scope));
+    let ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. }) = profile else {
+        panic!("selected atomic regions");
+    };
+    assert_eq!(regions.len(), 2);
+    let mut directions = Vec::new();
+    for region in regions {
+        let SketchProfileRegion::Trimmed {
+            outer_boundary,
+            hole_boundaries,
+        } = region
+        else {
+            panic!("trimmed region");
+        };
+        assert!(hole_boundaries.is_empty());
+        for use_ in outer_boundary {
+            if use_.entity == divider {
+                directions.push(use_.reversed);
+            }
+        }
+    }
+    directions.sort_unstable();
+    assert_eq!(directions, [false, true]);
+}

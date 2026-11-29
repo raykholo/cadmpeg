@@ -55,7 +55,21 @@ pub(super) fn resolve(
         resolution.ctx,
     )?
     else {
-        return Ok(None);
+        let [members] = rings.as_slice() else {
+            return Ok(None);
+        };
+        let Some(regions) = crate::design::geometry::member_loop_union::resolve(
+            sketch,
+            entities,
+            members,
+            resolution.linear_tolerance,
+            resolution.profile_work,
+            resolution.ctx,
+        )?
+        else {
+            return Ok(None);
+        };
+        return Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok());
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
     if !allow_assumptions
