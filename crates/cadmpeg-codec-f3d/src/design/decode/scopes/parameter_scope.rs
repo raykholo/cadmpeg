@@ -2027,11 +2027,8 @@ fn fixed_tail_previous_history_offset(
     second_tail_reference: bool,
 ) -> Option<usize> {
     if rigid_group && kind == "As-built" {
-        return crate::design::assembly::OrdinaryRigidGroupTail::for_length_with_padding(
-            tail_length,
-            second_tail_reference,
-        )
-        .map(|tail| tail.previous_history);
+        return crate::design::assembly::OrdinaryRigidGroupTail::for_length(tail_length)
+            .map(|tail| tail.previous_history);
     }
     if kind == "Assemble" {
         if let Some((associated, _)) = assemble_extended_tail(tail_length) {
