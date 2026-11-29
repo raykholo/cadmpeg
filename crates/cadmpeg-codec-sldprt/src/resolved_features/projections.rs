@@ -1017,6 +1017,97 @@ pub(crate) fn project_compact_edge_selections_with_ids(
     Ok(())
 }
 
+pub(crate) fn bind_compact_edge_entities(
+    model: &mut cadmpeg_ir::document::Model,
+    histories: &[crate::records::FeatureHistory],
+    lanes: &[FeatureInputLane],
+    maps: &super::assembly::ConfigurationMaps,
+) {
+    let generators = super::side_generators::SideGenerators::derive(model, histories, lanes, maps);
+    let history = crate::records::HistoryFeatures::new(histories);
+    let mut bindings = HashMap::new();
+    for lane in lanes {
+        let Some(classes) = super::side_generators::SurfaceClasses::of(
+            lane,
+            maps.get(&lane.id).and_then(|map| map.1.as_ref()),
+        ) else {
+            continue;
+        };
+        for selection in &lane.edge_selections {
+            let Some(source) = selection
+                .terminal_feature_ref
+                .as_deref()
+                .and_then(|record| history.get(record))
+                .and_then(crate::records::Feature::source_value)
+            else {
+                continue;
+            };
+            let binding = generators
+                .edge_entity(selection, &classes, source)
+                .map(|(entity, role)| (entity.clone(), role));
+            let key = (
+                selection.feature_ref.clone(),
+                compact_edge_path_value(selection),
+            );
+            bindings
+                .entry(key)
+                .or_insert_with(HashSet::new)
+                .insert(binding);
+        }
+    }
+    for feature in &mut model.features {
+        let Some(native) = feature.native_ref.as_deref() else {
+            continue;
+        };
+        feature.evaluation.edit(|definition, _| {
+            let groups = match definition {
+                FeatureDefinition::Operation(FeatureOperation::Fillet { groups }) => groups
+                    .iter_mut()
+                    .map(|group| &mut group.edges)
+                    .collect::<Vec<_>>(),
+                FeatureDefinition::Operation(FeatureOperation::Chamfer { groups, .. }) => groups
+                    .iter_mut()
+                    .map(|group| &mut group.edges)
+                    .collect::<Vec<_>>(),
+                _ => return,
+            };
+            for edges in groups {
+                let EdgeSelection::Generated { edges, .. } = edges else {
+                    continue;
+                };
+                for edge in edges.iter_mut() {
+                    let Some(candidates) =
+                        bindings.get(&(native.to_owned(), edge.local_id.as_str().to_owned()))
+                    else {
+                        continue;
+                    };
+                    if candidates.len() == 1 {
+                        if let Some(Some((entity, role))) = candidates.iter().next() {
+                            bind_edge_entity(edge, entity, *role);
+                        }
+                    }
+                }
+            }
+        });
+    }
+}
+
+fn bind_edge_entity(
+    edge: &mut cadmpeg_ir::features::selections::GeneratedEdgeRef,
+    entity: &cadmpeg_ir::sketches::SketchEntityId,
+    role: u8,
+) {
+    if let Ok(bound) = cadmpeg_ir::features::selections::GeneratedEdgeRef::new(
+        edge.feature.clone(),
+        format!(
+            "{}:sketch-entity:{entity}:role:{role}",
+            edge.local_id.as_str()
+        ),
+    ) {
+        *edge = bound;
+    }
+}
+
 /// Charge one loss for each fillet or chamfer of `features` that names its
 /// edges by generated-edge paths and whose paths do not all settle their
 /// generating sketch entities: a path settles when each entry names an end

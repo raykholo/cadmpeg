@@ -4818,6 +4818,12 @@ fn build_geometry_ir(
     if retained.changed {
         stamp_feature_baseline(ctx, &mut ir)?;
     }
+    crate::resolved_features::projections::bind_compact_edge_entities(
+        &mut ir.model,
+        &native.feature_histories,
+        &native.feature_input_lanes,
+        &configuration_maps,
+    );
     crate::resolved_features::projections::note_blend_edge_generators(
         &ir.model.features,
         &native.feature_input_lanes,
@@ -6095,6 +6101,12 @@ fn build_metadata_ir(
     )?;
     bind_active_configuration_partition(&mut ir);
     mark_active_configuration(&mut ir);
+    crate::resolved_features::projections::bind_compact_edge_entities(
+        &mut ir.model,
+        &native.feature_histories,
+        &native.feature_input_lanes,
+        &configuration_maps,
+    );
     crate::resolved_features::projections::note_blend_edge_generators(
         &ir.model.features,
         &native.feature_input_lanes,

@@ -235,7 +235,7 @@ fn the_declared_classes_take_the_cells_in_ascending_order() {
     let classes = SurfaceClasses::of(&lane, None).expect("classes");
     assert_eq!((classes.side, classes.end), (0x814e, 0x814b));
     assert_eq!(classes.face(Some(0x814e), Some(4)), Some(PathFace::Side(4)));
-    assert_eq!(classes.face(Some(0x814b), Some(1)), Some(PathFace::End));
+    assert_eq!(classes.face(Some(0x814b), Some(1)), Some(PathFace::End(1)));
     assert_eq!(classes.face(Some(0x814b), Some(2)), None);
     assert_eq!(classes.face(Some(0x814b), None), None);
     assert_eq!(classes.face(Some(0x8150), Some(1)), None);
@@ -439,4 +439,40 @@ fn archive_classes_declared_before_the_lane_settle_the_path() {
     fillet.insert(0x14e, std::sync::Arc::<str>::from("moFilletSurfIdRep_c"));
     let classes = SurfaceClasses::of(&lane, Some(&fillet)).expect("archive classes");
     assert!(!generators.settle(&selection, &classes, 45));
+}
+
+#[test]
+fn straight_edges_bind_cap_lines_and_unique_corner_points() {
+    let classes = SurfaceClasses::for_test(0x814e, 0x814b);
+    let mut generators = SideGenerators::default()
+        .with_face(45, 4, entity("four"))
+        .with_face(45, 2, entity("two"));
+    generators.straight.insert(45);
+    generators
+        .corners
+        .insert((45, 2, 4), vec![entity("corner")]);
+    let start = path([(0x814b, 0), (0x814e, 4), (0x814e, 2), (0x814e, 4)]);
+    let end = path([(0x814b, 1), (0x814e, 4), (0x814e, 2), (0x814e, 4)]);
+    let corner = path([(0x814e, 4), (0x814e, 2), (0x814b, 1), (0x814b, 0)]);
+    assert_eq!(
+        generators.edge_entity(&start, &classes, 45),
+        Some((&entity("four"), 2))
+    );
+    assert_eq!(
+        generators.edge_entity(&end, &classes, 45),
+        Some((&entity("four"), 10))
+    );
+    assert_eq!(
+        generators.edge_entity(&corner, &classes, 45),
+        Some((&entity("corner"), 18))
+    );
+    generators
+        .corners
+        .get_mut(&(45, 2, 4))
+        .unwrap()
+        .push(entity("duplicate"));
+    assert_eq!(generators.edge_entity(&corner, &classes, 45), None);
+    generators.straight.clear();
+    assert_eq!(generators.edge_entity(&end, &classes, 45), None);
+    assert_eq!(generators.edge_entity(&end, &classes, 46), None);
 }

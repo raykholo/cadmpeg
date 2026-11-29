@@ -12,6 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use cadmpeg_ir::document::Model;
+use cadmpeg_ir::features::extents::{ExtrudeExtent, ExtrudeStart, LinearTermination};
 use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
 use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::sketches::{SketchEntity, SketchEntityId, SketchGeometryDefinition, SketchId};
@@ -42,7 +43,7 @@ pub(crate) struct SurfaceClasses {
     pub(crate) side: u16,
     /// The instance cell of an end-face identity.
     pub(crate) end: u16,
-    side_inline: u64,
+    side_inline: Option<u64>,
     archive: Option<HashMap<u32, std::sync::Arc<str>>>,
 }
 
@@ -52,7 +53,7 @@ pub(crate) enum PathFace {
     /// A side face, by its local identifier.
     Side(u32),
     /// An end face, local identifier 0 or 1.
-    End,
+    End(u32),
 }
 
 impl SurfaceClasses {
@@ -70,22 +71,18 @@ impl SurfaceClasses {
         classes: Option<&HashMap<u32, std::sync::Arc<str>>>,
     ) -> Option<Self> {
         if let Some(classes) = classes {
-            let side_inline = lane
-                .classes
-                .iter()
-                .find_map(|class| {
-                    SIDE_CLASSES
-                        .contains(&class.name.as_str())
-                        .then(|| {
-                            class
-                                .offset
-                                .checked_add(DECLARATION_PREFIX)?
-                                .checked_add(u64::try_from(class.name.len()).ok()?)?
-                                .checked_add(INLINE_IDENTITY_GAP)
-                        })
-                        .flatten()
-                })
-                .unwrap_or(u64::MAX);
+            let side_inline = lane.classes.iter().find_map(|class| {
+                SIDE_CLASSES
+                    .contains(&class.name.as_str())
+                    .then(|| {
+                        class
+                            .offset
+                            .checked_add(DECLARATION_PREFIX)?
+                            .checked_add(u64::try_from(class.name.len()).ok()?)?
+                            .checked_add(INLINE_IDENTITY_GAP)
+                    })
+                    .flatten()
+            });
             return Some(Self {
                 side: 0,
                 end: 0,
@@ -140,6 +137,7 @@ impl SurfaceClasses {
             }
         }
         let ((side, side_inline), (end, _)) = (side?, end?);
+        let side_inline = Some(side_inline);
         Some(Self {
             side,
             end,
@@ -156,7 +154,7 @@ impl SurfaceClasses {
                 self.face(Some(cell), Some(identity.local_identity)),
                 Some(PathFace::Side(_))
             ),
-            None => identity.offset == self.side_inline,
+            None => self.side_inline == Some(identity.offset),
         }
     }
 
@@ -172,7 +170,7 @@ impl SurfaceClasses {
             return if SIDE_CLASSES.contains(&name) {
                 local.map(PathFace::Side)
             } else if END_CLASSES.contains(&name) {
-                local.filter(|local| *local <= 1).map(|_| PathFace::End)
+                local.filter(|local| *local <= 1).map(PathFace::End)
             } else {
                 None
             };
@@ -180,7 +178,7 @@ impl SurfaceClasses {
         if cell == self.side {
             local.map(PathFace::Side)
         } else if cell == self.end {
-            local.filter(|local| *local <= 1).map(|_| PathFace::End)
+            local.filter(|local| *local <= 1).map(PathFace::End)
         } else {
             None
         }
@@ -191,7 +189,7 @@ impl SurfaceClasses {
         Self {
             side,
             end,
-            side_inline: 0,
+            side_inline: Some(0),
             archive: None,
         }
     }
@@ -243,15 +241,15 @@ fn join(records: &[Record], sides: &BTreeSet<u32>) -> Vec<Option<u32>> {
     faces
 }
 
-/// Whether the read lines of consecutive records share a corner, the last
-/// record with the first.
+fn same_corner(a: [f64; 2], b: [f64; 2]) -> bool {
+    (a[0] - b[0]).abs() <= EPS_SAME_CORNER && (a[1] - b[1]).abs() <= EPS_SAME_CORNER
+}
+
+/// Whether consecutive profile lines share a corner, including the last and first.
 fn contour_closes(records: &[Record]) -> bool {
-    let same = |a: [f64; 2], b: [f64; 2]| {
-        (a[0] - b[0]).abs() <= EPS_SAME_CORNER && (a[1] - b[1]).abs() <= EPS_SAME_CORNER
-    };
     let shares = |left: &Record, right: &Record| match (&left.read, &right.read) {
         (Some((a, b, _)), Some((c, d, _))) => {
-            same(*a, *c) || same(*a, *d) || same(*b, *c) || same(*b, *d)
+            same_corner(*a, *c) || same_corner(*a, *d) || same_corner(*b, *c) || same_corner(*b, *d)
         }
         _ => true,
     };
@@ -277,6 +275,8 @@ fn polygon_faces(records: &[Record], sides: &BTreeSet<u32>) -> Vec<Option<u32>> 
 #[derive(Debug, Default)]
 pub(crate) struct SideGenerators {
     by_face: HashMap<(u32, u32), Vec<SketchEntityId>>,
+    corners: HashMap<(u32, u32, u32), Vec<SketchEntityId>>,
+    straight: BTreeSet<u32>,
 }
 
 impl SideGenerators {
@@ -300,17 +300,35 @@ impl SideGenerators {
         }
         let mut out = Self::default();
         for feature in &model.features {
-            let FeatureDefinition::Operation(FeatureOperation::Extrude { profile, .. }) =
-                feature.evaluation.definition()
-            else {
-                continue;
+            let (profile, straight) = match feature.evaluation.definition() {
+                FeatureDefinition::Operation(FeatureOperation::Extrude {
+                    profile: ProfileRef::Planar(profile),
+                    start,
+                    extent,
+                    ..
+                }) => {
+                    let straight = matches!(start, ExtrudeStart::ProfilePlane {})
+                        && matches!(extent, ExtrudeExtent::OneSided { side }
+                            if side.draft.is_none() && matches!(side.termination, LinearTermination::Blind { .. }));
+                    (profile, straight)
+                }
+                FeatureDefinition::Operation(FeatureOperation::SheetMetalBaseFlange {
+                    profile,
+                    thickness: Some(_),
+                    side: Some(side),
+                }) => (
+                    profile,
+                    !matches!(
+                        side,
+                        cadmpeg_ir::features::SheetMetalThicknessSide::Symmetric
+                    ),
+                ),
+                _ => continue,
             };
-            let ProfileRef::Planar(
-                PlanarProfileRef::Sketch(sketch)
-                | PlanarProfileRef::SketchProfiles { sketch, .. }
-                | PlanarProfileRef::SketchRegions { sketch, .. }
-                | PlanarProfileRef::SketchEntities { sketch, .. },
-            ) = profile
+            let (PlanarProfileRef::Sketch(sketch)
+            | PlanarProfileRef::SketchProfiles { sketch, .. }
+            | PlanarProfileRef::SketchRegions { sketch, .. }
+            | PlanarProfileRef::SketchEntities { sketch, .. }) = profile
             else {
                 continue;
             };
@@ -326,6 +344,9 @@ impl SideGenerators {
                 continue;
             };
             out.extrusion(source, entities, &markers, maps);
+            if straight {
+                out.straight.insert(source);
+            }
         }
         out
     }
@@ -409,7 +430,40 @@ impl SideGenerators {
                 Some(Record { sides, read })
             })
             .collect::<Vec<_>>();
-        for (record, face) in records.iter().zip(polygon_faces(&records, &sides)) {
+        let faces = polygon_faces(&records, &sides);
+        for (index, record) in records.iter().enumerate() {
+            let next = (index + 1) % records.len();
+            let (Some(a), Some(b)) = (faces[index], faces[next]) else {
+                continue;
+            };
+            let (Some((p, q, _)), Some((r, t, _))) = (&record.read, &records[next].read) else {
+                continue;
+            };
+            let shared = [*p, *q]
+                .into_iter()
+                .filter(|point| same_corner(*point, *r) || same_corner(*point, *t))
+                .collect::<Vec<_>>();
+            let [corner] = shared.as_slice() else {
+                continue;
+            };
+            let points = entities
+                .iter()
+                .filter_map(|entity| {
+                    let SketchGeometryDefinition::Point { position } = entity.geometry.definition()
+                    else {
+                        return None;
+                    };
+                    let position = position.get();
+                    (!entity.construction && same_corner(*corner, [position.u, position.v]))
+                        .then(|| entity.id().clone())
+                })
+                .collect::<Vec<_>>();
+            self.corners
+                .entry((source, a.min(b), a.max(b)))
+                .or_default()
+                .extend(points);
+        }
+        for (record, face) in records.iter().zip(faces) {
             if let (Some(face), Some((_, _, entity))) = (face, &record.read) {
                 self.by_face
                     .entry((source, face))
@@ -443,6 +497,54 @@ impl SideGenerators {
         }
     }
 
+    pub(crate) fn edge_entity(
+        &self,
+        selection: &FeatureInputEdgeSelection,
+        classes: &SurfaceClasses,
+        source: u32,
+    ) -> Option<(&SketchEntityId, u8)> {
+        if !self.straight.contains(&source) || !self.settle(selection, classes, source) {
+            return None;
+        }
+        let first = classes.face(
+            selection.components[0].instance,
+            selection.components[0].local_id,
+        )?;
+        let second = classes.face(
+            selection.components[1].instance,
+            selection.components[1].local_id,
+        )?;
+        let tail = selection.components[2..]
+            .iter()
+            .map(|entry| classes.face(entry.instance, entry.local_id))
+            .collect::<Vec<_>>();
+        match (first, second) {
+            (PathFace::Side(a), PathFace::Side(b))
+                if a != b
+                    && matches!(
+                        tail.as_slice(),
+                        [Some(PathFace::End(0)), Some(PathFace::End(1))]
+                            | [Some(PathFace::End(1)), Some(PathFace::End(0))]
+                    ) =>
+            {
+                match self.corners.get(&(source, a.min(b), a.max(b)))?.as_slice() {
+                    [point] => Some((point, 18)),
+                    _ => None,
+                }
+            }
+            (PathFace::End(cap), PathFace::Side(line))
+            | (PathFace::Side(line), PathFace::End(cap))
+                if matches!(
+                    tail.as_slice(),
+                    [Some(PathFace::Side(_)), Some(PathFace::Side(_))]
+                ) =>
+            {
+                Some((self.generator(source, line)?, if cap == 0 { 2 } else { 10 }))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether every side face that the path of `selection` names has a
     /// generator, where the path lists its four entries and each names a
     /// side face or an end face of `classes`. `source` is the source
@@ -458,7 +560,7 @@ impl SideGenerators {
             && selection.components.iter().all(|entry| {
                 match classes.face(entry.instance, entry.local_id) {
                     Some(PathFace::Side(face)) => self.generator(source, face).is_some(),
-                    Some(PathFace::End) => true,
+                    Some(PathFace::End(_)) => true,
                     None => false,
                 }
             })

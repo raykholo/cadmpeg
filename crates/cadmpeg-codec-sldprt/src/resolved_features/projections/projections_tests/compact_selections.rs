@@ -621,7 +621,7 @@ fn a_blend_with_no_edge_outside_its_mark_record_keeps_the_record_edges() {
         std::slice::from_ref(&lane),
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
-        &Default::default(),
+        &std::collections::HashMap::default(),
         &mut losses,
     );
     assert!(
@@ -646,7 +646,7 @@ fn a_blend_with_an_edge_outside_its_mark_record_assumes_no_references() {
         std::slice::from_ref(&lane),
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
-        &Default::default(),
+        &std::collections::HashMap::default(),
         &mut losses,
     );
     assert!(losses
@@ -663,7 +663,7 @@ fn a_blend_naming_edges_by_paths_charges_the_unstated_generator() {
         &[],
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
-        &Default::default(),
+        &std::collections::HashMap::default(),
         &mut losses,
     );
     assert!(losses.is_empty(), "an unresolved selection names no path");
@@ -673,7 +673,7 @@ fn a_blend_naming_edges_by_paths_charges_the_unstated_generator() {
         &[],
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
-        &Default::default(),
+        &std::collections::HashMap::default(),
         &mut losses,
     );
     assert_eq!(losses.len(), 1);
@@ -774,7 +774,7 @@ fn a_blend_whose_path_faces_all_have_generators_charges_no_loss() {
             std::slice::from_ref(&lane),
             &histories,
             generators,
-            &Default::default(),
+            &std::collections::HashMap::default(),
             &mut losses,
         );
         losses.len()
@@ -789,4 +789,30 @@ fn a_blend_whose_path_faces_all_have_generators_charges_no_loss() {
     assert_eq!(settled(&both), 0);
     let one = SideGenerators::default().with_face(45, 4, entity("four"));
     assert_eq!(settled(&one), 1);
+}
+
+#[test]
+fn internal_edge_entity_suffix_keeps_the_producer_and_component_path() {
+    use cadmpeg_ir::features::selections::GeneratedEdgeRef;
+    let owner = FeatureId::mint("synthetic:test:id#producer").unwrap();
+    let entity = cadmpeg_ir::sketches::SketchEntityId::mint("synthetic:test:id#entity").unwrap();
+    for (role, expected) in [
+        (
+            2,
+            "component-path:sketch-entity:synthetic:test:id#entity:role:2",
+        ),
+        (
+            10,
+            "component-path:sketch-entity:synthetic:test:id#entity:role:10",
+        ),
+        (
+            18,
+            "component-path:sketch-entity:synthetic:test:id#entity:role:18",
+        ),
+    ] {
+        let mut edge = GeneratedEdgeRef::new(owner.clone(), "component-path".into()).unwrap();
+        super::super::bind_edge_entity(&mut edge, &entity, role);
+        assert_eq!(edge.feature, owner);
+        assert_eq!(edge.local_id.as_str(), expected);
+    }
 }

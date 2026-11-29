@@ -3167,6 +3167,12 @@ end-face class. A path of an edge along a side face between the two end faces
 lists the two side faces, then the end-face entries 1 and 0. A path of an edge
 on the end face with local identifier 1 lists that face, the side face beside
 the edge, then the two side faces at the edge's ends.
+For a one-sided blind extrusion or base flange from the profile plane, end-face
+local identifier 0 names the cap in the profile plane and identifier 1 names the
+cap at the sweep end. A side/end face pair names the edge of the side face's
+profile line on that cap. Two side faces of adjacent profile lines name the
+lateral edge swept from their shared profile endpoint.
+
 Wrapping classes are `moLPatternSurfIdRep_c` (57: two instance indices),
 `moCirPatternSurfIdRep2_c` (124: instance, 0), `moCurvePatternSurfIdRep_c` (54:
 instance, 0), `moMirPatternSurfIdRep_c` (59: none), `moMirPatternSurfIdRep2_c`
