@@ -82,8 +82,8 @@ use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::sketches::{
     SketchConstraint as LegacyConstraint, SketchConstraintDefinitionInput as Kind,
-    SketchConstraintId, SketchEntityId, SketchGeometryDefinition as Geometry, SketchId,
-    SketchLocus, SketchNativeOperand, SpatialSketchId,
+    SketchConstraintId, SketchEntityId, SketchGeometryDefinition as Geometry, SketchLocus,
+    SketchNativeOperand, SpatialSketchId,
 };
 
 use super::parameters::Entries;
