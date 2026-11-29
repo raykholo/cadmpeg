@@ -89,6 +89,7 @@ use cadmpeg_ir::sketches::{
 use super::parameters::Entries;
 use super::profile_check;
 use crate::brep::graph::LINEAR_RESOLUTION_MM;
+use crate::resolved_features::profiles::BLOCK_PROFILE_SKETCH_KEY;
 use crate::resolved_features::RELATION_INSTANCE_ID_PREFIX;
 
 /// Distance within which a stored point lies on a plane,
@@ -363,6 +364,28 @@ pub(super) fn project(
     Ok(out)
 }
 
+/// The frame in which the placement of a block instance reads. A sketch the
+/// decoder assembled from the instances is placed by them. Any other host is
+/// the owning profile's sketch, whose coordinates the placement states.
+#[derive(Clone, Copy)]
+struct BlockHostFrame {
+    origin: cadmpeg_ir::math::Point3,
+    x_axis: cadmpeg_ir::math::Vector3,
+    y_axis: cadmpeg_ir::math::Vector3,
+    z_axis: cadmpeg_ir::math::Vector3,
+}
+
+impl BlockHostFrame {
+    fn local() -> Self {
+        Self {
+            origin: cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0),
+            x_axis: cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
+            y_axis: cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0),
+            z_axis: cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0),
+        }
+    }
+}
+
 fn project_blocks(model: &Model, out: &mut Sketches) {
     for feature in &model.features {
         let FeatureDefinition::Operation(LegacyOperation::SketchBlockInstance {
@@ -406,7 +429,17 @@ fn project_blocks(model: &Model, out: &mut Sketches) {
         else {
             continue;
         };
-        let Some(frame) = stored_frame(host.placement) else {
+        let frame = if host.id.as_str().contains(BLOCK_PROFILE_SKETCH_KEY) {
+            stored_frame(host.placement).map(|stored| BlockHostFrame {
+                origin: stored.origin.get(),
+                x_axis: *stored.x_axis.as_raw(),
+                y_axis: *stored.y_axis.as_raw(),
+                z_axis: *stored.z_axis.as_raw(),
+            })
+        } else {
+            Some(BlockHostFrame::local())
+        };
+        let Some(frame) = frame else {
             continue;
         };
         let rows = placement.affine_rows();
@@ -424,28 +457,27 @@ fn project_blocks(model: &Model, out: &mut Sketches) {
         }
         if !cadmpeg_ir::transform::Transform::affine(normalized)
             .is_some_and(|value| value.is_proper_rigid())
-            || u.cross(v).dot(*frame.z_axis.as_raw()) <= 0.0
+            || u.cross(v).dot(frame.z_axis) <= 0.0
         {
             continue;
         }
         let origin = cadmpeg_ir::math::Point3::new(rows[0][3], rows[1][3], rows[2][3]);
-        let delta = origin.vector_from(frame.origin.get());
-        if u.dot(*frame.z_axis.as_raw()).abs() > EPS_SKETCH_INCIDENCE * scale
-            || v.dot(*frame.z_axis.as_raw()).abs() > EPS_SKETCH_INCIDENCE * scale
-            || delta.dot(*frame.z_axis.as_raw()).abs() > EPS_SKETCH_INCIDENCE * (1.0 + delta.norm())
+        let delta = origin.vector_from(frame.origin);
+        if u.dot(frame.z_axis).abs() > EPS_SKETCH_INCIDENCE * scale
+            || v.dot(frame.z_axis).abs() > EPS_SKETCH_INCIDENCE * scale
+            || delta.dot(frame.z_axis).abs() > EPS_SKETCH_INCIDENCE * (1.0 + delta.norm())
         {
             continue;
         }
         let Some(insertion) = cadmpeg_ir::units::FinitePoint2::new(cadmpeg_ir::math::Point2::new(
-            delta.dot(*frame.x_axis.as_raw()),
-            delta.dot(*frame.y_axis.as_raw()),
+            delta.dot(frame.x_axis),
+            delta.dot(frame.y_axis),
         )) else {
             continue;
         };
-        let Some(angle) = cadmpeg_ir::scalar::Angle::new(
-            u.dot(*frame.y_axis.as_raw())
-                .atan2(u.dot(*frame.x_axis.as_raw())),
-        ) else {
+        let Some(angle) =
+            cadmpeg_ir::scalar::Angle::new(u.dot(frame.y_axis).atan2(u.dot(frame.x_axis)))
+        else {
             continue;
         };
         let Some(scale) = cadmpeg_ir::scalar::FiniteReal::new(scale) else {

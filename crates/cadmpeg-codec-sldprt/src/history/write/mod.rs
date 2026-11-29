@@ -376,6 +376,7 @@ fn project_feature_model_with_native_inputs(
         ctx,
         &mut histories,
         &native.feature_input_lanes,
+        &[],
         &native.pmi_dimensions,
         HistoryEnrichment::Write,
         None,
