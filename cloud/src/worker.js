@@ -166,10 +166,13 @@ export default {
       if (!r || !(await equal(t, r.token))) return missing();
       if (settings) {
         const origin = req.headers.get("Origin");
-        let sameOrigin = origin === BASE;
-        if (origin === null) {
+        const fetchSite = req.headers.get("Sec-Fetch-Site");
+        // no-referrer pages can submit with Origin: null and no Referer.
+        let sameOrigin = fetchSite === "same-origin" || origin === BASE;
+        if (!sameOrigin && (origin === null || origin === "null")) {
           try { sameOrigin = new URL(req.headers.get("Referer")).origin === BASE; } catch {}
         }
+        if (fetchSite === "cross-site" || fetchSite === "same-site") sameOrigin = false;
         const formError = (message, status = 400) => Response.json({ error: message }, {
           status, headers: privacy,
         });
