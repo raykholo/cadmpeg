@@ -305,6 +305,17 @@ pub(super) struct DesignModel {
 impl DesignModel {
     /// Move every arena into the neutral model.
     pub(super) fn store(self, model: &mut Model) {
+        if std::env::var_os("CADMPEG_F3D_CUT_PROBE").is_some() {
+            let probe = cadmpeg_core::json!({
+                "features": &self.features,
+                "sketches": &self.sketches,
+                "sketch_entities": &self.sketch_entities,
+                "history_bodies": &self.history_bodies,
+                "feature_input_topologies": &self.feature_input_topologies,
+                "feature_result_topologies": &self.feature_result_topologies,
+            });
+            eprintln!("CADMPEG_F3D_CUT_PROBE {probe}");
+        }
         let Self {
             features,
             history_bodies,
