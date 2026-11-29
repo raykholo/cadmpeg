@@ -1475,6 +1475,16 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             &model.sketch_entities,
         ),
     );
+    crate::history::diag_start_face::emit(
+        &model.features,
+        &model.sketches,
+        &model.feature_input_topologies,
+        &design.design_parameter_scopes,
+        &design.asm_histories,
+        &scope_histories,
+        geometry.tolerances.linear.get(),
+        geometry.tolerances.angular.get(),
+    );
     losses.extend(crate::history::extrude_target::bind(
         &mut model.features,
         &model.sketches,

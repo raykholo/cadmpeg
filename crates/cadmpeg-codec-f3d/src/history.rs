@@ -1003,3 +1003,5 @@ fn take_int(bytes: &[u8], position: &mut usize, tag: u8, width: RefWidth) -> Opt
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) mod diag_start_face;

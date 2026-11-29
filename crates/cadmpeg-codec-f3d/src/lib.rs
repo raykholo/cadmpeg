@@ -235,7 +235,9 @@ impl CodecBackend for F3dCodec {
     }
 
     fn decode_impl(&self, ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded, CodecError> {
-        decode::decode(ctx, root)
+        let decoded = decode::decode(ctx, root)?;
+        crate::history::diag_start_face::final_rows(&decoded.ir.model.features);
+        Ok(decoded)
     }
 }
 
