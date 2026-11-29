@@ -310,6 +310,20 @@ mod tests {
     use cadmpeg_ir::features::{Feature, FeatureDefinition, FeatureOperation};
 
     #[test]
+    fn missing_member_key_does_not_borrow_a_sibling_binding() {
+        let stream = "f3d:Design/BulkStream.dat";
+        let first = "11111111-1111-4111-8111-111111111111".to_owned();
+        let missing = "22222222-2222-4222-8222-222222222222".to_owned();
+        let child = "33333333-3333-4333-8333-333333333333".to_owned();
+        let id = OccurrenceId::mint("f3d:model:occurrence#first").unwrap();
+        let mut paths = LocalOccurrencePaths::default();
+        paths.insert(stream, vec![first.clone()], &id);
+        assert_eq!(paths.resolve(stream, &[first]), Some((id, 1)));
+        assert_eq!(paths.resolve(stream, &[missing.clone()]), None);
+        assert_eq!(paths.resolve(stream, &[missing, child]), None);
+    }
+
+    #[test]
     fn a_component_insert_occurrence_resolves_by_its_carrier_occurrence_key() {
         use crate::records::feature::assembly_features::DesignComponentInsertConstruction;
         use crate::records::feature::scope::{DesignFeatureKind, DesignScopePayloadMut};

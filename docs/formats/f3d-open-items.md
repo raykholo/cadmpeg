@@ -1300,18 +1300,6 @@ The first closing reference run identifies a direct contained child by its local
 
 **Note.** UUID equality alone does not identify a namespace. An unresolved path admitted by class 294/299 remains native and its joint is refused with `assembly.joint-unprojected`. An ambiguous local occurrence key also refuses the joint with that loss; it does not state an external document.
 
-### DR-103. Rigid-group member keys without occurrence carriers
-
-**Question.** Which native relation selects the occurrence and liveness of a positive-count null-construction rigid-group member path whose root key has no local carrier or repeated-target placement carrier?
-
-**Known.** Versions 2 and 3 admit null construction references with stored matrices or identity flags. The member locator has discriminator 2 and a complete counted path wrapper. A positive-count typed path retains its root occurrence key and identity suffix. A null construction reference also occurs with a concrete occurrence binding.
-
-**Need.** Produce nine exports in Fusion. Create one source component with one box body and export it as F3D (one file). In a new local design, create three component occurrences at distinct translations, select all three with Assemble > Rigid Group, and save with the group active. Delete one grouped occurrence and save; undo the deletion and save (three F3D files). In a second design, insert the source as two linked occurrences and create one local component. Put all three in one Rigid Group. Save the active design, suppress one linked Component Insert timeline feature and save, unsuppress it and save, delete that linked occurrence and save, then undo deletion and save (five F3Z files). Keep the other occurrence poses and group members unchanged. Compare each ordered member key, construction reference, locator matrix, placement-carrier occurrence key, xref placement source, and current component tree. Establish the carrier join for each live member and the field that distinguishes a removed or suppressed member. Use no Joint or As-built Joint operation.
-
-**Conflict.** A null construction reference alone does not establish that a member is deleted or suppressed. A document identity does not select one repeated occurrence.
-
-**Note.** The complete locator frame and ordered path remain native. A positive-count null-construction member path projects only with a concrete local occurrence carrier or placement carrier join. A member without that join contributes to `AssemblyJointUnprojected`.
-
 ### DR-82. Other joint freedom codes and the limit flags
 
 **Question.** Which degrees of freedom do freedom codes other than `1`, `2`, and `8` name, and what do the two joint-record limit flag bytes select, and does the 444-byte `As-built` form's `SlideRest` owner hold the joint-record rest value?

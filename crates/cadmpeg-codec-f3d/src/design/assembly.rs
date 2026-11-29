@@ -359,14 +359,25 @@ impl OrdinaryRigidGroupTail {
         )
     }
 
+    pub(crate) fn state_and_flags(&self) -> (usize, usize) {
+        (
+            crate::layout::ordinary_rigid_group_tail_76::STATE_BYTES,
+            self.final_reference - 2,
+        )
+    }
+
     pub(crate) fn read(tail: &[u8]) -> Option<Self> {
         use crate::layout::ordinary_rigid_group_tail_76 as short;
         use crate::layout::ordinary_rigid_group_tail_88 as long;
         let target = |at| crate::bytes::local_reference_target(tail, at, false).is_some();
         if !tail
-            .get(short::ZERO_RUN..short::FIRST_REFERENCE)?
+            .get(short::ZERO_RUN..short::STATE_BYTES)?
             .iter()
             .all(|byte| *byte == 0)
+            || !tail
+                .get(short::STATE_BYTES..short::FIRST_REFERENCE)?
+                .iter()
+                .all(|byte| *byte <= 1)
             || !target(short::FIRST_REFERENCE)
         {
             return None;

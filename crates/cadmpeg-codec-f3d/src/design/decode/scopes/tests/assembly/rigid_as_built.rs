@@ -1357,3 +1357,48 @@ fn five_member_rigid_group_zero_tag_reaches_scope_reader() {
         );
     }
 }
+
+#[test]
+fn ordinary_rigid_group_tail_retains_suppression_state() {
+    use crate::design::assembly::OrdinaryRigidGroupTail;
+    use crate::layout::ordinary_rigid_group_tail_76 as short;
+    let mut tail = Vec::new();
+    push_ordinary_tail(&mut tail, true, true);
+    use crate::layout::ordinary_rigid_group_tail_88 as long;
+    assert_eq!(tail.len(), long::LEN);
+    for (offset, target) in [
+        (long::FIRST_REFERENCE, 80),
+        (long::ADDITIONAL_REFERENCE, 83),
+        (long::SECOND_REFERENCE, 81),
+        (long::THIRD_REFERENCE, 82),
+    ] {
+        assert_eq!(
+            crate::bytes::local_reference_target(&tail, offset, false),
+            Some(target)
+        );
+    }
+    tail[short::STATE_BYTES] = 1;
+    tail[long::REFERENCE_PREFIX_PAYLOAD] = 1;
+    let layout = OrdinaryRigidGroupTail::read(&tail).unwrap();
+    assert_eq!(
+        layout.state_and_flags(),
+        (short::STATE_BYTES, long::REFERENCE_PREFIX_PAYLOAD)
+    );
+    assert_eq!(tail[short::STATE_BYTES], 1);
+    let mut bytes = rigid_as_built_stream();
+    bytes.splice(181..257, tail.iter().copied());
+    let records = crate::design::decode::sketch::IndexedRecordOffsets::build(&bytes);
+    let scope = crate::design::decode::scopes::parameter_scope::parse_parameter_scope(
+        &bytes,
+        &records,
+        10,
+        &"405".to_owned().try_into().unwrap(),
+        0,
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(scope.stored_suppression(), Some(true));
+    assert!(scope.tail_flags.unwrap().no_result);
+    tail[short::STATE_BYTES] = 2;
+    assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
+}
