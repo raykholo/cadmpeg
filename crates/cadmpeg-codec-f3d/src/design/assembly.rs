@@ -372,7 +372,7 @@ impl OrdinaryRigidGroupTail {
                 let mut field = cadmpeg_core::decode::View::over_retained(tail);
                 field.seek(narrow.prefix)?;
                 let wide = match field.u8()? {
-                    0 => false,
+                    0 => !additional && tail.len() == Self::new(false, true).end,
                     1 => true,
                     _ => return None,
                 };

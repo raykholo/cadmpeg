@@ -1026,6 +1026,20 @@ fn rigid_group_lengths_and_dynamic_classes_do_not_select_owner_generations() {
 }
 
 #[test]
+fn ordinary_rigid_group_zero_tag_uses_exact_tail_length() {
+    use crate::design::assembly::OrdinaryRigidGroupTail;
+    use crate::layout::ordinary_rigid_group_tail_77 as layout;
+    for wide in [false, true] {
+        let mut tail = Vec::new();
+        push_ordinary_tail(&mut tail, false, wide);
+        tail[layout::REFERENCE_PREFIX] = 0;
+        assert!(OrdinaryRigidGroupTail::read(&tail).is_some());
+        tail.push(0);
+        assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
+    }
+}
+
+#[test]
 fn ordinary_rigid_group_tail_checks_its_references_and_zero_fields() {
     use crate::layout::assembly_alternate_rigid_group_prefix as prefix;
     use crate::layout::assembly_rigid_as_built_scope as canonical;

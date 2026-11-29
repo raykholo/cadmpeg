@@ -2803,8 +2803,11 @@ local reference at offset 19, an optional eleven-byte local reference,
 the preceding history-state u32, a u32, an f64, a u32, a local reference,
 a variable-width field, a final local reference, and two zero bytes.
 The variable-width field starts with a tag byte: tag 0 selects two bytes
-in total; tag 1 selects three bytes in total. Other tags are refused.
-Its payload has one byte for tag 0 and two bytes for tag 1.
+in total; tag 1 selects three bytes in total. A 77-byte tail also admits
+tag 0 with a three-byte field. Exact tail closure selects this width.
+Other tags are refused.
+Its payload has one byte in the two-byte field and two bytes in the
+three-byte field.
 The optional reference and field width are independent.
 
 The 76-byte tail has no additional reference and has field tag 0.
