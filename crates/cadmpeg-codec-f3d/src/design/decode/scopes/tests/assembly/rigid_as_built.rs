@@ -1025,14 +1025,16 @@ fn rigid_group_lengths_and_dynamic_classes_do_not_select_owner_generations() {
     }
 }
 
+/// Field-tag offset in the 77-byte ordinary rigid-group tail, from its kind end.
+const TAIL_77_FIELD_TAG: usize = 61;
+
 #[test]
 fn ordinary_rigid_group_zero_tag_uses_exact_tail_length() {
     use crate::design::assembly::OrdinaryRigidGroupTail;
-    use crate::layout::ordinary_rigid_group_tail_77 as layout;
     for wide in [false, true] {
         let mut tail = Vec::new();
         push_ordinary_tail(&mut tail, false, wide);
-        tail[layout::REFERENCE_PREFIX] = 0;
+        tail[TAIL_77_FIELD_TAG] = 0;
         assert!(OrdinaryRigidGroupTail::read(&tail).is_some());
         tail.push(0);
         assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
@@ -1280,5 +1282,62 @@ fn unadmitted_rigid_group_frames_emit_a_loss() {
                 cadmpeg_ir::unknown::part::record_undecoded_kind()
             );
         });
+    }
+}
+
+#[test]
+fn five_member_rigid_group_zero_tag_reaches_scope_reader() {
+    let mut bytes = Vec::new();
+    push_header(&mut bytes, b"420", 852);
+    bytes.resize(22, 0);
+    push_marked(&mut bytes, 868);
+    bytes.resize(37, 0);
+    bytes.extend_from_slice(&5_u32.to_le_bytes());
+    for member in [853, 856, 859, 862, 865] {
+        push_marked(&mut bytes, member);
+    }
+    push_marked(&mut bytes, 851);
+    push_lp_utf16(&mut bytes, "00000000-0000-0000-0000-000000000000");
+    bytes.extend_from_slice(&[0; 3]);
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+    push_lp_utf16(&mut bytes, "As-built");
+    let kind_end = bytes.len();
+    push_ordinary_tail(&mut bytes, false, true);
+    bytes[kind_end + TAIL_77_FIELD_TAG] = 0;
+    assert_eq!(bytes.len(), 291);
+    push_header(&mut bytes, b"260", 852);
+    let records = crate::design::decode::sketch::IndexedRecordOffsets::build(&bytes);
+    let headers =
+        crate::design::decode::scopes::parameter_scope::parameter_scope_candidate_headers(
+            &bytes, &records,
+        )
+        .unwrap();
+    assert!(headers
+        .iter()
+        .any(|header| header.record_index == 852 && header.byte_offset == 0));
+    let class_tag = crate::records::references::DesignClassTag::try_from("420".to_owned()).unwrap();
+    let scope =
+        crate::design::decode::scopes::parameter_scope::parse_parameter_scope_with_type_guid(
+            &bytes,
+            &records,
+            852,
+            &class_tag,
+            0,
+            Some(crate::design::assembly::AS_BUILT_SCOPE_TYPE_GUID),
+        )
+        .unwrap()
+        .unwrap();
+    let layout = crate::design::assembly::RigidGroupLayout::for_scope(&scope).unwrap();
+    assert_eq!(layout.members, 5);
+    for (ordinal, member) in [853, 856, 859, 862, 865].into_iter().enumerate() {
+        assert_eq!(
+            crate::bytes::local_reference_target(
+                &bytes,
+                layout.first_reference + ordinal * layout.stride,
+                false,
+            ),
+            Some(member)
+        );
     }
 }

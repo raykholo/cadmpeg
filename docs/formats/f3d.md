@@ -2763,6 +2763,9 @@ matrix is at offset 68, zero separator at 196, scope backlink at 197, wrapper
 reference at 208, discriminator at 219, and two zero tail bytes at 223.
 
 A rigid-group scope has no parameter owners and stores the kind `As-built`.
+Its class tag is local to its Design stream. The type GUID
+`AA8B3D40-B67D-4AF1-B3CF-E1E00279B5F0` identifies the scope family.
+A byte offset identifies a record only within its owning stream.
 Its member count `N` is at least two. The ordinary two-member rigid-group
 scope has four tail combinations: 257/76, 258/77, 268/87, and 269/88
 bytes (frame/tail).
