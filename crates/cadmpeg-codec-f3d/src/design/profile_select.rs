@@ -588,6 +588,21 @@ fn bind_one_extrude_profile_selection(
                         left.scope_reference_ordinal
                             .cmp(&right.scope_reference_ordinal)
                     });
+                    if std::env::var("CADMPEG_F3D_REGION_PROBE").ok().as_deref()
+                        == feature.name.as_deref()
+                        && feature.name.is_some()
+                    {
+                        eprintln!("TEMPORARY region probe scope={scope:?}");
+                        for group in &matching_groups {
+                            eprintln!("TEMPORARY region probe group={group:?}");
+                            for member in members.iter().filter(|member| {
+                                native_stream(&member.id) == native_stream(&group.id)
+                                    && member.group_record_index == group.record_index
+                            }) {
+                                eprintln!("TEMPORARY region probe member={member:?}");
+                            }
+                        }
+                    }
                     let FeatureDefinition::Operation(FeatureOperation::Extrude {
                         profile,
                         extent,
