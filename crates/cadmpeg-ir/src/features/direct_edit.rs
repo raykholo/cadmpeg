@@ -280,6 +280,8 @@ impl<'de> Deserialize<'de> for SplitFacePlanes {
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 pub enum SplitBodyTool {
+    /// Ordered sketch or model-space path used to partition the targets.
+    Path(PathRef),
     /// Surface faces used to partition the targets.
     Faces(FaceSelection),
     /// Datum-plane feature extended through the target bodies.

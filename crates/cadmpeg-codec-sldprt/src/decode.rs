@@ -2153,6 +2153,7 @@ pub(crate) fn append_design_losses(
                     incomplete_body_selection(targets)
                         || match tool {
                             SplitBodyTool::Faces(faces) => incomplete_face_selection(faces),
+                            SplitBodyTool::Path(path) => matches!(path, cadmpeg_ir::features::profiles::PathRef::Native(_) | cadmpeg_ir::features::profiles::PathRef::Unresolved(_)),
                             SplitBodyTool::Plane { .. } => false,
                         }
                 }

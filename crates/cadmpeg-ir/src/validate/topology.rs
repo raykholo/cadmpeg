@@ -4036,6 +4036,7 @@ fn check_feature_references(
                 body_selections.push(targets);
                 match tool {
                     SplitBodyTool::Faces(faces) => face_selections.push(faces),
+                    SplitBodyTool::Path(path) => paths.push(path),
                     SplitBodyTool::Plane { plane } => check_plane_feature_reference(
                         findings,
                         feature,

@@ -53,6 +53,7 @@ mod sweep_paths;
 mod typed_regions;
 mod unprofiled_curves;
 mod whole_sketch;
+mod split_body;
 
 fn group() -> DesignConstructionOperandGroup {
     DesignConstructionOperandGroup::try_from(

@@ -74,6 +74,9 @@ pub(super) fn operation(value: &LegacyOperation) -> Option<Projected<FeatureOper
             } => split(
                 selections::set(selections::bodies(targets)?)?,
                 match tool {
+                    cadmpeg_ir::features::direct_edit::SplitBodyTool::Path(_) => {
+                        return Err("the split body uses a path tool")
+                    }
                     cadmpeg_ir::features::direct_edit::SplitBodyTool::Plane { .. }
                         if extend_tool.is_some() =>
                     {

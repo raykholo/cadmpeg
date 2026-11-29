@@ -2,7 +2,7 @@
 
 # cadmpeg IR (`.cadir.json`)
 
-`CadIr` is the versioned product representation shared by codecs, validation, diffing, and encoders. The current wire version is `"11"`. [CADIR v11](cadir-v11.md) states the wire contract; its [record](cadir-v11-annex-a.md) and [sidecar](cadir-v11-annex-b.md) annexes give schema definitions. [Upgrading from CADIR 10](upgrading-to-cadir-11.md) describes the changes for consumers of saved documents.
+`CadIr` is the versioned product representation shared by codecs, validation, diffing, and encoders. The current wire version is `"12"`. [CADIR v11](cadir-v11.md) states the wire contract; its [record](cadir-v11-annex-a.md) and [sidecar](cadir-v11-annex-b.md) annexes give schema definitions. [Upgrading from CADIR 10](upgrading-to-cadir-11.md) describes the changes for consumers of saved documents.
 
 ## Document layers
 
@@ -28,3 +28,5 @@ Lengths are millimetres, angles radians, masses kilograms, and time seconds. Doc
 ## JSON Schema
 
 `cadmpeg_ir::cadir_json_schema()` generates the schema with the `schema` feature. Its committed output is [`cadir.schema.json`](../crates/cadmpeg-ir/schema/cadir.schema.json), embedded as `cadmpeg_ir::CADIR_JSON_SCHEMA`. The decode sidecar has a separate [schema](../crates/cadmpeg-ir/schema/decode-sidecar.schema.json).
+
+`SplitBodyTool::Path(PathRef)` partitions bodies with an ordered sketch or model-space path. Sketch curve paths name one sketch and its selected curves in source order. `extend_tool` retains the source extension setting.

@@ -842,4 +842,58 @@ mod caller_policy_tests {
             );
         }
     }
+    #[test]
+    fn split_body_path_reports_a_missing_curve() {
+        let feature = |id: FeatureId,
+                       ordinal,
+                       dependencies: Vec<FeatureId>,
+                       definition: FeatureDefinition| Feature {
+            product_definition: None,
+            id,
+            ordinal,
+            name: None,
+            suppressed: Some(false),
+            dependencies: crate::features::selections::DistinctMembers::try_from(dependencies)
+                .unwrap(),
+            source_properties: BTreeMap::new(),
+            source_tag: None,
+            source_text: None,
+            source_content: crate::features::FeatureContent::default(),
+            evaluation: crate::features::evaluation::FeatureEvaluation::from_definition(definition),
+            native_ref: None,
+        };
+        let mut ir = CadIr::empty();
+        let sketch = SketchId::mint("test:model:sketch#path").unwrap();
+        ir.model.sketches.push(Sketch {
+            id: sketch.clone(),
+            name: None,
+            configuration: None,
+            visible: None,
+            placement: crate::sketches::SketchPlacement::Unresolved {},
+            profiles: Default::default(),
+            native_ref: None,
+        });
+        ir.model.features.push(feature(
+            FeatureId::mint("test:model:feature#split").unwrap(),
+            0,
+            Vec::new(),
+            FeatureDefinition::Operation(FeatureOperation::SplitBody {
+                targets: BodySelection::Unresolved,
+                extend_tool: None,
+                tool: SplitBodyTool::Path(
+                    crate::features::profiles::PathRef::sketch_curves(
+                        sketch,
+                        vec![crate::sketches::SketchEntityId::mint(
+                            "test:model:sketch-entity#missing",
+                        )
+                        .unwrap()],
+                    )
+                    .unwrap(),
+                ),
+            }),
+        ));
+        let report = validate_neutral(&ir, Vec::new()).unwrap();
+        assert!(report.findings.iter().any(|finding| finding.message
+            == "sketch path curves are empty, repeated, or owned by another sketch"));
+    }
 }
