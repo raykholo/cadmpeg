@@ -140,6 +140,31 @@ fn an_unknown_inline_class_stops_the_walk() {
     let bytes = stream(2, &object);
     let walk = walk_with(&bytes, &DecodePolicy::desktop());
     assert!(matches!(walk.status, Status::Stop(Stop::Unknown(ref class)) if &**class == "xyz"));
+    assert_eq!(
+        walk.stop_description().as_deref(),
+        Some("an object of class xyz at offset 6: no rule for class xyz")
+    );
+}
+
+#[test]
+fn a_refused_body_names_the_innermost_object_and_the_check() {
+    let walk = walk_version(&folder_stream(true), 10000);
+    let description = walk.stop_description().expect("the walk stopped");
+    assert!(
+        description.starts_with("an object of class moDocsFolder_c at offset 6: a rule refused it"),
+        "{description}"
+    );
+    assert!(description.contains("no CString"), "{description}");
+}
+
+#[test]
+fn an_unresolved_class_tag_is_named_by_its_raw_word() {
+    let bytes = stream(2, &[0x09, 0x80]);
+    let walk = walk_with(&bytes, &DecodePolicy::desktop());
+    assert_eq!(
+        walk.stop_description().as_deref(),
+        Some("an object of tag 0x8009 at offset 6: a rule refused it: unknown class index 9 at 6")
+    );
 }
 
 #[test]
