@@ -433,15 +433,19 @@ impl SideGenerators {
         let faces = polygon_faces(&records, &sides);
         for (index, record) in records.iter().enumerate() {
             let next = (index + 1) % records.len();
-            let (Some(a), Some(b)) = (faces[index], faces[next]) else {
+            let (Some(first_face), Some(second_face)) = (faces[index], faces[next]) else {
                 continue;
             };
-            let (Some((p, q, _)), Some((r, t, _))) = (&record.read, &records[next].read) else {
+            let (Some((first_start, first_end, _)), Some((second_start, second_end, _))) =
+                (&record.read, &records[next].read)
+            else {
                 continue;
             };
-            let shared = [*p, *q]
+            let shared = [*first_start, *first_end]
                 .into_iter()
-                .filter(|point| same_corner(*point, *r) || same_corner(*point, *t))
+                .filter(|point| {
+                    same_corner(*point, *second_start) || same_corner(*point, *second_end)
+                })
                 .collect::<Vec<_>>();
             let [corner] = shared.as_slice() else {
                 continue;
@@ -459,7 +463,11 @@ impl SideGenerators {
                 })
                 .collect::<Vec<_>>();
             self.corners
-                .entry((source, a.min(b), a.max(b)))
+                .entry((
+                    source,
+                    first_face.min(second_face),
+                    first_face.max(second_face),
+                ))
                 .or_default()
                 .extend(points);
         }
