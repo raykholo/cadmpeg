@@ -193,19 +193,27 @@ paths, not asset availability.
 
 ### Live check around every deploy
 
-From a machine with Playwright Chromium, record the live page before deploying and
-compare after:
+Deploy code changes with `cloud/scripts/deploy-checked` (from anywhere; it works in `cloud/`). It records the live page,
+runs `npx wrangler@4 deploy`, then compares, and it **refuses to deploy (exit 2) when the before-check cannot run**.
+A failed or impossible after-check prints the rollback command and exits 1; roll back with `npx wrangler@4 rollback` and fix first.
+
+The pieces, to run by hand:
 
 ```sh
-python3 cloud/scripts/check-live.py save /tmp/before.json
+cloud/scripts/check-live-run save /tmp/before.json
 # deploy (below)
-python3 cloud/scripts/check-live.py compare /tmp/before.json
+cloud/scripts/check-live-run compare /tmp/before.json
 ```
+
+`check-live-run` runs `check-live.py` where a browser exists: here when a Playwright python and the Chromium binary are present
+(`~/.local/share/check-live-venv`, pinned `playwright==1.57.0` driving `~/.cache/ms-playwright/chromium-1255`; set up on the fleet VM), otherwise on the fleet
+VM over ssh (the check only reads the public page; aurora has no Playwright, so its deploys use this path). The browser run is capped at 2 GB and
+CPU 200% and times out at 300 s. Exit 0 = ran and passed (save: recorded), 1 = ran and FAILED, **2 = could not run: do not deploy** (a loud banner says so).
+Never skip it silently: if it cannot run, fix that or have the owner say to skip it. Test: `cloud/scripts/check-live-run-test.sh`.
 
 The comparison fails when a measure a card showed before is gone or now says "not
 measured", when a Gallery card has no picture (or the Gallery says "No preview" or
-"Picture coming"), or when the scoreboard table is clipped at 1440 px. On a failure,
-roll back with `npx wrangler@4 rollback` and fix first.
+"Picture coming"), or when the scoreboard table is clipped at 1440 px.
 
 Run these commands on aurora, which holds the API token and both progress secrets. The
 API token file must authorize this Worker, its custom domain, and D1. The command
@@ -223,7 +231,7 @@ ${EDITOR:-vi} wrangler.toml
 npx --yes wrangler@4 d1 migrations apply dutchman-progress --remote
 npx --yes wrangler@4 secret put PUSH_SECRET < ~/.secrets/dutchman-progress-push
 npx --yes wrangler@4 secret put READ_SECRET < ~/.secrets/dutchman-progress-read
-npx --yes wrangler@4 deploy
+cloud/scripts/deploy-checked   # wrangler deploy with the live check around it; never a bare `wrangler deploy` for a code change
 unset CLOUDFLARE_API_TOKEN
 ```
 
