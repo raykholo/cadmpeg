@@ -5,10 +5,10 @@ import re
 # Round 25 (field 2026.11.25.3, A20b): the row read "A20b: PrivacyScrub Replace (line 971)". A log note written just before an Err.Raise
 # runs the privacy scrub, and the scrub's own step labels replaced the real failing step. Whatever runs while an error is being reported or
 # logged (the privacy scrub and sweep, the log writers, the zip error head, the environment reads they make) sets no step label at all.
-REPORTING_HELPERS = ('AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|'
+REPORTING_HELPERS = ('BytesAsLatin1|AnsiAsLatin1|ReadLatin1|StrayHasNeedle|NeedleInBytes|AsciiLower|Pdf\\w*|Name\\w*|AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|'
                      'SelectionSummary|RecoverLocalPoint|TransformValues|NumberList|NoteOption|PrivacyScrub|ScrubNeedle|RootPattern|EnvText|LeafOf|'
                      'PrivacySweep|SweepText|SweepReencodes|SweepRead|SweepWrite|SweepDelete|SweepTruncate|SweepNote|SweepStray|SweepFile|SweepListFailure|SweepFolder|ZipErrorHead|PersonalPath\\w*|NoticeStep|EmptiedLine')
-REPORTING_PYTHON = frozenset(('scrub_text', 'scrub_value', 'scrub_needle', 'root_pattern', 'environment_value', 'identity_roots', 'identity_names',
+REPORTING_PYTHON = frozenset(('pdf_guard', 'pdf_inspect', 'pdf_kind', 'scrub_text', 'scrub_value', 'scrub_needle', 'root_pattern', 'environment_value', 'identity_roots', 'identity_names',
                               'identity_machines', 'safe_error', 'dump_json', 'log_line', 'scrubbed_traceback', 'diagnostic_error', 'note_option'))
 
 

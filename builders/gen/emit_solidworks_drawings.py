@@ -503,6 +503,7 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
         counts += ("\n%d drawing%s (%s) %s in the folder %s-private, %s; %s not in the zip and not published. %s a personal name or path (the run folder is personal, as you agreed)."
                    % (len(kept), '' if len(kept) == 1 else 's', ', '.join(kept), 'is' if len(kept) == 1 else 'are', pathlib.PurePath(str(zip_path)).name[:-4],
                       SHARED_NOTE, 'it is' if len(kept) == 1 else 'they are', 'It carries' if len(kept) == 1 else 'They carry'))
+    if not private_run: counts = counts.replace('(the run folder is personal, as you agreed)', '(see the privacy option lines)')
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
     if private_stuck:
         return counts + ('\nThe zip was not made because these private files could not be moved out of the output folder or removed: %s; nothing was sent.'
@@ -1004,6 +1005,9 @@ def run(app, run_dir, output=None):
     run_dir = pathlib.Path(run_dir)
     private_run.clear()
     private_kept.clear()
+    name_holds.clear()
+    name_found.clear()
+    names_allowed.clear()
     private_stuck.clear()
     reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
     descend_note = ''
@@ -1114,6 +1118,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     builder.finish()
                     privacy(doc)
                     builder.title_properties(plan['title'])
+                    private_kept.clear()
                     native, pdf_file, dxf_file = (part + extension for extension in ('.slddrw', '.pdf', '.dxf'))
                     save(doc, folder / native)
                     builder.export_pdf(folder / pdf_file)
@@ -1121,10 +1126,9 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     builder.export_drawing(folder / dxf_file)
                     row.update(status='ok', files=[native, pdf_file, dxf_file])
                     if private_run:
-                        # A personal run, OK pressed: EVERY drawing is private, whatever the PDF scan says (the part's path is inside the compressed .slddrw,
-                        # which is never scanned). The files go to a sibling folder, never into the zip; a move failure fails the row, which removes them.
-                        row.update(files=move_private(folder, [native, pdf_file, dxf_file]), private=True)
-                        log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, %s; not in the zip and not published' % (folder.name, SHARED_NOTE))
+                        for name in (native, pdf_file, dxf_file):
+                            name_holds.setdefault(name, 'run folder held user name / profile folder')
+                            name_found[name] = list(dict.fromkeys(name_found.get(name, []) + personal_name_list(run_dir)))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
@@ -1145,7 +1149,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                             reason = getattr(exc, 'strerror', '') or safe_error(exc)
                             row['error'] = (row['error'] + '; then ' if row['error'] else '') + 'removing the files failed: %s (%s)' % (reason, part + extension)
                             row.update(status='failed' if row['status'] == 'ok' else row['status'], files=[])
-                            if private_run:
+                            if private_run or part + '.pdf' in name_holds:
                                 private_stuck.append(part + extension)         # still in the zipped folder: no zip is made
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
@@ -1153,6 +1157,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
         current_identity = 'setup'
         if any(r['status'] == 'skipped' and r['error'] == NO_PART for r in results):
             log_line(folder, 'option', holds_text(run_dir))        # once per run: what the folder holds, so a wrong folder shows
+        finish_name_choice(app, folder, results)
         counts = {}
         for r in results:
             counts[r['status']] = counts.get(r['status'], 0) + 1
@@ -1377,6 +1382,9 @@ Public Sub main()
     Next i
     sweepEmptied = ""
     privateRun = (InStr(personalNote, "drawing anyway on OK") > 0)
+    Set nameHolds = CreateObject("Scripting.Dictionary")
+    Set nameFound = CreateObject("Scripting.Dictionary")
+    namesAllowed = False
     privateKept = False
     privateCount = 0
     privateIds = ""
@@ -1430,6 +1438,7 @@ Public Sub main()
         RunPackage i, folder, version, build, CLng(pieces(0))
     Next i
     ' Once per run: what the folder holds (counts and file names only), so a wrong folder shows.
+    NameFinish folder
     If CountStatus("skipped") > 0 Then AppendLog folder, "setup", "option", 0, 0, PackageHoldsText(runFolder)
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped=" & CStr(CountStatus("skipped"))
@@ -1667,6 +1676,7 @@ Private Function FinishMessage(ByVal total As Long, ByVal made As Long, ByVal fa
         counts = counts & vbLf & CStr(privateCount) & IIf(privateCount = 1, " drawing", " drawings") & " (" & privateIds & ") " & IIf(privateCount = 1, "is", "are") & " in the folder " & fs.GetBaseName(zipPath) & "-private, in the shared Public Documents folder, which other users of this computer can read; " & _
             IIf(privateCount = 1, "it is", "they are") & " not in the zip and not published. " & IIf(privateCount = 1, "It carries", "They carry") & " a personal name or path (the run folder is personal, as you agreed)."
     End If
+    If Not privateRun Then counts = Replace(counts, "(the run folder is personal, as you agreed)", "(see the privacy option lines)")
     counts = counts & vbLf & "The drawings package reads the builder run folder, so keep that folder."
     If Len(privateStuck) > 0 Then
         FinishMessage = counts & vbLf & "The zip was not made because these private files could not be moved out of the output folder or removed: " & privateStuck & "; nothing was sent."
@@ -1731,12 +1741,9 @@ Private Sub RunPackage(ByVal index As Long, ByVal folder As String, ByVal versio
                 status = "ok"
                 files = "[" & Quote(identity & ".slddrw") & "," & Quote(identity & ".pdf") & "," & Quote(identity & ".dxf") & "]"
                 If privateRun Then
-                    ' A personal run, OK pressed: EVERY drawing is private, whatever the PDF scan says (the part's path is inside the compressed .slddrw, which is never
-                    ' scanned). The files go to a sibling folder, never into the zip (a failure here fails the row, which removes them).
-                    files = PackageMovePrivate(folder, identity)
-                    privateCount = privateCount + 1
-                    privateIds = privateIds & IIf(Len(privateIds) > 0, ", ", "") & identity
-                    AppendLog folder, identity, "option", 0, 0, "kept private: the run folder is personal, as agreed; moved to " & fs.GetFileName(folder) & "-private, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published"
+                    NameHold identity & ".slddrw", "run folder held user name / profile folder", PersonalNameList(packageFolder)
+                    NameHold identity & ".pdf", "run folder held user name / profile folder", PersonalNameList(packageFolder)
+                    NameHold identity & ".dxf", "run folder held user name / profile folder", PersonalNameList(packageFolder)
                 End If
             End If
     End Select
@@ -1766,7 +1773,7 @@ Finished:
         removeFailed = PackageRemoveFiles(folder, identity)
         If Len(removeFailed) > 0 Then
             AppendLog folder, currentIdentity, "removing the files", 0, 0, removeFailed
-            If privateRun Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & removeFailed         ' still in the zipped folder: no zip
+            If privateRun Or privateKept Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & removeFailed         ' still in the zipped folder: no zip
             If Len(message) > 0 Then message = message & "; then "
             message = message & "removing the files failed: " & removeFailed
             files = "[]"
@@ -1795,14 +1802,19 @@ ReportFailed:
     Err.Raise Err.Number, "RunPackage reporting", Err.Description
 End Sub
 
+Private Sub NamePrivateCount(ByVal identity As String)
+    privateCount = privateCount + 1
+    privateIds = privateIds & IIf(Len(privateIds) > 0, ", ", "") & identity
+End Sub
+
 Private Sub PackageRow(ByVal identity As String, ByVal status As String, ByVal message As String, ByVal files As String, ByVal version As String, ByVal build As String, ByVal elapsed As Double)
     Dim resultRow As String, priorRows As String
     priorRows = resultRows
     If Len(priorRows) > 0 Then priorRows = priorRows & ","
     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
-        ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
-        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & IIf(privateKept And status = "ok", ",""private"":true", "") & "}"
+        ",""setup"":{""name_opt_in"":" & IIf(namesAllowed, "true", "false") & "},""app"":""SolidWorks"",""version"":" & Quote(version) & _
+        ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".") & "" & "}"
     resultRows = priorRows & resultRow
     WriteUtf8 currentFolder & "\results.json", "[" & resultRows & "]"
 End Sub

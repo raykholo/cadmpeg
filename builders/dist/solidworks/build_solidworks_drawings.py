@@ -116,7 +116,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.27.3'
+BUILDER_VERSION = '2026.11.29.1'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -339,6 +339,8 @@ def make_zip(app, folder, results, archive):
     before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
     every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
+    if private_stuck:
+        return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))
     if (folder / LOG_FILE).exists():
         names.append(LOG_FILE)
@@ -485,7 +487,7 @@ def view_component_label(name2, assembly=''):
     other prefix (sub-1/pin-1) is not top-level: its label keeps the "/", so it never matches a top-level name."""
     text = str(name2).split('@')[0]
     head, slash, tail = text.partition('/')
-    if slash and assembly and (head.lower() == str(assembly).lower()) and ('/' not in tail):
+    if slash and assembly and re.fullmatch(re.escape(str(assembly)) + '(?:-[0-9]+)?', head, re.I) and ('/' not in tail):
         text = tail
     return re.sub('-\\d+$', '', text)
 
@@ -710,11 +712,196 @@ def save(doc, path):
     check(success, 'SaveAs returned false')
     export_guard(path)
     summary_readback(doc)
+NAME_CHOICE_HEAD = 'These files still contain your name as SolidWorks wrote it:'
+NAME_CHOICE_OK = "OK: Keep my name in these files. They go into the zip. They may be published in the public domain with your name in them, and that can't be undone after upload."
+NAME_CHOICE_CANCEL = 'Cancel: keep them out of the zip, in the -private folder next to it (not deleted).'
+
+def name_choice_text(items):
+    lines = list(items)
+    shown = lines[:15]
+    if len(lines) > 15:
+        shown.append('+%d more' % (len(lines) - 15))
+    return NAME_CHOICE_HEAD + '\n' + '\n'.join(shown) + '\n\n' + NAME_CHOICE_OK + '\n' + NAME_CHOICE_CANCEL
+
+def name_values(reason):
+    pairs = [('user name', environment_value('USERNAME')), ('profile folder', leaf_of(_backslashes(environment_value('USERPROFILE')))), ('computer name', environment_value('COMPUTERNAME')), ('domain', environment_value('USERDOMAIN')), ('logon server', environment_value('LOGONSERVER').replace('\\', ''))]
+    return list(dict.fromkeys((value for kind, value in pairs if value and kind in reason)))
+
+def personal_name_list(path):
+    text = str(path)
+    names = [m[1] for m in re.finditer('(?i)(?:^|[\\\\/])Users[\\\\/]([^\\\\/]+)', text) if m[1].lower() not in ('public', 'default', 'all users', 'shared')]
+    data = text.encode('utf-8')
+    names += [word for word in needle_words() if any((pattern.search(data) for pattern in needle_patterns(word)))]
+    return list(dict.fromkeys(names))
+
+def finish_name_choice(app, folder, results):
+    """Only the final consent window may display raw identity values; no persisted text contains them."""
+    global current_identity
+    saved_identity = current_identity
+    active = {name: reason for name, reason in name_holds.items() if (folder / name).is_file() and any((row['status'] == 'ok' and name in row.get('files', []) for row in results))}
+    names_allowed.clear()
+    if not active:
+        return
+    current_identity = 'setup'
+    consentable = {name: reason for name, reason in active.items() if name_found.get(name, name_values(reason))}
+    allowed = False
+    if consentable:
+        items = [name + ': ' + ', '.join(name_found.get(name, name_values(reason))) + ' (' + reason + ')' for name, reason in consentable.items()]
+        if hasattr(app, 'name_opt_in'):
+            allowed = bool(app.name_opt_in)
+            if hasattr(app, 'record'):
+                app.record('NameOptIn', name_choice_text(items))
+        elif not unattended():
+            import ctypes
+            set_step('MessageBoxW', 'finish_name_choice')
+            allowed = ctypes.windll.user32.MessageBoxW(0, name_choice_text(items), 'SolidWorks fixtures', 321) == 1
+        if allowed:
+            names_allowed.append(True)
+        log_line(folder, 'setup', ('name opt-in: allowed for %d file(s)' if allowed else 'not allowed, %d file(s) kept private') % len(consentable) + '; ' + ', '.join(consentable))
+    for row in results:
+        held = [n for n in row.get('files', []) if n in active]
+        if not held or row['status'] != 'ok':
+            continue
+        current_identity = row.get('id', saved_identity)
+        if allowed and all((name in consentable for name in held)):
+            counts = row.setdefault('mitigations', {}).setdefault('name-allowed', dict(count=0))
+            counts['count'] += 1
+            for name in held:
+                log_line(folder, 'option', 'kept as written: the volunteer allowed their name (pdf %s)' % active[name])
+            log_line(folder, 'option', 'mitigations: name-allowed=1')
+        else:
+            target = folder.parent / (folder.name + '-private')
+            original = list(row['files'])
+            try:
+                target.mkdir(exist_ok=True)
+                for name in original:
+                    (folder / name).replace(target / name)
+                row.update(private=True, files=['%s (kept in %s, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)' % (n, target.name) for n in original])
+                if private_run:
+                    log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published' % folder.name)
+                for name in held:
+                    if not active[name].startswith('run folder held'):
+                        log_line(folder, 'option', 'kept private: the pdf %s; moved to %s-private; not in the zip and not published' % (active[name], folder.name))
+            except Exception:
+                row.update(status='failed', files=[], error='private files could not be moved')
+                for name in original:
+                    if (folder / name).exists() and (not sweep_try(sweep_delete, folder / name)):
+                        private_stuck.append(name)
+                        row['error'] += '; then removing the files failed: Permission denied (%s)' % name
+    private_stuck.extend((name for name in active if (not allowed or name not in consentable) and (folder / name).exists() and (name not in private_stuck)))
+    current_identity = saved_identity
+    write_results(folder, results)
+
+def pdf_kind(data):
+    words = [environment_value('USERNAME'), leaf_of(_backslashes(environment_value('USERPROFILE'))), environment_value('COMPUTERNAME'), environment_value('USERDOMAIN'), environment_value('LOGONSERVER').replace('\\', '')]
+    kinds = []
+    for kind, word in zip(('user name', 'profile folder', 'computer name', 'domain', 'logon server'), words):
+        hit = word and any((pattern.search(data) for pattern in needle_patterns(word)))
+        if word:
+            for form in (word, word.lower(), word.upper()):
+                raw = re.escape(form.encode('utf-16-be'))
+                before, after = (b'(?<!\\x00[A-Za-z0-9])', b'(?!\\x00[A-Za-z0-9])') if name_inside_components(word.lower()) else (b'\\x00[\\\\/]', b'(?=\\x00[\\\\/])')
+                hit = hit or bool(re.search(before + raw + after, data, re.I))
+        if hit:
+            kinds.append(kind)
+    return ' / '.join(kinds)
+
+def pdf_inspect(data):
+    """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
+    Streams always take precedence, including uncompressed XMP streams. Never return any document value."""
+    if len(data) > SWEEP_CAP:
+        raise SweepTooLarge('over the sweep size cap')
+    streams = [(m.start(), m.end()) for m in re.finditer(b'(?s)\\bstream[\\r\\n].*?(?:\\bendstream\\b|$)', data)]
+
+    def inside(a, b):
+        return any((a < end and b > start for start, end in streams))
+    changes, notes = ([], [])
+    tokens = re.finditer(b'(?:/([A-Za-z0-9]+)\\s*)?(\\((?:\\\\.|[^()\\\\])*\\)|<(?!<)[0-9A-Fa-f\\s]*>)', data, re.S)
+    for token in tokens:
+        value = token[2]
+        a, b = token.span(2)
+        try:
+            if value.startswith(b'<'):
+                digits = re.sub(b'\\s', b'', value[1:-1])
+                if len(digits) % 2:
+                    digits += b'0'
+                decoded = bytes.fromhex(digits.decode('ascii'))
+                replacement = b'<' + re.sub(b'[0-9A-Fa-f]', b'0', value[1:-1]) + b'>'
+            else:
+                decoded = re.sub(b'\\\\([0-7]{1,3}|\\r\\n|[\\r\\n]|.)', lambda m: bytes([int(m[1], 8) & 255]) if re.fullmatch(b'[0-7]{1,3}', m[1]) else {b'n': b'\n', b'r': b'\r', b't': b'\t', b'b': b'\x08', b'f': b'\x0c', b'\r': b'', b'\n': b'', b'\r\n': b''}.get(m[1], m[1]), value[1:-1])
+                replacement = b'(' + b'x' * (len(value) - 2) + b')'
+            scan = decoded[2:].decode('utf-16-be').encode('utf-16-le') if decoded.startswith(b'\xfe\xff') else decoded
+            kind = pdf_kind(scan)
+        except (ValueError, UnicodeError):
+            continue
+        if kind:
+            in_dictionary = data.rfind(b'<<', 0, token.start()) > data.rfind(b'>>', 0, token.start())
+            where = 'inside a content stream' if inside(a, b) else '/' + token[1].decode('ascii') if in_dictionary and token[1] in (b'Author', b'Title', b'Creator', b'Producer', b'Subject', b'Keywords') else 'elsewhere'
+            notes.append((where, kind))
+            if where != 'elsewhere' and (not inside(a, b)):
+                changes.append((a, b, replacement))
+    for packet in re.finditer(b'(?s)<(?:x:xmpmeta|xmpmeta)\\b.*?</(?:x:xmpmeta|xmpmeta)>', data):
+        field = 'elsewhere'
+        for node in re.finditer(b'<[^>]*>|[^<]+', packet[0]):
+            raw = node[0]
+            if raw.startswith(b'<'):
+                tag = re.match(b'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b', raw)
+                if tag:
+                    field = tag[1].decode('ascii')
+                if re.match(b'</(?:dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b', raw):
+                    field = 'elsewhere'
+                continue
+            kind = pdf_kind(raw)
+            if kind:
+                a, b = (packet.start() + node.start(), packet.start() + node.end())
+                where = 'inside a content stream' if inside(a, b) else field
+                notes.append((where, kind))
+                if field != 'elsewhere' and (not inside(a, b)):
+                    changes.append((a, b, b'x' * len(raw)))
+    masked = bytearray(data)
+    for a, b, replacement in changes:
+        masked[a:b] = replacement
+    for start, end in streams:
+        kind = pdf_kind(data[start:end])
+        if kind:
+            notes.append(('inside a content stream', kind))
+    outside = bytearray(masked)
+    for start, end in streams:
+        outside[start:end] = b'\x00' * (end - start)
+    kind = pdf_kind(bytes(outside))
+    if kind:
+        notes.append(('elsewhere', kind))
+    unsafe = any((w in ('elsewhere', 'inside a content stream') for w, k in notes))
+    return (bytes(masked), list(dict.fromkeys(notes)), unsafe)
+
+def pdf_guard(path):
+    set_step('pdf privacy check')
+    notes = []
+    try:
+        original = path.read_bytes()
+        cleaned, notes, unsafe = pdf_inspect(original)
+        if not notes:
+            return ''
+        reason = '; '.join(('%s held %s' % note for note in notes))
+        if unsafe:
+            return reason
+        path.write_bytes(cleaned)
+        verified = path.read_bytes()
+        if verified != cleaned or len(verified) != len(original):
+            return reason + '; write/read verification failed'
+        again, remaining, unsafe = pdf_inspect(verified)
+        if remaining:
+            return reason + '; re-check found a hit'
+        for where, kind in notes:
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; replaced in place, re-checked clean' % (where, kind))
+        record_mitigation('pdf-metadata-scrubbed', always=True)
+        return ''
+    except SweepTooLarge:
+        return 'elsewhere held an unknown name kind; ' + TOO_LARGE
+    except Exception:
+        return ('; '.join(('%s held %s' % note for note in notes)) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed'
 
 def export_guard(path):
-    """Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names
-    (never rewritten). A PDF with a name in it, or either file that cannot be read, is deleted and the row fails. The .sld* files are
-    compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard."""
     path = pathlib.Path(path)
     suffix = path.suffix.lower()
     if suffix not in ('.dxf', '.pdf') or not path.is_file():
@@ -726,18 +913,22 @@ def export_guard(path):
             cleaned = scrub_text(text)
             if cleaned != text:
                 sweep_write(path, cleaned, encoding)
-        elif sweep_scan(path):
-            problem = 'carried a personal name'
+        else:
+            problem = pdf_guard(path)
     except SweepTooLarge:
         problem = TOO_LARGE
     except Exception:
         problem = 'could not be checked'
     if problem:
-        if private_run and suffix == '.pdf' and (problem == 'carried a personal name'):
-            private_kept.append(path.name)
+        if suffix == '.pdf':
+            private_kept.append(problem)
+            name_holds[path.name] = problem
+            name_found[path.name] = name_values(problem)
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s; held for the final privacy decision' % problem)
             return
         if not sweep_try(sweep_delete, path):
             sweep_try(sweep_truncate, path)
+        set_step('pdf privacy check' if suffix == '.pdf' else 'dxf privacy check')
         raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
 
 def safe_error(exc):
@@ -750,8 +941,10 @@ def safe_error(exc):
     return scrub_text(text)
 
 def write_results(folder, results):
+    for row in results:
+        row['setup'] = {'name_opt_in': bool(names_allowed)}
     pending = folder / 'results.json.tmp'
-    pending.write_text(dump_json(results, indent=2), encoding='utf-8')
+    pending.write_text(dump_json([dict(row, setup={'name_opt_in': bool(names_allowed)}) for row in results], indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
 
 def log_error(folder, exc):
@@ -796,6 +989,9 @@ class UserCancelled(RuntimeError):
 notices = []
 private_run = []
 private_kept = []
+name_holds = {}
+name_found = {}
+names_allowed = []
 private_stuck = []
 
 class PersonalPathError(RuntimeError):
@@ -1073,7 +1269,7 @@ def sweep_file(path, expected=None):
             return 'privacy sweep: %s could not be removed' % name
         if suffix not in TEXT_SUFFIXES:
             own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
-            if own and suffix != '.pdf':
+            if own and (suffix != '.pdf' or (names_allowed and name in name_holds)):
                 return ''
             try:
                 hit = sweep_scan(path)
@@ -1363,6 +1559,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     if kept:
         set_step('PurePath', 'finish_message')
         counts += '\n%d drawing%s (%s) %s in the folder %s-private, %s; %s not in the zip and not published. %s a personal name or path (the run folder is personal, as you agreed).' % (len(kept), '' if len(kept) == 1 else 's', ', '.join(kept), 'is' if len(kept) == 1 else 'are', pathlib.PurePath(str(zip_path)).name[:-4], SHARED_NOTE, 'it is' if len(kept) == 1 else 'they are', 'It carries' if len(kept) == 1 else 'They carry')
+    if not private_run:
+        counts = counts.replace('(the run folder is personal, as you agreed)', '(see the privacy option lines)')
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
     if private_stuck:
         return counts + '\nThe zip was not made because these private files could not be moved out of the output folder or removed: %s; nothing was sent.' % ', '.join(private_stuck)
@@ -1956,6 +2154,9 @@ def run(app, run_dir, output=None):
     run_dir = pathlib.Path(run_dir)
     private_run.clear()
     private_kept.clear()
+    name_holds.clear()
+    name_found.clear()
+    names_allowed.clear()
     private_stuck.clear()
     reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
     descend_note = ''
@@ -2075,6 +2276,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     builder.finish()
                     privacy(doc)
                     builder.title_properties(plan['title'])
+                    private_kept.clear()
                     native, pdf_file, dxf_file = (part + extension for extension in ('.slddrw', '.pdf', '.dxf'))
                     save(doc, folder / native)
                     builder.export_pdf(folder / pdf_file)
@@ -2082,8 +2284,9 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     builder.export_drawing(folder / dxf_file)
                     row.update(status='ok', files=[native, pdf_file, dxf_file])
                     if private_run:
-                        row.update(files=move_private(folder, [native, pdf_file, dxf_file]), private=True)
-                        log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, %s; not in the zip and not published' % (folder.name, SHARED_NOTE))
+                        for name in (native, pdf_file, dxf_file):
+                            name_holds.setdefault(name, 'run folder held user name / profile folder')
+                            name_found[name] = list(dict.fromkeys(name_found.get(name, []) + personal_name_list(run_dir)))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
             except Exception as exc:
@@ -2103,7 +2306,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                             reason = getattr(exc, 'strerror', '') or safe_error(exc)
                             row['error'] = (row['error'] + '; then ' if row['error'] else '') + 'removing the files failed: %s (%s)' % (reason, part + extension)
                             row.update(status='failed' if row['status'] == 'ok' else row['status'], files=[])
-                            if private_run:
+                            if private_run or part + '.pdf' in name_holds:
                                 private_stuck.append(part + extension)
                 row['seconds'] = round(time.perf_counter() - start, 4)
                 write_results(folder, results)
@@ -2111,6 +2314,7 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
         current_identity = 'setup'
         if any((r['status'] == 'skipped' and r['error'] == NO_PART for r in results)):
             log_line(folder, 'option', holds_text(run_dir))
+        finish_name_choice(app, folder, results)
         counts = {}
         for r in results:
             counts[r['status']] = counts.get(r['status'], 0) + 1
