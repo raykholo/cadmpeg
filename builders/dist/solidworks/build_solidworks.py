@@ -849,6 +849,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     earlier = count('skipped_built')
     counts = '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '')
     counts += emptied_line()
+    if private_stuck:
+        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent.'
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
@@ -874,6 +876,9 @@ def make_zip(app, folder, results, archive):
     every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
     if private_stuck:
+        return False
+    if any((p.name.lower().startswith('fixturescan-') for p in folder.rglob('*'))):
+        log_line(folder, 'zip', 'zip refused: scan temp in output folder')
         return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))
     if (folder / 'FixtureBuilder.log').exists():
@@ -947,7 +952,7 @@ def make_zip(app, folder, results, archive):
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
-    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1' or os.environ.get('SESSIONNAME', '').strip().lower() in ('', 'services'):
         return True
     try:
         return not sys.stdout.isatty()
@@ -6744,7 +6749,7 @@ def finish_name_choice(app, folder, results):
     """Only the final consent window may display raw identity values; no persisted text contains them."""
     global current_identity
     saved_identity = current_identity
-    active = {name: reason for name, reason in name_holds.items() if (folder / name).is_file() and any((row['status'] == 'ok' and name in row.get('files', []) for row in results))}
+    active = {name: reason for name, reason in name_holds.items() if (folder / name).is_file() and any((name in row.get('files', []) for row in results))}
     names_allowed.clear()
     if not active:
         return
@@ -6766,7 +6771,7 @@ def finish_name_choice(app, folder, results):
         log_line(folder, 'setup', ('name opt-in: allowed for %d file(s)' if allowed else 'not allowed, %d file(s) kept private') % len(consentable) + '; ' + ', '.join(consentable))
     for row in results:
         held = [n for n in row.get('files', []) if n in active]
-        if not held or row['status'] != 'ok':
+        if not held:
             continue
         current_identity = row.get('id', saved_identity)
         if allowed and all((name in consentable for name in held)):
@@ -6778,22 +6783,33 @@ def finish_name_choice(app, folder, results):
         else:
             target = folder.parent / (folder.name + '-private')
             original = list(row['files'])
+            moved = []
             try:
                 target.mkdir(exist_ok=True)
                 for name in original:
-                    (folder / name).replace(target / name)
-                row.update(private=True, files=['%s (kept in %s, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)' % (n, target.name) for n in original])
+                    destination = target / name
+                    number = 2
+                    while destination.exists():
+                        destination = target / ('%s (%d)%s' % (pathlib.Path(name).stem, number, pathlib.Path(name).suffix))
+                        number += 1
+                    (folder / name).replace(destination)
+                    moved.append((name, destination))
+                row.update(private=True, files=['%s (kept in %s, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)' % (n, target.name) for n in [dest.name for _, dest in moved]])
                 if private_run:
                     log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published' % folder.name)
                 for name in held:
                     if not active[name].startswith('run folder held'):
                         log_line(folder, 'option', 'kept private: the pdf %s; moved to %s-private; not in the zip and not published' % (active[name], folder.name))
-            except Exception:
-                row.update(status='failed', files=[], error='private files could not be moved')
-                for name in original:
-                    if (folder / name).exists() and (not sweep_try(sweep_delete, folder / name)):
-                        private_stuck.append(name)
-                        row['error'] += '; then removing the files failed: Permission denied (%s)' % name
+            except Exception as exc:
+                for name, destination in reversed(moved):
+                    try:
+                        destination.replace(folder / name)
+                    except Exception:
+                        pass
+                message = 'kept in place, not zipped: could not move to the -private folder (%s)' % safe_error(exc)
+                row.update(status='failed', files=original, error=message)
+                private_stuck.extend(original)
+                log_line(folder, 'option', message)
     private_stuck.extend((name for name in active if (not allowed or name not in consentable) and (folder / name).exists() and (name not in private_stuck)))
     current_identity = saved_identity
     write_results(folder, results)
@@ -6822,6 +6838,57 @@ def pdf_inspect(data):
     def inside(a, b):
         return any((a < end and b > start for start, end in streams))
     changes, notes = ([], [])
+    for match in re.finditer(b'\\bstream(?:\\r\\n|\\n|\\r)', data):
+        if match.start() and data[match.start() - 1:match.start()].isalnum():
+            continue
+        start = match.end()
+        finish = data.find(b'endstream', start)
+        where = 'inside a content stream'
+        try:
+            prefix = data[:match.start()].rstrip()
+            if not prefix.endswith(b'>>'):
+                raise ValueError('dictionary')
+            depth, i = (1, len(prefix) - 2)
+            while i > 0 and depth:
+                i -= 1
+                if prefix[max(0, i - 1):i + 1] == b'>>':
+                    depth += 1
+                    i -= 1
+                elif prefix[max(0, i - 1):i + 1] == b'<<':
+                    depth -= 1
+                    i -= 1
+            if depth:
+                raise ValueError('dictionary')
+            dictionary = prefix[i:]
+            if re.search(b'/Type\\s*/Metadata\\b', dictionary):
+                where = 'in compressed metadata'
+            length = re.search(b'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)', dictionary)
+            if not length or finish < 0:
+                raise ValueError('length')
+            size = int(length[1])
+            if finish < start + size or data[start + size:finish] not in (b'', b'\n', b'\r', b'\r\n'):
+                raise ValueError('length')
+            content = data[start:start + size]
+            if re.search(b'/Filter\\b', dictionary):
+                if not re.search(b'/Filter\\s*/FlateDecode\\b', dictionary):
+                    raise ValueError('filter')
+                predictor = re.search(b'/Predictor\\s+(\\d+)', dictionary)
+                if predictor and int(predictor[1]) >= 2:
+                    raise ValueError('predictor')
+                import zlib
+                inflater = zlib.decompressobj()
+                content = inflater.decompress(content, SWEEP_CAP + 1)
+                if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data:
+                    raise ValueError('inflate')
+                _, hits, _ = pdf_inspect(content)
+                kinds = [k for _, k in hits]
+                kind = pdf_kind(content)
+                if kind:
+                    kinds.append(kind)
+                for kind in kinds:
+                    notes.append((where, kind))
+        except Exception:
+            notes.append(('a compressed part it could not read', 'an unknown name kind'))
     tokens = re.finditer(b'(?:/([A-Za-z0-9]+)\\s*)?(\\((?:\\\\.|[^()\\\\])*\\)|<(?!<)[0-9A-Fa-f\\s]*>)', data, re.S)
     for token in tokens:
         value = token[2]
@@ -6877,7 +6944,7 @@ def pdf_inspect(data):
     kind = pdf_kind(bytes(outside))
     if kind:
         notes.append(('elsewhere', kind))
-    unsafe = any((w in ('elsewhere', 'inside a content stream') for w, k in notes))
+    unsafe = any((w in ('elsewhere', 'inside a content stream', 'in compressed metadata', 'a compressed part it could not read') for w, k in notes))
     return (bytes(masked), list(dict.fromkeys(notes)), unsafe)
 
 def pdf_guard(path):
@@ -7266,6 +7333,15 @@ def sweep_file(path, expected=None):
     list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
     name = pathlib.Path(path).name
     suffix = pathlib.Path(path).suffix.lower()
+    if name.lower().startswith('fixturescan-'):
+        private_stuck.append(name)
+        return 'zip refused: scan temp in output folder'
+    if name in private_stuck:
+        return ''
+    if name in name_holds:
+        if not names_allowed and name not in private_stuck:
+            private_stuck.append(name)
+        return ''
     try:
         if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
             if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():

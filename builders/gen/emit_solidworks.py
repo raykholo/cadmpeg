@@ -1371,6 +1371,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
                  ', %d already built in an earlier run' % earlier if earlier else ''))
     counts += emptied_line()
+    if private_stuck:
+        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent.'
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
@@ -1402,6 +1404,9 @@ def make_zip(app, folder, results, archive):
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
     # Only this run's successful files; stale or failed partial files never enter the zip.
     if private_stuck: return False
+    if any(p.name.lower().startswith('fixturescan-') for p in folder.rglob('*')):
+        log_line(folder, 'zip', 'zip refused: scan temp in output folder')
+        return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))        # a private row's files were moved out
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
@@ -1476,7 +1481,8 @@ def make_zip(app, folder, results, archive):
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
-    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+    if (os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1' or
+            os.environ.get('SESSIONNAME', '').strip().lower() in ('', 'services')):
         return True
     try:
         return not sys.stdout.isatty()
@@ -6996,7 +7002,7 @@ def finish_name_choice(app, folder, results):
     global current_identity
     saved_identity = current_identity
     active = {name:reason for name,reason in name_holds.items() if (folder/name).is_file() and
-              any(row['status'] == 'ok' and name in row.get('files',[]) for row in results)}
+              any(name in row.get('files',[]) for row in results)}
     names_allowed.clear()
     if not active: return
     current_identity = 'setup'
@@ -7014,7 +7020,7 @@ def finish_name_choice(app, folder, results):
         log_line(folder, 'setup', ('name opt-in: allowed for %d file(s)' if allowed else 'not allowed, %d file(s) kept private') % len(consentable) + '; ' + ', '.join(consentable))
     for row in results:
         held = [n for n in row.get('files',[]) if n in active]
-        if not held or row['status'] != 'ok': continue
+        if not held: continue
         current_identity = row.get('id', saved_identity)
         if allowed and all(name in consentable for name in held):
             counts = row.setdefault('mitigations', {}).setdefault('name-allowed', dict(count=0))
@@ -7024,21 +7030,31 @@ def finish_name_choice(app, folder, results):
         else:
             target = folder.parent / (folder.name + '-private')
             original = list(row['files'])
+            moved = []
             try:
                 target.mkdir(exist_ok=True)
-                for name in original: (folder/name).replace(target/name)
-                row.update(private=True, files=['%s (kept in %s, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)' % (n,target.name) for n in original])
+                for name in original:
+                    destination = target/name
+                    number = 2
+                    while destination.exists():
+                        destination = target/('%s (%d)%s' % (pathlib.Path(name).stem, number, pathlib.Path(name).suffix))
+                        number += 1
+                    (folder/name).replace(destination)
+                    moved.append((name, destination))
+                row.update(private=True, files=['%s (kept in %s, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)' % (n,target.name) for n in [dest.name for _, dest in moved]])
                 if private_run:
                     log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published' % folder.name)
                 for name in held:
                     if not active[name].startswith('run folder held'):
                         log_line(folder, 'option', 'kept private: the pdf %s; moved to %s-private; not in the zip and not published' % (active[name],folder.name))
-            except Exception:
-                row.update(status='failed', files=[], error='private files could not be moved')
-                for name in original:
-                    if (folder/name).exists() and not sweep_try(sweep_delete,folder/name):
-                        private_stuck.append(name)
-                        row['error'] += '; then removing the files failed: Permission denied (%s)' % name
+            except Exception as exc:
+                for name, destination in reversed(moved):
+                    try: destination.replace(folder/name)
+                    except Exception: pass
+                message = 'kept in place, not zipped: could not move to the -private folder (%s)' % safe_error(exc)
+                row.update(status='failed', files=original, error=message)
+                private_stuck.extend(original)
+                log_line(folder, 'option', message)
     private_stuck.extend(name for name in active if (not allowed or name not in consentable) and (folder/name).exists() and name not in private_stuck)
     current_identity = saved_identity
     write_results(folder,results)
@@ -7069,6 +7085,45 @@ def pdf_inspect(data):
     def inside(a, b):
         return any(a < end and b > start for start, end in streams)
     changes, notes = [], []
+    for match in re.finditer(rb'\bstream(?:\r\n|\n|\r)', data):
+        if match.start() and data[match.start()-1:match.start()].isalnum(): continue
+        start = match.end()
+        finish = data.find(b'endstream', start)
+        where = 'inside a content stream'
+        try:
+            # Walk back through nested dictionaries (DecodeParms may itself be a dictionary).
+            prefix = data[:match.start()].rstrip()
+            if not prefix.endswith(b'>>'): raise ValueError('dictionary')
+            depth, i = 1, len(prefix)-2
+            while i > 0 and depth:
+                i -= 1
+                if prefix[max(0,i-1):i+1] == b'>>': depth += 1; i -= 1
+                elif prefix[max(0,i-1):i+1] == b'<<': depth -= 1; i -= 1
+            if depth: raise ValueError('dictionary')
+            dictionary = prefix[i:]
+            if re.search(rb'/Type\s*/Metadata\b', dictionary): where = 'in compressed metadata'
+            length = re.search(rb'/Length\s+(\d+)\b(?!\s+\d+\s+R)', dictionary)
+            if not length or finish < 0: raise ValueError('length')
+            size = int(length[1])
+            if finish < start+size or data[start+size:finish] not in (b'', b'\n', b'\r', b'\r\n'):
+                raise ValueError('length')
+            content = data[start:start+size]
+            if re.search(rb'/Filter\b', dictionary):
+                if not re.search(rb'/Filter\s*/FlateDecode\b', dictionary): raise ValueError('filter')
+                predictor = re.search(rb'/Predictor\s+(\d+)', dictionary)
+                if predictor and int(predictor[1]) >= 2: raise ValueError('predictor')
+                import zlib
+                inflater = zlib.decompressobj()
+                content = inflater.decompress(content, SWEEP_CAP+1)
+                if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data: raise ValueError('inflate')
+                # Also decode PDF literal/hex strings in object streams and page content.
+                _, hits, _ = pdf_inspect(content)
+                kinds = [k for _, k in hits]
+                kind = pdf_kind(content)
+                if kind: kinds.append(kind)
+                for kind in kinds: notes.append((where, kind))
+        except Exception:
+            notes.append(('a compressed part it could not read', 'an unknown name kind'))
     # Literal escapes and hex strings are decoded before checking (FEFF strings are big endian).
     tokens = re.finditer(rb'(?:/([A-Za-z0-9]+)\s*)?(\((?:\\.|[^()\\])*\)|<(?!<)[0-9A-Fa-f\s]*>)', data, re.S)
     for token in tokens:
@@ -7120,7 +7175,7 @@ def pdf_inspect(data):
     for start,end in streams: outside[start:end] = b'\0' * (end-start)
     kind = pdf_kind(bytes(outside))
     if kind: notes.append(('elsewhere',kind))
-    unsafe = any(w in ('elsewhere','inside a content stream') for w,k in notes)
+    unsafe = any(w in ('elsewhere','inside a content stream','in compressed metadata','a compressed part it could not read') for w,k in notes)
     return bytes(masked), list(dict.fromkeys(notes)), unsafe
 
 
@@ -7250,7 +7305,7 @@ private_kept = []
 name_holds = {}
 name_found = {}
 names_allowed = []
-private_stuck = []       # file names of a personal run that could neither be moved out of the zipped folder nor removed: no zip is made
+private_stuck = []       # private files kept in place after a failed move or failed drawing: no zip is made
 
 
 class PersonalPathError(RuntimeError):
@@ -7579,6 +7634,13 @@ def sweep_file(path, expected=None):
     list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
     name = pathlib.Path(path).name
     suffix = pathlib.Path(path).suffix.lower()
+    if name.lower().startswith('fixturescan-'):
+        private_stuck.append(name)
+        return 'zip refused: scan temp in output folder'
+    if name in private_stuck: return ''
+    if name in name_holds:
+        if not names_allowed and name not in private_stuck: private_stuck.append(name)
+        return ''
     try:
         if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
             if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
@@ -8344,6 +8406,7 @@ Private namesAllowed As Boolean
 Private privateCount As Long
 Private privateIds As String
 Private privateStuck As String
+Private scanTempDir As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -8588,6 +8651,7 @@ Fatal:
 Cleanup:
     On Error Resume Next
     Err.Clear
+    If Len(scanTempDir) > 0 Then CreateObject("Scripting.FileSystemObject").DeleteFolder scanTempDir, True
     ' Every way out of main passes here (done, the error handler, an early exit): the folder is swept once, so an error part way leaves
     ' no unswept text file. The sweep before the zip counts as that once.
     If Len(folder) > 0 And Not swept Then
@@ -8628,7 +8692,7 @@ Cleanup:
 End Sub
 
 Private Function IsUnattended() As Boolean
-    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
+    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1" Or Len(Trim$(Environ$("SESSIONNAME"))) = 0 Or LCase$(Trim$(Environ$("SESSIONNAME"))) = "services")
 End Function
 
 Private Sub EnsureFolder(ByVal fs As Object, ByVal path As String)
@@ -8653,7 +8717,9 @@ Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal f
     If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
     counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
         " not scripted" & earlier & " (details in FixtureBuilder.log)." & EmptiedLine()
-    If sweepListFailed Then
+    If Len(privateStuck) > 0 Then
+        FinishMessage = counts & vbLf & "Kept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent."
+    ElseIf sweepListFailed Then
         FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
     ElseIf zipMade Then
         FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
@@ -8700,6 +8766,22 @@ Private Sub ZipRemoveOld(ByVal folder As String)
     If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
     Err.Clear
 End Sub
+
+Private Function ScanTempInFolder(ByVal folder As String) As Boolean
+    Dim fs As Object, item As Object
+    On Error GoTo Failed
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each item In fs.GetFolder(folder).Files
+        If LCase$(Left$(item.Name, 12)) = "fixturescan-" Then ScanTempInFolder = True: Exit Function
+    Next item
+    For Each item In fs.GetFolder(folder).SubFolders
+        If LCase$(Left$(item.Name, 12)) = "fixturescan-" Then ScanTempInFolder = True: Exit Function
+        If ScanTempInFolder(item.Path) Then ScanTempInFolder = True: Exit Function
+    Next item
+    Exit Function
+Failed:
+    ScanTempInFolder = True
+End Function
 
 Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Boolean
     ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. True only if the exit code is 0, the zip exists and holds something,
@@ -8808,6 +8890,10 @@ Private Function MakeZip(ByVal folder As String) As Boolean
     ' A personal run (the drawings package, after OK): every drawing is private and was moved out, so the folder must hold exactly results.json and
     ' FixtureDrawings.log. Checked before every zip route (both Compress-Archive tries and the Shell.Application fallback zip the whole folder):
     ' anything else there, or a folder that cannot be listed, means no zip.
+    If ScanTempInFolder(folder) Then
+        AppendLog folder, "setup", "zip", 0, 0, "zip refused: scan temp in output folder"
+        Exit Function
+    End If
     If Len(privateStuck) > 0 Then Exit Function
     If privateRun And Not namesAllowed Then
         extra = PrivateRunExtra(folder)
@@ -9672,7 +9758,7 @@ End Function
 
 Private Sub NameFinish(ByVal folder As String)
     Dim tail As String, rowPos As Long, mitigationPos As Long, activeCount As Long, rowAllowed As Boolean
-    Dim fs As Object, key As Variant, listing As String, count As Long, answer As Long, regex As Object, rows As Object, row As Object, leafRx As Object, leaf As Object, held As Boolean, prefix As String, updated As String, target As String, reason As String
+    Dim fs As Object, key As Variant, listing As String, count As Long, answer As Long, regex As Object, rows As Object, row As Object, leafRx As Object, leaf As Object, held As Boolean, prefix As String, updated As String, target As String, reason As String, destination As String, number As Long, moves As Object, movedKey As Variant
     Set fs = CreateObject("Scripting.FileSystemObject")
     namesAllowed = False
     If nameHolds Is Nothing Then Exit Sub
@@ -9688,7 +9774,8 @@ Private Sub NameFinish(ByVal folder As String)
     If activeCount = 0 Then Exit Sub
     If count > 15 Then listing = listing & "+" & CStr(count - 15) & " more" & vbCrLf
     ' This one window deliberately displays names. No name list goes through a log or result writer.
-    If count > 0 And Not IsUnattended() Then answer = MsgBox("These files still contain your name as SolidWorks wrote it:" & vbCrLf & listing & vbCrLf & "OK: Keep my name in these files. They go into the zip. They may be published in the public domain with your name in them, and that can't be undone after upload." & vbCrLf & "Cancel: keep them out of the zip, in the -private folder next to it (not deleted).", vbOKCancel + vbDefaultButton2 + vbInformation, "SolidWorks fixtures")
+    If count > 0 And Not IsUnattended() Then answer = CreateObject("WScript.Shell").Popup("These files still contain your name as SolidWorks wrote it:" & vbCrLf & listing & vbCrLf & "OK: Keep my name in these files. They go into the zip. They may be published in the public domain with your name in them, and that can't be undone after upload." & vbCrLf & "Cancel: keep them out of the zip, in the -private folder next to it (not deleted).", 120, "SolidWorks fixtures", vbOKCancel + vbDefaultButton2 + vbInformation)
+    If answer = -1 Then AppendLog folder, "setup", "name opt-in", 0, 0, "name opt-in: no answer in 120 s, kept private"
     namesAllowed = (answer = vbOK)
     listing = ""
     For Each key In nameHolds.Keys
@@ -9735,13 +9822,22 @@ Private Sub NameFinish(ByVal folder As String)
                 End If
             Else
                 On Error GoTo MoveFailed
+                Set moves = Nothing
                 target = folder & "-private"
                 If Not fs.FolderExists(target) Then fs.CreateFolder target
+                Set moves = CreateObject("Scripting.Dictionary")
                 updated = prefix
                 For Each leaf In leafRx.Execute(listing)
                     key = CStr(leaf.SubMatches(0))
-                    fs.MoveFile fs.BuildPath(folder, CStr(key)), fs.BuildPath(target, CStr(key))
-                    updated = Replace(updated, Quote(CStr(key)), Quote(CStr(key) & " (kept in " & fs.GetFileName(target) & ", in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)"))
+                    destination = fs.BuildPath(target, CStr(key))
+                    number = 2
+                    Do While fs.FileExists(destination)
+                        destination = fs.BuildPath(target, fs.GetBaseName(CStr(key)) & " (" & CStr(number) & ")." & fs.GetExtensionName(CStr(key)))
+                        number = number + 1
+                    Loop
+                    fs.MoveFile fs.BuildPath(folder, CStr(key)), destination
+                    moves.Add CStr(key), destination
+                    updated = Replace(updated, Quote(CStr(key)), Quote(fs.GetFileName(destination) & " (kept in " & fs.GetFileName(target) & ", in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)"))
                 Next leaf
                 updated = Replace(updated, "{""id"":", "{""private"":true,""id"":")
                 resultRows = Replace(resultRows, prefix, updated)
@@ -9761,11 +9857,20 @@ NameNextRow:
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[" & resultRows & "]"
     Exit Sub
 MoveFailed:
-    updated = Left$(prefix, InStr(prefix, Quote("files") & ":") + Len(Quote("files") & ":") - 1) & "[]"
+    reason = Err.Description
+    On Error Resume Next
+    If Not moves Is Nothing Then
+        For Each movedKey In moves.Keys
+            fs.MoveFile CStr(moves(movedKey)), fs.BuildPath(folder, CStr(movedKey))
+        Next movedKey
+    End If
+    On Error GoTo 0
+    updated = Left$(prefix, InStr(prefix, Quote("files") & ":") + Len(Quote("files") & ":") - 1) & listing
     updated = Replace(updated, Quote("status") & ":" & Quote("ok"), Quote("status") & ":" & Quote("failed"))
-    updated = Replace(updated, Quote("error") & ":" & Quote(""), Quote("error") & ":" & Quote("private files could not be moved"))
+    updated = Replace(updated, Quote("error") & ":" & Quote(""), Quote("error") & ":" & Quote("kept in place, not zipped: could not move to the -private folder (" & reason & ")"))
     resultRows = Replace(resultRows, prefix, updated)
     tail = NameCleanupFailed(fs, folder, listing, leafRx)
+    If Len(tail) = 0 Then tail = "private move failed"
     If Len(tail) > 0 Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & tail
     Err.Clear
     Resume NameNextRow
@@ -9776,7 +9881,7 @@ Private Function NameCleanupFailed(ByVal fs As Object, ByVal folder As String, B
     On Error Resume Next
     For Each leaf In leafRx.Execute(listing)
         key = CStr(leaf.SubMatches(0))
-        If Not SweepDelete(fs, fs.BuildPath(folder, key)) Then failed = failed & IIf(Len(failed) > 0, ", ", "") & key
+        If fs.FileExists(fs.BuildPath(folder, key)) Then failed = failed & IIf(Len(failed) > 0, ", ", "") & key
         If Err.Number <> 0 Then
             failed = failed & IIf(Len(failed) > 0, ", ", "") & key
             Err.Clear
@@ -9994,17 +10099,89 @@ Private Sub PdfWrite(ByVal path As String, ByVal data As String)
     stream.Close
 End Sub
 
+
+Private Function PdfStreams(ByVal path As String, ByVal data As String) As String
+    Dim fs As Object, tempDir As String, scanFile As String, scriptPath As String, script As String, command As String
+    Dim code As Long, decoded As String, cleaned As String, notes As String, kind As String, unsafe As Boolean, where As String, label As Variant, scanPass As Long, scanPath As String
+    Dim failureNumber As Long, failureText As String
+    On Error GoTo Failed
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    tempDir = fs.BuildPath(fs.GetSpecialFolder(2), "FixtureScan-" & fs.GetTempName)
+    If Len(currentFolder) > 0 Then
+        If LCase$(Left$(fs.GetAbsolutePathName(tempDir), Len(fs.GetAbsolutePathName(currentFolder)) + 1)) = LCase$(fs.GetAbsolutePathName(currentFolder) & "\") Then Err.Raise 5, , "scan temp must be outside the output folder"
+    End If
+    fs.CreateFolder tempDir
+    scanTempDir = tempDir
+    scanFile = fs.BuildPath(tempDir, "FixtureScan-decoded.bin")
+    scriptPath = fs.BuildPath(tempDir, "scan.ps1")
+PDF_SCAN_SCRIPT
+    WriteUtf8 scriptPath, script
+    ' Outer PowerShell waits for the hidden helper, checks its exit code, and kills it after 60 s.
+    command = "$p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ & Replace(scriptPath, "'", "''") & """ -pdf """ & Replace(path, "'", "''") & """ -output """ & Replace(scanFile, "'", "''") & """'; if(!$p.WaitForExit(60000)){$p.Kill();exit 1};exit $p.ExitCode"
+    WriteUtf8 fs.BuildPath(tempDir, "launch.ps1"), command
+    code = CreateObject("WScript.Shell").Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " & Chr$(34) & fs.BuildPath(tempDir, "launch.ps1") & Chr$(34), 0, True)
+    If code <> 0 Then GoTo Held
+    If Not fs.FileExists(scanFile & ".status") Then GoTo Held
+    If Trim$(ReadLatin1(scanFile & ".status", 256)) <> "ok" Then GoTo Held
+    For scanPass = 0 To 1
+        scanPath = scanFile
+        where = "inside a content stream"
+        If scanPass = 1 Then
+            scanPath = scanFile & ".metadata"
+            where = "in compressed metadata"
+        End If
+        decoded = ReadLatin1(scanPath, 4194304)
+        notes = PdfPlan(decoded, cleaned, unsafe)
+        kind = PdfKind(decoded)
+        If Len(notes) > 0 Or Len(kind) > 0 Then
+            If Len(kind) = 0 Then
+                For Each label In Array("user name", "profile folder", "computer name", "domain", "logon server")
+                    If InStr(notes, CStr(label)) > 0 Then kind = kind & IIf(Len(kind) > 0, " / ", "") & CStr(label)
+                Next label
+                If Len(kind) = 0 Then kind = "an unknown name kind"
+            End If
+            PdfStreams = where & " held " & kind
+            Exit For
+        End If
+    Next scanPass
+ScanCleanup:
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Len(tempDir) > 0 Then
+        If fs.FolderExists(tempDir) Then fs.DeleteFolder tempDir, True
+    End If
+    If Err.Number <> 0 Then
+        PdfStreams = "a compressed part it could not read held an unknown name kind"
+        Err.Clear
+    Else
+        scanTempDir = ""
+    End If
+    On Error GoTo 0
+    If failureNumber <> 0 Then Err.Raise failureNumber, "PdfStreams", failureText
+    Exit Function
+Held:
+    PdfStreams = "a compressed part it could not read held an unknown name kind"
+    GoTo ScanCleanup
+Failed:
+    failureNumber = Err.Number: failureText = Err.Description
+    Resume ScanCleanup
+End Function
+
 Private Function PdfGuard(ByVal path As String) As String
     Dim data As String, cleaned As String, again As String, notes As String, remaining As String, unsafe As Boolean
     step = currentIdentity & ": pdf privacy check"
     On Error GoTo Failed
     data = ReadLatin1(path, 4194304)
+    notes = PdfStreams(path, data)
+    If Len(notes) > 0 Then PdfGuard = notes: Exit Function
     notes = PdfPlan(data, cleaned, unsafe)
     If Len(notes) = 0 Then Exit Function
     If unsafe Then PdfGuard = notes: Exit Function
     PdfWrite path, cleaned
     data = ReadLatin1(path, 4194304)
     If data <> cleaned Then PdfGuard = notes & "; write/read verification failed": Exit Function
+    remaining = PdfStreams(path, data)
+    If Len(remaining) > 0 Then PdfGuard = remaining: Exit Function
     remaining = PdfPlan(data, again, unsafe)
     If Len(remaining) > 0 Then PdfGuard = notes & "; re-check found a hit": Exit Function
     AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & notes & "; replaced in place, re-checked clean"
@@ -10508,9 +10685,18 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
     Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean, reason As String, capped As Boolean
     fileName = fs.GetFileName(path)
     ext = LCase$(fs.GetExtensionName(path))
-    If namesAllowed And ext = "pdf" Then
+    If LCase$(Left$(fileName, 12)) = "fixturescan-" Then
+        privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & fileName
+        SweepNote notes, "zip refused: scan temp in output folder"
+        Exit Sub
+    End If
+    If InStr(", " & privateStuck & ", ", ", " & fileName & ", ") > 0 Then Exit Sub
+    If ext = "pdf" Then
         If Not nameHolds Is Nothing Then
-            If nameHolds.Exists(fileName) Then Exit Sub
+            If nameHolds.Exists(fileName) Then
+                If Not namesAllowed Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & fileName
+                Exit Sub
+            End If
         End If
     End If
     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
@@ -17473,6 +17659,8 @@ End Sub
 # The VBA editor takes at most 1023 characters on one line (2026.11.27.1, field: two not-scripted reasons of 1040 characters broke the import).
 # A string literal longer than VB_STRING_PIECE is written as pieces joined with " & _" line continuations, well under the limit and under
 # VBA's 24 continuations per statement.
+PDF_SCAN_PS = "param([string]$pdf,[string]$output)\n$ErrorActionPreference='Stop'\ntry {\n $bytes=[IO.File]::ReadAllBytes($pdf); $enc=[Text.Encoding]::GetEncoding(28591); $text=$enc.GetString($bytes)\n $sink=New-Object IO.MemoryStream; $metadataSink=New-Object IO.MemoryStream\n foreach($m in [regex]::Matches($text,'\\bstream(?:\\r\\n|\\r|\\n)')) {\n  $prefix=$text.Substring(0,$m.Index).TrimEnd(); if(!$prefix.EndsWith('>>')) { throw 'dictionary' }\n  $depth=1; $i=$prefix.Length-2\n  while($i -gt 0 -and $depth -gt 0) { $i--; $pair=$prefix.Substring([Math]::Max(0,$i-1),2); if($pair -eq '>>'){$depth++;$i--} elseif($pair -eq '<<'){$depth--;$i--} }\n  if($depth -ne 0){throw 'dictionary'}; $dict=$prefix.Substring($i)\n  $len=[regex]::Match($dict,'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)'); if(!$len.Success){throw 'length'}\n  $start=$m.Index+$m.Length; $size=[int]$len.Groups[1].Value; $end=$text.IndexOf('endstream',$start)\n  if($end -lt ($start+$size)){throw 'length'}; if($text.Substring($start+$size,$end-$start-$size) -notmatch '^(\\r\\n|\\r|\\n)?$'){throw 'length'}\n  if($dict -notmatch '/Filter\\b'){continue}\n  if($dict -notmatch '/Filter\\s*/FlateDecode\\b'){throw 'filter'}\n  $pred=[regex]::Match($dict,'/Predictor\\s+(\\d+)'); if($pred.Success -and [int]$pred.Groups[1].Value -ge 2){throw 'predictor'}\n  if($size -lt 8){throw 'inflate'}\n  $cmf=[int]$bytes[$start]; $flg=[int]$bytes[$start+1]\n  if(($cmf -band 15) -ne 8 -or ($cmf -shr 4) -gt 7 -or (($cmf*256+$flg)%31) -ne 0 -or ($flg -band 32) -ne 0){throw 'zlib'}\n  $input=New-Object IO.MemoryStream(,$bytes[($start+2)..($start+$size-5)])\n  $deflate=New-Object IO.Compression.DeflateStream($input,[IO.Compression.CompressionMode]::Decompress)\n  $decoded=New-Object IO.MemoryStream; $buffer=New-Object byte[] 8192\n  try { while(($n=$deflate.Read($buffer,0,$buffer.Length)) -gt 0){$decoded.Write($buffer,0,$n); if($decoded.Length -gt 4194304){throw 'size'}} } finally {$deflate.Dispose();$input.Dispose()}\n  $raw=$decoded.ToArray(); $decoded.Dispose()\n  [long]$a=1; [long]$b=0; foreach($v in $raw){$a=($a+$v)%65521;$b=($b+$a)%65521}\n  [long]$check=($b*65536+$a); [long]$expected=0; for($j=$start+$size-4;$j -lt $start+$size;$j++){$expected=$expected*256+$bytes[$j]}\n  if($check -ne $expected){throw 'checksum'}\n  $destination=$sink; if($dict -match '/Type\\s*/Metadata\\b'){$destination=$metadataSink}; $destination.Write($raw,0,$raw.Length); $destination.WriteByte(10); if(($sink.Length+$metadataSink.Length) -gt 4194304){throw 'size'}\n }\n [IO.File]::WriteAllBytes($output,$sink.ToArray()); $sink.Dispose(); [IO.File]::WriteAllBytes($output+'.metadata',$metadataSink.ToArray()); $metadataSink.Dispose()\n [IO.File]::WriteAllText($output+'.status','ok'); exit 0\n} catch { [IO.File]::WriteAllText($output+'.status','held:unreadable'); exit 1 }\n"
+
 VB_STRING_PIECE = 400
 VBA_MAX_LINE = 1023
 
@@ -18167,6 +18355,7 @@ def emit(spec):
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
     vb = VB_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION).replace('DESIGN_COUNT', str(len(designs)))
     vb = vb.replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
+    vb = vb.replace('PDF_SCAN_SCRIPT', '\n'.join('    script = script & ' + _vb(line + '\n') + ' & vbCrLf' for line in PDF_SCAN_PS.splitlines()))
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'

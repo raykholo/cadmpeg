@@ -1,5 +1,7 @@
 # Changelog
 
+- SolidWorks PDF privacy: compressed parts are decoded and checked; anything unreadable is held. Cancel never deletes files, failed private moves block the zip, and the final name choice times out to Cancel after 120 seconds. The final box describes locations in plain words.
+
 ## v1.83 — 2026-11-25
 - D13 to D18 are also marked for Onshape ("Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape only"). The Onshape builder makes them: it builds the part (P03a, P03b, P07a, P08a, P06a, P06b) in a Part Studio, makes the drawing with its four views, section A-A and linear dimensions, sets the title block, and exports the PDF, the DXF and the drawing JSON. The Onshape spec mirror (`builders/spec/recipes/onshape.json`) and the generated files follow. The builder hardening follows (`builders/docs/onshape.md`): a 429 stops the whole run, status polls back off from 1 s to 15 s for at most 180 s, a drawing needs a call reserve of 162 or is not started (a not_scripted row that names the --max-calls it needs), a throttle error names no Onshape id, a failed drawing design deletes its drawing and Part Studio (leftovers of a stopped run are listed in `leftovers.json` and deleted at the next run), a refused request names the fields it sent, and the DRAWING_JSON export is taken once per drawing state. The PDF of this version is rebuilt.
 

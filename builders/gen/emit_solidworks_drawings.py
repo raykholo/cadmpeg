@@ -506,7 +506,7 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     if not private_run: counts = counts.replace('(the run folder is personal, as you agreed)', '(see the privacy option lines)')
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
     if private_stuck:
-        return counts + ('\nThe zip was not made because these private files could not be moved out of the output folder or removed: %s; nothing was sent.'
+        return counts + ('\nThe zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): %s; nothing was sent.'
                          % ', '.join(private_stuck))
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
@@ -1141,6 +1141,9 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                 release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
                 if row['status'] != 'ok' or not row.get('files'):
                     for extension in ('.slddrw', '.pdf', '.dxf'):
+                        if part + extension in name_holds:
+                            private_stuck.append(part + extension)
+                            continue
                         try:
                             (folder / (part + extension)).unlink(missing_ok=True)
                         except Exception as exc:
@@ -1468,6 +1471,7 @@ Fatal:
 Cleanup:
     On Error Resume Next
     Err.Clear
+    If Len(scanTempDir) > 0 Then CreateObject("Scripting.FileSystemObject").DeleteFolder scanTempDir, True
     ' Every way out of main passes here: the folder is swept once, so an error part way leaves no unswept text file.
     If Len(folder) > 0 And Not swept Then
         swept = True
@@ -1679,7 +1683,7 @@ Private Function FinishMessage(ByVal total As Long, ByVal made As Long, ByVal fa
     If Not privateRun Then counts = Replace(counts, "(the run folder is personal, as you agreed)", "(see the privacy option lines)")
     counts = counts & vbLf & "The drawings package reads the builder run folder, so keep that folder."
     If Len(privateStuck) > 0 Then
-        FinishMessage = counts & vbLf & "The zip was not made because these private files could not be moved out of the output folder or removed: " & privateStuck & "; nothing was sent."
+        FinishMessage = counts & vbLf & "The zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): " & privateStuck & "; nothing was sent."
     ElseIf sweepListFailed Then
         FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
     ElseIf zipMade And privateCount > 0 And made = privateCount Then
@@ -1819,22 +1823,6 @@ Private Sub PackageRow(ByVal identity As String, ByVal status As String, ByVal m
     WriteUtf8 currentFolder & "\results.json", "[" & resultRows & "]"
 End Sub
 
-Private Function PackageMovePrivate(ByVal folder As String, ByVal identity As String) As String
-    ' A private drawing's files leave the zipped output folder for the sibling folder <output folder name>-private (same neutral output root). The row's
-    ' files list names them with the note that they are on this computer, not in the zip.
-    Dim fs As Object, target As String, extension As Variant, listing As String
-    Set fs = CreateObject("Scripting.FileSystemObject")
-    target = folder & "-private"
-    If Not fs.FolderExists(target) Then fs.CreateFolder target
-    For Each extension In Array(".slddrw", ".pdf", ".dxf")
-        If fs.FileExists(fs.BuildPath(target, identity & CStr(extension))) Then fs.DeleteFile fs.BuildPath(target, identity & CStr(extension))
-        fs.MoveFile fs.BuildPath(folder, identity & CStr(extension)), fs.BuildPath(target, identity & CStr(extension))
-        If Len(listing) > 0 Then listing = listing & ","
-        listing = listing & Quote(identity & CStr(extension) & " (kept in " & fs.GetFileName(target) & ", in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)")
-    Next extension
-    PackageMovePrivate = "[" & listing & "]"
-End Function
-
 Private Function PackageRemoveFiles(ByVal folder As String, ByVal identity As String) As String
     ' A drawing that did not finish leaves no half-made file behind. "" when all are gone, else what failed: the reason and the file name (never a path).
     Dim fs As Object, extension As Variant, path As String
@@ -1842,6 +1830,10 @@ Private Function PackageRemoveFiles(ByVal folder As String, ByVal identity As St
     For Each extension In Array(".slddrw", ".pdf", ".dxf")
         path = fs.BuildPath(folder, identity & CStr(extension))
         If fs.FileExists(path) Then
+            If nameHolds.Exists(identity & CStr(extension)) Then
+                privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & identity & CStr(extension)
+                GoTo KeepHeldFile
+            End If
             On Error Resume Next
             Err.Clear
             fs.DeleteFile path
@@ -1852,6 +1844,7 @@ Private Function PackageRemoveFiles(ByVal folder As String, ByVal identity As St
             End If
             On Error GoTo 0
         End If
+KeepHeldFile:
     Next extension
 End Function
 
@@ -2625,6 +2618,7 @@ def vba_macro(table):
     own = {m.group(2).lower() for m in subset.PROCEDURE.finditer(body)} | {n.lower() for n, _ in subset.vba_declarations(mine.split('\n'))}
     words = set(re.findall(r'[A-Za-z_]\w*', '\n'.join(subset._code(line) for line in (mine + body).split('\n'))))
     source = sw.VB_RUNTIME.replace('@@BUILDER_VERSION@@', version).replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
+    source = source.replace('PDF_SCAN_SCRIPT', '\n'.join('    script = script & ' + sw._vb(line) + ' & vbCrLf' for line in sw.PDF_SCAN_PS.splitlines()))
     declarations, procedures, _ = subset.vba_subset(source, sorted(words | set(VBA_ROOT_WORDS)), skip=own)
     code = '\n'.join(declarations + list(procedures.values()) + [mine, body])
     used = {w.lower() for w in re.findall(r'[A-Za-z_]\w*', '\n'.join(subset._code(line) for line in code.split('\n')))}

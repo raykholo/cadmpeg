@@ -54,7 +54,7 @@ class Privacy(PackageBase):
         self.assertIn('jdoe',(private/'D11a.pdf').read_text())
         boxes = self.calls(app,'NameOptIn')
         self.assertEqual(len(boxes),1)
-        self.assertIn('D11a.pdf: jdoe (printed inside the drawing: your name and your profile folder name)',boxes[0][1])
+        self.assertIn('D11a.pdf: jdoe (elsewhere in the PDF; printed inside the drawing: your name and your profile folder name)',boxes[0][1])
         self.assertIn('jdoe',boxes[0][1])
         self.assertLess(next(i for i,c in enumerate(app.calls) if c[0]=='SaveAs' and str(c[1]).endswith('.dxf')),
                         next(i for i,c in enumerate(app.calls) if c[0]=='NameOptIn'))
@@ -249,7 +249,8 @@ class ExtraPrivacy(Privacy):
         by_id = {row['id']:row for row in rows}
         self.assertEqual(by_id['D11a']['status'],'failed')
         self.assertTrue(by_id['D13a']['private'])
-        self.assertTrue(Path(str(out)+'.zip').exists())
+        self.assertFalse(Path(str(out)+'.zip').exists())
+        self.assertTrue((out/'D11a.pdf').exists())
         self.assertTrue(any(e['recipe']=='D13a' and 'kept private' in e['Err.Description'] for e in entries))
         self.assertTrue(any('summary: ok=1 failed=1' in e['Err.Description'] for e in entries))
 
@@ -270,3 +271,109 @@ class ExtraPrivacy(Privacy):
         path.write_text('jdoe')
         scope['sweep_file'](path)
         self.assertNotIn('jdoe',path.read_text())
+
+class CompressedPrivacy(PackageBase):
+    def setUp(self):
+        super().setUp()
+        self.runtime = self.twin()
+        self.runtime['environment_value'] = sw.Environment(USERNAME='jdoe', USERPROFILE='C:\\Users\\jdoe')
+
+    def pdf(self, payload, dictionary=b'', filter=b'/FlateDecode', corrupt=False):
+        import zlib
+        raw = zlib.compress(payload) if not corrupt else b'broken zlib'
+        return (b'1 0 obj\n<< /Length ' + str(len(raw)).encode() + b' /Filter ' + filter + b' ' + dictionary +
+                b' >>\nstream\n' + raw + b'\nendstream\nendobj')
+
+    def test_decoded_streams_and_strings_held(self):
+        for payload, dictionary, where in [
+            (b'BT (jdoe) Tj ET', b'', 'inside a content stream'),
+            (b'<x:xmpmeta><dc:creator>jdoe</dc:creator></x:xmpmeta>', b'/Type /Metadata', 'in compressed metadata'),
+            (b'2 0 << /Author (j\\144oe) >>', b'/Type /ObjStm /N 1 /First 4', 'inside a content stream'),
+            (b'BT <FEFF006A0064006F0065> Tj', b'', 'inside a content stream')]:
+            with self.subTest(payload=payload):
+                _, notes, unsafe = self.runtime['pdf_inspect'](self.pdf(payload, dictionary))
+                self.assertTrue(unsafe)
+                self.assertTrue(any(w == where and 'user name' in k for w,k in notes), notes)
+
+    def test_clean_and_unreadable_streams(self):
+        self.assertFalse(self.runtime['pdf_inspect'](self.pdf(b'BT (anonymous) Tj'))[1])
+        cases = [self.pdf(b'abc', filter=b'/DCTDecode'), self.pdf(b'abc', corrupt=True),
+                 self.pdf(b'abc', dictionary=b'/DecodeParms << /Predictor 12 >>'),
+                 self.pdf(b'abc', filter=b'[/FlateDecode /ASCII85Decode]'),
+                 self.pdf(b'abc').replace(b'/Length ', b'/Length 99'), self.pdf(b'abc')[:-20]]
+        for pdf in cases:
+            _, notes, unsafe = self.runtime['pdf_inspect'](pdf)
+            self.assertTrue(unsafe)
+            self.assertIn('a compressed part it could not read', str(notes))
+
+    def test_info_scrub_cannot_clear_compressed_hit(self):
+        pdf = b'<< /Author (jdoe) >>\n' + self.pdf(b'(jdoe)')
+        cleaned, notes, unsafe = self.runtime['pdf_inspect'](pdf)
+        self.assertTrue(unsafe)
+        self.assertIn(b'/Author (xxxx)', cleaned)
+        self.assertTrue(self.runtime['pdf_inspect'](cleaned)[2])
+        for info in [b'(j\\144oe)', b'<6a646f65>', b'<FEFF006A0064006F0065>']:
+            cleaned, notes, unsafe = self.runtime['pdf_inspect'](b'<< /Author '+info+b' >>')
+            self.assertTrue(notes)
+            self.assertFalse(unsafe)
+            self.assertFalse(self.runtime['pdf_inspect'](cleaned)[1])
+
+    def test_cancel_move_failures_keep_all_originals(self):
+        for failure in ('mkdir', 'first', 'later'):
+            folder = Path(self.temp.name)/failure
+            folder.mkdir()
+            for name in ('D11a.pdf','D11a.dxf'): (folder/name).write_text('original')
+            self.runtime['name_holds'].clear()
+            self.runtime['private_stuck'].clear()
+            self.runtime['name_holds']['D11a.pdf'] = 'inside a content stream held user name'
+            rows = [dict(id='D11a', status='ok', error='', files=['D11a.pdf','D11a.dxf'])]
+            real_mkdir, real_replace = Path.mkdir, Path.replace
+            def mkdir(path, *a, **kw):
+                if failure == 'mkdir' and path.name.endswith('-private'): raise PermissionError('synthetic mkdir')
+                return real_mkdir(path,*a,**kw)
+            def move(path, target):
+                if path.parent == folder and ((failure == 'first' and path.suffix == '.pdf') or (failure == 'later' and path.suffix == '.dxf')):
+                    raise PermissionError('synthetic move')
+                return real_replace(path,target)
+            with patch.object(Path,'mkdir',mkdir), patch.object(Path,'replace',move):
+                app=sw.Application('26.5.0'); app.name_opt_in=False
+                self.runtime['finish_name_choice'](app,folder,rows)
+            self.assertTrue(all((folder/n).read_text() == 'original' for n in ('D11a.pdf','D11a.dxf')))
+            self.assertIn('kept in place, not zipped',rows[0]['error'])
+            self.assertFalse(self.runtime['make_zip'](app,folder,rows,Path(str(folder)+'.zip')))
+
+    def test_private_collision_is_unique(self):
+        folder=Path(self.temp.name)/'collision';folder.mkdir()
+        target=Path(str(folder)+'-private');target.mkdir()
+        (target/'D11a.pdf').write_text('old');(folder/'D11a.pdf').write_text('new')
+        self.runtime['name_holds']['D11a.pdf']='inside a content stream held user name'
+        rows=[dict(id='D11a',status='ok',files=['D11a.pdf'])]
+        app=sw.Application('26.5.0');app.name_opt_in=False
+        self.runtime['finish_name_choice'](app,folder,rows)
+        self.assertEqual((target/'D11a.pdf').read_text(),'old')
+        self.assertEqual((target/'D11a (2).pdf').read_text(),'new')
+        self.assertIn('D11a (2).pdf',rows[0]['files'][0])
+
+    def test_scan_leftover_blocks_zip(self):
+        folder=Path(self.temp.name)
+        (folder/'FixtureScan-decoded.bin').write_bytes(b'private')
+        self.runtime['sweep_file'](folder/'FixtureScan-decoded.bin', [])
+        self.assertEqual((folder/'FixtureScan-decoded.bin').read_bytes(),b'private')
+        self.assertFalse(self.runtime['make_zip'](None,folder,[],folder/'out.zip'))
+        self.assertFalse((folder/'out.zip').exists())
+
+    def test_vba_scan_and_timeout_contract(self):
+        vb=self.emitted()[BAS]
+        for text in ('DeflateStream','WaitForExit(60000)','held:unreadable','FixtureScan-',
+                     'fs.GetSpecialFolder(2)', 'fs.DeleteFolder tempDir', 'ScanTempInFolder(folder)',
+                     '.Popup(', '120, "SolidWorks fixtures"', 'answer = -1',
+                     'name opt-in: no answer in 120 s, kept private', 'SESSIONNAME', '"services"'):
+            self.assertIn(text,vb)
+        cleanup=vb[vb.index('Private Function NameCleanupFailed'):vb.index('Private Sub NamePrivateCount')]
+        self.assertNotIn('SweepDelete',cleanup)
+
+    def test_failed_drawing_keeps_held_pdf_without_delete_attempt(self):
+        rows, app, out, entries, run = self.run_package(pdf_extra='\nstream\njdoe\nendstream',dxf_missing=True)
+        self.assertEqual(rows[0]['status'],'failed')
+        self.assertTrue((out/'D11a.pdf').exists())
+        self.assertFalse(Path(str(out)+'.zip').exists())

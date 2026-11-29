@@ -259,3 +259,5 @@ Failures include the design/API step and a numbered VBA source location. The
 Python front end includes the same design/API step in its failure message.
 
 Both front ends rewrite `results.json` after each recipe, before closing its document. Failures append to `FixtureBuilder.log` in the same run folder before the failed result is saved. The log is included in the zip when present; only the final VBA completion/error message is interactive.
+
+PDF privacy: compressed parts are decoded and checked; anything unreadable is held. Cancel never deletes files. If moving to the -private folder fails, files are kept in place and no zip is made.
