@@ -244,6 +244,31 @@ pub(crate) fn project(
     losses.extend(typed.revolve_sense_assumed);
     losses.extend(typed.sketch_notes);
     losses.extend(typed.datums);
+    for feature in &ir.model.features {
+        if let cadmpeg_ir::features::FeatureDefinition::Operation(
+            cadmpeg_ir::features::FeatureOperation::SketchBlockInstance { block, placement },
+        ) = feature.evaluation.definition()
+        {
+            let reason = if block.is_none() {
+                "the definition is unresolved"
+            } else if placement.is_none() {
+                "the placement is unresolved"
+            } else if placement.is_some_and(|placement| {
+                let rows = placement.affine_rows();
+                rows[0][0] * rows[1][1] - rows[0][1] * rows[1][0] < 0.0
+            }) {
+                "the mirrored placement has no block-instance representation"
+            } else {
+                "the host sketch entity binding is unresolved"
+            };
+            losses.push(
+                SldprtLossCode::DesignSketchBlockInstanceNative.note(format!(
+                    "{}: the block instance remains native: {reason}.",
+                    feature.id
+                )),
+            );
+        }
+    }
     let mut sketches = typed.sketches;
     let group = group(std::mem::take(&mut sketches.outside));
     if !listed && group.is_none() && configurations.records.is_empty() {
