@@ -1281,6 +1281,14 @@ In the first form, reverse byte `0` gives the right-handed turn about the stored
 
 **Need.** Save a weldment part. Save it again after each change of one weldment-feature option. Compare the two u32 after the feature-object block.
 
+### EV-43. Object layouts of a stream whose `swVersion` is below 10000
+
+**Question.** Which class bodies after the feature-object block differ in a `ResolvedFeatures` stream whose `swVersion` is below 10000, and which classes of such a stream have no rule?
+
+**Known.** `sldprt.md` §2.3 gives the named-object header and the block tail of these streams: no `CString` at name string +16, and a block that ends at tail +60. The folder objects and the first reference plane have the lengths of the later layout after these two changes. A stream can declare a class that has no rule (`moMultiEdgeFlangeDataPerEdge_c`, `moConfigTableFeature_c`, `sgEntHandleData_c`, `moSM3dBend_c` and others), and the walk stops at it.
+
+**Need.** Read each class that follows the reference planes in a stream below 10000, starting with the sketch classes and the extrusion classes. Compare its bytes with the layout of a stream from 10000 and list each class whose length differs.
+
 ### EV-24. Bytes after the last top-level object
 
 **Question.** What owns the four zero bytes some `ResolvedFeatures` streams write after their last top-level object, and the two zero bytes an in-context part writes after a top-level `moProfileFeature_c` whose sketch plane is written in place?

@@ -16,6 +16,18 @@ mod hole_data;
 
 const FFFEFF: [u8; 3] = [0xff, 0xfe, 0xff];
 
+/// The first `swVersion` whose named-object header ends in a `CString` and
+/// whose feature-object block tail holds the u32 at +60 (§2.3).
+const NAMED_STRING_VERSION: u32 = 10000;
+
+/// Where a feature-object block ends, from the end of its +55 string, in a
+/// file whose `swVersion` is [`NAMED_STRING_VERSION`] or above.
+const BLOCK_END: usize = 64;
+
+/// Where a feature-object block ends, from the end of its +55 string, in a
+/// file whose `swVersion` is below [`NAMED_STRING_VERSION`].
+const BLOCK_END_BEFORE_NAMED_STRING: usize = 60;
+
 /// The display-dimension classes.
 const DISPLAY: &[&str] = &[
     "moDisplayDistanceDim_c",
@@ -126,6 +138,12 @@ pub(crate) fn new(r: &Reader<'_>) -> bool {
     r.ver.is_none_or(|v| v >= 11000)
 }
 
+/// Whether the file declares a `swVersion` below [`NAMED_STRING_VERSION`]. A
+/// stream of no declared version reads as the later layout.
+fn before_named_string(r: &Reader<'_>) -> bool {
+    ver_or(r, u32::MAX) < NAMED_STRING_VERSION
+}
+
 /// `ver`.
 pub(crate) fn ver(r: &Reader<'_>) -> Option<u32> {
     r.ver
@@ -153,7 +171,11 @@ pub(crate) fn named(r: &mut Reader<'_>) -> Res<V> {
     let _schema = r.u8()?;
     let oid = r.u32()?;
     r.u32()?;
-    let _s = r.cstring()?;
+    // Below `swVersion` 10000 the header ends at +16, with no string; the
+    // block's u32 `0` follows, so the string marker never stands there.
+    if !before_named_string(r) || r.eq(r.p, &FFFEFF) {
+        let _s = r.cstring()?;
+    }
     let name = match nm {
         Ptr::Obj { value, .. } => value,
         other => V::from(other),
@@ -323,7 +345,12 @@ pub(crate) fn block(reader: &mut Reader<'_>, class: &str, endtag: bool) -> Res<V
     let Some(kind) = tailat(reader, reader.p)? else {
         return Err(bad(format!("{class}: block +55 string and tail")));
     };
-    reader.p = kind + 64;
+    reader.p = kind
+        + if before_named_string(reader) {
+            BLOCK_END_BEFORE_NAMED_STRING
+        } else {
+            BLOCK_END
+        };
     let link = endtag && backlink(reader, reader.p);
     if new(reader) && !objat(reader, reader.p) && !ownnext(reader, class) && !link {
         reader.skip(4);

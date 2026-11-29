@@ -1,11 +1,14 @@
 use super::{
-    at_cut_list_tail, axistail, cut_list_sort_head, is_turn_block, scaled_bodies, solidfolder,
-    turn_block_after_zeros, weldment, M12345,
+    at_cut_list_tail, axistail, cut_list_sort_head, feature, is_turn_block, scaled_bodies,
+    solidfolder, turn_block_after_zeros, weldment, M12345,
 };
 use crate::carchive::reader::Reader;
+use crate::carchive::reader::Stop;
 use crate::carchive::reader::V;
+use crate::test_support::carchive::{named_feature_object, AFTER_NAMED_OBJECT};
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 const LIST: &[u8] = b"\xff\xff\x01\x00\x08\x00suObList";
 
@@ -378,4 +381,61 @@ fn a_weldment_feature_ends_where_the_next_object_starts() {
     bytes.extend(2u32.to_le_bytes());
     bytes.extend(LIST);
     assert!(read_weldment(&bytes).is_err());
+}
+
+/// Reads the named feature object in `bytes` as a file of `version` and
+/// returns its name and the offset the read ended at.
+fn read_named_feature(bytes: &[u8], version: Option<u32>) -> Result<(String, usize), Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let known = HashMap::from([(1, Arc::<str>::from("moNodeName_c"))]);
+    let mut reader = Reader::new(&ctx, bytes, 0, known, 2, version);
+    let object = feature(&mut reader, "moFtrFolder_c")?;
+    let name = object.get("name").as_str().expect("a name").to_owned();
+    Ok((name, reader.p))
+}
+
+#[test]
+fn a_named_object_before_10000_has_no_header_string_and_a_60_byte_tail() {
+    let bytes = named_feature_object(false, false);
+    let end = bytes.len() - AFTER_NAMED_OBJECT.len();
+    for version in [9000, 9500] {
+        assert_eq!(
+            read_named_feature(&bytes, Some(version)),
+            Ok(("A".to_owned(), end)),
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn a_named_object_before_10000_reads_a_header_string_that_stands_there() {
+    let bytes = named_feature_object(true, false);
+    let end = bytes.len() - AFTER_NAMED_OBJECT.len();
+    assert_eq!(
+        read_named_feature(&bytes, Some(9000)),
+        Ok(("A".to_owned(), end))
+    );
+}
+
+#[test]
+fn a_named_object_from_10000_has_a_header_string_and_a_64_byte_tail() {
+    let bytes = named_feature_object(true, true);
+    let end = bytes.len() - AFTER_NAMED_OBJECT.len();
+    assert_eq!(
+        read_named_feature(&bytes, Some(10000)),
+        Ok(("A".to_owned(), end))
+    );
+}
+
+#[test]
+fn a_named_object_from_10000_without_a_header_string_stops() {
+    let bytes = named_feature_object(false, true);
+    for version in [Some(10000), Some(11000), None] {
+        assert!(
+            matches!(read_named_feature(&bytes, version), Err(Stop::Bad(_))),
+            "{version:?}"
+        );
+    }
 }
