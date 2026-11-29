@@ -4540,3 +4540,10 @@ definitions occupy separate `Iron.Toolpath`, `Iron.NcCode`,
 `Iron.ToolpathSliceData`, `Iron.ProcessSimResults`, and `Iron.Machine` data.
 
 Manufacture definitions stay in the `native.f3d` CAM arenas. `cam.native-only` states that they have no CADIR model record.
+
+### Profile loop selection
+
+A sketch profile selection stores outer loop indices. Each selected index
+identifies a region whose outer boundary is that loop. Its holes are the
+immediate containment children of that loop. Selection of an inner loop
+identifies the region inside that loop.
