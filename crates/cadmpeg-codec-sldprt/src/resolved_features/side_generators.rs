@@ -320,7 +320,7 @@ impl SideGenerators {
                     profile,
                     !matches!(
                         side,
-                        cadmpeg_ir::features::SheetMetalThicknessSide::Symmetric
+                        cadmpeg_ir::features::sheet_metal_forms::SheetMetalThicknessSide::Symmetric
                     ),
                 ),
                 _ => continue,
