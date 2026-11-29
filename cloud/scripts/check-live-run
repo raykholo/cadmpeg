@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# check-live-run save|compare FILE: run check-live.py where a browser exists, and FAIL LOUDLY (exit 2) when it cannot run anywhere.
+#
+# check-live.py needs Playwright Chromium. Aurora has none, so a deploy from aurora used to go out without the before/after live check
+# (2026-11-29, #472). Order tried:
+#   1. here, when a python with playwright and the Chromium binary exist: $CHECK_LIVE_PY, else ~/.local/share/check-live-venv/bin/python
+#      (the pinned venv set up on the fleet VM; see below);
+#   2. on the fleet VM over ssh ($CHECK_LIVE_SSH, default `fleet`): the script goes in on stdin, FILE is copied up (compare) or back (save).
+#      The check only reads the public page, so nothing secret leaves aurora.
+# Exit 0 = the check ran and passed (save: recorded). 1 = the check ran and FAILED (roll back). 2 = the check COULD NOT RUN: do not deploy.
+# The browser run is capped (systemd-run --user --scope MemoryMax=2G CPUQuota=200% when available) and bounded (timeout 300).
+# Venv (fleet VM): python3 -m venv ~/.local/share/check-live-venv && ~/.local/share/check-live-venv/bin/pip install playwright==1.57.0
+# (the Chromium it drives is ~/.cache/ms-playwright/chromium-1255, via CHROME in check-live.py; no `playwright install` needed).
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); script=$here/check-live.py
+mode=${1:-}; file=${2:-}
+[ "$mode" = save ] || [ "$mode" = compare ] || { echo "usage: check-live-run save|compare FILE" >&2; exit 64; }
+[ -n "$file" ] || { echo "usage: check-live-run save|compare FILE" >&2; exit 64; }
+die() { printf '\n*** CHECK-LIVE COULD NOT RUN: %s\n*** Do NOT deploy without the live check. Fix this, or have the owner say to skip it.\n\n' "$1" >&2; exit 2; }
+py=${CHECK_LIVE_PY:-$HOME/.local/share/check-live-venv/bin/python}
+chrome=${CHROME:-$HOME/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome}
+capped() { if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q -p MemoryMax=2G -p CPUQuota=200% true >/dev/null 2>&1; then systemd-run --user --scope -q -p MemoryMax=2G -p CPUQuota=200% "$@"; else "$@"; fi; }
+if [ -x "$py" ] && [ -e "$chrome" ] && "$py" -c 'import playwright' >/dev/null 2>&1; then
+  CHROME=$chrome capped timeout 300 "$py" "$script" "$mode" "$file"; rc=$?
+  [ $rc = 124 ] && die "check-live.py timed out after 300 s"
+  exit $rc
+fi
+host=${CHECK_LIVE_SSH:-fleet}
+[ "$host" = none ] && die "no Playwright python at $py (and remote runs are off)"
+ssh_o=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=3)
+rd=$(timeout 40 ssh "${ssh_o[@]}" "$host" 'mktemp -d /var/tmp/check-live.XXXXXX' 2>/dev/null) || die "no local Playwright and ssh $host failed"
+[ -n "$rd" ] || die "ssh $host gave no work dir"
+cleanup() { timeout 30 ssh "${ssh_o[@]}" "$host" "rm -rf '$rd'" >/dev/null 2>&1 || true; }; trap cleanup EXIT
+if [ "$mode" = compare ]; then
+  [ -s "$file" ] || die "$file is missing or empty (run 'check-live-run save $file' before deploying)"
+  timeout 60 scp -q "${ssh_o[@]}" "$file" "$host:$rd/before.json" || die "could not copy $file to $host"
+fi
+timeout 330 ssh "${ssh_o[@]}" "$host" "timeout 300 systemd-run --user --scope -q -p MemoryMax=2G -p CPUQuota=200% \$HOME/.local/share/check-live-venv/bin/python - $mode $rd/before.json" < "$script"; rc=$?
+[ $rc = 124 ] || [ $rc = 255 ] && die "the remote run on $host did not finish (exit $rc)"
+if [ "$mode" = save ]; then
+  [ $rc = 0 ] || die "check-live save failed on $host (exit $rc)"
+  timeout 60 scp -q "${ssh_o[@]}" "$host:$rd/before.json" "$file" || die "could not copy the recording back from $host"
+fi
+exit $rc
