@@ -79,6 +79,27 @@ test("sharing exposes the chosen title, progress, and an optional escaped name",
   assert.match(html, /Showcase models/);
   assert.equal((await DB.prepare("SELECT public_since FROM registrations WHERE token=?").bind(owner.token).first()).public_since, null);
 });
+test("sharing accepts no-referrer same-origin forms and rejects cross-origin forms", async (t) => {
+  const { settings } = await setup(t);
+  for (const headers of [
+    { Origin: "null", "Sec-Fetch-Site": "same-origin" },
+    { Origin: "null", Referer: "https://progress.dutchmancad.xyz/s/example" },
+  ]) {
+    const response = await settings({ public: "on" }, headers);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+  }
+  for (const headers of [
+    { Origin: "null" },
+    { Origin: "https://progress.dutchmancad.xyz", "Sec-Fetch-Site": "cross-site" },
+    { Origin: "https://progress.dutchmancad.xyz", "Sec-Fetch-Site": "same-site" },
+    { Origin: "https://example.invalid" },
+  ]) {
+    const response = await settings({ public: "on" }, headers);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { error: "cross-origin form refused" });
+  }
+});
 test("form origin, required title, lengths, and control characters are checked", async (t) => {
   const { settings, fetch } = await setup(t);
   for (const headers of [{ Origin: "https://example.invalid" }, {}, { Origin: "null" },
