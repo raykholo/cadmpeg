@@ -1,0 +1,294 @@
+# Coverage exclusions
+
+These exclusions concern the required native feature semantics or unspecified kernel geometry; they do not claim that every similar silhouette is impossible to approximate.
+
+- A01a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A01b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A01c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A01d: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A01e: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A02a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A02b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A03a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A03b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A04a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A04b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A05a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A05b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A06a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A06b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A07a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A07b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A08a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A08b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A09a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A09b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A10a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A10b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A11a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A11b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A11c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A12a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A12b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A12c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A13a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A13b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A14a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A14b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A14c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A15a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A15b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A15c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A16a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A16b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A16c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A17a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A17b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A18a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A18b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A18c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A19a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A19b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A19c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A20a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A20b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A20c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A21a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A21b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A21c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A22a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A22b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A23a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A23b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A23c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A24a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A24b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A25a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A25b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A25c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A25d: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A26a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- A26b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- D01a: drawings: native sheets, projected views and annotations are unavailable.
+- D01b: drawings: native sheets, projected views and annotations are unavailable.
+- D01c: drawings: native sheets, projected views and annotations are unavailable.
+- D01d: drawings: native sheets, projected views and annotations are unavailable.
+- D01e: drawings: native sheets, projected views and annotations are unavailable.
+- D01f: drawings: native sheets, projected views and annotations are unavailable.
+- D01g: drawings: native sheets, projected views and annotations are unavailable.
+- D01h: drawings: native sheets, projected views and annotations are unavailable.
+- D02a: drawings: native sheets, projected views and annotations are unavailable.
+- D03a: drawings: native sheets, projected views and annotations are unavailable.
+- D03b: drawings: native sheets, projected views and annotations are unavailable.
+- D03c: drawings: native sheets, projected views and annotations are unavailable.
+- D05a: drawings: native sheets, projected views and annotations are unavailable.
+- D07a: drawings: native sheets, projected views and annotations are unavailable.
+- D08a: drawings: native sheets, projected views and annotations are unavailable.
+- D08b: drawings: native sheets, projected views and annotations are unavailable.
+- D09a: drawings: native sheets, projected views and annotations are unavailable.
+- D09b: drawings: native sheets, projected views and annotations are unavailable.
+- D10a: drawings: native sheets, projected views and annotations are unavailable.
+- D11a: drawings: native sheets, projected views and annotations are unavailable.
+- D12a: drawings: native sheets, projected views and annotations are unavailable.
+- D13a: drawings: native sheets, projected views and annotations are unavailable.
+- D14a: drawings: native sheets, projected views and annotations are unavailable.
+- D15a: drawings: native sheets, projected views and annotations are unavailable.
+- D16a: drawings: native sheets, projected views and annotations are unavailable.
+- D17a: drawings: native sheets, projected views and annotations are unavailable.
+- D18a: drawings: native sheets, projected views and annotations are unavailable.
+- D19a: drawings: native sheets, projected views and annotations are unavailable.
+- E02a: history-only: overlapping independent bodies must retain separate volumes; OpenSCAD STL unions the overlap.
+- E03a: history-only: native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.
+- E03d: history-only: native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.
+- E03e: history-only: native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.
+- F03a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F03b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F03c: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F03d: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F07a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F07b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F07c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08d: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08e: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08f: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08g: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F08h: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F09a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F10a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10d: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10e: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10f: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10g: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F10h: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F11b: history-only: a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.
+- F12a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12d: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12e: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12f: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12g: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12h: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12i: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12j: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12k: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F12l: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F13a: history-only: native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.
+- F13b: history-only: native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.
+- F16d: history-only: the distinguishing construction plane object/type cannot be stored in OpenSCAD.
+- F16e: history-only: the distinguishing construction plane object/type cannot be stored in OpenSCAD.
+- F16g: history-only: the distinguishing construction plane object/type cannot be stored in OpenSCAD.
+- F16h: history-only: the distinguishing construction plane object/type cannot be stored in OpenSCAD.
+- F17a: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F17b: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F17c: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F17d: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F17e: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F17f: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F17g: history-only: native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.
+- F18b: history-only: native Joint Origins and their saved types/offsets cannot be stored in OpenSCAD.
+- F18c: history-only: native Joint Origins and their saved types/offsets cannot be stored in OpenSCAD.
+- F18d: history-only: native Joint Origins and their saved types/offsets cannot be stored in OpenSCAD.
+- F18e: history-only: native Joint Origins and their saved types/offsets cannot be stored in OpenSCAD.
+- F18f: history-only: native Joint Origins and their saved types/offsets cannot be stored in OpenSCAD.
+- F21c: history-only: Emboss text uses an unspecified native font and kerning; no exact outline or analytic expectation is supplied.
+- F26a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F27a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F27b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F27c: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F28a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F28b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F28c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F30a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F30b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F32b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F32c: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F36a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F36b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- F37a: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F37b: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F37c: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F37d: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F37e: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F37f: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F37g: assemblies: native components, ownership, visibility, links or joint state cannot be represented by an OpenSCAD solid.
+- F38a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F38b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F39a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F39b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F40a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F41a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- M01a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M01b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M01c: CAM: native setups, tool libraries and machining operations are unavailable.
+- M01d: CAM: native setups, tool libraries and machining operations are unavailable.
+- M01e: CAM: native setups, tool libraries and machining operations are unavailable.
+- M01f: CAM: native setups, tool libraries and machining operations are unavailable.
+- M02a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M02b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M03a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M03b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M04a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M04b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M05a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M05b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M06a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M06b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M07a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M07b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M08a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M08b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M09a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M09b: CAM: native setups, tool libraries and machining operations are unavailable.
+- M10a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M11a: CAM: native setups, tool libraries and machining operations are unavailable.
+- M11b: CAM: native setups, tool libraries and machining operations are unavailable.
+- N36c: history-only: the twin distinguishes native Lock from Block constraints; OpenSCAD has neither solver constraint object.
+- O01a: history-only: a standalone constrained sketch with no solid, including an app-defined interpolation spline, cannot be validated as a volume STL.
+- O05a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- O06a: history-only: the ISO M6 tapped-hole library defines the missing pilot/drill-point dimensions and native tap semantics; the recipe supplies no exact profile.
+- O08a: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
+- O09a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04c: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04d: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P04e: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- P11a: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
+- P11b: history-only: native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.
+- P14a: history-only: native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.
+- P14b: history-only: native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.
+- P15b: history-only: a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.
+- S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02d: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02e: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02f: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02g: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02h: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02i: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S02j: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S03a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S03b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S03c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S03d: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S03e: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S03f: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04d: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04e: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04f: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S04g: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S05a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S06a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S06b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S06c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S06d: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S07a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S07b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S07c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S08a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S08b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S09a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S09b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S10a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S11a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S11b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S12a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S13a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S13b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S13c: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S13d: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S14a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S15a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- S15b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- W01a: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01b: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01c: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01d: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01e: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01f: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01g: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W01h: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- X09a: history-only: interpolating spline degree, knots and closure tangents are app-defined; four points do not specify an exact OpenSCAD curve.
+- X10a: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X10b: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X10c: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X10d: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X10e: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X10f: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X10g: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
+- X14a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- X14b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- X15a: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
+- X15b: true fillets: native edge fillet surfaces/continuity are required; hull or offset replacement is not authorized.
