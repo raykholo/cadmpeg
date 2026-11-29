@@ -69,6 +69,7 @@ fn configuration_names_strip_the_resolved_features_suffix() {
 #[test]
 fn scalar_archive_classes_map_each_value_offset() {
     let walk = Walk {
+        classes: Default::default(),
         status: Status::End,
         sketch_profiles: Vec::new(),
         marks: Vec::new(),

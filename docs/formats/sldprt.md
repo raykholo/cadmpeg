@@ -3131,6 +3131,15 @@ timestamp are allocations: they stay in the native name. The sketch entity id
 stays there too, and the name states no generating entity, because the field is
 the face's local identifier, not the object index of a sketch segment.
 
+An instance cell in a generated-surface identity or edge path is a short
+archive class reference tag: bit 15 is set and the remaining bits name an
+index in the archive class table (§2.3). Classes
+`moFromSktEntSurfIdRep_c` and `moFromSktEnt3IntSurfIdRep_c` identify side
+faces. Classes `moEndFaceSurfIdRep_c` and `moEndFace3IntSurfIdRep_c` identify
+end faces. Other classes leave the side/end classification unsettled. An
+inline declaration identifies the identity that follows its declaration
+prefix, class name, and two zero bytes.
+
 The local identifier of a side face of a feature that extrudes a closed polygon
 of lines joins to the profile line that sweeps it through the profile's 92-byte
 line records (§2). The records of the polygon's lines are in contour order: the

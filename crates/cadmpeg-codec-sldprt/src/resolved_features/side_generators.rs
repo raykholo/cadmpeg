@@ -36,13 +36,14 @@ const END_CLASSES: [&str; 2] = ["moEndFaceSurfIdRep_c", "moEndFace3IntSurfIdRep_
 
 /// The instance cells that mark the two classes of generated surface of a
 /// lane, and the offset of the side-face identity declared inline.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SurfaceClasses {
     /// The instance cell of a side-face identity.
     pub(crate) side: u16,
     /// The instance cell of an end-face identity.
     pub(crate) end: u16,
     side_inline: u64,
+    archive: Option<HashMap<u32, std::sync::Arc<str>>>,
 }
 
 /// What a path entry of an extrusion's blend names.
@@ -57,13 +58,41 @@ pub(crate) enum PathFace {
 impl SurfaceClasses {
     /// The side-face and end-face instance cells of `lane`.
     ///
-    /// Each class of the surface-identity family whose first identity the
+    /// The archive table resolves instance cells when available. Otherwise,
+    /// each class of the surface-identity family whose first identity the
     /// lane declares inline takes, in stream order, the next instance cell in
     /// ascending order among the cells the lane's identities carry, where
     /// that cell is first used after the inline identity. A lane whose
     /// classes and cells do not pair one to one, or that holds no side-face or
     /// no end-face class, states none.
-    pub(crate) fn of(lane: &FeatureInputLane) -> Option<Self> {
+    pub(crate) fn of(
+        lane: &FeatureInputLane,
+        classes: Option<&HashMap<u32, std::sync::Arc<str>>>,
+    ) -> Option<Self> {
+        if let Some(classes) = classes {
+            let side_inline = lane
+                .classes
+                .iter()
+                .find_map(|class| {
+                    SIDE_CLASSES
+                        .contains(&class.name.as_str())
+                        .then(|| {
+                            class
+                                .offset
+                                .checked_add(DECLARATION_PREFIX)?
+                                .checked_add(u64::try_from(class.name.len()).ok()?)?
+                                .checked_add(INLINE_IDENTITY_GAP)
+                        })
+                        .flatten()
+                })
+                .unwrap_or(u64::MAX);
+            return Some(Self {
+                side: 0,
+                end: 0,
+                side_inline,
+                archive: Some(classes.clone()),
+            });
+        }
         let mut inline = Vec::new();
         for class in &lane.classes {
             if !class.name.ends_with("SurfIdRep_c") {
@@ -115,6 +144,7 @@ impl SurfaceClasses {
             side,
             end,
             side_inline,
+            archive: None,
         })
     }
 
@@ -122,7 +152,10 @@ impl SurfaceClasses {
     /// classes.
     fn is_side(&self, identity: &FeatureInputGeneratedSurfaceIdentity) -> bool {
         match last_instance(identity) {
-            Some(cell) => cell == self.side,
+            Some(cell) => matches!(
+                self.face(Some(cell), Some(identity.local_identity)),
+                Some(PathFace::Side(_))
+            ),
             None => identity.offset == self.side_inline,
         }
     }
@@ -131,6 +164,19 @@ impl SurfaceClasses {
     /// `local` names, or `None` where its class is not one of the two.
     pub(crate) fn face(&self, instance: Option<u16>, local: Option<u32>) -> Option<PathFace> {
         let cell = instance?;
+        if let Some(classes) = &self.archive {
+            if cell & 0x8000 == 0 {
+                return None;
+            }
+            let name = classes.get(&u32::from(cell & 0x7fff))?.as_ref();
+            return if SIDE_CLASSES.contains(&name) {
+                local.map(PathFace::Side)
+            } else if END_CLASSES.contains(&name) {
+                local.filter(|local| *local <= 1).map(|_| PathFace::End)
+            } else {
+                None
+            };
+        }
         if cell == self.side {
             local.map(PathFace::Side)
         } else if cell == self.end {
@@ -146,6 +192,7 @@ impl SurfaceClasses {
             side,
             end,
             side_inline: 0,
+            archive: None,
         }
     }
 }
@@ -238,6 +285,7 @@ impl SideGenerators {
         model: &Model,
         histories: &[FeatureHistory],
         lanes: &[FeatureInputLane],
+        maps: &super::assembly::ConfigurationMaps,
     ) -> Self {
         let history = HistoryFeatures::new(histories);
         let mut markers = HashMap::<&str, (&FeatureInputLane, &SketchInputEntity)>::new();
@@ -277,7 +325,7 @@ impl SideGenerators {
             let Some(entities) = entities.get(sketch) else {
                 continue;
             };
-            out.extrusion(source, entities, &markers);
+            out.extrusion(source, entities, &markers, maps);
         }
         out
     }
@@ -287,6 +335,7 @@ impl SideGenerators {
         source: u32,
         entities: &[&SketchEntity],
         markers: &HashMap<&str, (&FeatureInputLane, &SketchInputEntity)>,
+        maps: &super::assembly::ConfigurationMaps,
     ) {
         let Some((lane, first)) = entities
             .iter()
@@ -297,7 +346,9 @@ impl SideGenerators {
         let Some(owner) = first.feature_ref.as_deref() else {
             return;
         };
-        let Some(classes) = SurfaceClasses::of(lane) else {
+        let Some(classes) =
+            SurfaceClasses::of(lane, maps.get(&lane.id).and_then(|map| map.1.as_ref()))
+        else {
             return;
         };
         let sides = lane

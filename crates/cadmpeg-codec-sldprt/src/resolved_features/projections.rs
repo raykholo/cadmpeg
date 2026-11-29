@@ -1026,6 +1026,7 @@ pub(crate) fn note_blend_edge_generators(
     lanes: &[crate::records::FeatureInputLane],
     histories: &[crate::records::FeatureHistory],
     generators: &super::side_generators::SideGenerators,
+    maps: &super::assembly::ConfigurationMaps,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) {
     let generated = |edges: &EdgeSelection| matches!(edges, EdgeSelection::Generated { .. });
@@ -1045,7 +1046,12 @@ pub(crate) fn note_blend_edge_generators(
                 let classes = lanes
                     .iter()
                     .find(|lane| lane.id == selection.parent)
-                    .and_then(super::side_generators::SurfaceClasses::of);
+                    .and_then(|lane| {
+                        super::side_generators::SurfaceClasses::of(
+                            lane,
+                            maps.get(&lane.id).and_then(|map| map.1.as_ref()),
+                        )
+                    });
                 let source = selection
                     .terminal_feature_ref
                     .as_deref()

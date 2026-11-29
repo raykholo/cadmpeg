@@ -31,6 +31,7 @@ pub(crate) enum Status {
 #[derive(Debug, Clone)]
 pub(crate) struct Walk {
     pub(crate) status: Status,
+    pub(crate) classes: HashMap<u32, Arc<str>>,
     /// Every object opened, in order.
     #[cfg(test)]
     pub(crate) trace: Vec<reader::Trace>,
@@ -154,6 +155,7 @@ pub(crate) fn walk<'b>(
         }
     };
     Some(Walk {
+        classes: r.known.clone(),
         sketch_profiles: sketch_profiles(&r.profile_bodies, &r.ends),
         status,
         pattern_seeds: pattern_seeds(&r.pattern_seeds, &r.positions, &r.names),

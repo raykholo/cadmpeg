@@ -4826,7 +4826,9 @@ fn build_geometry_ir(
             &ir.model,
             &native.feature_histories,
             &native.feature_input_lanes,
+            &configuration_maps,
         ),
+        &configuration_maps,
         &mut pmi_losses,
     );
     let projection = if let (Some(rollback), Some(equations)) = (rollback, equation_managers) {
@@ -6101,7 +6103,9 @@ fn build_metadata_ir(
             &ir.model,
             &native.feature_histories,
             &native.feature_input_lanes,
+            &configuration_maps,
         ),
+        &configuration_maps,
         &mut pmi_losses,
     );
     preserve_source_image(ctx, scan, &mut annotations, &mut unknowns)?;

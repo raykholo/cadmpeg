@@ -171,7 +171,7 @@ fn type_scalars_from_archive(
     let Some(map) = crate::archive::class_index_map(config, count, ctx)? else {
         return Ok((Vec::new(), None, Vec::new()));
     };
-    let configuration = Some(ConfigurationMap::reconciled(count, &map));
+    let mut configuration = Some(ConfigurationMap::reconciled(count, &map));
     let Some(version) =
         crate::carchive::walk_version(crate::container::declared_sw_version(scan), config)
     else {
@@ -181,6 +181,9 @@ fn type_scalars_from_archive(
     else {
         return Ok((Vec::new(), configuration, Vec::new()));
     };
+    if let Some(configuration) = &mut configuration {
+        configuration.1 = Some(std::mem::take(&mut walk.classes));
+    }
     let marks = std::mem::take(&mut walk.marks);
     let patterns = std::mem::take(&mut walk.pattern_seeds);
     if walk.status == crate::carchive::Status::End {

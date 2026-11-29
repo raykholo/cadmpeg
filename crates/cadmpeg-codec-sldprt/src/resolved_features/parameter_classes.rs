@@ -91,7 +91,10 @@ impl Statement {
 /// below the count at which the walk places one: its parameter class, or
 /// `None` for a class that is no parameter class.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct ConfigurationMap(BTreeMap<u16, Option<ArchiveParameterClass>>);
+pub(crate) struct ConfigurationMap(
+    BTreeMap<u16, Option<ArchiveParameterClass>>,
+    pub(crate) Option<HashMap<u32, std::sync::Arc<str>>>,
+);
 
 impl ConfigurationMap {
     /// The classes below the count `end` of `classes`, the map of a walk of
@@ -107,6 +110,7 @@ impl ConfigurationMap {
                     ))
                 })
                 .collect(),
+            None,
         )
     }
 }

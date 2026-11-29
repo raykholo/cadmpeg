@@ -356,7 +356,10 @@ pub(crate) fn project(
             .map(|entity| &entity.id)
             .collect::<HashSet<_>>();
         let generators = crate::resolved_features::side_generators::SideGenerators::derive(
-            &ir.model, histories, lanes,
+            &ir.model,
+            histories,
+            lanes,
+            configuration_maps,
         )
         .into_stated(|id| designed.contains(id));
         let names = names::Names::new(persistent, histories, &timeline.features_by_record)

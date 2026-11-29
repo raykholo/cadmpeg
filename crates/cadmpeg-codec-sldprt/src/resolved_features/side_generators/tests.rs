@@ -232,7 +232,7 @@ fn surface_lane(side: u16, end: u16) -> FeatureInputLane {
 #[test]
 fn the_declared_classes_take_the_cells_in_ascending_order() {
     let lane = surface_lane(0x814e, 0x814b);
-    let classes = SurfaceClasses::of(&lane).expect("classes");
+    let classes = SurfaceClasses::of(&lane, None).expect("classes");
     assert_eq!((classes.side, classes.end), (0x814e, 0x814b));
     assert_eq!(classes.face(Some(0x814e), Some(4)), Some(PathFace::Side(4)));
     assert_eq!(classes.face(Some(0x814b), Some(1)), Some(PathFace::End));
@@ -245,7 +245,7 @@ fn the_declared_classes_take_the_cells_in_ascending_order() {
 #[test]
 fn the_first_inline_identity_of_the_side_class_is_a_side_face() {
     let lane = surface_lane(0x814e, 0x814b);
-    let classes = SurfaceClasses::of(&lane).expect("classes");
+    let classes = SurfaceClasses::of(&lane, None).expect("classes");
     let sides = lane
         .generated_surface_identities
         .iter()
@@ -260,14 +260,14 @@ fn a_cell_with_no_declared_class_states_no_classes() {
     let mut lane = surface_lane(0x814e, 0x814b);
     lane.generated_surface_identities
         .push(identity(500, Some(0x8150), 3));
-    assert_eq!(SurfaceClasses::of(&lane), None);
+    assert_eq!(SurfaceClasses::of(&lane, None), None);
 }
 
 #[test]
 fn a_cell_first_used_before_its_declaration_states_no_classes() {
     let mut lane = surface_lane(0x814e, 0x814b);
     lane.generated_surface_identities[2].offset = 150;
-    assert_eq!(SurfaceClasses::of(&lane), None);
+    assert_eq!(SurfaceClasses::of(&lane, None), None);
 }
 
 fn path(entries: [(u16, u32); 4]) -> FeatureInputEdgeSelection {
@@ -414,4 +414,29 @@ fn a_direct_form_record_in_a_polygon_is_not_read_as_a_side_identifier() {
         join(&records, &ids(&[1, 2, 3, 4])),
         [Some(1), Some(3), Some(2), Some(4)]
     );
+}
+
+#[test]
+fn archive_classes_declared_before_the_lane_settle_the_path() {
+    let mut lane = surface_lane(0x814e, 0x814b);
+    lane.classes.clear();
+    lane.generated_surface_identities
+        .retain(|identity| super::last_instance(identity).is_some());
+    let map = std::collections::HashMap::from([
+        (
+            0x14e,
+            std::sync::Arc::<str>::from("moFromSktEntSurfIdRep_c"),
+        ),
+        (0x14b, std::sync::Arc::<str>::from("moEndFaceSurfIdRep_c")),
+    ]);
+    let classes = SurfaceClasses::of(&lane, Some(&map)).expect("archive classes");
+    let generators = SideGenerators::default()
+        .with_face(45, 4, entity("four"))
+        .with_face(45, 2, entity("two"));
+    let selection = path([(0x814e, 4), (0x814e, 2), (0x814b, 1), (0x814b, 0)]);
+    assert!(generators.settle(&selection, &classes, 45));
+    let mut fillet = map;
+    fillet.insert(0x14e, std::sync::Arc::<str>::from("moFilletSurfIdRep_c"));
+    let classes = SurfaceClasses::of(&lane, Some(&fillet)).expect("archive classes");
+    assert!(!generators.settle(&selection, &classes, 45));
 }

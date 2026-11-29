@@ -621,6 +621,7 @@ fn a_blend_with_no_edge_outside_its_mark_record_keeps_the_record_edges() {
         std::slice::from_ref(&lane),
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
+        &Default::default(),
         &mut losses,
     );
     assert!(
@@ -645,6 +646,7 @@ fn a_blend_with_an_edge_outside_its_mark_record_assumes_no_references() {
         std::slice::from_ref(&lane),
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
+        &Default::default(),
         &mut losses,
     );
     assert!(losses
@@ -661,6 +663,7 @@ fn a_blend_naming_edges_by_paths_charges_the_unstated_generator() {
         &[],
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
+        &Default::default(),
         &mut losses,
     );
     assert!(losses.is_empty(), "an unresolved selection names no path");
@@ -670,6 +673,7 @@ fn a_blend_naming_edges_by_paths_charges_the_unstated_generator() {
         &[],
         &[],
         &crate::resolved_features::side_generators::SideGenerators::default(),
+        &Default::default(),
         &mut losses,
     );
     assert_eq!(losses.len(), 1);
@@ -770,6 +774,7 @@ fn a_blend_whose_path_faces_all_have_generators_charges_no_loss() {
             std::slice::from_ref(&lane),
             &histories,
             generators,
+            &Default::default(),
             &mut losses,
         );
         losses.len()
