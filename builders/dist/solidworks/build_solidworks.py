@@ -952,7 +952,9 @@ def make_zip(app, folder, results, archive):
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
-    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1' or os.environ.get('SESSIONNAME', '').strip().lower() in ('', 'services'):
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+        return True
+    if environment_value('SESSIONNAME').lower() in ('', 'services'):
         return True
     try:
         return not sys.stdout.isatty()

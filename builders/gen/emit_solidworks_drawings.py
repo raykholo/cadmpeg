@@ -1471,7 +1471,7 @@ Fatal:
 Cleanup:
     On Error Resume Next
     Err.Clear
-    If Len(scanTempDir) > 0 Then CreateObject("Scripting.FileSystemObject").DeleteFolder scanTempDir, True
+    If Len(scanTempDir) > 0 Then ScanTempRemove scanTempDir
     ' Every way out of main passes here: the folder is swept once, so an error part way leaves no unswept text file.
     If Len(folder) > 0 And Not swept Then
         swept = True

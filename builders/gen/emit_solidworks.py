@@ -1481,8 +1481,9 @@ def make_zip(app, folder, results, archive):
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
-    if (os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1' or
-            os.environ.get('SESSIONNAME', '').strip().lower() in ('', 'services')):
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+        return True
+    if environment_value('SESSIONNAME').lower() in ('', 'services'):     # no interactive desktop (a service or a scheduled task)
         return True
     try:
         return not sys.stdout.isatty()
@@ -8651,7 +8652,7 @@ Fatal:
 Cleanup:
     On Error Resume Next
     Err.Clear
-    If Len(scanTempDir) > 0 Then CreateObject("Scripting.FileSystemObject").DeleteFolder scanTempDir, True
+    If Len(scanTempDir) > 0 Then ScanTempRemove scanTempDir
     ' Every way out of main passes here (done, the error handler, an early exit): the folder is swept once, so an error part way leaves
     ' no unswept text file. The sweep before the zip counts as that once.
     If Len(folder) > 0 And Not swept Then
@@ -8765,6 +8766,16 @@ Private Sub ZipRemoveOld(ByVal folder As String)
     If fs.FileExists(folder & ".zip") Then fs.DeleteFile folder & ".zip", True
     If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
     Err.Clear
+End Sub
+
+Private Sub ScanTempRemove(ByVal tempDir As String)
+    ' The per-run scan folder under the Windows temp folder holds only files the scan wrote: remove them, then the empty folder.
+    ' Never a recursive folder delete; an error here is left to the caller's Err check.
+    Dim fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Not fs.FolderExists(tempDir) Then Exit Sub
+    If fs.GetFolder(tempDir).Files.Count > 0 Then fs.DeleteFile fs.BuildPath(tempDir, "*"), True
+    RmDir tempDir
 End Sub
 
 Private Function ScanTempInFolder(ByVal folder As String) As Boolean
@@ -10148,7 +10159,7 @@ ScanCleanup:
     On Error Resume Next
     Set fs = CreateObject("Scripting.FileSystemObject")
     If Len(tempDir) > 0 Then
-        If fs.FolderExists(tempDir) Then fs.DeleteFolder tempDir, True
+        ScanTempRemove tempDir
     End If
     If Err.Number <> 0 Then
         PdfStreams = "a compressed part it could not read held an unknown name kind"
