@@ -8,6 +8,27 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::features::profiles::PlanarProfileRef;
 use cadmpeg_ir::sketches::{Sketch, SketchEntity, SketchEntityUse};
 
+thread_local! {
+    static DIAGNOSTIC_ORDINAL: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+pub(super) fn with_diagnostics<T>(ordinal: Option<u64>, resolve: impl FnOnce() -> T) -> T {
+    DIAGNOSTIC_ORDINAL.with(|active| {
+        let previous = active.replace(ordinal);
+        let result = resolve();
+        active.set(previous);
+        result
+    })
+}
+
+fn diagnostic(kind: &str) {
+    DIAGNOSTIC_ORDINAL.with(|active| {
+        if let Some(ordinal) = active.get() {
+            eprintln!("CADMPEG_DIAG_REGION ordinal={ordinal} kind={kind}");
+        }
+    });
+}
+
 pub(super) fn resolve(
     stream: &str,
     profile: &DesignSketchProfileOperand,
@@ -18,12 +39,15 @@ pub(super) fn resolve(
     allow_assumptions: bool,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some(selection) = profile.planar_region_selection() else {
+        diagnostic("no_planar_selection");
         return Ok(None);
     };
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
+        diagnostic("owner_overflow");
         return Ok(None);
     };
     let Some(regions) = selection.resolution_regions() else {
+        diagnostic("no_resolution_regions");
         return Ok(None);
     };
     let mut rings = Vec::new();
@@ -33,6 +57,7 @@ pub(super) fn resolve(
             let Some(entity) =
                 sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
             else {
+                diagnostic("member_entity_mismatch");
                 return Ok(None);
             };
             members.push((
@@ -55,10 +80,12 @@ pub(super) fn resolve(
         resolution.ctx,
     )?
     else {
+        diagnostic("no_atomic_face_match");
         let [program] = rings.as_slice() else {
+            diagnostic("union_refused_ring_count");
             return Ok(None);
         };
-        return Ok(crate::design::geometry::member_loop_union::resolve(
+        let union = crate::design::geometry::member_loop_union::resolve(
             sketch,
             entities,
             program,
@@ -66,7 +93,13 @@ pub(super) fn resolve(
             resolution.profile_work,
             resolution.ctx,
         )?
-        .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok()));
+        .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok());
+        diagnostic(if union.is_some() {
+            "union_regions"
+        } else {
+            "union_refused"
+        });
+        return Ok(union);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
     if !allow_assumptions
@@ -74,9 +107,23 @@ pub(super) fn resolve(
             || selected.island_absence
             || crossing_runs_assumed)
     {
+        if selected.coincident && !selected.identity_unique {
+            diagnostic("coincident_identity_assumption_refused");
+        }
+        if selected.island_absence {
+            diagnostic("nesting_assumption_refused");
+        }
+        if crossing_runs_assumed {
+            diagnostic("crossing_runs_assumption_refused");
+        }
         return Ok(None);
     }
     let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok();
+    diagnostic(if profile.is_some() {
+        "counted_regions"
+    } else {
+        "member_ring_mismatch"
+    });
     if profile.is_some() {
         if crossing_runs_assumed {
             resolution.profile_work.note_crossing_runs_assumed();

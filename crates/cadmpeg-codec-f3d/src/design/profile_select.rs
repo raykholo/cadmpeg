@@ -6691,6 +6691,9 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
             _ => None,
         })
         .collect();
+    let diagnostic_ordinal = std::env::var("CADMPEG_DIAG_REGION")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok());
     let mut resolved_revolve_profiles = HashMap::new();
     for group in groups.iter().filter(|group| {
         matches!(
@@ -6702,6 +6705,17 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
         let Some(stream) = native_stream(&group.id) else {
             continue;
         };
+        let diagnostic_ordinal = diagnostic_ordinal.filter(|ordinal| {
+            features.iter().any(|feature| {
+                feature.ordinal == *ordinal
+                    && matches!(feature.evaluation.definition(),
+                        FeatureDefinition::Operation(FeatureOperation::Revolve { construction, .. })
+                        if matches!(construction.profile(), Some(PlanarProfileRef::Native(id)) if id == &group.id))
+            })
+        });
+        if let Some(ordinal) = diagnostic_ordinal {
+            eprintln!("CADMPEG_DIAG_REGION ordinal={ordinal} kind=revolve_profile_binding");
+        }
         let native_region_loss = || {
             crate::loss::F3dLossCode::FeatureProfileSelectionNative.note(format!(
                 "Profile group {} retains its stored region selection as native identities.",
@@ -6822,15 +6836,17 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     .and_then(|indices| PlanarProfileRef::sketch_profiles(sketch, indices).ok())
                     {
                         Some(selected) => Some(selected),
-                        None => region_members::resolve(
-                            stream,
-                            &profile,
-                            source,
-                            resolution.curve_identities,
-                            resolution.sketch_entities,
-                            scoped,
-                            false,
-                        )?,
+                        None => region_members::with_diagnostics(diagnostic_ordinal, || {
+                            region_members::resolve(
+                                stream,
+                                &profile,
+                                source,
+                                resolution.curve_identities,
+                                resolution.sketch_entities,
+                                scoped,
+                                false,
+                            )
+                        })?,
                     }
                 } else {
                     None
