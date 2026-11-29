@@ -361,6 +361,7 @@ impl OrdinaryRigidGroupTail {
 
     pub(crate) fn read(tail: &[u8]) -> Option<Self> {
         use crate::layout::ordinary_rigid_group_tail_76 as short;
+        use crate::layout::ordinary_rigid_group_tail_88 as long;
         let target = |at| crate::bytes::local_reference_target(tail, at, false).is_some();
         if !tail
             .get(short::ZERO_RUN..short::FIRST_REFERENCE)?
@@ -370,7 +371,6 @@ impl OrdinaryRigidGroupTail {
         {
             return None;
         }
-        use crate::layout::ordinary_rigid_group_tail_88 as long;
         let additional = match tail.len() {
             length if length == short::LEN || length == short::LEN + 1 => false,
             length if length == long::LEN - 1 || length == long::LEN => true,
@@ -2038,7 +2038,7 @@ mod tests {
     #[test]
     fn rigid_group_tail_requires_unique_exact_closure() {
         use super::OrdinaryRigidGroupTail;
-        let candidate = OrdinaryRigidGroupTail::new(false, false);
+        let candidate = OrdinaryRigidGroupTail::new(false, false, false);
         assert!(OrdinaryRigidGroupTail::unique_closed(76, [candidate].into_iter()).is_some());
         assert!(OrdinaryRigidGroupTail::unique_closed(77, [candidate].into_iter()).is_none());
         assert!(

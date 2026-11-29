@@ -1312,7 +1312,7 @@ fn five_member_rigid_group_zero_tag_reaches_scope_reader() {
     bytes.push(0);
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
     bytes.extend_from_slice(&95_u32.to_le_bytes());
-    bytes.extend_from_slice(&0.0011950000000000016_f64.to_le_bytes());
+    bytes.extend_from_slice(&0.001_195_000_000_000_001_6_f64.to_le_bytes());
     bytes.extend_from_slice(&95_u32.to_le_bytes());
     push_marked(&mut bytes, 872);
     bytes.extend_from_slice(&[0; 2]);
