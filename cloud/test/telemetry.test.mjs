@@ -114,3 +114,7 @@ test('merged rows recheck caps and dropped codes still validate counts', () => {
   buckets.counts[0].loss_codes = Object.fromEntries(Array.from({length:129}, (_,i) => [`future/code${i}`,1]));
   assert.throws(() => validate(buckets, now));
 });
+
+test('scheduled is a no-op before telemetry activation', async () => {
+  await worker.scheduled({}, {});
+});

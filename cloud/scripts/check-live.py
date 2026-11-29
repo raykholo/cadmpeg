@@ -145,7 +145,7 @@ def compare(b, before):
     return fails
 
 
-def telemetry_probes(bootstrap=False):
+def telemetry_probes():
     # No valid report or installation ID: these probes never store a raw report.
     base = os.environ.get('TELEMETRY_BASE', 'https://dutchmancad.xyz')
     out = []
@@ -166,8 +166,14 @@ def telemetry_probes(bootstrap=False):
         statuses.append(actual)
         if actual != expected:
             out.append(f'telemetry {method} {path}: expected {expected}, got {actual}')
-    # Before the first deployment the route may not exist yet. After-check is strict.
-    return [] if bootstrap and statuses == [404, 404, 404] else out
+    if statuses == [404, 404, 404]:
+        return False, []
+    return not out, out
+
+def telemetry_transition(before_activated, after_activated):
+    if before_activated and not after_activated:
+        return ['telemetry: activated before deploy, inactive after deploy']
+    return []
 
 def main():
     if len(sys.argv) != 3 or sys.argv[1] not in ('save', 'compare'):
@@ -175,16 +181,21 @@ def main():
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROME, headless=True, args=['--no-sandbox'])
         if sys.argv[1] == 'save':
-            failures = telemetry_probes(bootstrap=True)
+            activated, failures = telemetry_probes()
             if failures:
                 print('LIVE CHECK FAILED: ' + '; '.join(failures))
                 return 1
             data = snapshot(b)
+            data['telemetry_activated'] = activated
             with open(sys.argv[2], 'w') as f:
                 json.dump(data, f, indent=1)
             print(f'saved {sum(len(v) for v in data["home"].values())} measures on {len(data["home"])} cards')
             return 0
-        fails = compare(b, json.load(open(sys.argv[2]))) + telemetry_probes()
+        with open(sys.argv[2]) as f:
+            before = json.load(f)
+        activated, probe_failures = telemetry_probes()
+        fails = (compare(b, before) + probe_failures +
+                 telemetry_transition(before.get('telemetry_activated', False), activated))
     if fails:
         print('LIVE CHECK FAILED:\n' + '\n'.join(f'- {x}' for x in fails))
         return 1

@@ -2,7 +2,6 @@ name = "dutchman-portal"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
 routes = [
-  { pattern = "dutchmancad.xyz/telemetry/*", zone_name = "dutchmancad.xyz" },
   { pattern = "fixtures.dutchmancad.xyz", custom_domain = true },
   { pattern = "portal.dutchmancad.xyz", custom_domain = true },
   { pattern = "progress.dutchmancad.xyz", custom_domain = true },
@@ -22,17 +21,8 @@ database_name = "dutchman-progress"
 database_id = "7075868d-ba4b-484a-a5a1-195dc698a761"
 migrations_dir = "migrations"
 
-[[d1_databases]]
-binding = "TELEMETRY_DB"
-database_name = "dutchman-telemetry"
-database_id = "REPLACE_TELEMETRY_DATABASE_ID"
-migrations_dir = "migrations-telemetry"
-
 [triggers]
 crons = ["17 3 * * *"]
-
-[observability]
-enabled = false
 
 [[ratelimits]]
 name = "TELEMETRY_EDGE_LIMITER"

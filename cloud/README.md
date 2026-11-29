@@ -168,28 +168,59 @@ For local host-aware preview, use `wrangler dev --local --local-upstream
 progress.dutchmancad.xyz --persist-to <private-local-dir>`. Without the upstream
 option, Wrangler infers the first configured route (fixtures.*).
 
-## Deploy
+## Activating telemetry
 
-Telemetry uses a separate D1 database. From `cloud/`, the one-time setup is:
+Normal portal deploys do not activate telemetry: the checked-in configuration has
+no telemetry D1 binding or apex route, and its cron is a no-op without that binding.
+From `cloud/`, create the separate database:
 
 ```sh
 npx wrangler@4 d1 create dutchman-telemetry
-# Replace REPLACE_TELEMETRY_DATABASE_ID in wrangler.toml with the returned ID.
+```
+
+Add this entry inside the existing top-level `routes = [ ... ]` array:
+
+```toml
+  { pattern = "dutchmancad.xyz/telemetry/*", zone_name = "dutchmancad.xyz" },
+```
+
+Append this block, replacing the database ID with the ID returned by create:
+
+```toml
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "dutchman-telemetry"
+database_id = "REPLACE_WITH_CREATED_DATABASE_ID"
+migrations_dir = "migrations-telemetry"
+```
+
+Then, still from `cloud/`:
+
+```sh
 npx wrangler@4 d1 migrations apply dutchman-telemetry --remote
 npx wrangler@4 secret put TELEMETRY_ADMIN_TOKEN
+scripts/deploy-checked
 ```
 
 Confirm the dutchmancad.xyz zone is proxied so its `/telemetry/*` route takes
-effect, then run `cloud/scripts/deploy-checked` from the repository root.
-The deploy script refuses the database placeholder. Workers observability is
-explicitly disabled with `[observability] enabled = false`. Disable any separately
-configured Workers Logs, request tracing and Logpush in the Cloudflare account;
-this repository does not control account-level Logpush jobs.
+effect. Observability was absent from this Worker's pre-telemetry configuration
+(disabled by default), so the redundant explicit false block is removed.
+Keep Workers Logs, request tracing and separately configured account Logpush
+disabled for telemetry; this repository does not control account-level Logpush.
 
-For initial activation, the before-check allows all three telemetry paths to
-return 404 together. The after-check always requires 400/405/401. Subsequent
-before-checks also allow an entirely absent route; after-checks are strict. `TELEMETRY_BASE` can
-select a staged endpoint for probes.
+The probes accept either all three responses being 404 (no telemetry route), or
+400/405/401 (activated). Mixed responses and network failures fail. The saved
+before-check records activation: an activated Worker must stay activated after
+deploy; an inactive Worker may remain inactive or activate. `TELEMETRY_BASE`
+can select a staged endpoint for probes.
+
+To turn telemetry off, remove the apex telemetry route and deploy. This is an
+intentional shutdown: use the ordinary deployment procedure rather than
+`deploy-checked`, whose regression check rejects losing an active route.
+Verify all three telemetry probes return 404 afterward. Stored data stays until
+deleted; with the D1 binding retained, the cron continues retention cleanup.
+Remove the telemetry D1 binding as well to stop that cleanup and preserve data.
+
 No public telemetry page is provided. Admin reads require the secret bearer token:
 `GET /telemetry/v1/admin/summary?days=7` (1–366 days), or
 `GET /telemetry/v1/admin/weekly`. Responses label these voluntary counts unverified.

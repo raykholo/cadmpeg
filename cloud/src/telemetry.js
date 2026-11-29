@@ -309,6 +309,7 @@ function aggregateField(field) {
 }
 export async function scheduled(_event, env, now = Date.now()) {
   const db = env.TELEMETRY_DB;
+  if (!db) return;
   // SQL aggregation and deletion share one D1 transaction; no raw identifiers leave D1.
   const statements = [];
   for (let offset = 0; offset < RECOMPUTE_DAYS; offset++) {
