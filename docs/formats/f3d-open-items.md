@@ -4336,3 +4336,13 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 **Conflict.** None.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
+
+### DR-1104. Persistent Extrude member without a sketch or history identity match
+
+**Question.** What selected region does a fixed persistent Extrude member name when its local identity matches neither a Sketch point or curve nor a retained historical topology identity?
+
+**Known.** The member has the 190-byte fixed frame of §3.1, a local identity of `1342`, two LP-UTF16 UUIDs of 36 code units, and an absent optional slot. It has no scope tail. A construction-operand identity wrapper terminates at this same member, with the same local, asset, and context identity. The wrapper supplies no second geometric target. The owning Extrude selection group uses plain references, has one member and variant `false`, and names the member by record index. The class tag is segment-local and does not identify a profile-region type by itself. The same local value occurs in a topology transition's stable-slot and record-reference lanes, but no retained archived record has that revision identity. A snapshot-local record ordinal with that value belongs to a coedge with a different revision identity.
+
+**Need.** Save one Sketch with two adjacent closed regions. Select each region separately for a Cut in each direction, then select a boundary curve and a planar face in separate Extrudes. Compare the fixed persistent members, their identity wrappers, the Sketch persistent identities, and the complete topology history. This must establish the target namespace and the relation from the stored identity to one region.
+
+**Conflict.** None.
