@@ -2605,6 +2605,24 @@ pub(crate) mod cut_list_sort_head {
     pub(crate) const ZEROS_VALUE: [u8; 6] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 }
 
+/// Byte offsets for the `detail_cabinet_link_tail` record.
+///
+/// Spec §2.3. Record length 4 B.
+///
+/// ```text
+/// The bytes a detail cabinet writes after its two f64 in a file whose `swVersion` is below 10000, before the next object.
+/// ```
+pub(crate) mod detail_cabinet_link_tail {
+    /// Record length in bytes. Spec §2.3.
+    pub(crate) const LEN: usize = 4;
+    /// Offset of `zeros` (`bytes[2]`). Spec §2.3.
+    pub(crate) const ZEROS: usize = 0;
+    /// Stated value of `zeros` (`bytes[2]`). Spec §2.3.
+    pub(crate) const ZEROS_VALUE: [u8; 2] = [0x00, 0x00];
+    /// Offset of `word` (`u16`, little-endian). Spec §2.3.
+    pub(crate) const WORD: usize = 2;
+}
+
 /// Byte offsets for the `weldment_feature_own_bytes` record.
 ///
 /// Spec §2.3. Record length 8 B.

@@ -11044,6 +11044,31 @@ anchor = "six zero bytes and a `moCutListSortOptions_c`"
 value = [0x0, 0x0, 0x0, 0x0, 0x0, 0x0]
 
 [[record]]
+name = "detail_cabinet_link_tail"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+kind = "byte"
+section = "2.3"
+anchor = "In a file whose `swVersion` is below 10000 the f64 are followed by two zero bytes"
+size = 4
+endianness = "little"
+note = "The bytes a detail cabinet writes after its two f64 in a file whose `swVersion` is below 10000, before the next object."
+
+[[record.field]]
+name = "zeros"
+offset = 0
+type = "bytes[2]"
+source = "spec"
+anchor = "followed by two zero bytes"
+value = [0x0, 0x0]
+
+[[record.field]]
+name = "word"
+offset = 2
+type = "u16"
+source = "spec"
+anchor = "a little-endian u16 link word"
+
+[[record]]
 name = "weldment_feature_own_bytes"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
 kind = "byte"

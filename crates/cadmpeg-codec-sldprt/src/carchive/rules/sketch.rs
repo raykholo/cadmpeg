@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use super::super::reader::{bad, Ptr, Reader, Res, V};
-use super::feature::{isclass, isver, objat, refblock, ver_or, M12345, UCS};
+use super::feature::{
+    is_handle_block_version, isclass, isver, objat, refblock, ver_or, M12345, UCS,
+};
 
 /// The rule state shared by the sketch rules.
 #[derive(Debug, Clone, Copy, Default)]
@@ -1522,7 +1524,12 @@ fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
         // `blk = r.b[r.p:r.p+58]`: its offsets below are `p + i`.
         let p = r.p;
         let two = r.eq(p + 20, &M12345[..8]) && r.zeros(p + 28, 4);
-        if two && isver(r, p + 32) && r.zeros(p + 36, 18) && r.eq(p + 54, &[0xff, 0xfe, 0xff]) {
+        // The version u32 of the string form: from 4400 on.
+        if two
+            && is_handle_block_version(r, p + 32)
+            && r.zeros(p + 36, 18)
+            && r.eq(p + 54, &[0xff, 0xfe, 0xff])
+        {
             r.skip(54);
             return Ok(V::List(vec![V::None, V::Str(r.cstring()?)]));
         }
@@ -2508,3 +2515,6 @@ pub(crate) fn comprefaxis(r: &mut Reader<'_>) -> Res<V> {
         _ => Err(bad("reference axis geometry")),
     }
 }
+
+#[cfg(test)]
+mod tests;

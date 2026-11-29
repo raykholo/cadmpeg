@@ -2869,6 +2869,20 @@ Parsed by:
 | 0 | 4 | `word` | `u32` | little | spec | u32 `0` or `1`, six zero bytes |
 | 4 | 6 | `zeros` | `bytes[6]` | little | spec | six zero bytes and a `moCutListSortOptions_c` · value `[0, 0, 0, 0, 0, 0]` |
 
+## `detail_cabinet_link_tail`
+
+Spec §2.3 · layout: byte offsets · size: 4 B
+
+The bytes a detail cabinet writes after its two f64 in a file whose `swVersion` is below 10000, before the next object.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 2 | `zeros` | `bytes[2]` | little | spec | followed by two zero bytes · value `[0, 0]` |
+| 2 | 2 | `word` | `u16` | little | spec | a little-endian u16 link word |
+
 ## `weldment_feature_own_bytes`
 
 Spec §2.3 · layout: byte offsets · size: 8 B

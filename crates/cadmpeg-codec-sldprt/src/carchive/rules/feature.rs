@@ -8,6 +8,7 @@ use super::{ctx, sketch};
 use crate::layout::axis_tail_version_15000_prefix as tail_prefix;
 use crate::layout::cut_list_folder_tail as cut_tail;
 use crate::layout::cut_list_sort_head as sort_head;
+use crate::layout::detail_cabinet_link_tail as cabinet_link;
 use crate::layout::revolution_line_reference_record_tail as record_tail;
 use crate::layout::revolution_turn_block as turn;
 use crate::layout::weldment_feature_own_bytes as weldment_own;
@@ -513,6 +514,20 @@ pub(crate) fn isver(r: &Reader<'_>, p: usize) -> bool {
         .is_ok_and(|x| (9000..=40000).contains(&x) && x % 100 == 0)
 }
 
+/// The lowest version a handle block's version u32 holds.
+const HANDLE_BLOCK_VERSION_MIN: u32 = 4400;
+
+/// `is_handle_block_version`: the version u32 of a handle block, which a file
+/// of any `swVersion` writes as the version of the data it holds, from
+/// [`HANDLE_BLOCK_VERSION_MIN`] up.
+pub(crate) fn is_handle_block_version(r: &Reader<'_>, p: usize) -> bool {
+    if p + 4 > r.len() {
+        return false;
+    }
+    r.pu32(p)
+        .is_ok_and(|x| (HANDLE_BLOCK_VERSION_MIN..=40000).contains(&x) && x % 100 == 0)
+}
+
 /// `objat`: an object (a declaration or a known class's tag) at `q`.
 pub(crate) fn objat(r: &Reader<'_>, q: usize) -> bool {
     if q + 2 > r.len() {
@@ -943,11 +958,29 @@ pub(crate) fn nonefolder(r: &mut Reader<'_>, c: &str) -> Res<V> {
     Ok(n)
 }
 
+/// The zero bytes a body folder writes after its block, in a file whose
+/// `swVersion` is [`NAMED_STRING_VERSION`] or above.
+const FOLDER_ZEROS: usize = 12;
+
+/// The zero bytes a body folder writes after its block, in a file whose
+/// `swVersion` is below [`NAMED_STRING_VERSION`].
+const FOLDER_ZEROS_BEFORE_NAMED_STRING: usize = 10;
+
+/// The zero bytes a body folder writes after its block.
+fn folder_zeros(r: &Reader<'_>) -> usize {
+    if before_named_string(r) {
+        FOLDER_ZEROS_BEFORE_NAMED_STRING
+    } else {
+        FOLDER_ZEROS
+    }
+}
+
 /// `moSurfaceBodyFolder_c`, `moFeatSurfaceBodyFolder_c`,
 /// `moFeatSolidBodyFolder_c`.
 pub(crate) fn zero12(r: &mut Reader<'_>, _c: Option<&str>) -> Res<V> {
     let n = feature(r, "moSurfaceBodyFolder_c")?;
-    r.expect_zeros(12, "twelve zero bytes")?;
+    let zeros = folder_zeros(r);
+    r.expect_zeros(zeros, "folder zero bytes")?;
     Ok(n)
 }
 
@@ -980,7 +1013,8 @@ pub(crate) fn solidfolder(r: &mut Reader<'_>) -> Res<V> {
         n.set("sort_word", V::from(word));
         return Ok(n);
     }
-    r.expect_zeros(12, "twelve zero bytes")?;
+    let zeros = folder_zeros(r);
+    r.expect_zeros(zeros, "folder zero bytes")?;
     let w = r.pu16(r.p)?;
     if w != 0 && w & 0x8000 == 0 {
         r.u16()?;
@@ -1061,6 +1095,17 @@ fn cabinettail(r: &mut Reader<'_>, n: V) -> Res<V> {
             r.skip(z);
             return Ok(n);
         }
+    }
+    // Below `swVersion` 10000 a link word follows the two zero bytes: a
+    // non-zero u16 that names no class, then the next object.
+    if before_named_string(r)
+        && r.eq(r.p + cabinet_link::ZEROS, &cabinet_link::ZEROS_VALUE)
+        && r.pu16(r.p + cabinet_link::WORD)
+            .is_ok_and(|word| word != 0 && word & 0x8000 == 0)
+        && objat(r, r.p + cabinet_link::LEN)
+    {
+        r.skip(cabinet_link::LEN);
+        return Ok(n);
     }
     Err(bad("detail cabinet zero bytes"))
 }
@@ -1295,14 +1340,18 @@ pub(crate) fn compedge(r: &mut Reader<'_>) -> Res<V> {
     Ok(V::from(e))
 }
 
-/// `moHistoryFeatItemData_c`.
+/// `moHistoryFeatItemData_c`: u16 `0`, four u32, a `CString` that a file of
+/// `swVersion` below [`NAMED_STRING_VERSION`] writes only when it has one, and
+/// the pointer to the feature.
 pub(crate) fn histitem(r: &mut Reader<'_>) -> Res<V> {
     r.expect_bytes(&[0, 0], "")?;
     r.u32()?;
     r.u32()?;
     r.u32()?;
     r.u32()?;
-    r.cstring()?;
+    if !before_named_string(r) || r.eq(r.p, &FFFEFF) {
+        r.cstring()?;
+    }
     Ok(V::from(r.ptr(None)?))
 }
 
