@@ -5,6 +5,10 @@
 # A failed compare prints the rollback command and exits 1. Secrets and D1 steps stay manual (README, "Deploy").
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$here/.." || exit 2
+if grep -q REPLACE_TELEMETRY_DATABASE_ID wrangler.toml; then
+  echo "deploy-checked: replace the telemetry database placeholder first" >&2
+  exit 2
+fi
 run=${CHECK_LIVE_RUN:-$here/check-live-run}; wr=${WRANGLER:-npx --yes wrangler@4}
 b=$(mktemp "${TMPDIR:-/tmp}/check-live-before.XXXXXX.json"); trap 'rm -f "$b"' EXIT
 "$run" save "$b" || { rc=$?; echo "deploy-checked: NOT deploying: the before-check did not complete (exit $rc)." >&2; exit 2; }

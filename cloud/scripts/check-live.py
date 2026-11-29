@@ -144,18 +144,47 @@ def compare(b, before):
     pg.close()
     return fails
 
+
+def telemetry_probes(bootstrap=False):
+    # No valid report or installation ID: these probes never store a raw report.
+    base = os.environ.get('TELEMETRY_BASE', 'https://dutchmancad.xyz')
+    out = []
+    statuses = []
+    for path, method, body, expected in (
+        ('/telemetry/v1/report', 'POST', b'{', 400),
+        ('/telemetry/v1/report', 'GET', None, 405),
+        ('/telemetry/v1/admin/summary', 'GET', None, 401),
+    ):
+        request = urllib.request.Request(base + path, data=body, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                actual = response.status
+        except urllib.error.HTTPError as error:
+            actual = error.code
+        except Exception:
+            actual = 'unavailable'
+        statuses.append(actual)
+        if actual != expected:
+            out.append(f'telemetry {method} {path}: expected {expected}, got {actual}')
+    # Before the first deployment the route may not exist yet. After-check is strict.
+    return [] if bootstrap and statuses == [404, 404, 404] else out
+
 def main():
     if len(sys.argv) != 3 or sys.argv[1] not in ('save', 'compare'):
         sys.exit(__doc__)
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROME, headless=True, args=['--no-sandbox'])
         if sys.argv[1] == 'save':
+            failures = telemetry_probes(bootstrap=True)
+            if failures:
+                print('LIVE CHECK FAILED: ' + '; '.join(failures))
+                return 1
             data = snapshot(b)
             with open(sys.argv[2], 'w') as f:
                 json.dump(data, f, indent=1)
             print(f'saved {sum(len(v) for v in data["home"].values())} measures on {len(data["home"])} cards')
             return 0
-        fails = compare(b, json.load(open(sys.argv[2])))
+        fails = compare(b, json.load(open(sys.argv[2]))) + telemetry_probes()
     if fails:
         print('LIVE CHECK FAILED:\n' + '\n'.join(f'- {x}' for x in fails))
         return 1

@@ -170,6 +170,48 @@ option, Wrangler infers the first configured route (fixtures.*).
 
 ## Deploy
 
+Telemetry uses a separate D1 database. From `cloud/`, the one-time setup is:
+
+```sh
+npx wrangler@4 d1 create dutchman-telemetry
+# Replace REPLACE_TELEMETRY_DATABASE_ID in wrangler.toml with the returned ID.
+npx wrangler@4 d1 migrations apply dutchman-telemetry --remote
+npx wrangler@4 secret put TELEMETRY_ADMIN_TOKEN
+```
+
+Confirm the dutchmancad.xyz zone is proxied so its `/telemetry/*` route takes
+effect, then run `cloud/scripts/deploy-checked` from the repository root.
+The deploy script refuses the database placeholder. Workers observability is
+explicitly disabled with `[observability] enabled = false`. Disable any separately
+configured Workers Logs, request tracing and Logpush in the Cloudflare account;
+this repository does not control account-level Logpush jobs.
+
+For initial activation, the before-check allows all three telemetry paths to
+return 404 together. The after-check always requires 400/405/401. Subsequent
+before-checks also allow an entirely absent route; after-checks are strict. `TELEMETRY_BASE` can
+select a staged endpoint for probes.
+No public telemetry page is provided. Admin reads require the secret bearer token:
+`GET /telemetry/v1/admin/summary?days=7` (1–366 days), or
+`GET /telemetry/v1/admin/weekly`. Responses label these voluntary counts unverified.
+Weekly denominators include all conversions and refused/failed conversions by
+format; code counts include only refused/failed rows. Daily aggregates refresh at
+03:17 UTC, so current-day admin data can lag ingestion.
+
+`TELEMETRY_DAILY_BUDGET` defaults to 16,000 shared ingestion/admin attempts per
+UTC day, reserving headroom for multiple D1 writes per report and cron cleanup.
+At exhaustion the endpoint pauses until the next UTC day. Failed requests with a
+parseable UUID consume the six-attempt ID allowance, even with invalid fields.
+The native rate-limit binding keys on colo, with 60 requests/minute per location;
+Cloudflare rate limiting is approximate, not a globally synchronous quota.
+The in-memory limiter also bounds bursts in each isolate. No IP key is used.
+Review account usage and free-tier limits before activation; this telemetry
+request counter does not bound usage by other Worker routes. A transactional 3 GB raw
+payload/metrics ceiling reserves database space for indexes and aggregates; a
+storage failure pauses ingestion for the day. Cron materializes each day once
+to bound raw-table scans.
+Set a lower daily budget to preserve shared-account headroom.
+
+
 Pictures come from two places: a model's optional `render` field in the project
 snapshot, and the publisher's picture index at `/scoreboard/designs/index.json`
 (`{projects: {<key>: {credit, credit_url, models: {<model name>: {sc, original}}}},

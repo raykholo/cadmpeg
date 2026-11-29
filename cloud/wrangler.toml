@@ -2,12 +2,14 @@ name = "dutchman-portal"
 main = "src/worker.js"
 compatibility_date = "2026-11-01"
 routes = [
+  { pattern = "dutchmancad.xyz/telemetry/*", zone_name = "dutchmancad.xyz" },
   { pattern = "fixtures.dutchmancad.xyz", custom_domain = true },
   { pattern = "portal.dutchmancad.xyz", custom_domain = true },
   { pattern = "progress.dutchmancad.xyz", custom_domain = true },
 ]
 
 [vars]
+TELEMETRY_DAILY_BUDGET = "16000"
 # "on": the static pages of fixtures.* (front page, booklet, drawings, scoreboard, builders) come from the GitHub Pages
 # mirror dutchman-cad/fixtures-site, and a "paused" page answers while the home origin is down.
 # "off": the old routing, every path to the home origin. Switch back with this one line and a deploy.
@@ -19,3 +21,20 @@ database_name = "dutchman-progress"
 # The dutchman-progress database (not secret).
 database_id = "7075868d-ba4b-484a-a5a1-195dc698a761"
 migrations_dir = "migrations"
+
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "dutchman-telemetry"
+database_id = "REPLACE_TELEMETRY_DATABASE_ID"
+migrations_dir = "migrations-telemetry"
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[observability]
+enabled = false
+
+[[ratelimits]]
+name = "TELEMETRY_EDGE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }
