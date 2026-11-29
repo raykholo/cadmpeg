@@ -108,7 +108,7 @@ pub(crate) fn decode_joint_motions(
             .filter_map(|scope| scope.record_index.checked_sub(1))
             .collect();
         let as_built = AsBuiltJoints {
-            types: if joints.is_empty() {
+            types: if joints.is_empty() && std::env::var_os("CADMPEG_DIAG_JOINTS").is_none() {
                 HashMap::new()
             } else {
                 super::meta::stream_types_by_entity(types, &entry.name)
@@ -118,6 +118,123 @@ pub(crate) fn decode_joint_motions(
         let records = scan.design_record_offsets(&entry.name)?;
         let (motions, skipped) =
             decode_stream(bytes, &entry.name, &records, &assemble_scopes, &as_built);
+        if std::env::var_os("CADMPEG_DIAG_JOINTS").is_some() {
+            let registry = super::meta::stream_types_by_entity(types, &entry.name);
+            let mut registered: Vec<_> = registry.iter().collect();
+            registered.sort_by_key(|(index, _)| **index);
+            for (&index, &(guid, _)) in registered {
+                if !guid.eq_ignore_ascii_case(JOINT_TYPE_GUID)
+                    && !guid.eq_ignore_ascii_case(MOTION_TYPE_GUID)
+                {
+                    continue;
+                }
+                let Ok(index) = u32::try_from(index) else {
+                    continue;
+                };
+                let is_joint = guid.eq_ignore_ascii_case(JOINT_TYPE_GUID);
+                let decoded = motions.iter().find(|m| {
+                    if is_joint {
+                        m.joint_record_index == index
+                    } else {
+                        m.motion_record_index == index
+                    }
+                });
+                let target_joint = if is_joint {
+                    Some(index)
+                } else {
+                    decoded.map(|m| m.joint_record_index).or_else(|| {
+                        let start = *records.offsets(index).first()?;
+                        let end = records.next_offset(start + 1).unwrap_or(bytes.len());
+                        let record = bytes.get(start..end)?;
+                        let count = bounded_len(
+                            u64::from(View::u32_le_at(record, parents::COUNT)?),
+                            parent_entry::LEN,
+                            record.len().checked_sub(parents::FIRST_REFERENCE)?,
+                        )?;
+                        if !(1..=3).contains(&count) {
+                            return None;
+                        }
+                        marked_record_reference(
+                            record,
+                            parents::FIRST_REFERENCE
+                                + (count - 1) * parent_entry::LEN
+                                + parent_entry::REFERENCE,
+                        )
+                    })
+                };
+                let scope = target_joint.and_then(|joint| {
+                    scopes.iter().find(|s| {
+                        crate::ids::native_stream(&s.id) == Some(stream.as_str())
+                            && s.record_index.checked_sub(1) == Some(joint)
+                    })
+                });
+                let compact = scope.is_some_and(compact_placement_as_built_scope);
+                let paths = scope
+                    .and_then(|s| s.assembly_alignment())
+                    .is_some_and(|a| a.operand_path_refs().is_some());
+                let failed = if scope.is_none() {
+                    "decoded_scope"
+                } else if !compact {
+                    "compact_scope"
+                } else if !paths {
+                    "operand_paths"
+                } else {
+                    "none"
+                };
+                diag_row(
+                    &entry.name,
+                    index,
+                    "compact_admission",
+                    failed,
+                    usize::from(scope.is_some()),
+                );
+                diag_row(
+                    &entry.name,
+                    index,
+                    "decoded_motion",
+                    if decoded.is_some() {
+                        "none"
+                    } else {
+                        "motion_binding_or_freedoms"
+                    },
+                    motions
+                        .iter()
+                        .filter(|m| {
+                            if is_joint {
+                                m.joint_record_index == index
+                            } else {
+                                m.motion_record_index == index
+                            }
+                        })
+                        .count(),
+                );
+                let projection_failed = if scope.is_none() {
+                    "decoded_scope"
+                } else if scope.and_then(|s| s.assembly_alignment()).is_none() {
+                    "alignment"
+                } else if compact && decoded.is_none() {
+                    "motion"
+                } else if compact && decoded.is_some_and(|m| m.limits.is_none()) {
+                    "motion_limits"
+                } else {
+                    "none"
+                };
+                diag_row(
+                    &entry.name,
+                    index,
+                    "assembly_admission",
+                    projection_failed,
+                    usize::from(decoded.is_some_and(|m| m.limits.is_some())),
+                );
+                diag_row(
+                    &entry.name,
+                    index,
+                    "v11_admission",
+                    projection_failed,
+                    usize::from(projection_failed == "none"),
+                );
+            }
+        }
         unbound.extend(skipped.into_iter().map(|record_index| UnboundMotion {
             stream: stream.clone(),
             record_index,
@@ -257,6 +374,127 @@ fn decode_stream(
         match by_record.last_mut() {
             Some((start, _, entries)) if *start == record_start => entries.push(entry),
             _ => by_record.push((record_start, record_index, vec![entry])),
+        }
+    }
+    if std::env::var_os("CADMPEG_DIAG_JOINTS").is_some() {
+        let mut registered: Vec<_> = as_built.types.iter().collect();
+        registered.sort_by_key(|(index, _)| **index);
+        for (&index, &(guid, _)) in registered {
+            let Ok(index) = u32::try_from(index) else {
+                continue;
+            };
+            let joint = guid.eq_ignore_ascii_case(JOINT_TYPE_GUID);
+            if !joint && !guid.eq_ignore_ascii_case(MOTION_TYPE_GUID) {
+                continue;
+            }
+            let entries = by_record.iter().find(|(_, i, _)| *i == index);
+            if !joint {
+                let parent_check = (|| -> Result<(), &'static str> {
+                    let &(guid, version) = as_built
+                        .types
+                        .get(&u64::from(index))
+                        .ok_or("registered_type")?;
+                    if !guid.eq_ignore_ascii_case(MOTION_TYPE_GUID) || !matches!(version, 2 | 3) {
+                        return Err("motion_version");
+                    }
+                    let start = *records.offsets(index).first().ok_or("indexed_record")?;
+                    let record = bytes.get(start..record_end(start)).ok_or("record_bounds")?;
+                    let raw_count =
+                        View::u32_le_at(record, parents::COUNT).ok_or("parent_count")?;
+                    let count = bounded_len(
+                        u64::from(raw_count),
+                        parent_entry::LEN,
+                        record
+                            .len()
+                            .checked_sub(parents::FIRST_REFERENCE)
+                            .ok_or("parent_bounds")?,
+                    )
+                    .ok_or("parent_bounds")?;
+                    if !(1..=3).contains(&count) {
+                        return Err("parent_count_range");
+                    }
+                    let run_end = parents::FIRST_REFERENCE + count * parent_entry::LEN;
+                    let mut run =
+                        record[parents::FIRST_REFERENCE..run_end].chunks_exact(parent_entry::LEN);
+                    let joint = marked_record_reference(
+                        run.next_back().ok_or("joint_parent")?,
+                        parent_entry::REFERENCE,
+                    )
+                    .ok_or("joint_reference")?;
+                    let scope = assemble_scopes.contains_key(&joint.saturating_add(1));
+                    if !scope {
+                        return Err("decoded_scope");
+                    }
+                    if !as_built.joints.contains(&joint) {
+                        return Err("compact_scope_or_operand_paths");
+                    }
+                    let is_type = |i, guid: &str, v| {
+                        as_built
+                            .types
+                            .get(&u64::from(i))
+                            .is_some_and(|(g, actual)| *actual == v && g.eq_ignore_ascii_case(guid))
+                    };
+                    if !is_type(joint, JOINT_TYPE_GUID, version + 2) {
+                        return Err("joint_version");
+                    }
+                    if !run.all(|entry| {
+                        marked_record_reference(entry, parent_entry::REFERENCE)
+                            .is_some_and(|i| is_type(i, OCCURRENCE_TYPE_GUID, 2))
+                    }) {
+                        return Err("occurrence_parents");
+                    }
+                    let freedoms = &entries.ok_or("freedom_entries")?.2;
+                    let minimum = u64_from_index(start + run_end + FREEDOM_ENTRY_PREFIX.len() + 4);
+                    if freedoms.iter().any(|(code, entry)| {
+                        code.offset < minimum
+                            || code.offset + if entry.value.is_some() { 12 } else { 4 }
+                                > u64_from_index(record_end(start))
+                    }) {
+                        return Err("freedom_bounds");
+                    }
+                    Ok(())
+                })();
+                diag_row(
+                    entry_name,
+                    index,
+                    "as_built_parent_run",
+                    parent_check.err().unwrap_or("none"),
+                    entries.map_or(0, |(_, _, e)| e.len()),
+                );
+            }
+            let binding = entries.and_then(|(start, _, entries)| {
+                let motion = MotionRecord {
+                    start: *start,
+                    end: record_end(*start),
+                    index,
+                };
+                as_built_motion_joint(bytes, &motion, entries, as_built).or_else(|| {
+                    motion_joint(bytes, records, &record_end, assemble_scopes, &motion)
+                        .filter(|joint| !as_built.joints.contains(joint))
+                })
+            });
+            diag_row(
+                entry_name,
+                index,
+                "freedom_entries",
+                if joint || entries.is_some() {
+                    "none"
+                } else {
+                    "freedom_entries"
+                },
+                entries.map_or(0, |(_, _, e)| e.len()),
+            );
+            diag_row(
+                entry_name,
+                index,
+                "motion_binding",
+                if joint || binding.is_some() {
+                    "none"
+                } else {
+                    "parent_run_or_scope"
+                },
+                usize::from(binding.is_some()),
+            );
         }
     }
     let mut out = Vec::new();
@@ -458,3 +696,9 @@ fn joint_limits(
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn diag_row(stream: &str, index: u32, gate: &str, failed: &str, count: usize) {
+    if std::env::var_os("CADMPEG_DIAG_JOINTS").is_some() {
+        eprintln!("CADMPEG_DIAG_JOINTS stream={stream} record={index} gate={gate} pass={} first_failed={failed} count={count}", failed == "none");
+    }
+}

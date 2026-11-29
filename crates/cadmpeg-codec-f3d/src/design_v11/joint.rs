@@ -68,6 +68,7 @@ const NATIVE_REF: &str = "native_ref";
 /// What a joint's scope record states beside its assembly joint.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Source<'a> {
+    pub(super) diag_record: Option<u32>,
     /// Whether the scope is an `As-built` joint.
     pub(super) as_built: bool,
     /// Whether the scope is an as-built rigid group.
@@ -343,7 +344,25 @@ pub(super) fn project(
             Some(component) => (site(component, None), false),
             None => (site(owner, None), false),
         };
-        let operation = match site.operation(joint) {
+        let projected_operation = site.operation(joint);
+        if let Some(index) = source.diag_record {
+            crate::design::decode::joint_motion::diag_row(
+                joint
+                    .native_ref
+                    .as_deref()
+                    .and_then(crate::ids::native_stream)
+                    .unwrap_or(""),
+                index,
+                "v11_projection",
+                if projected_operation.is_ok() {
+                    "none"
+                } else {
+                    "operation"
+                },
+                1,
+            );
+        }
+        let operation = match projected_operation {
             Ok(operation) => operation,
             Err(reason) => {
                 unprojected.push(format!("{} ({reason})", feature.id));

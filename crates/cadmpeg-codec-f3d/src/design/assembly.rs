@@ -1062,7 +1062,45 @@ pub(crate) fn project_assembly_joints_with_paths(
             continue;
         };
         let motion = scope_joint_motion(scope, stream, motions);
-        match project_assembly_joint(scope, stream, &occurrences, scopes, inserts, motion, paths) {
+        let projection =
+            project_assembly_joint(scope, stream, &occurrences, scopes, inserts, motion, paths);
+        if std::env::var_os("CADMPEG_DIAG_JOINTS").is_some()
+            && (scope.assembly_alignment().is_some()
+                || scope.kind() == crate::records::feature::scope::DesignFeatureKind::Assemble)
+        {
+            let failed = if scope.assembly_alignment().is_none() {
+                "alignment"
+            } else if compact_placement_as_built_scope(scope) && motion.is_none() {
+                "motion"
+            } else if compact_placement_as_built_scope(scope)
+                && motion.is_some_and(|m| m.limits.is_none())
+            {
+                "motion_limits"
+            } else {
+                match &projection {
+                    Ok(Some(_)) => "none",
+                    Ok(None) => "alignment_form",
+                    Err(_) => "operands_frames_or_kind",
+                }
+            };
+            super::decode::joint_motion::diag_row(
+                stream,
+                scope.record_index.saturating_sub(1),
+                "assembly_projection",
+                failed,
+                usize::from(motion.is_some()),
+            );
+            if !matches!(&projection, Ok(Some(_))) {
+                super::decode::joint_motion::diag_row(
+                    stream,
+                    scope.record_index.saturating_sub(1),
+                    "v11_projection",
+                    "assembly_joint",
+                    0,
+                );
+            }
+        }
+        match projection {
             Ok(Some((mut joint, undecoded))) => {
                 if let Some(reference) = scope
                     .assembly_alignment()

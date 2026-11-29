@@ -595,6 +595,7 @@ impl JointRecords {
                 Some((
                     scope.id.as_str(),
                     joint::Source {
+                        diag_record: scope.record_index.checked_sub(1),
                         as_built: !group
                             && scope.kind()
                                 == crate::records::feature::scope::DesignFeatureKind::AsBuilt,
