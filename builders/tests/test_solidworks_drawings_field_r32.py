@@ -54,7 +54,7 @@ class Privacy(PackageBase):
         self.assertIn('jdoe',(private/'D11a.pdf').read_text())
         boxes = self.calls(app,'NameOptIn')
         self.assertEqual(len(boxes),1)
-        self.assertIn('inside a content stream',boxes[0][1])
+        self.assertIn('D11a.pdf: jdoe (printed inside the drawing: your name and your profile folder name)',boxes[0][1])
         self.assertIn('jdoe',boxes[0][1])
         self.assertLess(next(i for i,c in enumerate(app.calls) if c[0]=='SaveAs' and str(c[1]).endswith('.dxf')),
                         next(i for i,c in enumerate(app.calls) if c[0]=='NameOptIn'))
@@ -91,6 +91,57 @@ class Privacy(PackageBase):
             self.assertIn(text,vb)
         self.assertIn('NameFinish folder',emitter.VB_RUNTIME)
         self.assertNotIn('GetSetting',vb[vb.index('Private Sub NameFinish'):vb.index('Private Sub NameFinish')+6500])
+
+    def test_plain_places_and_box_lines(self):
+        scope = self.twin()
+        cases = [
+            ('/Author held user name', "in the PDF's author field"),
+            ('dc:creator held user name', "in the PDF's author field"),
+            ('inside a content stream held user name / computer name',
+             'printed inside the drawing: your name and computer name'),
+            ('run folder held user name / profile folder',
+             'in the saved file path (your run folder): your name and your profile folder name'),
+            ('elsewhere held domain / logon server', 'elsewhere in the PDF: domain name and logon server name'),
+            ('unknown held user name', 'elsewhere in the PDF'),
+            ('/Author held user name; dc:creator held user name', "in the PDF's author field"),
+            ('/Title held user name; /Subject held computer name',
+             "in the PDF's title field; in the PDF's subject field: computer name"),
+            ('/Keywords held user name / profile folder / computer name',
+             "in the PDF's keywords field: your name, your profile folder name and computer name"),
+        ]
+        for where, alias, field in [('/Title','dc:title','title'),('/Subject','dc:description','subject'),
+                                    ('/Keywords','pdf:Keywords','keywords'),('/Creator','xmp:CreatorTool','creator'),
+                                    ('/Producer','pdf:Producer','producer')]:
+            for key in (where, alias): cases.append((key+' held user name', "in the PDF's "+field+" field"))
+        for reason, expected in cases:
+            with self.subTest(reason=reason):
+                self.assertEqual(scope['plain_place'](reason), expected)
+                folder = Path(self.temp.name)
+                (folder/'choice.pdf').write_text('fixture')
+                scope['name_holds'].clear()
+                scope['name_holds']['choice.pdf'] = reason
+                scope['name_found']['choice.pdf'] = ['Jane Example']
+                app = sw.Application('26.5.0')
+                app.name_opt_in = True
+                scope['finish_name_choice'](app, folder, [dict(id='D11a', status='ok', files=['choice.pdf'], mitigations={})])
+                box = self.calls(app, 'NameOptIn')[0][1]
+                self.assertIn('choice.pdf: Jane Example ('+expected+')', box)
+                self.assertNotIn(' held ', box)
+                self.assertIn(reason, (folder/'FixtureDrawings.log').read_text())
+
+    def test_vba_box_uses_plain_place_and_log_keeps_reason(self):
+        vb = self.emitted()[BAS]
+        finish = vb[vb.index('Private Sub NameFinish'):vb.index('Private Sub NameFinish')+10000]
+        self.assertIn('PlainPlace(CStr(nameHolds(key)))', finish)
+        self.assertIn('& CStr(nameHolds(key))', finish)
+        self.assertIn('volunteer allowed their name (pdf " & reason', finish)
+        shipped = (Path(__file__).resolve().parents[2]/BAS).read_text()
+        helper = shipped[shipped.index('Private Function PlainPlace'):shipped.index('Private Sub NameFinish')]
+        self.assertIn("in the PDF's author field", helper)
+        for line in helper.splitlines():
+            self.assertLessEqual(len(line), 1023)
+            self.assertEqual(line.count('"') % 2, 0)
+        self.assertRegex(helper, r'(?m)^\d+ +PlainPlace = result$')
 
     def test_final_list_cap_and_exact_wording(self):
         text = self.twin()['name_choice_text'](['D%02d.pdf: Jane Example (Author field)' % i for i in range(18)])

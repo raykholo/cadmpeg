@@ -716,6 +716,19 @@ NAME_CHOICE_HEAD = 'These files still contain your name as SolidWorks wrote it:'
 NAME_CHOICE_OK = "OK: Keep my name in these files. They go into the zip. They may be published in the public domain with your name in them, and that can't be undone after upload."
 NAME_CHOICE_CANCEL = 'Cancel: keep them out of the zip, in the -private folder next to it (not deleted).'
 
+def plain_place(reason):
+    places = []
+    for note in reason.split('; '):
+        where, _, kinds = note.partition(' held ')
+        place = {'/Author': "in the PDF's author field", 'dc:creator': "in the PDF's author field", '/Title': "in the PDF's title field", 'dc:title': "in the PDF's title field", '/Subject': "in the PDF's subject field", 'dc:description': "in the PDF's subject field", '/Keywords': "in the PDF's keywords field", 'pdf:Keywords': "in the PDF's keywords field", '/Creator': "in the PDF's creator field", 'xmp:CreatorTool': "in the PDF's creator field", '/Producer': "in the PDF's producer field", 'pdf:Producer': "in the PDF's producer field", 'inside a content stream': 'printed inside the drawing', 'run folder': 'in the saved file path (your run folder)'}.get(where, 'elsewhere in the PDF')
+        labels = [label for kind, label in [('user name', 'your name'), ('profile folder', 'your profile folder name'), ('computer name', 'computer name'), ('domain', 'domain name'), ('logon server', 'logon server name')] if kind in kinds.split(' / ')]
+        joined = ' and '.join(labels) if len(labels) < 3 else ', '.join(labels[:-1]) + ' and ' + labels[-1]
+        if joined and joined != 'your name':
+            place += ': ' + joined
+        if place not in places:
+            places.append(place)
+    return '; '.join(places)
+
 def name_choice_text(items):
     lines = list(items)
     shown = lines[:15]
@@ -746,7 +759,7 @@ def finish_name_choice(app, folder, results):
     consentable = {name: reason for name, reason in active.items() if name_found.get(name, name_values(reason))}
     allowed = False
     if consentable:
-        items = [name + ': ' + ', '.join(name_found.get(name, name_values(reason))) + ' (' + reason + ')' for name, reason in consentable.items()]
+        items = [name + ': ' + ', '.join(name_found.get(name, name_values(reason))) + ' (' + plain_place(reason) + ')' for name, reason in consentable.items()]
         if hasattr(app, 'name_opt_in'):
             allowed = bool(app.name_opt_in)
             if hasattr(app, 'record'):

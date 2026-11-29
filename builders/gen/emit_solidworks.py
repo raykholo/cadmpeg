@@ -6936,6 +6936,39 @@ NAME_CHOICE_OK = "OK: Keep my name in these files. They go into the zip. They ma
 NAME_CHOICE_CANCEL = 'Cancel: keep them out of the zip, in the -private folder next to it (not deleted).'
 
 
+def plain_place(reason):
+    places = []
+    for note in reason.split('; '):
+        where, _, kinds = note.partition(' held ')
+        place = {
+            '/Author': "in the PDF's author field",
+            'dc:creator': "in the PDF's author field",
+            '/Title': "in the PDF's title field",
+            'dc:title': "in the PDF's title field",
+            '/Subject': "in the PDF's subject field",
+            'dc:description': "in the PDF's subject field",
+            '/Keywords': "in the PDF's keywords field",
+            'pdf:Keywords': "in the PDF's keywords field",
+            '/Creator': "in the PDF's creator field",
+            'xmp:CreatorTool': "in the PDF's creator field",
+            '/Producer': "in the PDF's producer field",
+            'pdf:Producer': "in the PDF's producer field",
+            'inside a content stream': 'printed inside the drawing',
+            'run folder': 'in the saved file path (your run folder)',
+        }.get(where, 'elsewhere in the PDF')
+        labels = [label for kind, label in [
+            ('user name', 'your name'),
+            ('profile folder', 'your profile folder name'),
+            ('computer name', 'computer name'),
+            ('domain', 'domain name'),
+            ('logon server', 'logon server name'),
+        ] if kind in kinds.split(' / ')]
+        joined = ' and '.join(labels) if len(labels) < 3 else ', '.join(labels[:-1]) + ' and ' + labels[-1]
+        if joined and joined != 'your name': place += ': ' + joined
+        if place not in places: places.append(place)
+    return '; '.join(places)
+
+
 def name_choice_text(items):
     lines = list(items)
     shown = lines[:15]
@@ -6970,7 +7003,7 @@ def finish_name_choice(app, folder, results):
     consentable = {name:reason for name,reason in active.items() if name_found.get(name, name_values(reason))}
     allowed = False
     if consentable:
-        items = [name + ': ' + ', '.join(name_found.get(name, name_values(reason))) + ' (' + reason + ')' for name,reason in consentable.items()]
+        items = [name + ': ' + ', '.join(name_found.get(name, name_values(reason))) + ' (' + plain_place(reason) + ')' for name,reason in consentable.items()]
         if hasattr(app, 'name_opt_in'):
             allowed = bool(app.name_opt_in)
             if hasattr(app, 'record'): app.record('NameOptIn', name_choice_text(items))
@@ -9588,6 +9621,55 @@ Private Function NameValues(ByVal reason As String) As String
     NameValues = result
 End Function
 
+Private Function PlainPlace(ByVal reason As String) As String
+    Dim note As Variant, parts As Variant, where As String, kinds As String, place As String
+    Dim labels As String, joined As String, values As Variant, k As Long, result As String, seen As Object
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each note In Split(reason, "; ")
+        parts = Split(CStr(note), " held ", 2)
+        where = parts(0): kinds = ""
+        If UBound(parts) > 0 Then kinds = " / " & parts(1) & " / "
+        Select Case where
+        Case "/Author", "dc:creator": place = "in the PDF's author field"
+        Case "/Title", "dc:title": place = "in the PDF's title field"
+        Case "/Subject", "dc:description": place = "in the PDF's subject field"
+        Case "/Keywords", "pdf:Keywords": place = "in the PDF's keywords field"
+        Case "/Creator", "xmp:CreatorTool": place = "in the PDF's creator field"
+        Case "/Producer", "pdf:Producer": place = "in the PDF's producer field"
+        Case "inside a content stream": place = "printed inside the drawing"
+        Case "run folder": place = "in the saved file path (your run folder)"
+        Case Else: place = "elsewhere in the PDF"
+        End Select
+        labels = ""
+        If InStr(kinds, " / user name / ") > 0 Then labels = labels & "|your name"
+        If InStr(kinds, " / profile folder / ") > 0 Then labels = labels & "|your profile folder name"
+        If InStr(kinds, " / computer name / ") > 0 Then labels = labels & "|computer name"
+        If InStr(kinds, " / domain / ") > 0 Then labels = labels & "|domain name"
+        If InStr(kinds, " / logon server / ") > 0 Then labels = labels & "|logon server name"
+        joined = ""
+        If Len(labels) > 0 Then
+            values = Split(Mid$(labels, 2), "|")
+            For k = 0 To UBound(values)
+                If k > 0 Then
+                    If k = UBound(values) Then
+                        joined = joined & " and "
+                    Else
+                        joined = joined & ", "
+                    End If
+                End If
+                joined = joined & values(k)
+            Next k
+        End If
+        If Len(joined) > 0 And joined <> "your name" Then place = place & ": " & joined
+        If Not seen.Exists(place) Then
+            seen.Add place, True
+            If Len(result) > 0 Then result = result & "; "
+            result = result & place
+        End If
+    Next note
+    PlainPlace = result
+End Function
+
 Private Sub NameFinish(ByVal folder As String)
     Dim tail As String, rowPos As Long, mitigationPos As Long, activeCount As Long, rowAllowed As Boolean
     Dim fs As Object, key As Variant, listing As String, count As Long, answer As Long, regex As Object, rows As Object, row As Object, leafRx As Object, leaf As Object, held As Boolean, prefix As String, updated As String, target As String, reason As String
@@ -9599,7 +9681,7 @@ Private Sub NameFinish(ByVal folder As String)
             activeCount = activeCount + 1
             If Len(CStr(nameFound(key))) > 0 Then
                 count = count + 1
-                If count <= 15 Then listing = listing & CStr(key) & ": " & CStr(nameFound(key)) & " (" & CStr(nameHolds(key)) & ")" & vbCrLf
+                If count <= 15 Then listing = listing & CStr(key) & ": " & CStr(nameFound(key)) & " (" & PlainPlace(CStr(nameHolds(key))) & ")" & vbCrLf
             End If
         End If
     Next key
