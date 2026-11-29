@@ -16408,3 +16408,52 @@ type = "bytes[14]"
 source = "spec"
 anchor = "which end with fourteen zero bytes after the version"
 value = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+[[record]]
+name = "from_end_spec_stamped_start"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "A `moFromEndSpec_c` object writes a little-endian u32 `0` and a 16-byte stamp"
+size = 20
+endianness = "little"
+
+[[record.field]]
+name = "start_type"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "writes a little-endian u32 `0`"
+value = 0
+
+[[record.field]]
+name = "stamp"
+offset = 4
+type = "bytes[16]"
+source = "spec"
+anchor = "and a 16-byte stamp"
+endianness = "n/a"
+
+[[record]]
+name = "sheet_metal_flag_words"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "u32 `0` or `1`, u32 `0`, four `CString` values"
+size = 8
+endianness = "little"
+
+[[record.field]]
+name = "flag"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "u32 `0` or `1`, u32 `0`"
+
+[[record.field]]
+name = "zero"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "u32 `0`, four `CString` values"
+value = 0

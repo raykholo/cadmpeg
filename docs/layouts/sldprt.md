@@ -4628,6 +4628,30 @@ Unstated regions:
 - `8..20` (12 B): Twelve bytes.
 - `32..36` (4 B): Four bytes.
 
+## `from_end_spec_stamped_start`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 20 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `start_type` | `u32` | little | spec | writes a little-endian u32 `0` · value `0` |
+| 4 | 16 | `stamp` | `bytes[16]` | n/a | spec | and a 16-byte stamp |
+
+## `sheet_metal_flag_words`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `flag` | `u32` | little | spec | u32 `0` or `1`, u32 `0` |
+| 4 | 4 | `zero` | `u32` | little | spec | u32 `0`, four `CString` values · value `0` |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

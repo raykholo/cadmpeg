@@ -1,6 +1,7 @@
 use super::{
-    at_cut_list_tail, axistail, cut_list_sort_head, detailcabinet, feature, histitem,
-    is_turn_block, scaled_bodies, solidfolder, turn_block_after_zeros, weldment, zero12, M12345,
+    at_cut_list_tail, axistail, cut_item_lead, cut_list_sort_head, cutlistsort, detailcabinet,
+    feature, fromendspec, histitem, is_turn_block, scaled_bodies, sheet_metal_flags, solidfolder,
+    turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
 };
 use crate::carchive::reader::Reader;
 use crate::carchive::reader::Stop;
@@ -651,4 +652,204 @@ fn a_detail_cabinet_from_10000_does_not_read_a_link_word() {
     bytes.extend(next_object());
     let (result, _) = read_object(&bytes, Some(10000), detailcabinet);
     assert!(matches!(result, Err(Stop::Bad(_))));
+}
+
+/// A `moFromEndSpec_c` body that starts on the sketch plane: the start type `0`, `stamp`, the u32 flag when `flag`,
+/// an f64 offset and an i32.
+fn from_end_start(stamp: [u8; 16], flag: bool) -> Vec<u8> {
+    let mut bytes = vec![0; 4];
+    bytes.extend(stamp);
+    if flag {
+        bytes.extend(1u32.to_le_bytes());
+    }
+    bytes.extend(0.25_f64.to_le_bytes());
+    bytes.extend((-1_i32).to_le_bytes());
+    bytes
+}
+
+/// The offset a `moFromEndSpec_c` read of `bytes` as a file of `version` returns, and where the read ended.
+fn read_from_end(bytes: &[u8], version: u32) -> Result<(V, usize), Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, Some(version));
+    let offset = fromendspec(&mut reader)?;
+    Ok((offset, reader.p))
+}
+
+#[test]
+fn a_sketch_plane_start_holds_a_stamp_of_any_bytes() {
+    let stamps = [
+        [0; 16],
+        [1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 9, 10, 11, 12],
+        [1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0, 0, 9, 10, 11, 12],
+        [0xff; 16],
+    ];
+    for stamp in stamps {
+        for (version, flag) in [(14000, false), (16000, true), (19000, true)] {
+            let bytes = from_end_start(stamp, flag);
+            assert_eq!(
+                read_from_end(&bytes, version),
+                Ok((V::from(0.25), bytes.len())),
+                "{stamp:?} {version}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_sketch_plane_start_with_another_start_type_or_too_few_bytes_is_refused() {
+    let mut bytes = from_end_start([0; 16], true);
+    bytes[0] = 7;
+    assert!(read_from_end(&bytes, 16000).is_err());
+    let bytes = from_end_start([0; 16], true);
+    assert!(read_from_end(&bytes[..bytes.len() - 5], 16000).is_err());
+    assert!(read_from_end(&bytes[..10], 16000).is_err());
+}
+
+/// A cut-list sort-options body of `words` u16 after its u32 `1`, then a declared `suObList`.
+fn sort_options(words: &[u16]) -> Vec<u8> {
+    let mut bytes = 1u32.to_le_bytes().to_vec();
+    for word in words {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.extend(LIST);
+    bytes
+}
+
+fn read_sort_options(bytes: &[u8]) -> Result<usize, Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, None);
+    cutlistsort(&mut reader)?;
+    Ok(reader.p)
+}
+
+#[test]
+fn cut_list_sort_options_hold_two_or_three_u16_before_the_next_object() {
+    assert_eq!(read_sort_options(&sort_options(&[0, 0x31])), Ok(8));
+    assert_eq!(read_sort_options(&sort_options(&[0, 0x91, 0x31])), Ok(10));
+    assert_eq!(read_sort_options(&sort_options(&[0, 0, 0])), Ok(10));
+}
+
+#[test]
+fn cut_list_sort_options_cut_short_by_the_stream_end_are_refused() {
+    let bytes = sort_options(&[0, 0x31]);
+    assert!(read_sort_options(&bytes[..7]).is_err());
+    assert!(read_sort_options(&[1, 0, 0, 0, 0, 0, 0x31, 0, 0xaa]).is_err());
+}
+
+/// A cut-list item lead: `zeros` zero bytes, `words` as u32 and `after` zero bytes.
+fn item_lead(zeros: usize, words: &[u32], after: usize) -> Vec<u8> {
+    let mut bytes = vec![0; zeros];
+    for word in words {
+        bytes.extend(word.to_le_bytes());
+    }
+    bytes.resize(bytes.len() + after, 0);
+    bytes
+}
+
+fn item_lead_is_read(bytes: &[u8]) -> Result<bool, Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, None);
+    cut_item_lead(&reader, bytes.len())
+}
+
+#[test]
+fn a_cut_list_item_lead_holds_a_count_identifiers_three_words_and_u32_one() {
+    let cases: [&[u32]; 5] = [
+        &[1, 0x65, u32::MAX, 0, 0, 1],
+        &[1, 0x67, 0x5e, 0x67, 0x5a, 1],
+        &[2, 0x68, 0x67, 0x5e, 0x68, 0x9a, 1],
+        &[3, 0x69, 0x68, 0x67, 0x5e, 0x69, 0x98, 1],
+        &[4, 0x6a, 0x69, 0x68, 0x67, 0x5e, 0x6a, 0x5a, 1],
+    ];
+    for words in cases {
+        for (zeros, after) in [(0, 0), (8, 12)] {
+            assert_eq!(
+                item_lead_is_read(&item_lead(zeros, words, after)),
+                Ok(true),
+                "{words:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cut_list_item_lead_with_an_i32_minus_one_anywhere_is_accepted() {
+    let mut bytes = vec![0x11; 9];
+    bytes.extend([0xff; 4]);
+    bytes.extend([0x22; 3]);
+    assert_eq!(item_lead_is_read(&bytes), Ok(true));
+}
+
+#[test]
+fn a_cut_list_item_lead_of_another_shape_is_refused() {
+    let cases: [&[u32]; 5] = [
+        &[0, 0x65, 1],
+        &[65, 0x65, 1],
+        &[1, 0x65, 0x5e, 0x66, 0x5a, 2],
+        &[2, 0x68, 0x67, 0x5e, 0x68, 0x9a],
+        &[2, 0x68, 0x67, 0x5e, 0x68],
+    ];
+    for words in cases {
+        assert_eq!(
+            item_lead_is_read(&item_lead(8, words, 4)),
+            Ok(false),
+            "{words:?}"
+        );
+    }
+    let mut bytes = item_lead(8, &[1, 0x65, 0x5e, 0x66, 0x5a, 1], 4);
+    let last = bytes.len() - 1;
+    bytes[last] = 1;
+    assert_eq!(item_lead_is_read(&bytes), Ok(false));
+    assert_eq!(item_lead_is_read(&item_lead(12, &[], 0)), Ok(false));
+}
+
+/// The flag words of a sheet-metal feature, then four bytes that the read leaves.
+fn sheet_flag_words(flag: u32, zero: u32) -> Vec<u8> {
+    let mut bytes = flag.to_le_bytes().to_vec();
+    bytes.extend(zero.to_le_bytes());
+    bytes.extend([0xaa; 4]);
+    bytes
+}
+
+fn read_sheet_flags(bytes: &[u8]) -> Result<usize, Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, None);
+    sheet_metal_flags(&mut reader)?;
+    Ok(reader.p)
+}
+
+#[test]
+fn a_sheet_metal_flag_word_is_zero_or_one_before_u32_zero() {
+    for flag in [0, 1] {
+        assert_eq!(
+            read_sheet_flags(&sheet_flag_words(flag, 0)),
+            Ok(8),
+            "{flag}"
+        );
+    }
+    for (flag, zero) in [(2, 0), (0, 1), (1, 1), (u32::MAX, 0)] {
+        assert!(
+            read_sheet_flags(&sheet_flag_words(flag, zero)).is_err(),
+            "{flag} {zero}"
+        );
+    }
+    assert!(read_sheet_flags(&[1, 0, 0, 0, 0, 0]).is_err());
+}
+
+#[test]
+fn a_base_flange_tail_is_one_of_five_lengths() {
+    for length in [71, 74, 75, 77, 79] {
+        assert!(BASE_FLANGE_TAILS.contains(&length), "{length}");
+    }
+    for length in [0, 70, 72, 73, 76, 78, 80] {
+        assert!(!BASE_FLANGE_TAILS.contains(&length), "{length}");
+    }
 }

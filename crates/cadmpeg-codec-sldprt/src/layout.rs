@@ -4104,3 +4104,29 @@ pub(crate) mod profile_line_side_words {
     /// Offset of `identity` (`u32`, little-endian). Spec §5.
     pub(crate) const IDENTITY: usize = 88;
 }
+
+/// Byte offsets for the `from_end_spec_stamped_start` record.
+///
+/// Spec §Extrusion feature objects. Record length 20 B.
+pub(crate) mod from_end_spec_stamped_start {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 20;
+    /// Offset of `start_type` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const START_TYPE: usize = 0;
+    /// Stated value of `start_type` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const START_TYPE_VALUE: u32 = 0x0000_0000;
+}
+
+/// Byte offsets for the `sheet_metal_flag_words` record.
+///
+/// Spec §Extrusion feature objects. Record length 8 B.
+pub(crate) mod sheet_metal_flag_words {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 8;
+    /// Offset of `flag` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const FLAG: usize = 0;
+    /// Offset of `zero` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const ZERO: usize = 4;
+    /// Stated value of `zero` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const ZERO_VALUE: u32 = 0x0000_0000;
+}
