@@ -1680,6 +1680,11 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         &model.features,
         &mut model.feature_input_topologies,
     )?;
+    crate::history::input_topologies::diagnostic_start297(
+        &model.features,
+        &model.feature_input_topologies,
+        &model.sketches,
+    );
     crate::history::input_topologies::retain_selected_face_owners(
         inputs.ctx,
         &model.features,

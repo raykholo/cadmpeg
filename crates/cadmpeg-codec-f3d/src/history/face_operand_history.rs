@@ -332,6 +332,15 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         topology,
         states,
     } = transition;
+    let diagnostic = std::env::var("CADMPEG_START297_SUFFIX")
+        .ok()
+        .is_some_and(|suffix| {
+            !suffix.is_empty()
+                && crate::ids::neutral_feature_id(scope)
+                    .as_str()
+                    .split_once("feature#")
+                    .is_some_and(|(_, tail)| tail == suffix)
+        });
     let previous_state_id = previous.state_id;
     let FaceOperandCaches {
         topology_queries,
@@ -384,14 +393,41 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
     } else {
         None
     };
+    if diagnostic {
+        eprintln!("start297 operand={} entry slots={:?} active={:?} alternate={alternate_start_face:?} selected_start_group={selected_start_group} role={extrude_face_role:?}", operand.id, operand.resolved_face_slots, operand.resolved_active_face);
+    }
     for reference in &mut operand.recipe_references {
+        if diagnostic {
+            eprintln!("start297 recipe_reference before={reference:?}");
+        }
         bind_historical_recipe_reference_candidates(reference, topology, recipe_topologies)?;
+        if diagnostic {
+            eprintln!("start297 recipe_reference after={reference:?}");
+        }
     }
     let recipe_face = face_recipes
         .get(topology, super::face_recipe::FaceRecipeIndex::new)
         .resolve(operand);
+    if diagnostic {
+        eprintln!("start297 recipe_resolve slot={recipe_face:?}");
+    }
     if scope.kind() == crate::records::feature::scope::DesignFeatureKind::DeleteFace {
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} before={:?} active={:?}",
+                line!(),
+                operand.resolved_face_slots,
+                operand.resolved_active_face
+            );
+        }
         operand.resolved_face_slots = recipe_face.into_iter().collect();
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} after={:?}",
+                line!(),
+                operand.resolved_face_slots
+            );
+        }
         return Ok(());
     }
     if let Some(recipe_record_index) = recipe_record_indices.get(operand.recipe_id.as_str()) {
@@ -554,11 +590,26 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         operand.undetermined_continuity_edge_slots = continuities.undetermined;
     }
     if direct_face_candidates.is_some() {
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} before={:?} active={:?}",
+                line!(),
+                operand.resolved_face_slots,
+                operand.resolved_active_face
+            );
+        }
         operand.resolved_face_slots = operand
             .preceding_candidate_faces
             .iter()
             .filter_map(|face| stable_ref(face.as_str()))
             .collect::<Vec<_>>();
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} after={:?}",
+                line!(),
+                operand.resolved_face_slots
+            );
+        }
         return Ok(());
     }
     let preserves_stable_face_set = feature_family
@@ -578,6 +629,14 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
                         && group.extrude_face_role()
                             == Some(crate::records::topology::extrude_selection::DesignExtrudeFaceRole::Termination)
                 });
+    if diagnostic {
+        eprintln!(
+            "start297 assignment line={} before={:?} active={:?}",
+            line!(),
+            operand.resolved_face_slots,
+            operand.resolved_active_face
+        );
+    }
     operand.resolved_face_slots = match &scope.payload() {
         crate::records::feature::scope::DesignScopePayload::OffsetFaces(Some(_)) => {
             let direct = resolve_direct_face_recipe_clauses(
@@ -585,6 +644,13 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
                 topology,
                 &changed_faces,
             );
+            if diagnostic {
+                eprintln!(
+                    "start297 assignment line={} after={:?}",
+                    line!(),
+                    operand.resolved_face_slots
+                );
+            }
             if direct.is_empty() {
                 crate::design::face_resolve::resolve_face_operand_history_candidates(operand)
                     .into_iter()
@@ -668,9 +734,24 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
             .collect();
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Split) {
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} before={:?} active={:?}",
+                line!(),
+                operand.resolved_face_slots,
+                operand.resolved_active_face
+            );
+        }
         operand.resolved_face_slots = resolve_split_tool_face(operand, topology)
             .into_iter()
             .collect();
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} after={:?}",
+                line!(),
+                operand.resolved_face_slots
+            );
+        }
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Loft)
         && operand.recipe_kind == crate::records::recipes::ConstructionRecipeKind::BoundedFace
@@ -687,7 +768,22 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
                 &transition.topology.bodies.inserted,
                 topology_queries,
             )? {
+                if diagnostic {
+                    eprintln!(
+                        "start297 assignment line={} before={:?} active={:?}",
+                        line!(),
+                        operand.resolved_face_slots,
+                        operand.resolved_active_face
+                    );
+                }
                 operand.resolved_face_slots = vec![face];
+                if diagnostic {
+                    eprintln!(
+                        "start297 assignment line={} after={:?}",
+                        line!(),
+                        operand.resolved_face_slots
+                    );
+                }
             }
         }
     }
@@ -711,7 +807,22 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         if let Some(result) = history.topology(state) {
             if let Some(face) = resolve_draft_face_by_surface_transition(operand, topology, result)
             {
+                if diagnostic {
+                    eprintln!(
+                        "start297 assignment line={} before={:?} active={:?}",
+                        line!(),
+                        operand.resolved_face_slots,
+                        operand.resolved_active_face
+                    );
+                }
                 operand.resolved_face_slots = vec![face];
+                if diagnostic {
+                    eprintln!(
+                        "start297 assignment line={} after={:?}",
+                        line!(),
+                        operand.resolved_face_slots
+                    );
+                }
             }
         }
     }
@@ -726,7 +837,22 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
                 Some(LegacyFaceResolution::Historical(slot))
                     if withdrawals.admits(operand, &[slot], topology, topology_queries) =>
                 {
+                    if diagnostic {
+                        eprintln!(
+                            "start297 assignment line={} before={:?} active={:?}",
+                            line!(),
+                            operand.resolved_face_slots,
+                            operand.resolved_active_face
+                        );
+                    }
                     operand.resolved_face_slots = vec![slot];
+                    if diagnostic {
+                        eprintln!(
+                            "start297 assignment line={} after={:?}",
+                            line!(),
+                            operand.resolved_face_slots
+                        );
+                    }
                 }
                 Some(LegacyFaceResolution::Active(face)) if !withdrawals.withdrew(operand) => {
                     operand.resolved_active_face = Some(face);
@@ -746,9 +872,27 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         }
     }
     if let Some(face) = recipe_face {
+        if diagnostic {
+            eprintln!("start297 recipe_assignment slot={face}");
+        }
         // Every recipe node matches one boundary edge of this face and the
         // face fans around both of its ends.
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} before={:?} active={:?}",
+                line!(),
+                operand.resolved_face_slots,
+                operand.resolved_active_face
+            );
+        }
         operand.resolved_face_slots = vec![face];
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} after={:?}",
+                line!(),
+                operand.resolved_face_slots
+            );
+        }
     }
     if feature_family == Some(crate::design::DesignFeatureFamily::Extrude)
         && operand.resolved_face_slots.is_empty()
@@ -759,8 +903,26 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
             .get(topology, super::face_recipe::FaceRecipeIndex::new)
             .resolve_loop(operand)
         {
+            if diagnostic {
+                eprintln!(
+                    "start297 assignment line={} before={:?} active={:?}",
+                    line!(),
+                    operand.resolved_face_slots,
+                    operand.resolved_active_face
+                );
+            }
             operand.resolved_face_slots = vec![face];
+            if diagnostic {
+                eprintln!(
+                    "start297 assignment line={} after={:?}",
+                    line!(),
+                    operand.resolved_face_slots
+                );
+            }
         }
+    }
+    if diagnostic {
+        eprintln!("start297 alternate_admission candidate={alternate_start_face:?} slots={:?} active={:?}", operand.resolved_face_slots, operand.resolved_active_face);
     }
     let alternate_start_face = alternate_start_face.filter(|face| {
         operand.resolved_face_slots.is_empty()
@@ -773,6 +935,9 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
             )
     });
     if let Some(face) = alternate_start_face {
+        if diagnostic {
+            eprintln!("start297 alternate_assignment slot={face}");
+        }
         let selected = vec![historical_face_id(face)?];
         operand.preceding_candidate_faces.clone_from(&selected);
         operand.changed_candidate_faces = if changed_faces.contains(&face) {
@@ -788,7 +953,22 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
             topology_queries,
         );
         operand.alternate_selector_candidate_faces = selected;
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} before={:?} active={:?}",
+                line!(),
+                operand.resolved_face_slots,
+                operand.resolved_active_face
+            );
+        }
         operand.resolved_face_slots = vec![face];
+        if diagnostic {
+            eprintln!(
+                "start297 assignment line={} after={:?}",
+                line!(),
+                operand.resolved_face_slots
+            );
+        }
     }
 
     Ok(())

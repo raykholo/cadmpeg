@@ -511,3 +511,172 @@ pub(super) fn project_input_members<T: Eq + std::hash::Hash>(
     let members = slots.iter().copied().map(id).collect::<Vec<_>>();
     cadmpeg_ir::features::selections::DistinctMembers::try_from(members).ok()
 }
+
+pub(crate) fn diagnostic_start297(
+    features: &[cadmpeg_ir::features::Feature],
+    inputs: &[cadmpeg_ir::features::evaluation::FeatureInputTopology],
+    sketches: &[cadmpeg_ir::sketches::Sketch],
+) {
+    use serde_json::Value;
+    fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
+        if let Some(value) = v.get(key) {
+            return Some(value);
+        }
+        match v {
+            Value::Object(m) => m.values().find_map(|v| find(v, key)),
+            Value::Array(a) => a.iter().find_map(|v| find(v, key)),
+            _ => None,
+        }
+    }
+    fn vector(v: &Value) -> Option<[f64; 3]> {
+        Some([
+            v.get("x")?.as_f64()?,
+            v.get("y")?.as_f64()?,
+            v.get("z")?.as_f64()?,
+        ])
+    }
+    fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+        (0..3).map(|i| a[i] * b[i]).sum()
+    }
+    fn magnitude(x: f64) -> (f64, Option<f64>) {
+        (
+            if x == 0.0 { 0.0 } else { x.signum() },
+            (x != 0.0).then(|| x.abs().log10().floor()),
+        )
+    }
+    let Ok(suffix) = std::env::var("CADMPEG_START297_SUFFIX") else {
+        return;
+    };
+    if suffix.is_empty() {
+        return;
+    }
+    for feature in features {
+        if !feature
+            .id
+            .as_str()
+            .split_once("feature#")
+            .is_some_and(|(_, tail)| tail == suffix)
+        {
+            continue;
+        }
+        let Ok(f) = serde_json::to_value(feature) else {
+            continue;
+        };
+        if f["ordinal"].as_u64() != Some(200) {
+            continue;
+        }
+        let Some(start) = find(&f["definition"], "start") else {
+            continue;
+        };
+        let Some(selection) = find(start, "state") else {
+            continue;
+        };
+        let Some(input) = inputs
+            .iter()
+            .find(|t| Some(t.id.as_str()) == selection.as_str())
+        else {
+            continue;
+        };
+        let Ok(t) = serde_json::to_value(input) else {
+            continue;
+        };
+        let selected = find(start, "faces")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let Some(profile) = find(&f["definition"], "profile") else {
+            continue;
+        };
+        let sketch_id = find(profile, "sketch").and_then(Value::as_str);
+        let sketch = sketches
+            .iter()
+            .find(|s| Some(s.id.as_str()) == sketch_id)
+            .and_then(|s| serde_json::to_value(s).ok());
+        let direction = find(&f["definition"], "direction");
+        let mut sweep = direction
+            .and_then(|d| d.get("vector"))
+            .and_then(vector)
+            .or_else(|| {
+                sketch
+                    .as_ref()
+                    .and_then(|s| find(s, "normal"))
+                    .and_then(vector)
+            });
+        if direction.and_then(|d| d["kind"].as_str()) == Some("reversed_profile_normal") {
+            sweep = sweep.map(|v| v.map(|x| -x));
+        }
+        let Some(mut sweep) = sweep else {
+            eprintln!("start297 sweep_unresolved");
+            continue;
+        };
+        let norm = dot(sweep, sweep).sqrt();
+        sweep = sweep.map(|x| x / norm);
+        let length = find(&f["definition"], "extent")
+            .and_then(|e| find(e, "length"))
+            .and_then(Value::as_f64);
+        let offset = start.get("offset").and_then(Value::as_f64).unwrap_or(0.0);
+        let geometries = t["face_geometry"].as_array().cloned().unwrap_or_default();
+        let owner = t["face_owners"]
+            .as_array()
+            .and_then(|owners| owners.iter().find(|o| selected.contains(&o["face"])))
+            .map(|o| o["body"].clone());
+        eprintln!("start297 ordinal=200 faces={} carriers={} bodies={} owner={owner:?} exact={:?} incomplete={:?} length={length:?}", input.faces.len(), input.face_geometry.len(), input.bodies.len(), f["source_properties"]["body_centers_exact"], f["source_properties"]["body_centers_incomplete"]);
+        for g in geometries {
+            let surface = &g["surface"];
+            if surface["kind"] != "plane" {
+                continue;
+            }
+            let Some(n) = vector(&surface["normal"]) else {
+                continue;
+            };
+            if (dot(n, sweep).abs() - 1.0).abs() > 1e-8 {
+                continue;
+            }
+            let owned = input.bodies.len() == 1
+                || t["face_owners"].as_array().is_some_and(|owners| {
+                    owners
+                        .iter()
+                        .any(|o| o["face"] == g["face"] && Some(&o["body"]) == owner.as_ref())
+                });
+            if !owned {
+                continue;
+            }
+            let Some(origin) = vector(&surface["origin"]) else {
+                continue;
+            };
+            eprintln!(
+                "start297 cap slot={} plane_sign={} selected={} reversed={}",
+                g["face"],
+                dot(n, sweep).signum(),
+                selected.contains(&g["face"]),
+                g["reversed"]
+            );
+            if let Some(centers) = f["source_properties"]["body_centers"].as_str() {
+                for entry in centers.split(';') {
+                    let Some((body, xyz)) = entry.split_once(':') else {
+                        continue;
+                    };
+                    let coords = xyz
+                        .split(',')
+                        .map(str::parse::<f64>)
+                        .collect::<Result<Vec<_>, _>>();
+                    let Ok(coords) = coords else {
+                        continue;
+                    };
+                    if coords.len() != 3 {
+                        continue;
+                    }
+                    let axial = dot(
+                        [
+                            coords[0] - origin[0],
+                            coords[1] - origin[1],
+                            coords[2] - origin[2],
+                        ],
+                        sweep,
+                    ) - offset;
+                    eprintln!("start297 cap={} checkpoint_body={body} center_minus_start_sign_order={:?} center_minus_sweep_midpoint_sign_order={:?}", g["face"], magnitude(axial), length.map(|l| magnitude(axial-l/2.0)));
+                }
+            }
+        }
+    }
+}
