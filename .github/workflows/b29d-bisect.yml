@@ -1,0 +1,62 @@
+name: b29d-bisect
+# Fork-only: decode four public files at each listed cadmpeg commit and upload compact extracts.
+on:
+  push:
+    branches: ['bisect/b29d*']
+jobs:
+  point:
+    if: github.repository == 'raykholo/cadmpeg'
+    name: point ${{ matrix.sha }}
+    runs-on: ${{ vars.FLYER == 'on' && 'flyer' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        sha: ["ceb64f1594f8515181eee3258fb58b8201dcad7e", "5e98b4ad302c2f0e82502d1199dd9b0684542005", "2dbe55b11cecef712266c1f64f4c5ed56e7e0b27", "ce420442ac6a43b09ab1863b111d98a1c5d391d4", "de058b17577db7b7faf9930662a3c6c4de83437d", "53ebeac8e6b269fac042d0ddb711348a79a40f7c", "3430c8854079ab7466dba8438959e8b623db51d7", "11d848afdb4f7cdb9ded3e5aa9f4c8326dcc3add", "8b5bd63a3964e2b4a39f749c0af8865b90bda07b", "465f7f70f0da46c8742aadf119b57fad64bff508", "f9e3137183d85d8b1f2cc23544ec9d66745e9b31", "7f9122618f57f17d24b56a82470502903b6ce92b", "5896d77a52f71f22f6b63a7f7e632736e9b68f7e", "8da4a67ab3ad791a02dfc771e35aa9d31bda0244", "c52e2d4e72ca526ebbbc1b528393a29c8bee78a4", "1a46449cf47d87c120c71719117bd9988e5fee7b", "4b2d3d31b9867a9382aa793cb98b1817b4c88f49", "cccb2c6697d435c8e3eea76bdeb2493415851457", "eb433d56869912319b2763eacb77b77c8ba7b030", "28fd9e1e7cef0b52573cf2f87d8c98af4f84a601", "a408f51710acb3aee398d60e1485aca9e9fda773", "cb114037ab0ac77c638ba761419ba48908e18701", "e94f406a8a27c02c5e68126fada8a95447ea75e7", "a30c551c312e217d1b9335d5f76938c8f0209226", "10e7828bdc356749ef9221be94900c1db1026a08", "401f0129b83606dd813031e20eab52e874ea8bbb", "a1e53072e975d4b3be4878c832157b97e5a688d5", "587a008d4c81e6a26efe7bcfb11eb8148c0e749f", "224c0bdb4a0ffae741c685ae4cd74676fb430e87", "447ded467d96bf87c5f1fac998bb05c7a1dc9eb6", "dec90966edf6cb0da539cde4fdce483ccc1edea6", "b1191909e1a5dac699aa2c4e6a624961f2759b3a", "5c42d4eac933a232790077af7c4906053eade530", "aa695f0b9087a9a1900aec74b3c64e87242eac3e", "eeccf299efd5e8ae1c8919c5f73a5ec4d973af2a"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: src
+      - name: Toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - name: Build
+        working-directory: src
+        run: cargo build --release --locked -p cadmpeg --no-default-features --features f3d
+      - name: Files
+        run: |
+          mkdir -p files
+          python3 - <<'PY'
+          import json, hashlib, urllib.request
+          for f in json.load(open("harness/.github/bisect/files.json")):
+              import time
+              for attempt in range(6):
+                  try:
+                      b = urllib.request.urlopen(f["url"], timeout=120).read()
+                  except Exception as e:
+                      print("retry", f["name"], e); time.sleep(30 * (attempt + 1)); continue
+                  if hashlib.sha256(b).hexdigest() == f["sha256"]: break
+                  print("hash mismatch", f["name"], len(b)); time.sleep(30 * (attempt + 1))
+              else:
+                  raise SystemExit("download failed: " + f["name"])
+              open("files/" + f["name"], "wb").write(b)
+          PY
+      - name: Decode
+        run: |
+          set +e; S=${{ matrix.sha }}; mkdir -p out
+          for f in files/*; do n=$(basename "$f")
+            timeout 1800 src/target/release/cadmpeg dump "$f" -o d.json > "out/$n.dump.txt" 2>&1; echo "rc=$?" >> "out/$n.dump.txt"
+            rm -f d.json
+            timeout 1800 src/target/release/cadmpeg check "$f" > "out/$n.check.txt" 2>&1; echo "rc=$?" >> "out/$n.check.txt"
+            echo "$S sketch-owner=$(grep -c 'sketch-owner pick' out/$n.check.txt) errors=$(grep -o 'found [0-9]* error' out/$n.check.txt)" | tee -a out/summary.txt
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: point-${{ matrix.sha }}
+          path: out
+          retention-days: 7
