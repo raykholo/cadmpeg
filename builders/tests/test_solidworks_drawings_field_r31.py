@@ -51,7 +51,7 @@ class ComponentNames(d19.DrawingRun):
         vb = re.sub(r'^\d+ ', '', self.emitted(d19.D19_STEPS)[BAS], flags=re.M)
         body = vba_body(vb, 'Sub AddAssemblyEdges')
         self.assertIn('If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)', body)
-        self.assertIn('If StrComp(Left$(label, InStr(label, "/") - 1), assemblyName, vbTextCompare) = 0 And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)', body)
+        self.assertIn('If AssemblyOwnPrefix(Left$(label, InStr(label, "/") - 1), assemblyName) And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)', body)
         self.assertIn('packageComponents, PackageModelName())', vb)          # the assembly's own name, passed to DrawingEdges
         self.assertIn('If StrComp(CStr(components(k)(0)), label, vbTextCompare) = 0 Then which = k', body)
         self.assertIn('"; the view showed: " & shownNames', body)

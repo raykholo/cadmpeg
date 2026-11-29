@@ -277,15 +277,15 @@ class OwnFiles(Review):
         self.assertEqual(note, '')
         self.assertTrue(left)
 
-    def test_an_export_with_a_name_fails_the_row_and_leaves_no_file(self):
+    def test_an_export_with_cleanable_metadata_is_scrubbed_and_kept(self):
         self.env(**RAY)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             pdf = Path(folder) / 'D05a.pdf'
-            pdf.write_bytes(b'%PDF /Author (ray)')
-            with self.assertRaises(RuntimeError) as caught:
-                self.scope['export_guard'](pdf)
-            self.assertEqual(str(caught.exception), 'privacy: pdf carried a personal name')
-            self.assertFalse(pdf.exists())
+            pdf.write_bytes(b'%PDF << /Author (ray) >>')
+            self.scope['export_guard'](pdf)
+            self.assertTrue(pdf.exists())
+            self.assertNotIn(b'ray', pdf.read_bytes())
+            self.assertIn('pdf-metadata-scrubbed', self.scope['mitigations'])
             dxf = Path(folder) / 'D05a.dxf'
             dxf.write_text('1\nC:\\Users\\bob\\x\n')
             self.scope['export_guard'](dxf)
@@ -299,7 +299,7 @@ class OwnFiles(Review):
         save = vba_body(self.builder, 'Sub SaveFile')
         self.assertLess(save.index('ExportGuard path'), save.index('RecordReadback'))
         guard = vba_body(self.builder, 'Sub ExportGuard')
-        for text in ('If ext <> "dxf" And ext <> "pdf" Then Exit Sub', 'PrivacyScrub(text)', 'StrayHasNeedle(path)', '"privacy: " & ext & " " & problem', 'problem = "carried a personal name"'):
+        for text in ('If ext <> "dxf" And ext <> "pdf" Then Exit Sub', 'PrivacyScrub(text)', 'PdfGuard(path)', '"privacy: " & ext & " " & problem', 'NameHold fs.GetFileName(path), problem'):
             self.assertIn(text, guard)
         stray = vba_body(self.builder, 'Sub SweepStray')
         self.assertIn('InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf"', stray)

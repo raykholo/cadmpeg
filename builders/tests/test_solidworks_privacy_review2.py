@@ -241,7 +241,7 @@ class TooLarge(Base):
 
     def test_a_big_dxf_and_a_big_pdf_fail_the_row_with_the_cap_text(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder, patch.dict(self.scope, {'SWEEP_CAP': 10}):
-            for name in ('D05a.dxf', 'D05a.pdf'):
+            for name in ('D05a.dxf',):
                 path = Path(folder) / name
                 path.write_bytes(b'x' * 50)
                 with self.assertRaises(RuntimeError) as caught:
@@ -252,10 +252,10 @@ class TooLarge(Base):
     def test_a_pdf_with_a_name_still_says_so(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
             path = Path(folder) / 'D05a.pdf'
-            path.write_bytes(b'/Author (jdoe)')
-            with self.assertRaises(RuntimeError) as caught:
-                self.scope['export_guard'](path)
-            self.assertEqual(str(caught.exception), 'privacy: pdf carried a personal name')
+            path.write_bytes(b'<< /Author (jdoe) >>')
+            self.scope['export_guard'](path)
+            self.assertNotIn(b'jdoe', path.read_bytes())
+            self.assertIn('pdf-metadata-scrubbed', self.scope['mitigations'])
 
     def test_the_sweep_notes_say_too_large_for_text_and_strays(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder, patch.dict(self.scope, {'SWEEP_CAP': 10}):

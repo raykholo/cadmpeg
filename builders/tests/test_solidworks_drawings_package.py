@@ -299,7 +299,7 @@ class HappyPathTests(PackageBase):
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual(row['status'], 'ok', row)
-        self.assertEqual(list(row), ['id', 'status', 'error', 'files', 'app', 'version', 'build', 'seconds', 'mitigations'])
+        self.assertEqual(list(row), ['id', 'status', 'error', 'files', 'app', 'version', 'build', 'seconds', 'mitigations', 'setup'])
         self.assertEqual((row['id'], row['error'], row['app'], row['version'], row['build']), ('D11a', '', 'SolidWorks', '2018', '5-0'))
         self.assertEqual(row['files'], D11A_FILES)
         self.assertEqual(row['mitigations'], {})
@@ -841,7 +841,7 @@ class MacroLintTests(PackageBase):
             if re.search(r'SaveFile|ExportDrawing|WriteUtf8|DeleteFile|Open .* For Append', line) and 'Sub ' not in line and 'Function ' not in line:
                 self.assertNotIn('packageFolder', line, line)
         # The run folder's name appears only where a part is looked up or opened, and once where it is set; never next to anything that is written.
-        allowed = (r'^Private packageFolder As String$', r'^packageFolder = runFolder$', r'FileExists\(packageFolder & "\\" & PackageModel\(index\) & PackageExtension\(index\)\)',
+        allowed = (r'^NameHold identity & "\.(slddrw|pdf|dxf)", "run folder held user name / profile folder", PersonalNameList\(packageFolder\)$', r'^Private packageFolder As String$' , r'^packageFolder = runFolder$', r'FileExists\(packageFolder & "\\" & PackageModel\(index\) & PackageExtension\(index\)\)',
                    r'OpenDoc6\(packageFolder & "\\" & PackageModel\(index\) & PackageExtension\(index\)', r'^packagePart = packageFolder & "\\" & partFile$')
         for line in vb.splitlines():
             if 'packageFolder' in line:
@@ -995,7 +995,7 @@ class CompanionRecipeTests(PackageBase):
                 self.assertEqual(len(rows), 1)
                 row = rows[0]
                 self.assertEqual(row['status'], 'ok', row)
-                self.assertEqual(list(row), ['id', 'status', 'error', 'files', 'app', 'version', 'build', 'seconds', 'mitigations'])
+                self.assertEqual(list(row), ['id', 'status', 'error', 'files', 'app', 'version', 'build', 'seconds', 'mitigations', 'setup'])
                 self.assertNotIn('kind', row)
                 self.assertEqual((row['id'], row['error'], row['files'], row['mitigations']), (recipe, '', files, RUNGS.get(recipe, {})))
                 self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(files + ['FixtureDrawings.log', 'results.json']))
