@@ -362,30 +362,34 @@ impl OrdinaryRigidGroupTail {
         {
             return None;
         }
-        Self::unique_closed(
-            tail.len(),
-            [false, true].into_iter().filter_map(|additional| {
-                let narrow = Self::new(additional, false);
-                if additional && !target(short::PREVIOUS_HISTORY_STATE_ID) {
-                    return None;
-                }
-                let mut field = cadmpeg_core::decode::View::over_retained(tail);
-                field.seek(narrow.prefix)?;
-                let wide = match field.u8()? {
-                    0 => !additional && tail.len() == Self::new(false, true).end,
-                    1 => true,
-                    _ => return None,
-                };
-                let candidate = Self::new(additional, wide);
-                (target(candidate.second_reference)
-                    && target(candidate.final_reference)
-                    && tail
-                        .get(candidate.zero_tail..candidate.end)?
-                        .iter()
-                        .all(|byte| *byte == 0))
-                .then_some(candidate)
-            }),
-        )
+        use crate::layout::ordinary_rigid_group_tail_88 as long;
+        let additional = match tail.len() {
+            length if length == short::LEN || length == short::LEN + 1 => false,
+            length if length == long::LEN - 1 || length == long::LEN => true,
+            _ => return None,
+        };
+        if additional && !target(short::PREVIOUS_HISTORY_STATE_ID) {
+            return None;
+        }
+        let mut field = cadmpeg_core::decode::View::over_retained(tail);
+        field.seek(Self::new(additional, false).prefix)?;
+        let wide = match field.u8()? {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        let mut layout = Self::new(additional, wide);
+        if !additional && !wide && tail.len() == layout.end + 1 {
+            layout.end += 1;
+        }
+        (layout.end == tail.len()
+            && target(layout.second_reference)
+            && target(layout.final_reference)
+            && tail
+                .get(layout.zero_tail..layout.end)?
+                .iter()
+                .all(|byte| *byte == 0))
+        .then_some(layout)
     }
 }
 

@@ -1035,7 +1035,9 @@ fn ordinary_rigid_group_zero_tag_uses_exact_tail_length() {
         let mut tail = Vec::new();
         push_ordinary_tail(&mut tail, false, wide);
         tail[TAIL_77_FIELD_TAG] = 0;
-        assert!(OrdinaryRigidGroupTail::read(&tail).is_some());
+        assert_eq!(OrdinaryRigidGroupTail::read(&tail).is_some(), !wide);
+        tail.push(0);
+        assert_eq!(OrdinaryRigidGroupTail::read(&tail).is_some(), !wide);
         tail.push(0);
         assert!(OrdinaryRigidGroupTail::read(&tail).is_none());
     }
@@ -1302,9 +1304,17 @@ fn five_member_rigid_group_zero_tag_reaches_scope_reader() {
     bytes.extend_from_slice(&0_u32.to_le_bytes());
     bytes.extend_from_slice(&u32::MAX.to_le_bytes());
     push_lp_utf16(&mut bytes, "As-built");
-    let kind_end = bytes.len();
-    push_ordinary_tail(&mut bytes, false, true);
-    bytes[kind_end + TAIL_77_FIELD_TAG] = 0;
+    bytes.extend_from_slice(&1_u32.to_le_bytes());
+    bytes.extend_from_slice(&[0; 15]);
+    push_marked(&mut bytes, 869);
+    bytes.extend_from_slice(&u32::MAX.to_le_bytes());
+    bytes.extend_from_slice(&95_u32.to_le_bytes());
+    bytes.extend_from_slice(&0.0011950000000000016_f64.to_le_bytes());
+    bytes.extend_from_slice(&95_u32.to_le_bytes());
+    push_marked(&mut bytes, 868);
+    bytes.extend_from_slice(&[0; 2]);
+    push_marked(&mut bytes, 867);
+    bytes.extend_from_slice(&[0; 3]);
     assert_eq!(bytes.len(), 291);
     push_header(&mut bytes, b"260", 852);
     let records = crate::design::decode::sketch::IndexedRecordOffsets::build(&bytes);
