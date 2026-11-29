@@ -365,7 +365,7 @@ class CompressedPrivacy(PackageBase):
     def test_vba_scan_and_timeout_contract(self):
         vb=self.emitted()[BAS]
         for text in ('DeflateStream','WaitForExit(60000)','held:unreadable','FixtureScan-',
-                     'fs.GetSpecialFolder(2)', 'fs.DeleteFolder tempDir', 'ScanTempInFolder(folder)',
+                     'fs.GetSpecialFolder(2)', 'ScanTempRemove tempDir', 'ScanTempInFolder(folder)',
                      '.Popup(', '120, "SolidWorks fixtures"', 'answer = -1',
                      'name opt-in: no answer in 120 s, kept private', 'SESSIONNAME', '"services"'):
             self.assertIn(text,vb)
