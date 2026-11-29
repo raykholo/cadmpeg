@@ -1,0 +1,558 @@
+{
+ "A01a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A01b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A01c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A01d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A01e": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A02a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A02b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A03a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A03b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A04a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A04b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A05a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A05b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A06a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A06b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A07a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A07b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A10a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A10b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A11a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A11b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A11c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A12a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A12b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A12c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A13a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A13b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A14a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A14b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A14c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A15a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A15b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A15c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A16a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A16b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A16c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A17a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A17b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A18a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A18b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A18c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A19a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A19b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A19c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A20a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A20b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A20c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A25a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A25b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A25c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A25d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P02b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P03a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P03b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P04a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P04b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P04c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P04d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P04e": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P05a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P05b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P05c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P05d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P05e": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P05f": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P06a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P06b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P07a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P07b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P08a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P08b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P09a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P09b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P10a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P10b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P11a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P11b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P12a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P12b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P14b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P15a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P15b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S01b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02e": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02f": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02g": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02h": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S03a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S03b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S03c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S03d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S03e": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04e": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04f": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S04g": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S05a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S06a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S06b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S06c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S06d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S07a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S07b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S07c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S13a": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S13b": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S13c": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ },
+ "S13d": {
+  "scripted": false,
+  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+ }
+}

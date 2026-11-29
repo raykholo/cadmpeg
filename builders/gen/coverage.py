@@ -37,6 +37,15 @@ def mock_results(app, spec):
     if emitter is None:
         return [dict(id=d['id'], status='not_scripted', error='emitter pending')
                 for d in core.iter_recipes(spec)]
+    if app == 'nx':
+        mock_spec = importlib.util.spec_from_file_location('nx_mock', core.BUILDERS/'mock/nx_api.py')
+        mock = importlib.util.module_from_spec(mock_spec)
+        mock_spec.loader.exec_module(mock)
+        with tempfile.TemporaryDirectory(prefix='coverage-nx-', dir=neutral_temp_root()) as folder:
+            rows = mock.run_source(emitter.emit(spec)['builders/dist/nx/FixtureBuilderNX.py'], folder)
+        if any(row['status'] == 'failed' for row in rows):
+            raise ValueError('NX mock execution failed')
+        return rows
     mock_path = core.BUILDERS/'mock'/('fusion_api.py' if app == 'fusion' else app+'_com.py')
     module_spec = importlib.util.spec_from_file_location('coverage_mock_'+app, mock_path)
     mock = importlib.util.module_from_spec(module_spec)
@@ -98,7 +107,7 @@ def coverage_table(specs, results=None):
              'Scripted means a generated front end or (Solid Edge) its shared emitted COM call plan completed against its recording mock; real CAD execution is not verified.',
              'Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks and Fusion run complete batches.', '',
              '| App | Designs | Scripted | Not yet |', '|---|---:|---:|---:|']
-    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design')
+    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design', nx='NX')
     for app, rows in results.items():
         count = sum(row['status'] == 'ok' for row in rows.values())
         lines.append(f'| {labels[app]} | {len(rows)} | {count} | {len(rows)-count} |')

@@ -6,431 +6,432 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 219 | 211 | 8 |
-| SolidWorks | 170 | 149 | 21 |
-| Fusion | 401 | 318 | 83 |
-| Solid Edge | 252 | 244 | 8 |
-| Onshape | 211 | 154 | 57 |
 | Alibre Design | 141 | 82 | 59 |
+| Fusion | 401 | 318 | 83 |
+| Inventor | 219 | 211 | 8 |
+| NX | 139 | 5 | 134 |
+| Onshape | 211 | 154 | 57 |
+| Solid Edge | 252 | 244 | 8 |
+| SolidWorks | 170 | 149 | 21 |
 
-| Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
-|---|---|---|---|---|---|---|
-| P01a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P01b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P02a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P02b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P03a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P03b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P04a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P04b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P04c | scripted | scripted | scripted | scripted | scripted | scripted |
-| P04d | scripted | scripted | scripted | scripted | scripted | scripted |
-| P04e | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05c | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05d | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05e | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05f | scripted | scripted | scripted | scripted | scripted | scripted |
-| P06a | scripted | scripted | scripted | scripted | scripted | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
-| P06b | scripted | scripted | scripted | scripted | scripted | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
-| P07a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P07b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P08a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P08b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P09a | scripted | scripted | scripted | scripted | scripted | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
-| P09b | scripted | scripted | scripted | scripted | scripted | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
-| P10a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P10b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P11a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P11b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P12a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P12b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P13a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P13b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P14a | scripted | scripted | scripted | scripted | scripted | scripted |
-| P14b | scripted | scripted | scripted | scripted | scripted | scripted |
-| P15a | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
-| P15b | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… |
-| P16a | scripted | scripted | scripted | scripted | scripted | scripted |
-| X01a | scripted | — | scripted | scripted | scripted | — |
-| X01b | scripted | — | scripted | scripted | scripted | — |
-| X01c | scripted | — | scripted | scripted | scripted | — |
-| X02a | scripted | — | scripted | scripted | scripted | — |
-| X02b | scripted | — | scripted | scripted | scripted | — |
-| X02c | scripted | — | scripted | scripted | scripted | — |
-| X03a | scripted | — | scripted | scripted | scripted | — |
-| X03b | scripted | — | scripted | scripted | scripted | — |
-| X03c | scripted | — | scripted | scripted | scripted | — |
-| X04a | scripted | — | scripted | scripted | scripted | — |
-| X04b | scripted | — | scripted | scripted | scripted | — |
-| X05a | scripted | — | scripted | scripted | scripted | — |
-| X05b | scripted | — | scripted | scripted | scripted | — |
-| X06a | scripted | — | scripted | scripted | scripted | — |
-| X06b | scripted | — | scripted | scripted | scripted | — |
-| X06c | scripted | — | scripted | scripted | scripted | — |
-| X07a | scripted | — | scripted | scripted | scripted | — |
-| X07b | scripted | — | scripted | scripted | scripted | — |
-| X08a | scripted | — | scripted | scripted | scripted | — |
-| X08b | scripted | — | scripted | scripted | scripted | — |
-| X09a | scripted | — | scripted | scripted | not yet: interpolation_spline_sketch: a spline sketch entity (interpolated-spline geometry with its through points) is stored… | — |
-| X10a | scripted | — | scripted | scripted | scripted | — |
-| X10b | scripted | — | scripted | scripted | scripted | — |
-| X10c | scripted | — | scripted | scripted | scripted | — |
-| X10d | scripted | — | scripted | scripted | scripted | — |
-| X10e | scripted | — | scripted | scripted | scripted | — |
-| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | not yet: coil size type spiral (a flat spiral) has no Helix equivalent scripted | — |
-| X10g | scripted | — | scripted | scripted | scripted | — |
-| X11a | scripted | — | scripted | scripted | scripted | — |
-| X11b | scripted | — | scripted | scripted | scripted | — |
-| X12a | scripted | — | scripted | scripted | scripted | — |
-| X12b | scripted | — | scripted | scripted | scripted | — |
-| X12c | scripted | — | scripted | scripted | scripted | — |
-| X13a | scripted | — | scripted | scripted | scripted | — |
-| X13b | scripted | — | scripted | scripted | scripted | — |
-| X14a | scripted | — | scripted | scripted | scripted | — |
-| X14b | scripted | — | scripted | scripted | scripted | — |
-| X15a | scripted | — | scripted | scripted | scripted | — |
-| X15b | scripted | — | scripted | scripted | scripted | — |
-| E01a | scripted | — | scripted | scripted | scripted | — |
-| E01b | scripted | — | scripted | scripted | scripted | — |
-| E01c | scripted | — | scripted | scripted | scripted | — |
-| E01d | scripted | — | scripted | scripted | scripted | — |
-| E01e | scripted | — | scripted | scripted | scripted | — |
-| E01f | scripted | — | scripted | scripted | scripted | — |
-| E02a | scripted | — | scripted | scripted | scripted | — |
-| E02b | scripted | — | scripted | scripted | scripted | — |
-| E02c | scripted | — | scripted | scripted | scripted | — |
-| E02d | scripted | — | scripted | scripted | scripted | — |
-| E02e | scripted | — | scripted | scripted | scripted | — |
-| E03a | scripted | — | scripted | scripted | scripted | — |
-| E03b | scripted | — | scripted | scripted | scripted | — |
-| E03c | scripted | — | scripted | scripted | scripted | — |
-| E03d | scripted | — | scripted | scripted | scripted | — |
-| E03e | scripted | — | scripted | scripted | scripted | — |
-| S01a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S01b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02d | scripted | scripted | scripted | scripted | not yet: sheet metal flange datum, bend position or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | scripted | scripted | not yet: sheet metal flange datum, bend position or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheet metal flange option from_corner (a part-width flange or a bend relief size) is not scripted: its partial-flange… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheet metal flange option offset1 (a part-width flange or a bend relief size) is not scripted: its partial-flange bou… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02h | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_depth (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02i | scripted | not yet: skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position,… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query c… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query c… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04c | scripted | not yet: skipped in SolidWorks, no file needed (booklet 1.64: SolidWorks has no Double hem type) | scripted | scripted | not yet: sheet metal hem type or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | scripted | scripted | not yet: sheet metal hem type or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheet metal hem type or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04f | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04g | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded fa… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06a | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06b | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06c | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06d | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S07a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S07b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S07c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S08a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S08b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — | — |
-| S10a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — | — |
-| S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S13a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S13b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| S13c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| S13d | scripted | scripted | scripted | scripted | not yet: sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded fa… | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S15a | scripted | — | scripted | scripted | — | — |
-| S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| A01a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01d | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01e | scripted | scripted | scripted | scripted | scripted | scripted |
-| A02a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A02b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A03a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A03b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revol… | scripted |
-| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revol… | scripted |
-| A05a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A05b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted |
-| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted |
-| A07a | scripted | scripted | scripted | scripted | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A07b | scripted | scripted | scripted | scripted | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); On… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); On… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states,… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states,… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A10a | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
-| A10b | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
-| A11a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A11b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A11c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A12a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A12b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A12c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A13a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A13b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A14a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A14b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A14c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A15a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A15b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A15c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A16a | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted |
-| A16b | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted |
-| A16c | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted |
-| A17a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A17b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A18a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A18b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A18c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A19a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A19b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | scripted | scripted |
-| A20a | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
-| A20b | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
-| A20c | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
-| A21a | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21b | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21c | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22a | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22b | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so i… | scripted |
-| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | not yet: this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking… | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
-| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scr… | scripted |
-| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A25a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A25b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A25c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A25d | scripted | scripted | scripted | scripted | scripted | scripted |
-| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
-| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
-| D04a | scripted | scripted | scripted | scripted | — | — |
-| D05a | scripted | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D06a | scripted | scripted | scripted | scripted | — | — |
-| D07a | scripted | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
-| D11a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D12a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D13a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | scripted | — |
-| D14a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | scripted | — |
-| D15a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | scripted | — |
-| D16a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | scripted | — |
-| D17a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | scripted | — |
-| D18a | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | scripted | — |
-| S02j | — | scripted | — | — | — | — |
-| F04a | — | scripted | scripted | scripted | — | — |
-| F04b | — | scripted | scripted | scripted | — | — |
-| F04c | — | scripted | scripted | scripted | — | — |
-| F04e | — | scripted | scripted | scripted | — | — |
-| F10a | — | scripted | scripted | scripted | — | — |
-| F10d | — | scripted | scripted | scripted | — | — |
-| F10e | — | scripted | scripted | scripted | — | — |
-| W01a | — | scripted | — | — | — | — |
-| W01b | — | scripted | — | — | — | — |
-| W01c | — | scripted | — | — | — | — |
-| W01d | — | scripted | — | — | — | — |
-| W01e | — | scripted | — | — | — | — |
-| W01f | — | scripted | — | — | — | — |
-| W01g | — | scripted | — | — | — | — |
-| W01h | — | scripted | — | — | — | — |
-| D10a | — | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D19a | — | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| F01a | — | — | scripted | scripted | — | — |
-| F01b | — | — | scripted | scripted | — | — |
-| F02a | — | — | scripted | — | — | — |
-| F02b | — | — | scripted | — | — | — |
-| F03a | — | — | scripted | — | — | — |
-| F03b | — | — | scripted | — | — | — |
-| F03c | — | — | scripted | — | — | — |
-| F03d | — | — | scripted | — | — | — |
-| F04d | — | — | scripted | scripted | — | — |
-| F05a | — | — | scripted | — | — | — |
-| F05b | — | — | scripted | — | — | — |
-| F06a | — | — | scripted | — | — | — |
-| F06b | — | — | scripted | — | — | — |
-| F07a | — | — | scripted | — | — | — |
-| F07b | — | — | scripted | — | — | — |
-| F07c | — | — | scripted | — | — | — |
-| F08a | — | — | scripted | — | — | — |
-| F08b | — | — | scripted | — | — | — |
-| F08c | — | — | scripted | — | — | — |
-| F08d | — | — | scripted | — | — | — |
-| F08e | — | — | scripted | — | — | — |
-| F08f | — | — | scripted | — | — | — |
-| F08g | — | — | scripted | — | — | — |
-| F08h | — | — | scripted | — | — | — |
-| F09a | — | — | scripted | — | — | — |
-| F10b | — | — | scripted | scripted | — | — |
-| F10c | — | — | scripted | scripted | — | — |
-| F10f | — | — | scripted | scripted | — | — |
-| F10g | — | — | scripted | scripted | — | — |
-| F10h | — | — | scripted | not yet: A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on our Solid Edge test… | — | — |
-| F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
-| F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
-| F12a | — | — | scripted | — | — | — |
-| F12b | — | — | scripted | — | — | — |
-| F12c | — | — | scripted | — | — | — |
-| F12d | — | — | scripted | — | — | — |
-| F12e | — | — | scripted | — | — | — |
-| F12f | — | — | scripted | — | — | — |
-| F12g | — | — | scripted | — | — | — |
-| F12h | — | — | scripted | — | — | — |
-| F12i | — | — | scripted | — | — | — |
-| F12j | — | — | scripted | — | — | — |
-| F12k | — | — | scripted | — | — | — |
-| F12l | — | — | scripted | — | — | — |
-| F13a | — | — | not yet: Coil settings are not implemented | — | — | — |
-| F13b | — | — | not yet: Coil settings are not implemented | — | — | — |
-| F14a | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
-| F14b | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
-| F14c | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
-| F14d | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
-| F15a | — | — | scripted | — | — | — |
-| F15b | — | — | scripted | — | — | — |
-| F15c | — | — | scripted | — | — | — |
-| F15d | — | — | scripted | — | — | — |
-| F15e | — | — | scripted | — | — | — |
-| F15f | — | — | scripted | — | — | — |
-| F16a | — | — | scripted | — | — | — |
-| F16b | — | — | scripted | — | — | — |
-| F16c | — | — | scripted | — | — | — |
-| F16d | — | — | scripted | — | — | — |
-| F16e | — | — | scripted | — | — | — |
-| F16f | — | — | scripted | — | — | — |
-| F16g | — | — | not yet: Construction plane method/settings not implemented: three_points | — | — | — |
-| F16h | — | — | scripted | — | — | — |
-| F17a | — | — | scripted | — | — | — |
-| F17b | — | — | scripted | — | — | — |
-| F17c | — | — | scripted | — | — | — |
-| F17d | — | — | scripted | — | — | — |
-| F17e | — | — | scripted | — | — | — |
-| F17f | — | — | scripted | — | — | — |
-| F17g | — | — | scripted | — | — | — |
-| F18a | — | — | scripted | — | — | — |
-| F18b | — | — | scripted | — | — | — |
-| F18c | — | — | scripted | — | — | — |
-| F18d | — | — | scripted | — | — | — |
-| F18e | — | — | scripted | — | — | — |
-| F18f | — | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — | — |
-| F19a | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — |
-| F19b | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — |
-| F20a | — | — | scripted | — | — | — |
-| F20b | — | — | scripted | — | — | — |
-| F20c | — | — | scripted | — | — | — |
-| F20d | — | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — | — |
-| F21a | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — |
-| F21b | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — |
-| F21c | — | — | not yet: Unsupported sketch settings: text | — | — | — |
-| F22a | — | — | scripted | — | — | — |
-| F22b | — | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — | — |
-| F22c | — | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — | — |
-| F23a | — | — | scripted | — | — | — |
-| F24a | — | — | scripted | — | — | — |
-| F25a | — | — | scripted | — | — | — |
-| F25b | — | — | scripted | — | — | — |
-| F25c | — | — | scripted | — | — | — |
-| F25d | — | — | scripted | — | — | — |
-| F26a | — | — | scripted | — | — | — |
-| F27a | — | — | scripted | — | — | — |
-| F27b | — | — | scripted | — | — | — |
-| F27c | — | — | scripted | — | — | — |
-| F28a | — | — | scripted | — | — | — |
-| F28b | — | — | scripted | — | — | — |
-| F28c | — | — | scripted | — | — | — |
-| F29a | — | — | scripted | — | — | — |
-| F29b | — | — | scripted | — | — | — |
-| F29c | — | — | scripted | — | — | — |
-| F29d | — | — | scripted | — | — | — |
-| F30a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — |
-| F30b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — |
-| F32a | — | — | scripted | — | — | — |
-| F32b | — | — | scripted | — | — | — |
-| F32c | — | — | not yet: Unsupported chamfer settings: edges | — | — | — |
-| F33a | — | — | scripted | — | — | — |
-| F33b | — | — | scripted | — | — | — |
-| F34a | — | — | not yet: Two-sided or symmetric non-distance extrudes are not implemented | — | — | — |
-| F35a | — | — | scripted | — | — | — |
-| F35b | — | — | scripted | — | — | — |
-| F35c | — | — | scripted | — | — | — |
-| F36a | — | — | scripted | — | — | — |
-| F36b | — | — | scripted | — | — | — |
-| F37a | — | — | scripted | — | — | — |
-| F37b | — | — | scripted | — | — | — |
-| F37c | — | — | scripted | — | — | — |
-| F37d | — | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — | — |
-| F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — |
-| F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — |
-| F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — | — |
-| F38a | — | — | scripted | — | — | — |
-| F38b | — | — | scripted | — | — | — |
-| F39a | — | — | scripted | — | — | — |
-| F39b | — | — | scripted | — | — | — |
-| F40a | — | — | scripted | — | — | — |
-| F41a | — | — | scripted | — | — | — |
-| D01a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01c | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01d | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01e | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01f | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01g | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01h | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D02a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D03a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D03b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D03c | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D08a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D08b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D09a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D09b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| M01a | — | — | scripted | — | — | — |
-| M01b | — | — | scripted | — | — | — |
-| M01c | — | — | scripted | — | — | — |
-| M01d | — | — | scripted | — | — | — |
-| M01e | — | — | scripted | — | — | — |
-| M01f | — | — | scripted | — | — | — |
-| M02a | — | — | scripted | — | — | — |
-| M02b | — | — | scripted | — | — | — |
-| M03a | — | — | scripted | — | — | — |
-| M03b | — | — | scripted | — | — | — |
-| M04a | — | — | scripted | — | — | — |
-| M04b | — | — | scripted | — | — | — |
-| M05a | — | — | scripted | — | — | — |
-| M05b | — | — | scripted | — | — | — |
-| M06a | — | — | scripted | — | — | — |
-| M06b | — | — | scripted | — | — | — |
-| M07a | — | — | scripted | — | — | — |
-| M07b | — | — | scripted | — | — | — |
-| M08a | — | — | scripted | — | — | — |
-| M08b | — | — | scripted | — | — | — |
-| M09a | — | — | scripted | — | — | — |
-| M09b | — | — | scripted | — | — | — |
-| M10a | — | — | scripted | — | — | — |
-| M11a | — | — | scripted | — | — | — |
-| M11b | — | — | scripted | — | — | — |
-| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — |
-| O02a | — | — | — | — | scripted | — |
-| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — |
-| O04a | — | — | — | — | scripted | — |
-| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… | — |
-| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. | — |
-| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. | — |
-| O08a | — | — | — | — | scripted | — |
-| O09a | — | — | — | — | scripted | — |
+| Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
+|---|---|---|---|---|---|---|---|
+| P01a | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
+| P01b | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
+| P02a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P02b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P03a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P03b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P04a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P04b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P04c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P04d | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P04e | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P05a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P05b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P05c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P05d | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P05e | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P05f | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P06a | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P06b | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P07a | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P07b | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P08a | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P08b | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P09a | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P09b | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P10a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P10b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P11a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P11b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P12a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P12b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P13a | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
+| P13b | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
+| P14a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P14b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| P15a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted | scripted |
+| P15b | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted | scripted |
+| P16a | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
+| S01a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S01b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S02a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S02b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S02c | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S02d | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange datum, bend position or direction is not scripted | scripted | scripted |
+| S02e | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange datum, bend position or direction is not scripted | scripted | scripted |
+| S02f | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option from_corner (a part-width flange or a bend relief size) is not scripted: its partial-flange… | scripted | scripted |
+| S02g | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option offset1 (a part-width flange or a bend relief size) is not scripted: its partial-flange bou… | scripted | scripted |
+| S02h | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option bend_relief_depth (a part-width flange or a bend relief size) is not scripted: its partial-… | scripted | scripted |
+| S02i | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position,… |
+| S03a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S03b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query c… | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S03c | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query c… | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S03d | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S03e | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S03f | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | not yet: Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S04a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S04b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S04c | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal hem type or direction is not scripted | scripted | not yet: skipped in SolidWorks, no file needed (booklet 1.64: SolidWorks has no Double hem type) |
+| S04d | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal hem type or direction is not scripted | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… |
+| S04e | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal hem type or direction is not scripted | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… |
+| S04f | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S04g | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S05a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded fa… | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… |
+| S06a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | scripted | scripted |
+| S06b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | scripted | scripted |
+| S06c | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | scripted | scripted |
+| S06d | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | scripted | scripted |
+| S07a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S07b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S07c | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S13a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S13b | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S13c | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| S13d | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded fa… | scripted | scripted |
+| A01a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A01b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A01c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A01d | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A01e | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A02a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A02b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A03a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A03b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A04a | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revol… | scripted | scripted |
+| A04b | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revol… | scripted | scripted |
+| A05a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A05b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A06a | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted | scripted |
+| A06b | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted | scripted |
+| A07a | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | scripted | scripted |
+| A07b | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | scripted | scripted |
+| A08a | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); On… | scripted | scripted |
+| A08b | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); On… | scripted | scripted |
+| A09a | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states,… | scripted | scripted |
+| A09b | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states,… | scripted | scripted |
+| A10a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted | scripted |
+| A10b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted | scripted |
+| A11a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A11b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A11c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A12a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A12b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A12c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A13a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A13b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A14a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A14b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A14c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A15a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A15b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A15c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A16a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted | scripted |
+| A16b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted | scripted |
+| A16c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted | scripted |
+| A17a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A17b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A18a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A18b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A18c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A19a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A19b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A19c | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A20a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted | scripted |
+| A20b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted | scripted |
+| A20c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted | scripted |
+| A21a | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | scripted | scripted |
+| A21b | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | scripted | scripted |
+| A21c | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | scripted | scripted |
+| A22a | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | scripted | scripted |
+| A22b | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | scripted | scripted |
+| A23a | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so i… | scripted | scripted |
+| A23b | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking… | not yet: Solid Edge keeps every part as its own file: there is no link to break | scripted |
+| A23c | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scr… | scripted | scripted |
+| A24a | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | scripted | scripted |
+| A24b | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | scripted | scripted |
+| A25a | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A25b | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A25c | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A25d | scripted | scripted | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | scripted | scripted | scripted |
+| A26a | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted | scripted |
+| A26b | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe… | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted | scripted |
+| F01a | — | scripted | — | — | — | scripted | — |
+| F01b | — | scripted | — | — | — | scripted | — |
+| F02a | — | scripted | — | — | — | — | — |
+| F02b | — | scripted | — | — | — | — | — |
+| F03a | — | scripted | — | — | — | — | — |
+| F03b | — | scripted | — | — | — | — | — |
+| F03c | — | scripted | — | — | — | — | — |
+| F03d | — | scripted | — | — | — | — | — |
+| F04a | — | scripted | — | — | — | scripted | scripted |
+| F04b | — | scripted | — | — | — | scripted | scripted |
+| F04c | — | scripted | — | — | — | scripted | scripted |
+| F04d | — | scripted | — | — | — | scripted | — |
+| F04e | — | scripted | — | — | — | scripted | scripted |
+| F05a | — | scripted | — | — | — | — | — |
+| F05b | — | scripted | — | — | — | — | — |
+| F06a | — | scripted | — | — | — | — | — |
+| F06b | — | scripted | — | — | — | — | — |
+| F07a | — | scripted | — | — | — | — | — |
+| F07b | — | scripted | — | — | — | — | — |
+| F07c | — | scripted | — | — | — | — | — |
+| F08a | — | scripted | — | — | — | — | — |
+| F08b | — | scripted | — | — | — | — | — |
+| F08c | — | scripted | — | — | — | — | — |
+| F08d | — | scripted | — | — | — | — | — |
+| F08e | — | scripted | — | — | — | — | — |
+| F08f | — | scripted | — | — | — | — | — |
+| F08g | — | scripted | — | — | — | — | — |
+| F08h | — | scripted | — | — | — | — | — |
+| F09a | — | scripted | — | — | — | — | — |
+| F10a | — | scripted | — | — | — | scripted | scripted |
+| F10b | — | scripted | — | — | — | scripted | — |
+| F10c | — | scripted | — | — | — | scripted | — |
+| F10d | — | scripted | — | — | — | scripted | scripted |
+| F10e | — | scripted | — | — | — | scripted | scripted |
+| F10f | — | scripted | — | — | — | scripted | — |
+| F10g | — | scripted | — | — | — | scripted | — |
+| F10h | — | scripted | — | — | — | not yet: A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on our Solid Edge test… | — |
+| F11a | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — | — | — |
+| F11b | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — | — | — |
+| F12a | — | scripted | — | — | — | — | — |
+| F12b | — | scripted | — | — | — | — | — |
+| F12c | — | scripted | — | — | — | — | — |
+| F12d | — | scripted | — | — | — | — | — |
+| F12e | — | scripted | — | — | — | — | — |
+| F12f | — | scripted | — | — | — | — | — |
+| F12g | — | scripted | — | — | — | — | — |
+| F12h | — | scripted | — | — | — | — | — |
+| F12i | — | scripted | — | — | — | — | — |
+| F12j | — | scripted | — | — | — | — | — |
+| F12k | — | scripted | — | — | — | — | — |
+| F12l | — | scripted | — | — | — | — | — |
+| F13a | — | not yet: Coil settings are not implemented | — | — | — | — | — |
+| F13b | — | not yet: Coil settings are not implemented | — | — | — | — | — |
+| F14a | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
+| F14b | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
+| F14c | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
+| F14d | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
+| F15a | — | scripted | — | — | — | — | — |
+| F15b | — | scripted | — | — | — | — | — |
+| F15c | — | scripted | — | — | — | — | — |
+| F15d | — | scripted | — | — | — | — | — |
+| F15e | — | scripted | — | — | — | — | — |
+| F15f | — | scripted | — | — | — | — | — |
+| F16a | — | scripted | — | — | — | — | — |
+| F16b | — | scripted | — | — | — | — | — |
+| F16c | — | scripted | — | — | — | — | — |
+| F16d | — | scripted | — | — | — | — | — |
+| F16e | — | scripted | — | — | — | — | — |
+| F16f | — | scripted | — | — | — | — | — |
+| F16g | — | not yet: Construction plane method/settings not implemented: three_points | — | — | — | — | — |
+| F16h | — | scripted | — | — | — | — | — |
+| F17a | — | scripted | — | — | — | — | — |
+| F17b | — | scripted | — | — | — | — | — |
+| F17c | — | scripted | — | — | — | — | — |
+| F17d | — | scripted | — | — | — | — | — |
+| F17e | — | scripted | — | — | — | — | — |
+| F17f | — | scripted | — | — | — | — | — |
+| F17g | — | scripted | — | — | — | — | — |
+| F18a | — | scripted | — | — | — | — | — |
+| F18b | — | scripted | — | — | — | — | — |
+| F18c | — | scripted | — | — | — | — | — |
+| F18d | — | scripted | — | — | — | — | — |
+| F18e | — | scripted | — | — | — | — | — |
+| F18f | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — | — | — | — |
+| F19a | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — | — | — |
+| F19b | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — | — | — |
+| F20a | — | scripted | — | — | — | — | — |
+| F20b | — | scripted | — | — | — | — | — |
+| F20c | — | scripted | — | — | — | — | — |
+| F20d | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — | — | — | — |
+| F21a | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — | — | — |
+| F21b | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — | — | — |
+| F21c | — | not yet: Unsupported sketch settings: text | — | — | — | — | — |
+| F22a | — | scripted | — | — | — | — | — |
+| F22b | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — | — | — | — |
+| F22c | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — | — | — | — |
+| F23a | — | scripted | — | — | — | — | — |
+| F24a | — | scripted | — | — | — | — | — |
+| F25a | — | scripted | — | — | — | — | — |
+| F25b | — | scripted | — | — | — | — | — |
+| F25c | — | scripted | — | — | — | — | — |
+| F25d | — | scripted | — | — | — | — | — |
+| F26a | — | scripted | — | — | — | — | — |
+| F27a | — | scripted | — | — | — | — | — |
+| F27b | — | scripted | — | — | — | — | — |
+| F27c | — | scripted | — | — | — | — | — |
+| F28a | — | scripted | — | — | — | — | — |
+| F28b | — | scripted | — | — | — | — | — |
+| F28c | — | scripted | — | — | — | — | — |
+| F29a | — | scripted | — | — | — | — | — |
+| F29b | — | scripted | — | — | — | — | — |
+| F29c | — | scripted | — | — | — | — | — |
+| F29d | — | scripted | — | — | — | — | — |
+| F30a | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — | — | — |
+| F30b | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — | — | — |
+| F32a | — | scripted | — | — | — | — | — |
+| F32b | — | scripted | — | — | — | — | — |
+| F32c | — | not yet: Unsupported chamfer settings: edges | — | — | — | — | — |
+| F33a | — | scripted | — | — | — | — | — |
+| F33b | — | scripted | — | — | — | — | — |
+| F34a | — | not yet: Two-sided or symmetric non-distance extrudes are not implemented | — | — | — | — | — |
+| F35a | — | scripted | — | — | — | — | — |
+| F35b | — | scripted | — | — | — | — | — |
+| F35c | — | scripted | — | — | — | — | — |
+| F36a | — | scripted | — | — | — | — | — |
+| F36b | — | scripted | — | — | — | — | — |
+| F37a | — | scripted | — | — | — | — | — |
+| F37b | — | scripted | — | — | — | — | — |
+| F37c | — | scripted | — | — | — | — | — |
+| F37d | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — | — | — | — |
+| F37e | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — | — | — |
+| F37f | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — | — | — |
+| F37g | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — | — | — | — |
+| F38a | — | scripted | — | — | — | — | — |
+| F38b | — | scripted | — | — | — | — | — |
+| F39a | — | scripted | — | — | — | — | — |
+| F39b | — | scripted | — | — | — | — | — |
+| F40a | — | scripted | — | — | — | — | — |
+| F41a | — | scripted | — | — | — | — | — |
+| D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01d | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01e | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01f | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01g | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D01h | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D02a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D03a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D03b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D03c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D08a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D08b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D09a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D09b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
+| D10a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D19a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| M01a | — | scripted | — | — | — | — | — |
+| M01b | — | scripted | — | — | — | — | — |
+| M01c | — | scripted | — | — | — | — | — |
+| M01d | — | scripted | — | — | — | — | — |
+| M01e | — | scripted | — | — | — | — | — |
+| M01f | — | scripted | — | — | — | — | — |
+| M02a | — | scripted | — | — | — | — | — |
+| M02b | — | scripted | — | — | — | — | — |
+| M03a | — | scripted | — | — | — | — | — |
+| M03b | — | scripted | — | — | — | — | — |
+| M04a | — | scripted | — | — | — | — | — |
+| M04b | — | scripted | — | — | — | — | — |
+| M05a | — | scripted | — | — | — | — | — |
+| M05b | — | scripted | — | — | — | — | — |
+| M06a | — | scripted | — | — | — | — | — |
+| M06b | — | scripted | — | — | — | — | — |
+| M07a | — | scripted | — | — | — | — | — |
+| M07b | — | scripted | — | — | — | — | — |
+| M08a | — | scripted | — | — | — | — | — |
+| M08b | — | scripted | — | — | — | — | — |
+| M09a | — | scripted | — | — | — | — | — |
+| M09b | — | scripted | — | — | — | — | — |
+| M10a | — | scripted | — | — | — | — | — |
+| M11a | — | scripted | — | — | — | — | — |
+| M11b | — | scripted | — | — | — | — | — |
+| X01a | — | scripted | scripted | — | scripted | scripted | — |
+| X01b | — | scripted | scripted | — | scripted | scripted | — |
+| X01c | — | scripted | scripted | — | scripted | scripted | — |
+| X02a | — | scripted | scripted | — | scripted | scripted | — |
+| X02b | — | scripted | scripted | — | scripted | scripted | — |
+| X02c | — | scripted | scripted | — | scripted | scripted | — |
+| X03a | — | scripted | scripted | — | scripted | scripted | — |
+| X03b | — | scripted | scripted | — | scripted | scripted | — |
+| X03c | — | scripted | scripted | — | scripted | scripted | — |
+| X04a | — | scripted | scripted | — | scripted | scripted | — |
+| X04b | — | scripted | scripted | — | scripted | scripted | — |
+| X05a | — | scripted | scripted | — | scripted | scripted | — |
+| X05b | — | scripted | scripted | — | scripted | scripted | — |
+| X06a | — | scripted | scripted | — | scripted | scripted | — |
+| X06b | — | scripted | scripted | — | scripted | scripted | — |
+| X06c | — | scripted | scripted | — | scripted | scripted | — |
+| X07a | — | scripted | scripted | — | scripted | scripted | — |
+| X07b | — | scripted | scripted | — | scripted | scripted | — |
+| X08a | — | scripted | scripted | — | scripted | scripted | — |
+| X08b | — | scripted | scripted | — | scripted | scripted | — |
+| X09a | — | scripted | scripted | — | not yet: interpolation_spline_sketch: a spline sketch entity (interpolated-spline geometry with its through points) is stored… | scripted | — |
+| X10a | — | scripted | scripted | — | scripted | scripted | — |
+| X10b | — | scripted | scripted | — | scripted | scripted | — |
+| X10c | — | scripted | scripted | — | scripted | scripted | — |
+| X10d | — | scripted | scripted | — | scripted | scripted | — |
+| X10e | — | scripted | scripted | — | scripted | scripted | — |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) has no Helix equivalent scripted | scripted | — |
+| X10g | — | scripted | scripted | — | scripted | scripted | — |
+| X11a | — | scripted | scripted | — | scripted | scripted | — |
+| X11b | — | scripted | scripted | — | scripted | scripted | — |
+| X12a | — | scripted | scripted | — | scripted | scripted | — |
+| X12b | — | scripted | scripted | — | scripted | scripted | — |
+| X12c | — | scripted | scripted | — | scripted | scripted | — |
+| X13a | — | scripted | scripted | — | scripted | scripted | — |
+| X13b | — | scripted | scripted | — | scripted | scripted | — |
+| X14a | — | scripted | scripted | — | scripted | scripted | — |
+| X14b | — | scripted | scripted | — | scripted | scripted | — |
+| X15a | — | scripted | scripted | — | scripted | scripted | — |
+| X15b | — | scripted | scripted | — | scripted | scripted | — |
+| E01a | — | scripted | scripted | — | scripted | scripted | — |
+| E01b | — | scripted | scripted | — | scripted | scripted | — |
+| E01c | — | scripted | scripted | — | scripted | scripted | — |
+| E01d | — | scripted | scripted | — | scripted | scripted | — |
+| E01e | — | scripted | scripted | — | scripted | scripted | — |
+| E01f | — | scripted | scripted | — | scripted | scripted | — |
+| E02a | — | scripted | scripted | — | scripted | scripted | — |
+| E02b | — | scripted | scripted | — | scripted | scripted | — |
+| E02c | — | scripted | scripted | — | scripted | scripted | — |
+| E02d | — | scripted | scripted | — | scripted | scripted | — |
+| E02e | — | scripted | scripted | — | scripted | scripted | — |
+| E03a | — | scripted | scripted | — | scripted | scripted | — |
+| E03b | — | scripted | scripted | — | scripted | scripted | — |
+| E03c | — | scripted | scripted | — | scripted | scripted | — |
+| E03d | — | scripted | scripted | — | scripted | scripted | — |
+| E03e | — | scripted | scripted | — | scripted | scripted | — |
+| S08a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S08b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S09a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — |
+| S09b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — |
+| S10a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
+| S11a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S11b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S12a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S14a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S15a | — | scripted | scripted | — | — | scripted | — |
+| S15b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| D04a | — | scripted | scripted | — | — | scripted | scripted |
+| D05a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | scripted |
+| D06a | — | scripted | scripted | — | — | scripted | scripted |
+| D07a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — |
+| D11a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D12a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D13a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D14a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D15a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D16a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D17a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| D18a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) |
+| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — | — |
+| O02a | — | — | — | — | scripted | — | — |
+| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — | — |
+| O04a | — | — | — | — | scripted | — | — |
+| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… | — | — |
+| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. | — | — |
+| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. | — | — |
+| O08a | — | — | — | — | scripted | — | — |
+| O09a | — | — | — | — | scripted | — | — |
+| S02j | — | — | — | — | — | — | scripted |
+| W01a | — | — | — | — | — | — | scripted |
+| W01b | — | — | — | — | — | — | scripted |
+| W01c | — | — | — | — | — | — | scripted |
+| W01d | — | — | — | — | — | — | scripted |
+| W01e | — | — | — | — | — | — | scripted |
+| W01f | — | — | — | — | — | — | scripted |
+| W01g | — | — | — | — | — | — | scripted |
+| W01h | — | — | — | — | — | — | scripted |
