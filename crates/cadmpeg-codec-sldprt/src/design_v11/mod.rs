@@ -266,13 +266,12 @@ pub(crate) fn project(
         },
         persistent,
     )?;
-    for (feature, entity) in &typed.sketches.block_instances {
-        ir.model.restated_mut().record(
-            feature.as_str(),
-            Restater::Record(entity.as_str().to_owned()),
-            [],
-        );
-    }
+    let restated_blocks = typed
+        .sketches
+        .block_instances
+        .iter()
+        .map(|(feature, entity)| (feature.as_str().to_owned(), entity.as_str().to_owned()))
+        .collect::<Vec<_>>();
     let removed = timeline
         .features
         .iter()
@@ -576,6 +575,11 @@ pub(crate) fn project(
         + states.records
         + between.evaluations.len()
         + between.records;
+    for (feature, entity) in restated_blocks {
+        ir.model
+            .restated_mut()
+            .record(&feature, Restater::Record(entity), []);
+    }
     ir.model
         .product_definitions
         .push(root(definition.clone(), length, bodies));
