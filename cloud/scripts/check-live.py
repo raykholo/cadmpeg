@@ -146,7 +146,7 @@ def compare(b, before):
 
 
 def telemetry_probes():
-    # No valid report or installation ID: these probes never store a raw report.
+    # The Worker checks the body before any budget or D1 write: these probes write nothing.
     base = os.environ.get('TELEMETRY_BASE', 'https://dutchmancad.xyz')
     out = []
     statuses = []

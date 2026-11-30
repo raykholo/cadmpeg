@@ -228,19 +228,35 @@ Weekly denominators include all conversions and refused/failed conversions by
 format; code counts include only refused/failed rows. Daily aggregates refresh at
 03:17 UTC, so current-day admin data can lag ingestion.
 
-`TELEMETRY_DAILY_BUDGET` defaults to 16,000 shared ingestion/admin attempts per
-UTC day, reserving headroom for multiple D1 writes per report and cron cleanup.
-At exhaustion the endpoint pauses until the next UTC day. Failed requests with a
-parseable UUID consume the six-attempt ID allowance, even with invalid fields.
-The native rate-limit binding keys on colo, with 60 requests/minute per location;
-Cloudflare rate limiting is approximate, not a globally synchronous quota.
-The in-memory limiter also bounds bursts in each isolate. No IP key is used.
-Review account usage and free-tier limits before activation; this telemetry
-request counter does not bound usage by other Worker routes. A transactional 3 GB raw
-payload/metrics ceiling reserves database space for indexes and aggregates; a
+One daily write budget, counted in D1 rows written, covers everything telemetry
+writes. D1's free plan allows 100,000 rows written per day for the whole account, so
+`PORTAL_HEADROOM` (30,000, in `src/telemetry.js`) is left for the portal Worker's own D1
+use, and `TELEMETRY_DAILY_BUDGET` defaults to the remaining 70,000. Setting it
+overrides that default and is the final telemetry share, so lower it if the portal
+needs more. Each report reserves 8 rows up front: budget row 2, per-ID counter 2, raw
+report 3 (table, primary-key index, `raw_day` index) and the storage trigger 1, so
+the default admits about 8,700 reports a day before the cron. The nightly cron draws
+from the same budget: before each batch it estimates the rows it will write from row
+counts (cleanup first, then the 8-day aggregate rebuild, counting every index) and
+reserves them. A batch the remaining budget cannot cover is skipped, never run over
+the budget, and the handler's result lists it under `skipped`; the next night
+catches up, since each rebuild recomputes eight days. Admin reads write nothing and
+are not counted. At exhaustion ingestion pauses until the next UTC day.
+Daily aggregates hold no install IDs and are deleted after 400 days
+(`AGGREGATE_RETENTION_DAYS`); raw reports expire after 30 days.
+Reports are checked (size cap, JSON, install ID) before any budget or D1 write, so an
+invalid body, including the live health probe's, returns 400 with zero writes. Failed
+requests with a parseable UUID that fail field validation still consume the
+six-attempt ID allowance.
+The code never reads `request.cf` or any client-address header. The native
+rate-limit binding uses one fixed key; Cloudflare counts it per location, giving
+60 requests/minute per location (approximate, not a globally synchronous quota). An
+in-memory counter also limits each isolate to 60 requests/minute. No IP or location
+key is used. Review account usage and free-tier limits before activation; other
+Worker routes' D1 use is only covered by the headroom, not measured. A transactional 3 GB
+raw payload/metrics ceiling reserves database space for indexes and aggregates; a
 storage failure pauses ingestion for the day. Cron materializes each day once
 to bound raw-table scans.
-Set a lower daily budget to preserve shared-account headroom.
 
 
 Pictures come from two places: a model's optional `render` field in the project
