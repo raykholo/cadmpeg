@@ -4214,3 +4214,15 @@ pub(crate) mod bend_flange_block_lead {
     /// Offset of `body` (`bytes[35]`). Spec §Extrusion feature objects.
     pub(crate) const BODY: usize = 12;
 }
+
+/// Byte offsets for the `display_object_lead` record.
+///
+/// Spec §Extrusion feature objects. Record length 25 B.
+pub(crate) mod display_object_lead {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 25;
+    /// Offset of `zeros` (`bytes[16]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS: usize = 0;
+    /// Offset of `marks` (`bytes[9]`). Spec §Extrusion feature objects.
+    pub(crate) const MARKS: usize = 16;
+}

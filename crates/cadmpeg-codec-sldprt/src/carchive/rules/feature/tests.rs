@@ -1,9 +1,10 @@
 use super::{
-    at_cut_list_tail, axistail, bend_displays_at, bend_trailer_end, cut_item_lead,
+    at_cut_list_tail, axistail, bend_displays_at, bend_later_tail, bend_trailer_end, cut_item_lead,
     cut_list_sort_head, cutlist, cutlistsort, declared_class_start, detailcabinet, dimtol,
-    displaydim, feature, fromendspec, histitem, is_turn_block, named_object_has_id,
-    named_object_start, next_named_object, scaled_bodies, sheet_metal_flags, solidfolder,
-    turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
+    display_object_at, displaydim, feature, fromendspec, histitem, is_turn_block,
+    named_object_has_id, named_object_start, next_display_object, next_named_object, scaled_bodies,
+    sheet_metal_flags, solidfolder, turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS,
+    M12345,
 };
 use crate::carchive::reader::Reader;
 use crate::carchive::reader::Stop;
@@ -1253,4 +1254,158 @@ fn the_next_named_object_after_a_bend_skips_parameter_objects() {
         with_known_reader(&bytes, |r| next_named_object(r, 0, 1024, false)),
         Ok(Some(7))
     );
+}
+
+/// The class map with `moNodeName_c` at index 4 and a display class at index 6.
+fn display_known() -> HashMap<u32, Arc<str>> {
+    HashMap::from([
+        (4, Arc::from("moNodeName_c")),
+        (6, Arc::from("moDisplayRadialDim_c")),
+    ])
+}
+
+/// Runs `read` on a reader over `bytes` that holds a display class, at the depth of a display object inside a bend.
+fn with_display_reader<T>(bytes: &[u8], read: impl FnOnce(&mut Reader<'_>) -> T) -> T {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, display_known(), 0, None);
+    reader.depth = 2;
+    read(&mut reader)
+}
+
+/// A display object of the flange: its class tag, the lead (sixteen zero bytes and the marks), the rest of the 151
+/// bytes before the identifier count, a count of `0`, 261 bytes, an empty `CString`, 132 bytes and two null pointers.
+fn flange_display() -> Vec<u8> {
+    let mut bytes = vec![0x06, 0x80];
+    let mut head = vec![0_u8; 151];
+    head[16..25].copy_from_slice(&[0xff, 0xff, 0, 0, 3, 0xff, 0xff, 0xff, 0xff]);
+    bytes.extend(head);
+    bytes.extend(0_u32.to_le_bytes());
+    bytes.extend([0; 261]);
+    bytes.extend([0xff, 0xfe, 0xff, 0x00]);
+    bytes.extend([0; 132]);
+    bytes.extend([0; 4]);
+    bytes
+}
+
+#[test]
+fn a_display_object_has_a_lead_of_zero_bytes_and_marks_after_its_class() {
+    let display = flange_display();
+    assert_eq!(
+        with_display_reader(&display, |r| display_object_at(r, 0)),
+        Ok(true)
+    );
+    for byte in [2, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] {
+        let mut changed = display.clone();
+        changed[byte] ^= 0x01;
+        assert_eq!(
+            with_display_reader(&changed, |r| display_object_at(r, 0)),
+            Ok(false),
+            "{byte}"
+        );
+    }
+    let mut other_class = display.clone();
+    other_class[0] = 0x05;
+    assert_eq!(
+        with_display_reader(&other_class, |r| display_object_at(r, 0)),
+        Ok(false)
+    );
+    let mut declared = declaration("moDisplayDistanceDim_c");
+    declared.extend(&display[2..]);
+    assert_eq!(
+        with_display_reader(&declared, |r| display_object_at(r, 0)),
+        Ok(true)
+    );
+    declared[40] = 1;
+    assert_eq!(
+        with_display_reader(&declared, |r| display_object_at(r, 0)),
+        Ok(false)
+    );
+}
+
+#[test]
+fn the_next_display_object_is_the_first_one_within_the_window() {
+    let mut bytes = vec![0x11; 30];
+    let start = bytes.len();
+    bytes.extend(flange_display());
+    bytes.extend([0x11; 8]);
+    assert_eq!(
+        with_display_reader(&bytes, |r| next_display_object(r, 0, 400)),
+        Ok(Some(start))
+    );
+    assert_eq!(
+        with_display_reader(&bytes, |r| next_display_object(r, start, 400)),
+        Ok(Some(start))
+    );
+    assert_eq!(
+        with_display_reader(&bytes, |r| next_display_object(r, 0, 30)),
+        Ok(None)
+    );
+    assert_eq!(
+        with_display_reader(&bytes, |r| next_display_object(r, start + 1, 400)),
+        Ok(None)
+    );
+}
+
+/// A bend's block and flange block, then three display objects (the first followed by 24 bytes of its favourite
+/// handle's view block, the second by 157 bytes, the third by 590 bytes of other data), and the next named object,
+/// which opens with a class declaration and has the object identifier `next_id`.
+fn bend_tail_with_gaps(next_id: u32) -> (Vec<u8>, usize) {
+    let (mut bytes, _) = bend_block_and_flange_block(215, 0);
+    bytes.extend(flange_display());
+    bytes.extend([0x11; 24]);
+    bytes.extend(flange_display());
+    bytes.extend([0x11; 157]);
+    bytes.extend(flange_display());
+    bytes.extend([0x22; 590]);
+    let wanted = bytes.len();
+    bytes.extend(declaration("moTemplateFlatPattern_c"));
+    bytes.extend([0x04, 0x80]);
+    bytes.extend(name_and_id("Flat-Pattern", next_id));
+    bytes.extend([0x11; 20]);
+    (bytes, wanted)
+}
+
+#[test]
+fn the_flange_displays_of_a_bend_are_read_across_the_view_blocks_between_them() {
+    let (bytes, wanted) = bend_tail_with_gaps(93);
+    let (end, read_at) = with_display_reader(&bytes, |r| {
+        let mut dims = Vec::new();
+        (bend_later_tail(r, &mut dims), (r.p, dims.len()))
+    });
+    assert_eq!(end, Ok(wanted));
+    // The three flange display objects were read, and the read stood after the third.
+    assert_eq!(read_at.1, 3);
+    assert_eq!(read_at.0, wanted - 590);
+}
+
+#[test]
+fn the_flange_displays_of_a_bend_stop_at_a_named_object() {
+    let (mut bytes, _) = bend_block_and_flange_block(215, 0);
+    bytes.extend(flange_display());
+    bytes.extend([0x11; 24]);
+    let named = bytes.len();
+    bytes.extend(declaration("moTemplateFlatPattern_c"));
+    bytes.extend([0x04, 0x80]);
+    bytes.extend(name_and_id("Flat-Pattern", 93));
+    bytes.extend([0x11; 10]);
+    bytes.extend(flange_display());
+    bytes.extend([0x11; 20]);
+    let (end, read_at) = with_display_reader(&bytes, |r| {
+        let mut dims = Vec::new();
+        (bend_later_tail(r, &mut dims), (r.p, dims.len()))
+    });
+    assert_eq!(end, Ok(named));
+    assert_eq!(read_at.1, 1);
+}
+
+#[test]
+fn a_bend_whose_next_named_object_is_a_parameter_object_has_no_later_tail() {
+    let (bytes, _) = bend_tail_with_gaps(u32::MAX);
+    let (end, _) = with_display_reader(&bytes, |r| {
+        let mut dims = Vec::new();
+        (bend_later_tail(r, &mut dims), r.p)
+    });
+    assert!(matches!(end, Err(Stop::Bad(_))));
 }

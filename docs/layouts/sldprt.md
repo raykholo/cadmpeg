@@ -4718,6 +4718,18 @@ Parsed by:
 | 0 | 12 | `zeros` | `bytes[12]` | n/a | spec | block (twelve zero bytes |
 | 12 | 35 | `body` | `bytes[35]` | n/a | spec | twelve zero bytes, 35 bytes |
 
+## `display_object_lead`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 25 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 16 | `zeros` | `bytes[16]` | n/a | spec | followed by sixteen zero bytes |
+| 16 | 9 | `marks` | `bytes[9]` | n/a | spec | two `ff` bytes, u16 `0`, u8 `3` and four `ff` bytes |
+
 ## Not tabulated
 
 | Area | Spec | Reason |
