@@ -112,3 +112,26 @@ fn direct_sketch_point_selection_refuses_other_compact_spellings() {
         );
     }
 }
+
+#[test]
+fn an_entity_selection_prefix_reads_a_typed_nested_reference() {
+    use crate::design::decode::operands::entity_selections::parse_entity_selection_prefix;
+    let record_index = 100;
+    let mut bytes = Vec::new();
+    indexed_header(&mut bytes, *b"438", record_index);
+    bytes.extend_from_slice(&[0; 10]);
+    bytes.push(1);
+    bytes.extend_from_slice(&u64::from(record_index + 3).to_le_bytes());
+    bytes.extend_from_slice(&36u32.to_le_bytes());
+    bytes.extend_from_slice(b"E2CEFD18-D755-4E09-8E7F-953A2F6D43F8");
+    bytes.extend_from_slice(&[0; 2]);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    lp_utf16(&mut bytes, "7b3dec6f-f69c-4bfa-a537-9274f341c66e");
+    lp_utf16(&mut bytes, "2b40eee7-408c-429b-9216-8b6f7e9a62c9");
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    let prefix = parse_entity_selection_prefix(&bytes, 0, record_index).expect("typed prefix");
+    assert_eq!(prefix.asset_id, "7b3dec6f-f69c-4bfa-a537-9274f341c66e");
+    assert_eq!(prefix.context_id, "2b40eee7-408c-429b-9216-8b6f7e9a62c9");
+    assert!(parse_entity_selection_prefix(&bytes, 0, record_index + 1).is_none());
+}

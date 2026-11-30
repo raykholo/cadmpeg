@@ -241,6 +241,23 @@ pub(in crate::design::decode) fn parse_entity_selection_prefix(
         && bytes.get(start + coil_face_sel::ASSET_PRESENCE) == Some(&1)
     {
         start.checked_add(coil_face_sel::ASSET_UUID_LENGTH)?
+    } else if bytes.get(start + 11..start + coil_persist_sel::NESTED_SELECTION_MARKER)? == [0; 10]
+        && crate::bytes::typed_local_reference_target(
+            bytes,
+            start + coil_persist_sel::NESTED_SELECTION_MARKER,
+        ) == Some(record_index.checked_add(3)?)
+        && View::u32_le_at(
+            bytes,
+            start
+                + coil_persist_sel::NESTED_SELECTION_MARKER
+                + crate::bytes::TYPED_LOCAL_REFERENCE_LEN,
+        )? == 1
+    {
+        // The nested reference is the 51-byte inline-typed local reference.
+        start
+            + coil_persist_sel::NESTED_SELECTION_MARKER
+            + crate::bytes::TYPED_LOCAL_REFERENCE_LEN
+            + 4
     } else {
         return None;
     };
