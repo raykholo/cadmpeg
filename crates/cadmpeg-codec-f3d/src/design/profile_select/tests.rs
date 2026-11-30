@@ -45,6 +45,7 @@ use std::collections::{HashMap, HashSet};
 mod counted_regions;
 mod crossing_loops;
 mod duplicate_identities;
+mod identified_members;
 mod later_curves;
 mod loft_sketch_profile_binding;
 mod path_pattern_binding;

@@ -134,6 +134,16 @@ impl DesignSketchProfileOperand {
             .filter(|selection| !selection.has_secondary_identity())
     }
 
+    /// The nested region selection when a member names a Sketch curve by its
+    /// primary and nonzero secondary identity pair.
+    pub(crate) fn identified_region_selection(
+        &self,
+    ) -> Option<&DesignSketchProfileRegionSelection> {
+        self.region_selection
+            .as_ref()
+            .filter(|selection| selection.has_secondary_identity())
+    }
+
     pub(crate) fn byte_offset(&self) -> u64 {
         self.byte_offset
     }

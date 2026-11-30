@@ -285,6 +285,42 @@ fn chordal_set_names_chord_length_owner() {
 }
 
 #[test]
+fn compact_flag_run_stores_the_corner_byte_before_its_marker() {
+    let fixture = Fixture {
+        compact_run: true,
+        set_form: Form::Chordal,
+        ..Fixture::default()
+    };
+    let (mut bytes, scope) = stream(&fixture);
+    let (law_parameter, law_owner) = owned(LAW_OWNER, "ChordLen");
+    let (tangency_parameter, tangency_owner) = owned(TANGENCY_OWNER, "TangencyWeight");
+    let parameters = [law_parameter, tangency_parameter];
+    let owners = [law_owner, tangency_owner];
+    let decode = |bytes: &[u8]| {
+        fillet_set_list(
+            bytes,
+            &crate::design::test_support::indexed_record_offsets_for_test(bytes),
+            &scope,
+            &parameters,
+            &owners,
+        )
+    };
+    let list = decode(&bytes).unwrap();
+    assert_eq!(list.form, DesignFilletSetListForm::Compact);
+    assert!(list.rolling_ball_corner);
+    bytes[40] = 0;
+    let list = decode(&bytes).unwrap();
+    assert_eq!(list.form, DesignFilletSetListForm::Compact);
+    assert!(!list.rolling_ball_corner);
+    assert_eq!(list.sets.len(), 1);
+    bytes[40] = 2;
+    assert!(decode(&bytes).is_none());
+    bytes[40] = 0;
+    bytes[41] = 2;
+    assert!(decode(&bytes).is_none());
+}
+
+#[test]
 fn compact_set_follows_prologue_and_compact_flag_run() {
     let fixture = Fixture {
         prologue_one: true,

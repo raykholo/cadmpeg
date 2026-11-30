@@ -29,7 +29,10 @@ const INDEXED_HEADER_LEN: usize = 11;
 const REFERENCE_LEN: usize = 11;
 const ENTITY_GUID_CODE_UNITS: u32 = 36;
 const CURRENT_FLAG_RUN_TAIL: [u8; 11] = [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-const COMPACT_FLAG_RUN_HEAD: [u8; 2] = [1, 1];
+/// The second byte of the compact flag run; the first byte is the
+/// rolling-ball corner byte.
+const COMPACT_FLAG_RUN_MARKER: u8 = 1;
+const COMPACT_FLAG_RUN_HEAD_LEN: usize = 2;
 const COMPACT_FLAG_RUN_LEN: usize = 11;
 const PADDING_LEN: usize = 4;
 
@@ -72,12 +75,11 @@ pub(super) fn fillet_set_list(
     {
         cursor += 1 + CURRENT_FLAG_RUN_TAIL.len();
         DesignFilletSetListForm::Current
-    } else if frame
-        .get(cursor..cursor + COMPACT_FLAG_RUN_LEN)?
-        .starts_with(&COMPACT_FLAG_RUN_HEAD)
+    } else if matches!(rolling_ball, 0 | 1)
+        && frame.get(cursor + 1) == Some(&COMPACT_FLAG_RUN_MARKER)
     {
         padding_holds_bytes = frame
-            .get(cursor + COMPACT_FLAG_RUN_HEAD.len()..cursor + COMPACT_FLAG_RUN_LEN)?
+            .get(cursor + COMPACT_FLAG_RUN_HEAD_LEN..cursor + COMPACT_FLAG_RUN_LEN)?
             .iter()
             .any(|byte| *byte != 0);
         cursor += COMPACT_FLAG_RUN_LEN;

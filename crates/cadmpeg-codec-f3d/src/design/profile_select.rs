@@ -999,6 +999,52 @@ fn bind_one_extrude_profile_selection(
                         if let Some((operand, stream)) = scope
                             .extrude_profile()
                             .zip(native_stream(&scope.id))
+                            .filter(|(operand, _)| operand.identified_region_selection().is_some())
+                        {
+                            let identified = region_members::Selected {
+                                stream,
+                                profile: operand,
+                                reading: region_members::Reading::Identified,
+                            };
+                            if let Some(states) = scope.history_state_id().zip(effective_previous_history_state_id) {
+                                if let Some(selected) = region_members::resolve_selected_stale(
+                                    identified, sketch, curve_resolution.curve_identities,
+                                    scoped_resolution, states,
+                                    cap_regions::compact::Sweep { operation: op, start, direction, extent },
+                                )? {
+                                    *profile = ProfileRef::Planar(selected);
+                                    losses.push(crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(format!(
+                                        "Feature {} uses the atomic regions certified by its stored Cut transition because its region selection contains stale curve identities.", feature.id
+                                    )));
+                                    break 'feature_edit;
+                                }
+                            }
+                            if let Some(selected) = region_members::resolve_selected(
+                                identified,
+                                sketch,
+                                curve_resolution.curve_identities,
+                                curve_resolution.sketch_entities,
+                                scoped_resolution,
+                                true,
+                            )? {
+                                *profile = ProfileRef::Planar(selected);
+                                break 'feature_edit;
+                            }
+                            if let Some(selected) = region_members::resolve_selected_before_later_curves(
+                                identified,
+                                sketch,
+                                curve_resolution.curve_identities,
+                                curve_resolution.sketch_entities,
+                                scoped_resolution,
+                                true,
+                            )? {
+                                *profile = ProfileRef::Planar(selected);
+                                break 'feature_edit;
+                            }
+                        }
+                        if let Some((operand, stream)) = scope
+                            .extrude_profile()
+                            .zip(native_stream(&scope.id))
                             .filter(|(operand, _)| operand.planar_region_selection().is_some())
                         {
                             if let Some(states) = scope.history_state_id().zip(effective_previous_history_state_id) {
@@ -1035,6 +1081,18 @@ fn bind_one_extrude_profile_selection(
                                     *profile = ProfileRef::Planar(selected);
                                     break 'feature_edit;
                                 }
+                            }
+                            if let Some(selected) = region_members::resolve_before_later_curves(
+                                stream,
+                                operand,
+                                sketch,
+                                curve_resolution.curve_identities,
+                                curve_resolution.sketch_entities,
+                                scoped_resolution,
+                                true,
+                            )? {
+                                *profile = ProfileRef::Planar(selected);
+                                break 'feature_edit;
                             }
                             if let Some(states) = scope
                                 .history_state_id()

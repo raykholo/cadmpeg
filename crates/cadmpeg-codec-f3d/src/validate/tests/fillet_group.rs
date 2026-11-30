@@ -434,7 +434,7 @@ fn fillet_set_flags_belong_to_their_forms() {
             list.form = DesignFilletSetListForm::Compact;
             list.rolling_ball_corner = false;
         }),
-        1
+        0
     );
 }
 

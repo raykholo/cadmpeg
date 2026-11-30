@@ -229,13 +229,10 @@ pub(super) fn validate_fillet_sets<'a>(
                     records::feature::fillet_set::DesignFilletSetLaw::Constant { .. }
                 )
         };
-        let flags_admitted = (list.form
-            != records::feature::fillet_set::DesignFilletSetListForm::Compact
-            || list.rolling_ball_corner)
-            && list
-                .sets
-                .iter()
-                .all(|set| set.curvature_continuity.is_some() == constant_frame(set));
+        let flags_admitted = list
+            .sets
+            .iter()
+            .all(|set| set.curvature_continuity.is_some() == constant_frame(set));
         let valid = flags_admitted
             && list.sets.iter().all(|set| {
                 let options_valid = set.options_match_law()

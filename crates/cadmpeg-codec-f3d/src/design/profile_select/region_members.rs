@@ -3,10 +3,38 @@
 
 use super::{sketch_profile_member_entity, ScopedExtrudeProfileResolution};
 use crate::records::sketch_geometry::SketchCurveIdentity;
-use crate::records::topology::sketch_profile::DesignSketchProfileOperand;
+use crate::records::topology::sketch_profile::{
+    DesignSketchProfileOperand, DesignSketchProfileRegionSelection,
+};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::features::profiles::PlanarProfileRef;
 use cadmpeg_ir::sketches::{Sketch, SketchEntity, SketchEntityUse};
+
+/// The nested region selection of a profile operand that a resolver reads.
+#[derive(Clone, Copy)]
+pub(super) enum Reading {
+    /// Every member stores a zero secondary identity.
+    Planar,
+    /// A member names its curve by a primary and nonzero secondary identity.
+    Identified,
+}
+
+/// A profile operand of one stream read through one of its nested selections.
+#[derive(Clone, Copy)]
+pub(super) struct Selected<'a> {
+    pub(super) stream: &'a str,
+    pub(super) profile: &'a DesignSketchProfileOperand,
+    pub(super) reading: Reading,
+}
+
+impl<'a> Selected<'a> {
+    fn selection(self) -> Option<&'a DesignSketchProfileRegionSelection> {
+        match self.reading {
+            Reading::Planar => self.profile.planar_region_selection(),
+            Reading::Identified => self.profile.identified_region_selection(),
+        }
+    }
+}
 
 pub(super) fn resolve(
     stream: &str,
@@ -17,7 +45,34 @@ pub(super) fn resolve(
     resolution: ScopedExtrudeProfileResolution<'_>,
     allow_assumptions: bool,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
-    let Some(selection) = profile.planar_region_selection() else {
+    let selected = Selected {
+        stream,
+        profile,
+        reading: Reading::Planar,
+    };
+    resolve_selected(
+        selected,
+        sketch,
+        curves,
+        entities,
+        resolution,
+        allow_assumptions,
+    )
+}
+
+/// [`resolve`] for the given reading of the nested selection.
+pub(super) fn resolve_selected(
+    selected: Selected<'_>,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    allow_assumptions: bool,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let Selected {
+        stream, profile, ..
+    } = selected;
+    let Some(selection) = selected.selection() else {
         return Ok(None);
     };
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
@@ -100,6 +155,34 @@ pub(super) fn resolve_before_later_curves(
     resolution: ScopedExtrudeProfileResolution<'_>,
     allow_assumptions: bool,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let selected = Selected {
+        stream,
+        profile,
+        reading: Reading::Planar,
+    };
+    resolve_selected_before_later_curves(
+        selected,
+        sketch,
+        curves,
+        entities,
+        resolution,
+        allow_assumptions,
+    )
+}
+
+/// [`resolve_before_later_curves`] for the given reading of the nested
+/// selection.
+pub(super) fn resolve_selected_before_later_curves(
+    selected: Selected<'_>,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    allow_assumptions: bool,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let Selected {
+        stream, profile, ..
+    } = selected;
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
         return Ok(None);
     };
@@ -140,9 +223,8 @@ pub(super) fn resolve_before_later_curves(
     };
     let mut earlier = sketch.clone();
     earlier.profiles = profiles;
-    resolve(
-        stream,
-        profile,
+    resolve_selected(
+        selected,
         &earlier,
         curves,
         &earlier_entities,
@@ -247,7 +329,27 @@ pub(super) fn resolve_stale(
     states: (i64, i64),
     sweep: super::cap_regions::compact::Sweep<'_>,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
-    let Some(selection) = profile.planar_region_selection() else {
+    let selected = Selected {
+        stream,
+        profile,
+        reading: Reading::Planar,
+    };
+    resolve_selected_stale(selected, sketch, curves, resolution, states, sweep)
+}
+
+/// [`resolve_stale`] for the given reading of the nested selection.
+pub(super) fn resolve_selected_stale(
+    selected: Selected<'_>,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    states: (i64, i64),
+    sweep: super::cap_regions::compact::Sweep<'_>,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let Selected {
+        stream, profile, ..
+    } = selected;
+    let Some(selection) = selected.selection() else {
         return Ok(None);
     };
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
