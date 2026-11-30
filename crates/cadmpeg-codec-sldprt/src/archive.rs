@@ -124,9 +124,31 @@ pub(crate) struct ClassMap {
     /// Whether each class lies at least two indices above the class declared
     /// before it.
     consistent: bool,
+    /// The class declared last and the map index the walk gave it.
+    last_class: Option<(String, i64)>,
 }
 
 impl ClassMap {
+    /// Where the walk ended, in words: the map count it reached, the
+    /// declarations it read, whether the map was consistent, and the class
+    /// declared last.
+    pub(crate) fn describe(&self) -> String {
+        let last = self.last_class.as_ref().map_or_else(
+            || "no class was declared".to_owned(),
+            |(name, index)| format!("the class declared last is {name} at map index {index}"),
+        );
+        let consistency = if self.consistent {
+            "consistent"
+        } else {
+            "inconsistent"
+        };
+        format!(
+            "the class-index walk reached map count {} after {} class declarations, the map is \
+             {consistency}, and {last}",
+            self.end, self.declarations
+        )
+    }
+
     /// Whether the map count equals `resolved_count`, the leading u32 of the
     /// configuration's `ResolvedFeatures` stream, and the map is consistent.
     fn reconciles(&self, resolved_count: u32) -> bool {
@@ -224,6 +246,13 @@ pub(crate) fn walk(
         end: walker.next,
         declarations: walker.declarations.len(),
         consistent: walker.consistent()?,
+        last_class: walker.order.last().map(|name| {
+            let index = walker
+                .classes
+                .get(name)
+                .map_or(walker.next, |class| class.index);
+            ((*name).to_owned(), index)
+        }),
     })
 }
 

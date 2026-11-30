@@ -155,6 +155,11 @@ fn type_scalars_from_archive(
     losses: &mut Vec<LossNote>,
 ) -> Result<ArchiveReadings, cadmpeg_core::CodecError> {
     let Some(config_name) = configuration_name(section) else {
+        charge_walk_skipped(
+            losses,
+            section,
+            "its section name does not name a Config-N lane",
+        );
         return Ok((Vec::new(), None, Vec::new()));
     };
     let Some(config) = scan.sections().find_map(|other| {
@@ -163,22 +168,53 @@ fn type_scalars_from_archive(
             .filter(|name| name.replace('\\', "/").eq_ignore_ascii_case(&config_name))
             .map(|_| other.payload())
     }) else {
+        charge_walk_skipped(
+            losses,
+            section,
+            &format!("the file has no {config_name} section"),
+        );
         return Ok((Vec::new(), None, Vec::new()));
     };
     let Some(count) = crate::archive::resolved_count(resolved) else {
+        charge_walk_skipped(
+            losses,
+            section,
+            "the stream states no map count: it opens with a class declaration, as in a \
+             compound-file part, or holds fewer than four bytes",
+        );
         return Ok((Vec::new(), None, Vec::new()));
     };
     let Some(map) = crate::archive::class_index_map(config, count, ctx)? else {
+        let reached = crate::archive::walk(config, Some(count), ctx)?.describe();
+        charge_walk_skipped(
+            losses,
+            section,
+            &format!(
+                "the class-index map of {config_name} does not reconcile with the stream's map \
+                 count {count}: {reached}"
+            ),
+        );
         return Ok((Vec::new(), None, Vec::new()));
     };
     let configuration = Some(ConfigurationMap::reconciled(count, &map));
     let Some(version) =
         crate::carchive::walk_version(crate::container::declared_sw_version(scan), config)
     else {
+        charge_walk_skipped(
+            losses,
+            section,
+            "the file declares no swVersion and the configuration states none, so no grammar \
+             applies",
+        );
         return Ok((Vec::new(), configuration, Vec::new()));
     };
     let Some(mut walk) = crate::carchive::walk_configuration(ctx, &map, resolved, Some(version))?
     else {
+        charge_walk_skipped(
+            losses,
+            section,
+            "the stream is too short to hold its map count",
+        );
         return Ok((Vec::new(), configuration, Vec::new()));
     };
     let marks = std::mem::take(&mut walk.marks);
@@ -202,6 +238,15 @@ fn type_scalars_from_archive(
         scalar.archive_class = classes.get(&scalar.offset).copied();
     }
     Ok((marks, configuration, patterns))
+}
+
+/// Charge the loss for a feature-input lane whose archive walk was not
+/// attempted, with the reason.
+fn charge_walk_skipped(losses: &mut Vec<LossNote>, section: &str, reason: &str) {
+    losses.push(SldprtLossCode::FeatureInputArchiveWalkSkipped.note(format!(
+        "the archive walk of {section} was not attempted, so its scalars keep no parameter class \
+         and it yields no pattern seeds: {reason}"
+    )));
 }
 
 /// The `Config-N` name a `Config-N-ResolvedFeatures` section belongs to.
