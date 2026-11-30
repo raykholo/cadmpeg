@@ -4492,3 +4492,5 @@ boundary that contains the second-reference edge supplies the start slot.
 The unreferenced candidate face supplies no start-slot override. Resolve the
 selected face through its surface carrier in the preceding history state.
 A producer edit retains the prefix selection and updates the carrier revision.
+
+A sketch group lists as unproduced only the bodies of definitions its scope spans. Body ownership outside that span stays in the model and charges `design.scope-body-unspanned` for each definition with bodies. The group retains its sketches.
