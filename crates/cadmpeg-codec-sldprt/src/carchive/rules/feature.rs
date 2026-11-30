@@ -11,6 +11,7 @@ use crate::layout::bend_flange_block_lead as flange_lead;
 use crate::layout::cut_list_folder_tail as cut_tail;
 use crate::layout::cut_list_sort_head as sort_head;
 use crate::layout::detail_cabinet_link_tail as cabinet_link;
+use crate::layout::display_object_lead as display_lead;
 use crate::layout::from_end_spec_stamped_start as from_end;
 use crate::layout::revolution_line_reference_record_tail as record_tail;
 use crate::layout::revolution_turn_block as turn;
@@ -3967,6 +3968,15 @@ const BEND_TAIL_WINDOW: usize = 1024;
 /// block in the later form.
 const BEND_FLANGE_GAP: usize = 142;
 
+/// How far from the position where a flange display object of a bend's later form ends, as its favourite handle's rule
+/// reads it, the next display object's class can lie: the handle's view data follows its fields.
+const BEND_DISPLAY_GAP: usize = 400;
+
+/// The bytes of a display object's lead after its sixteen zero bytes: two `ff` bytes, u16 `0`, u8 `3` and four `ff`
+/// bytes.
+const DISPLAY_LEAD_MARKS: [u8; display_lead::LEN - display_lead::MARKS] =
+    [0xff, 0xff, 0x00, 0x00, 0x03, 0xff, 0xff, 0xff, 0xff];
+
 /// The longest class name that a class declaration read ahead can hold.
 const LONGEST_DECLARED_NAME: usize = 64;
 
@@ -4109,12 +4119,71 @@ fn next_named_object(
     Ok(None)
 }
 
+/// Whether a display object's class (a class tag or a class declaration) starts at `at` and its lead follows the class:
+/// sixteen zero bytes and the marks of [`DISPLAY_LEAD_MARKS`].
+fn display_object_at(reader: &Reader<'_>, at: usize) -> Res<bool> {
+    if !isclass(reader, at, DISPLAY)? {
+        return Ok(false);
+    }
+    let lead = if reader.pu16(at)? == 0xffff {
+        at + 6 + usize::from(reader.pu16(at + 4)?)
+    } else {
+        at + 2
+    };
+    Ok(reader.zeros(
+        lead + display_lead::ZEROS,
+        display_lead::MARKS - display_lead::ZEROS,
+    ) && reader.eq(lead + display_lead::MARKS, &DISPLAY_LEAD_MARKS))
+}
+
+/// The start of the first display object within the `window` bytes from `from`.
+fn next_display_object(reader: &Reader<'_>, from: usize, window: usize) -> Res<Option<usize>> {
+    let mut cursor = from;
+    while cursor < from + window && cursor + 8 < reader.len() {
+        if display_object_at(reader, cursor)? {
+            return Ok(Some(cursor));
+        }
+        cursor += 1;
+    }
+    Ok(None)
+}
+
+/// Reads the display objects of the flange that follow a bend's block. A display object at this depth leaves its
+/// favourite handle's view data unread, so the position after one display object is not the next display object's
+/// class: that class is the first display object within [`BEND_DISPLAY_GAP`] bytes, unless a named object lies first.
+fn flange_displays(reader: &mut Reader<'_>, dims: &mut Vec<Ptr>) -> Res<()> {
+    loop {
+        displays(reader, dims)?;
+        let Some(next) = next_display_object(reader, reader.p, BEND_DISPLAY_GAP)? else {
+            return Ok(());
+        };
+        if next_named_object(reader, reader.p, BEND_DISPLAY_GAP, true)?.is_some_and(|at| at < next)
+        {
+            return Ok(());
+        }
+        reader.p = next;
+    }
+}
+
+/// The later form of a bend's tail, read from the end of the bend's display objects: the block's trailer, the
+/// flange's feature-object block and display objects. Returns the start of the next named object.
+fn bend_later_tail(reader: &mut Reader<'_>, dims: &mut Vec<Ptr>) -> Res<usize> {
+    let Some(displays_at) = bend_displays_at(reader, reader.p)? else {
+        return Err(bad("bend tail: no next object"));
+    };
+    reader.p = displays_at;
+    flange_displays(reader, dims)?;
+    next_named_object(reader, reader.p, BEND_TAIL_WINDOW, true)?
+        .ok_or_else(|| bad("bend tail: no next object"))
+}
+
 /// `moOneBend_c`: the feature, 122 bytes, its displays, a `moCompFeature_c`, 33 bytes, its `moCompEdge_c` and its
 /// displays, then a block whose fields are open (EV-23). A block that opens `00 00 80 00 08 00 00 00` is 608 bytes
 /// and ends at the next object; any other block is framed by the next named object: a class tag, the name object's
 /// class tag and a Unicode `CString`. When no named object lies within 400 bytes, a later form is read: the block's
-/// trailer, the flange's feature-object block, the flange's display objects, and the next named object, which can open
-/// with a class declaration. The returned value then states `framed`, so that the flange does not look for its own
+/// trailer, the flange's feature-object block, the flange's display objects (the next one lies within
+/// [`BEND_DISPLAY_GAP`] bytes of the end of a display object), and the next named object, which can open with a class
+/// declaration. The returned value then states `framed`, so that the flange does not look for its own
 /// next object.
 pub(crate) fn onebend(reader: &mut Reader<'_>) -> Res<V> {
     let count = feature(reader, "moOneBend_c")?;
@@ -4135,14 +4204,7 @@ pub(crate) fn onebend(reader: &mut Reader<'_>) -> Res<V> {
         reader.p = end;
         return Ok(V::map([("n", count), ("cf", V::from(cf))]));
     }
-    let Some(displays_at) = bend_displays_at(reader, reader.p)? else {
-        return Err(bad("bend tail: no next object"));
-    };
-    reader.p = displays_at;
-    displays(reader, &mut dims)?;
-    let Some(end) = next_named_object(reader, reader.p, BEND_TAIL_WINDOW, true)? else {
-        return Err(bad("bend tail: no next object"));
-    };
+    let end = bend_later_tail(reader, &mut dims)?;
     reader.p = end;
     Ok(V::map([
         ("n", count),

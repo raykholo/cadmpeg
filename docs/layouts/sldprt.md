@@ -4732,6 +4732,18 @@ Parsed by:
 | 0 | 16 | `guid` | `bytes[16]` | n/a | spec | a 16-byte GUID and a u32 follow the counts |
 | 16 | 4 | `word` | `u32` | little | spec | a 16-byte GUID and a u32 follow the counts |
 
+## `display_object_lead`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 25 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 16 | `zeros` | `bytes[16]` | n/a | spec | followed by sixteen zero bytes |
+| 16 | 9 | `marks` | `bytes[9]` | n/a | spec | two `ff` bytes, u16 `0`, u8 `3` and four `ff` bytes |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

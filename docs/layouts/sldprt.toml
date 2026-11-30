@@ -16658,3 +16658,28 @@ offset = 16
 type = "u32"
 source = "spec"
 anchor = "a 16-byte GUID and a u32 follow the counts"
+
+[[record]]
+name = "display_object_lead"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "sixteen zero bytes, two `ff` bytes, u16 `0`, u8 `3` and four `ff` bytes"
+size = 25
+endianness = "little"
+
+[[record.field]]
+name = "zeros"
+offset = 0
+type = "bytes[16]"
+source = "spec"
+anchor = "followed by sixteen zero bytes"
+endianness = "n/a"
+
+[[record.field]]
+name = "marks"
+offset = 16
+type = "bytes[9]"
+source = "spec"
+anchor = "two `ff` bytes, u16 `0`, u8 `3` and four `ff` bytes"
+endianness = "n/a"
