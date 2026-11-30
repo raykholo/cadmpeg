@@ -83,6 +83,74 @@ pub(super) fn resolve(
     Ok(profile)
 }
 
+/// The regions that the counted member rings select in the arrangement that
+/// the Sketch had when the profile was stored.
+///
+/// A Sketch curve whose identity record follows the profile record was added
+/// after the feature. The stored rings are the boundaries of the faces of the
+/// arrangement without such curves, so a later curve that crosses or lies
+/// inside a stored face leaves no face with the stored member list. `None`
+/// when no curve is later than the profile or a named curve is.
+pub(super) fn resolve_before_later_curves(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    allow_assumptions: bool,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
+        return Ok(None);
+    };
+    let later = curves
+        .iter()
+        .filter(|curve| {
+            crate::ids::native_stream(&curve.id) == Some(stream)
+                && curve.owner_reference == Some(owner)
+                && curve.record_index > profile.record_index
+        })
+        .map(|curve| {
+            crate::ids::neutral_sketch_curve_id(
+                &sketch.id,
+                curve.primary_id.get(),
+                curve.secondary_id,
+            )
+        })
+        .collect::<std::collections::HashSet<_>>();
+    if later.is_empty() {
+        return Ok(None);
+    }
+    let earlier_entities = entities
+        .iter()
+        .filter(|entity| entity.sketch != sketch.id || !later.contains(entity.id()))
+        .cloned()
+        .collect::<Vec<_>>();
+    if earlier_entities.len() == entities.len() {
+        return Ok(None);
+    }
+    let loops = sketch
+        .profiles
+        .iter()
+        .filter(|profile| profile.iter().all(|use_| !later.contains(&use_.entity)))
+        .cloned()
+        .collect::<Vec<_>>();
+    let Ok(profiles) = cadmpeg_ir::sketches::SketchProfiles::try_from(loops) else {
+        return Ok(None);
+    };
+    let mut earlier = sketch.clone();
+    earlier.profiles = profiles;
+    resolve(
+        stream,
+        profile,
+        &earlier,
+        curves,
+        &earlier_entities,
+        resolution,
+        allow_assumptions,
+    )
+}
+
 /// The entities of `sketch` whose curve records carry tail marker `1`. A
 /// counted region member list never names them.
 fn unnamed_curves(

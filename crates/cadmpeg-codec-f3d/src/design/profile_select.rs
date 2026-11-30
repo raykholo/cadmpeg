@@ -6646,7 +6646,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     .and_then(|regions| PlanarProfileRef::sketch_regions(sketch, regions).ok())
                     {
                         Some(selected) => Some(selected),
-                        None => region_members::resolve(
+                        None => match region_members::resolve(
                             stream,
                             &profile,
                             source,
@@ -6654,7 +6654,18 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                             resolution.sketch_entities,
                             scoped,
                             false,
-                        )?,
+                        )? {
+                            Some(selected) => Some(selected),
+                            None => region_members::resolve_before_later_curves(
+                                stream,
+                                &profile,
+                                source,
+                                resolution.curve_identities,
+                                resolution.sketch_entities,
+                                scoped,
+                                false,
+                            )?,
+                        },
                     }
                 } else {
                     None
