@@ -1080,6 +1080,20 @@ pub(crate) fn bind_feature_outputs(
                 unmapped.push(slot.to_string());
             }
         }
+        if std::env::var_os("CADMPEG_F3D_TRACE_OUTPUTS").is_some() {
+            eprintln!(
+                "trace-outputs feature={} state={previous_state_id}->{state_id} history={history_index} source={source:?} slots={outputs:?} resolved={} saved_edges={saved_edges:?} unmapped={unmapped:?}",
+                feature.id,
+                resolved.len()
+            );
+            for slot in &outputs {
+                eprintln!(
+                    "trace-outputs   slot={slot} in_source={} saved_edge={}",
+                    stored_active.contains_in_source(*slot, source),
+                    stored_active.is_saved_edge(*slot, source)
+                );
+            }
+        }
         if resolved.len() + saved_edges.len() + unmapped.len() != outputs.len() {
             losses.push(crate::loss::F3dLossCode::FeatureOutputBodyUnbound.note(format!(
                 "{} has {} affected body slot(s) without a unique active body in its BREP namespace.",
