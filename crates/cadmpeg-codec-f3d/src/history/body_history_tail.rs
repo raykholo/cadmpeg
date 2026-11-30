@@ -285,10 +285,22 @@ fn same_body(
                     .get(slot)
                     .and_then(|revision| archive.archive.get(revision)),
             )
-            .is_some_and(|(before, after)| {
-                super::binding::transition_geometry::same_content(before, after)
-            })
+            .is_some_and(|(before, after)| same_body_record(before, after))
     })
+}
+
+fn same_body_record(before: &cadmpeg_asm::sab::Record, after: &cadmpeg_asm::sab::Record) -> bool {
+    use cadmpeg_asm::sab::Token;
+
+    match (before.tokens.as_ref(), after.tokens.as_ref()) {
+        (
+            [Token::Ref(_), Token::Long(_), left @ ..],
+            [Token::Ref(_), Token::Long(_), right @ ..],
+        ) if matches!(before.name.as_str(), "body" | "face") => {
+            before.name == after.name && left == right
+        }
+        _ => super::binding::transition_geometry::same_content(before, after),
+    }
 }
 
 enum CachedStateTouch {
