@@ -1144,6 +1144,10 @@ pub(crate) fn refplane(r: &mut Reader<'_>, c: &str) -> Res<V> {
     Ok(n)
 }
 
+/// The tail of a plane by references whose last reference is a `moCompReferenceCurve_c`: four zero bytes, u32 `1` and
+/// six zero bytes, before the next object.
+const BYREF_CURVE_TAIL: [u8; 14] = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+
 /// The plane-data classes (`PLNDATA`).
 pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
     let mut pt = Vec::new();
@@ -1218,6 +1222,10 @@ pub(crate) fn refplndata(r: &mut Reader<'_>) -> Res<V> {
         ]);
         if r.eq(r.p, &[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]) && objat(r, r.p + 12) {
             r.skip(12);
+            return Ok(done);
+        }
+        if r.eq(r.p, &BYREF_CURVE_TAIL) && objat(r, r.p + BYREF_CURVE_TAIL.len()) {
+            r.skip(BYREF_CURVE_TAIL.len());
             return Ok(done);
         }
         if !(r.zeros(r.p, 4) && objat(r, r.p + 75)) {
@@ -2884,6 +2892,13 @@ fn favblock(reader: &Reader<'_>, pos: usize) -> Option<usize> {
     Some(at + 13 - pos)
 }
 
+/// The flag bit of a favourite handle's word that announces the handle's view block.
+const FAV_VIEW_BLOCK: u32 = 0x1_0000;
+
+/// The distance from the end of a favourite handle's flag word to a display object that follows it directly, when the
+/// handle's view block is not written.
+const FAV_NEAR_DISPLAY: usize = 30;
+
 /// `moFavoriteHandle_c`.
 pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
     r.skip(206);
@@ -2920,6 +2935,10 @@ pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
         r.favflag = Some(r.p - 4);
     }
     if (fl == 0 && objat(r, r.p)) || isclass(r, r.p, DISPLAY)? {
+        return Ok(list(s));
+    }
+    if fl & FAV_VIEW_BLOCK != 0 && display_object_at(r, r.p + FAV_NEAR_DISPLAY)? {
+        r.skip(FAV_NEAR_DISPLAY);
         return Ok(list(s));
     }
     if fl & 0x10080 == 0 && r.zeros(r.p, 6) && r.eq(r.p + 6, &FFFEFF) {
