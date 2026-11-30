@@ -81,12 +81,16 @@ fn attach_with_implicit_roots(
         owners.insert(scope.id.as_str(), owner);
     }
     for feature in &mut ir.model.features {
-        feature.product_definition = feature
-            .native_ref
-            .as_deref()
-            .and_then(|id| owners.get(id))
-            .cloned()
-            .flatten();
+        if let Some(owner) = feature.native_ref.as_deref().and_then(|id| owners.get(id)) {
+            feature.product_definition = owner.clone();
+        } else if !feature
+            .evaluation
+            .outputs()
+            .iter()
+            .any(|body| feature.id == crate::ids::body_history_tail_feature_id(body))
+        {
+            feature.product_definition = None;
+        }
     }
     let mut moved = Vec::new();
     let member_root = crate::ids::archive_product_definition_id();

@@ -601,3 +601,31 @@ fn a_captured_base_feature_keeps_its_component_when_its_consumer_moves() {
     follow_consumed_inputs(&mut model, vec![(consumer, target)], &BTreeMap::new()).unwrap();
     assert_eq!(model.features[0].product_definition, Some(source));
 }
+
+#[test]
+fn a_stored_history_interval_keeps_its_body_owner() {
+    let native = native();
+    let mut model = model(&native);
+    let body = cadmpeg_ir::ids::BodyId::mint("test:model:body#1").unwrap();
+    let owner = model.product_definitions[0].id.clone();
+    model.product_definitions[0].bodies.push(body.clone());
+    let mut interval = model.features[0].clone();
+    interval.id = crate::ids::body_history_tail_feature_id(&body);
+    interval.native_ref = Some("f3d:panel.smbh:asm-delta-state#64".into());
+    interval.product_definition = Some(owner.clone());
+    interval
+        .evaluation
+        .set_outputs(DistinctMembers::try_from(vec![body]).unwrap());
+    let id = interval.id.clone();
+    model.features.push(interval);
+    attach(&native, &mut model, &mut Vec::new()).unwrap();
+    assert_eq!(
+        model
+            .features
+            .iter()
+            .find(|feature| feature.id == id)
+            .unwrap()
+            .product_definition,
+        Some(owner)
+    );
+}

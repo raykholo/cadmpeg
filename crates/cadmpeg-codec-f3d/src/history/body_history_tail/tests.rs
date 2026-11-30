@@ -698,7 +698,7 @@ fn the_last_projected_feature_names_the_owner_of_a_history_body() {
 }
 
 #[test]
-fn body_record_equality_ignores_attribute_links_and_keeps_changed_geometry() {
+fn body_record_equality_ignores_attribute_links_and_native_keys_and_keeps_changed_geometry() {
     use crate::history_records::{AsmEntityVersion, CachedRecordArchive};
     use cadmpeg_asm::sab::{Record, Token};
 
@@ -727,6 +727,7 @@ fn body_record_equality_ignores_attribute_links_and_keeps_changed_geometry() {
                         name: "face".into(),
                         tokens: vec![
                             Token::Ref(revision),
+                            Token::Long(revision),
                             Token::Long(i64::from(
                                 changed_geometry && slot == 10 && revision > 1000,
                             )),
@@ -752,5 +753,23 @@ fn body_record_equality_ignores_attribute_links_and_keeps_changed_geometry() {
             ),
             !changed_geometry
         );
+        let scope = scope(59);
+        let before = feature(&scope, 1);
+        let found = super::collect(
+            std::slice::from_ref(&before),
+            &[history],
+            &[],
+            &[Some(PlacedState {
+                history: 0,
+                state_id: 59,
+            })],
+            None,
+        );
+        let mut model = Model::default();
+        model.features.push(before);
+        model.product_definitions.push(definition());
+        let mut losses = Vec::new();
+        append(&mut model, &found, &mut losses).unwrap();
+        assert_eq!(model.features.len(), if changed_geometry { 2 } else { 1 });
     }
 }
