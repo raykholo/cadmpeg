@@ -54,7 +54,7 @@ class Privacy(PackageBase):
         self.assertIn('jdoe',(private/'D11a.pdf').read_text())
         boxes = self.calls(app,'NameOptIn')
         self.assertEqual(len(boxes),1)
-        self.assertIn('D11a.pdf: jdoe (elsewhere in the PDF; printed inside the drawing: your name and your profile folder name)',boxes[0][1])
+        self.assertIn('D11a.pdf: jdoe (elsewhere in the PDF: your name and your profile folder name; printed inside the drawing: your name and your profile folder name)',boxes[0][1])
         self.assertIn('jdoe',boxes[0][1])
         self.assertLess(next(i for i,c in enumerate(app.calls) if c[0]=='SaveAs' and str(c[1]).endswith('.dxf')),
                         next(i for i,c in enumerate(app.calls) if c[0]=='NameOptIn'))
@@ -288,7 +288,7 @@ class CompressedPrivacy(PackageBase):
         for payload, dictionary, where in [
             (b'BT (jdoe) Tj ET', b'', 'inside a content stream'),
             (b'<x:xmpmeta><dc:creator>jdoe</dc:creator></x:xmpmeta>', b'/Type /Metadata', 'in compressed metadata'),
-            (b'2 0 << /Author (j\\144oe) >>', b'/Type /ObjStm /N 1 /First 4', 'inside a content stream'),
+            (b'2 0 << /Author (j\\144oe) >>', b'/Type /ObjStm /N 1 /First 4', '/Author'),
             (b'BT <FEFF006A0064006F0065> Tj', b'', 'inside a content stream')]:
             with self.subTest(payload=payload):
                 _, notes, unsafe = self.runtime['pdf_inspect'](self.pdf(payload, dictionary))

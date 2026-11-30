@@ -758,7 +758,26 @@ class PackageBuilder:
             if plan:
                 chosen = (label, view, plan, space)
                 break
+        if chosen is None and self.components:
+            # A pin's seating rim can be hidden by the block. Ask SolidWorks to show hidden edges,
+            # then obtain fresh per-component entities; never dimension synthetic geometry.
+            for label in self.search:
+                view = self.views[label]
+                if not view.SetDisplayMode3(False, 1, False, False):
+                    continue
+                self.cache[label] = drawing_edges(view, self.box, self.components, pathlib.PureWindowsPath(self.part).stem)
+                records, drop, space = self.cache[label]
+                if near(flat(first, drop), flat(second, drop)):
+                    continue
+                plan = dimension_plan(records, flat(first, drop), flat(second, drop))
+                if plan:
+                    chosen = (label, view, plan, space)
+                    record_mitigation('drawing-assembly-hidden-edges', primary_failed=True, always=True)
+                    self.log('drawing: hidden edges shown for the assembly dimension %g' % value)
+                    break
         if chosen is None:
+            for label in self.search:
+                self.log(drawing_miss(self.views[label], self.cache[label][0], value))
             raise RuntimeError('no view shows the edges for the %g dimension between %s and %s' % (value, first_mm, second_mm))
         label, view, plan, space = chosen
         outline = view.GetOutline()
@@ -1212,7 +1231,7 @@ if __name__ == '__main__':
 PY_METHODS = (('Builder', 'drawing_dimension'), ('Builder', 'export_drawing'))
 # Builder names the new Python code starts from; the rest follows from them.
 PY_ROOTS = ('check', 'set_step', 'record_mitigation', 'log_mitigations', 'log_line', 'log_error', 'write_results', 'make_zip', 'release_documents',
-            'resolve_template', 'privacy', 'save', 'property_manager', 'safe_error', 'diagnostic_error', 'api_interface', 'drawing_axis', 'drawing_edges',
+            'resolve_template', 'privacy', 'save', 'property_manager', 'safe_error', 'diagnostic_error', 'api_interface', 'drawing_axis', 'drawing_edges', 'drawing_miss',
             'dimension_plan', 'drawing_dimension_values', 'flat', 'matrix_point', 'matrix_usable', 'unattended', 'reveal_file', 'TemplateError',
             'MM', 'LAST_ZIP', 'LAST_FINISH', 'LAST_FOLDER', 'BUILDER_VERSION', 'sw_major', 'api_inputs', 'call_inputs', 'mitigations', 'current_identity',
             'step')
@@ -2329,6 +2348,31 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
             Exit For
         End If
     Next k
+    If Len(chosen) = 0 And IsArray(packageComponents) Then
+        ' A seating rim may be obscured by the other component: show hidden edges and ask again, never invent a reference.
+        For k = 0 To UBound(labels)
+            key = CStr(labels(k))
+            Set activeView = packageViews(key)
+            If activeView.SetDisplayMode3(False, 1, False, False) Then
+                Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName, packageComponents, PackageModelName())
+                packageDrops(key) = drop
+                packageSpaces(key) = spaceName
+                Set plan = PackageTryPlan(packageRecords(key), FlatPoint(first, drop), FlatPoint(second, drop))
+                If Not plan Is Nothing Then
+                    chosen = key
+                    RecordMitigation "drawing-assembly-hidden-edges", True, True
+                    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: hidden edges shown for the assembly dimension " & CStr(valueMm)
+                    Exit For
+                End If
+            End If
+        Next k
+    End If
+    If Len(chosen) = 0 Then
+        For k = 0 To UBound(labels)
+            key = CStr(labels(k))
+            AppendLog currentFolder, currentIdentity, "option", 0, 0, DrawingMiss(packageViews(key), packageRecords(key), valueMm)
+        Next k
+    End If
     If Len(chosen) = 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(valueMm)) & " dimension between " & NumberList(firstMm) & " and " & NumberList(secondMm) & " (mm)"
     Set activeView = packageViews(chosen)
     outline = activeView.GetOutline()
@@ -2560,7 +2604,7 @@ End Sub
 
 VBA_ROOT_WORDS = ('EmptiedLine', 'PersonalPathReason', 'PersonalWhy', 'PersonalTemplateReason', 'DefaultOutputRoot', 'NoticeStep', 'PrivacyScrub', 'PrivacySweep', 'SweepFile',
                   'ReadbackText', 'RecordReadback', 'EnsureFolder', 'IsUnattended', 'Require', 'RecordMitigation', 'MitigationText', 'MitigationJson', 'CleanError', 'Quote', 'WriteUtf8', 'MakeZip', 'ResolveTemplate',
-                  'SaveFile', 'BlankProperties', 'ExportDrawing', 'DrawingReadBack', 'AddDrawingDimension', 'DrawingEdges', 'DimensionPlan', 'FlatPoint',
+                  'SaveFile', 'BlankProperties', 'ExportDrawing', 'DrawingReadBack', 'AddDrawingDimension', 'DrawingEdges', 'DrawingMiss', 'DimensionPlan', 'FlatPoint',
                   'ViewDrop', 'MatrixPoint', 'MatrixUsable', 'NumberList', 'DrawingDocument', 'CountStatus', 'ReportCleanupError')
 
 

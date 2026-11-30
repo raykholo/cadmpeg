@@ -489,8 +489,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.29.1'
-LAST_PUBLISHED = '2026.11.27.3'
+BUILDER_VERSION = '2026.11.30.1'
+LAST_PUBLISHED = '2026.11.29.1'
 
 
 def next_version(last_published=None, today=None):
@@ -2383,7 +2383,8 @@ def assembly_view_edges(view, components, assembly=''):
             continue
         label = wanted[key]['name']
         seen.add(label)
-        found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
+        entities = list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ())
+        found = view_edge_records(entities)
         if not found:
             raise RuntimeError('%s: GetVisibleEntities2 returned no edges for the component %s' % (name, label))
         box = wanted[label]
@@ -2403,11 +2404,30 @@ def assembly_view_edges(view, components, assembly=''):
             if 'raw' in record:
                 record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
             record['component'] = label
+            record['asked_component'] = str(component.Name2)
+            record['edge_count'] = len(entities)
+            record['edge_frame'] = 'component' if rung else 'identity'
         records += found
     missing = sorted(c['name'] for c in components if c['name'] not in seen)
     if missing:
         raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
     return records
+
+
+def drawing_miss(view, records, value):
+    """One bounded sample per view, using the same model frame as the requested points."""
+    groups = {}
+    for record in records:
+        groups.setdefault(record.get('asked_component', ''), []).append(record)
+    parts = []
+    remaining = 8
+    for component, found in groups.items():
+        sample = '; '.join('-'.join(','.join('%.9g' % (c / MM) for c in p)
+                                   for p in r['model_points']) for r in found[:remaining])
+        remaining = max(0, remaining - len(found))
+        parts.append('(%s) %d edges, frame %s: %s' % (
+            component, found[0]['edge_count'], found[0]['edge_frame'], sample))
+    return 'drawing: miss %g: %s %s' % (value, view.GetName2(), '; '.join(parts))
 
 
 def drawing_edges(view, bbox, components=None, assembly=''):
@@ -2440,6 +2460,9 @@ def drawing_edges(view, bbox, components=None, assembly=''):
         raise RuntimeError('%s: the visible edge points lie outside the model box %s mm as model coordinates and as view coordinates '
                            '(first point %s, transform %s)' % (name, bbox, sample, matrix))
     for record in found:
+        record['model_points'] = [convert(p) for p in record['points']]
+        record.setdefault('edge_count', len(entities) if not components else 0)
+        record.setdefault('edge_frame', 'identity' if space == 'model' else 'view inverse')
         record['flat'] = [flat(convert(p), drop) for p in record['points']]
         if record['kind'] == 'circle':
             # The circle's axis in model space (a view-space axis is only rotated, never scaled or moved), and whether the view looks straight down it:
@@ -7077,6 +7100,22 @@ def pdf_kind(data):
     return ' / '.join(kinds)
 
 
+def pdf_xmp_decoded(raw):
+    """Decode XML references once, rejecting every unknown or malformed reference."""
+    entities = {b'amp': b'&', b'lt': b'<', b'gt': b'>', b'quot': b'"', b'apos': b"'"}
+    def reference(match):
+        if not match[0].endswith(b';'): raise ValueError('XML reference')
+        token = match[0][1:-1]
+        if token in entities: return entities[token]
+        if re.fullmatch(rb'#[0-9]+', token): code = int(token[1:])
+        elif re.fullmatch(rb'#x[0-9A-Fa-f]+', token): code = int(token[2:], 16)
+        else: raise ValueError('XML reference')
+        if not (code in (9, 10, 13) or 32 <= code <= 0xd7ff or 0xe000 <= code <= 0xfffd or 0x10000 <= code <= 0x10ffff):
+            raise ValueError('XML character')
+        return chr(code).encode('utf-8')
+    return re.sub(rb'&[^;]*;|&[^;]*$', reference, raw)
+
+
 def pdf_names_normalized(dictionary):
     """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
     def fix(match):
@@ -7129,13 +7168,16 @@ def pdf_strings(data, streams):
 
 def pdf_inspect(data):
     """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
-    Streams always take precedence, including uncompressed XMP streams. Never return any document value."""
+    Only allow-listed XMP text in validated unfiltered metadata streams can be scrubbed. Never return any document value."""
     if len(data) > SWEEP_CAP:
         raise SweepTooLarge('over the sweep size cap')
     streams = [(m.start(), m.end()) for m in re.finditer(rb'(?s)\bstream[\r\n].*?(?:\bendstream\b|$)', data)]
     def inside(a, b):
         return any(a < end and b > start for start, end in streams)
-    changes, notes = [], []
+    changes, notes, metadata, diagnostics = [], [], [], []
+    compressed_hit = False
+    helper_status = 'not run'
+    pdf_inspect.helper_status = helper_status
     for match in re.finditer(rb'\bstream(?:\r\n|\n|\r)', data):
         if match.start() and data[match.start()-1:match.start()].isalnum(): continue
         start = match.end()
@@ -7153,7 +7195,13 @@ def pdf_inspect(data):
             if depth: raise ValueError('dictionary')
             dictionary = prefix[i:]
             dictionary = pdf_names_normalized(dictionary)
-            if re.search(rb'/Type\s*/Metadata\b', dictionary): where = 'in compressed metadata'
+            is_metadata = bool(re.search(rb'/Type\s*/Metadata\b', dictionary))
+            if is_metadata: where = 'in compressed metadata'
+            type_name = re.search(rb'/Type\s*(/[A-Za-z0-9]+)', dictionary)
+            filter_name = re.search(rb'/Filter\s*(/[A-Za-z0-9]+)', dictionary)
+            if type_name and type_name[1] not in (b'/Metadata',b'/ObjStm',b'/XObject'): type_name = (None,b'/other')
+            if filter_name and filter_name[1] != b'/FlateDecode': filter_name = (None,b'/unsupported')
+            location = 'stream' + (' /Type ' + type_name[1].decode() if type_name else '') + (' ' + filter_name[1].decode() if filter_name else ' no filter')
             length = re.search(rb'/Length\s+(\d+)\b(?!\s+\d+\s+R)', dictionary)
             if not length or finish < 0: raise ValueError('length')
             size = int(length[1])
@@ -7170,12 +7218,31 @@ def pdf_inspect(data):
                 if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data: raise ValueError('inflate')
                 # Also decode PDF literal/hex strings in object streams and page content.
                 _, hits, _ = pdf_inspect(content)
-                kinds = [k for _, k in hits]
+                if helper_status in ('not run', 'ok'):
+                    child_status = pdf_inspect.helper_status
+                    helper_status = 'ok' if child_status == 'not run' else child_status
                 kind = pdf_kind(content)
-                if kind: kinds.append(kind)
-                for kind in kinds: notes.append((where, kind))
+                if kind: hits.append((where, kind))
+                if hits: compressed_hit = True
+                for field, kind in hits:
+                    notes.append((field if field.startswith('/') else where, kind))
+                    diagnostics.append((location + ' ' + field, kind, 'ok'))
+            elif is_metadata:
+                metadata.append((start, start+size))
+            kind = pdf_kind(content)
+            if kind: diagnostics.append((location, kind, 'ok' if filter_name else 'not run'))
+        except TimeoutError:
+            helper_status = 'timeout'
+            kind = 'an unknown name kind'
+            notes.append(('a compressed part it could not read', kind))
+            diagnostics.append(('stream', kind, helper_status))
         except Exception:
-            notes.append(('a compressed part it could not read', 'an unknown name kind'))
+            helper_status = 'held:unreadable'
+            kind = pdf_kind(data[start:finish if finish >= 0 else len(data)]) or 'an unknown name kind'
+            notes.append(('a compressed part it could not read', kind))
+            diagnostics.append(('stream', kind, 'held:unreadable'))
+    def plain_metadata(a,b):
+        return any(a >= start and b <= end for start,end in metadata)
     # Literal escapes and hex strings are decoded before checking (FEFF strings are big endian).
     for key, a, b, value in pdf_strings(data, streams):
         if b < 0:
@@ -7205,56 +7272,80 @@ def pdf_inspect(data):
             if where != 'elsewhere' and not inside(a,b):
                 changes.append((a,b,replacement))
     # XMP text nodes, with an allow-list of field labels; rdf containers inherit the nearest field.
-    for packet in re.finditer(rb'(?s)<(?:x:xmpmeta|xmpmeta)\b.*?</(?:x:xmpmeta|xmpmeta)>', data):
-        field = 'elsewhere'
+    for packet in re.finditer(rb'(?s)<(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b.*?</(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)>', data):
+        field, stack = 'elsewhere', []
         for node in re.finditer(rb'<[^>]*>|[^<]+', packet[0]):
             raw = node[0]
-            if raw.startswith(b'<'):
-                tag = re.match(rb'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw)
-                if tag: field = tag[1].decode('ascii')
-                if re.match(rb'</(?:dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw): field = 'elsewhere'
+            try:
+                decoded_kind = pdf_kind(pdf_xmp_decoded(raw))
+            except ValueError:
+                notes.append(('elsewhere', 'an unknown name kind'))
                 continue
-            kind = pdf_kind(raw)
+            if raw.startswith(b'<'):
+                if decoded_kind:
+                    notes.append(('elsewhere', decoded_kind))
+                tag = re.match(rb'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw)
+                if raw.startswith(b'</'):
+                    field = stack.pop() if stack else 'elsewhere'
+                elif not raw.startswith((b'<?', b'<!')) and not raw.endswith(b'/>'):
+                    stack.append(field)
+                    if tag:
+                        field = tag[1].decode('ascii')
+                    elif not re.match(rb'<rdf:(?:Seq|Bag|Alt|li)\b', raw):
+                        field = 'elsewhere'
+                continue
+            kind = decoded_kind
             if kind:
                 a,b = packet.start()+node.start(), packet.start()+node.end()
-                where = 'inside a content stream' if inside(a,b) else field
+                where = 'inside a content stream' if inside(a,b) and not plain_metadata(a,b) else field
                 notes.append((where,kind))
-                if field != 'elsewhere' and not inside(a,b): changes.append((a,b,b'x'*len(raw)))
+                if field != 'elsewhere' and (not inside(a,b) or plain_metadata(a,b)): changes.append((a,b,b'x'*len(raw)))
     masked = bytearray(data)
     for a,b,replacement in changes: masked[a:b] = replacement
     for start,end in streams:
-        kind = pdf_kind(data[start:end])
+        kind = pdf_kind(bytes(masked[start:end]))
         if kind: notes.append(('inside a content stream',kind))
     outside = bytearray(masked)
     for start,end in streams: outside[start:end] = b'\0' * (end-start)
     kind = pdf_kind(bytes(outside))
     if kind: notes.append(('elsewhere',kind))
-    unsafe = any(w in ('elsewhere','inside a content stream','in compressed metadata','a compressed part it could not read') for w,k in notes)
+    pdf_inspect.diagnostics = diagnostics
+    pdf_inspect.helper_status = helper_status
+    unsafe = compressed_hit or any(w in ('elsewhere','inside a content stream','in compressed metadata','a compressed part it could not read') for w,k in notes)
     return bytes(masked), list(dict.fromkeys(notes)), unsafe
 
 
 def pdf_guard(path):
     set_step('pdf privacy check')
-    notes = []
+    notes, diagnostics = [], []
+    helper_status = 'not run'
+    def held(reason):
+        for where,kind in notes or [('elsewhere','an unknown name kind')]:
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where,kind,helper_status))
+        for where,kind,status in diagnostics:
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where,kind,status))
+        return reason
     try:
         original = path.read_bytes()
         cleaned, notes, unsafe = pdf_inspect(original)
+        diagnostics = pdf_inspect.diagnostics
+        helper_status = pdf_inspect.helper_status
         if not notes: return ''
         reason = '; '.join('%s held %s' % note for note in notes)
-        if unsafe: return reason
+        if unsafe: return held(reason)
         path.write_bytes(cleaned)
         verified = path.read_bytes()
-        if verified != cleaned or len(verified) != len(original): return reason + '; write/read verification failed'
+        if verified != cleaned or len(verified) != len(original): return held(reason + '; write/read verification failed')
         again, remaining, unsafe = pdf_inspect(verified)
-        if remaining: return reason + '; re-check found a hit'
+        if remaining: return held(reason + '; re-check found a hit')
         for where,kind in notes:
             log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; replaced in place, re-checked clean' % (where,kind))
         record_mitigation('pdf-metadata-scrubbed', always=True)
         return ''
     except SweepTooLarge:
-        return 'elsewhere held an unknown name kind; ' + TOO_LARGE
+        return held('elsewhere held an unknown name kind; ' + TOO_LARGE)
     except Exception:
-        return ('; '.join('%s held %s' % note for note in notes) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed'
+        return held(('; '.join('%s held %s' % note for note in notes) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed')
 
 
 def export_guard(path):
@@ -8461,6 +8552,7 @@ Private privateCount As Long
 Private privateIds As String
 Private privateStuck As String
 Private scanTempDir As String
+Private scanHelperStatus As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -10004,6 +10096,56 @@ Private Function PdfKind(ByVal data As String) As String
     Next k
 End Function
 
+Private Function PdfXmpDecoded(ByVal value As String, ByRef invalid As Boolean) As String
+    Dim i As Long, finish As Long, token As String, digits As String, result As String, ch As String
+    Dim code As Double, radix As Long, digit As Long, k As Long, wide As String
+    invalid = False
+    i = 1
+    Do While i <= Len(value)
+        ch = Mid$(value, i, 1)
+        If ch = "&" Then
+            finish = InStr(i + 1, value, ";")
+            If finish = 0 Then GoTo InvalidReference
+            token = Mid$(value, i + 1, finish - i - 1)
+            Select Case token
+                Case "amp": ch = "&"
+                Case "lt": ch = "<"
+                Case "gt": ch = ">"
+                Case "quot": ch = ChrW(34)
+                Case "apos": ch = "'"
+                Case Else
+                    radix = 10
+                    If Left$(token, 1) <> "#" Then GoTo InvalidReference
+                    digits = Mid$(token, 2)
+                    If Left$(digits, 1) = "x" Then radix = 16: digits = Mid$(digits, 2)
+                    If Len(digits) = 0 Then GoTo InvalidReference
+                    code = 0
+                    For k = 1 To Len(digits)
+                        digit = InStr(1, "0123456789abcdef", LCase$(Mid$(digits, k, 1)), vbBinaryCompare) - 1
+                        If digit < 0 Or digit >= radix Then GoTo InvalidReference
+                        code = code * radix + digit
+                        If code > 1114111 Then GoTo InvalidReference
+                    Next k
+                    If Not (code = 9 Or code = 10 Or code = 13 Or (code >= 32 And code <= 55295) Or (code >= 57344 And code <= 65533) Or code >= 65536) Then GoTo InvalidReference
+                    If code < 65536 Then
+                        wide = ChrW(IIf(code > 32767, code - 65536, code))
+                    Else
+                        code = code - 65536
+                        wide = ChrW(55296 + Int(code / 1024) - 65536) & ChrW(56320 + (CLng(code) Mod 1024) - 65536)
+                    End If
+                    ch = BytesAsLatin1(wide, "utf-8")
+            End Select
+            i = finish
+        End If
+        result = result & ch
+        i = i + 1
+    Loop
+    PdfXmpDecoded = result
+    Exit Function
+InvalidReference:
+    invalid = True
+End Function
+
 Private Function PdfDecoded(ByVal value As String) As String
     Dim i As Long, c As String, result As String, digits As String, code As Long, k As Long
     i = 2
@@ -10110,8 +10252,32 @@ Private Function PdfLiteralEnd(ByVal data As String, ByVal start As Long, ByVal 
     Loop
 End Function
 
+Private Function PdfPlainMetadata(ByVal data As String, ByVal pos As Long) As Boolean
+    Dim start As Long, head As String, regex As Object, depth As Long, i As Long, pair As String
+    If Not PdfInStream(data, pos) Then Exit Function
+    start = InStrRev(Left$(data, pos), "stream")
+    head = RTrim$(Left$(data, start - 1))
+    If Right$(head, 2) <> ">>" Then Exit Function
+    depth = 1
+    i = Len(head) - 2
+    Do While i > 1 And depth > 0
+        pair = Mid$(head, i - 1, 2)
+        If pair = ">>" Then depth = depth + 1: i = i - 1
+        If pair = "<<" Then depth = depth - 1: i = i - 1
+        If depth > 0 Then i = i - 1
+    Loop
+    If depth <> 0 Then Exit Function
+    head = PdfNameDecoded(Mid$(head, i))
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Pattern = "/Type\s*/Metadata\b"
+    If Not regex.Test(head) Then Exit Function
+    regex.Pattern = "/Filter\b"
+    If regex.Test(head) Then Exit Function
+    PdfPlainMetadata = True
+End Function
+
 Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef unsafe As Boolean) As String
-    Dim outside As String
+    Dim outside As String, fieldStack As Collection, allowed As Boolean, invalidReference As Boolean, decodedKind As String
     Dim streamSpans As Object, streamAt As Long, skipTo As Long, literalEnd As Long, literalLimit As Long, inRaw As Boolean, keyName As String
     Dim regex As Object, found As Object, item As Object, value As String, kind As String, where As String, notes As String, pos As Long, replacement As String, field As String, node As Object, nodes As Object, packet As Object, packets As Object
     cleaned = data
@@ -10145,7 +10311,9 @@ Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef un
                     GoTo StringDone
                 End If
                 If Len(notes) > 0 Then notes = notes & "; "
-                notes = notes & "elsewhere held an unknown name kind"
+                kind = PdfKind(data)
+                If Len(kind) = 0 Then kind = "an unknown name kind"
+                notes = notes & "elsewhere held " & kind
                 unsafe = True
                 Exit For
             End If
@@ -10169,25 +10337,51 @@ Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef un
         End If
 StringDone:
     Next item
-    regex.Pattern = "<(x:xmpmeta|xmpmeta)\b[\s\S]*?</(x:xmpmeta|xmpmeta)>"
+    regex.Pattern = "<(x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b[\s\S]*?</(x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)>"
     Set packets = regex.Execute(data)
     For Each packet In packets
         regex.Pattern = "<[^>]*>|[^<]+"
         Set nodes = regex.Execute(packet.Value)
         field = "elsewhere"
+        Set fieldStack = New Collection
         For Each node In nodes
             value = node.Value
+            decodedKind = PdfKind(PdfXmpDecoded(value, invalidReference))
+            If invalidReference Then
+                If Len(notes) > 0 Then notes = notes & "; "
+                notes = notes & "elsewhere held an unknown name kind"
+                unsafe = True
+            End If
             If Left$(value, 1) = "<" Then
-                For Each item In Array("dc:creator", "xmp:CreatorTool", "pdf:Producer", "dc:title", "dc:description", "pdf:Keywords")
-                    If Left$(value, Len(CStr(item)) + 1) = "<" & CStr(item) Then field = CStr(item)
-                    If Left$(value, Len(CStr(item)) + 2) = "</" & CStr(item) Then field = "elsewhere"
-                Next item
+                If Len(decodedKind) > 0 Then
+                    If Len(notes) > 0 Then notes = notes & "; "
+                    notes = notes & "elsewhere held " & decodedKind
+                    unsafe = True
+                End If
+                If Left$(value, 2) = "</" Then
+                    field = "elsewhere"
+                    If fieldStack.Count > 0 Then
+                        field = CStr(fieldStack(fieldStack.Count))
+                        fieldStack.Remove fieldStack.Count
+                    End If
+                ElseIf Left$(value, 2) <> "<?" And Left$(value, 2) <> "<!" And Right$(value, 2) <> "/>" Then
+                    fieldStack.Add field
+                    allowed = False
+                    For Each item In Array("dc:creator", "xmp:CreatorTool", "pdf:Producer", "dc:title", "dc:description", "pdf:Keywords")
+                        regex.Pattern = "^<" & CStr(item) & "(\s|>|/)"
+                        If regex.Test(value) Then field = CStr(item): allowed = True
+                    Next item
+                    If Not allowed Then
+                        regex.Pattern = "^<rdf:(Seq|Bag|Alt|li)\b"
+                        If Not regex.Test(value) Then field = "elsewhere"
+                    End If
+                End If
             Else
-                kind = PdfKind(value)
+                kind = decodedKind
                 If Len(kind) > 0 Then
                     pos = packet.FirstIndex + node.FirstIndex + 1
                     where = field
-                    If PdfInStream(data, pos) Then where = "inside a content stream"
+                    If PdfInStream(data, pos) And Not PdfPlainMetadata(data, pos) Then where = "inside a content stream"
                     If Len(notes) > 0 Then notes = notes & "; "
                     notes = notes & where & " held " & kind
                     If where = "elsewhere" Or where = "inside a content stream" Then
@@ -10206,6 +10400,11 @@ StringDone:
         If Len(kind) > 0 Then
             If Len(notes) > 0 Then notes = notes & "; "
             notes = notes & "inside a content stream held " & kind
+            If PdfPlainMetadata(data, item.FirstIndex + 8) Then
+                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream /Type /Metadata no filter held " & kind & "; decode helper " & scanHelperStatus
+            Else
+                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held " & kind & "; decode helper " & scanHelperStatus
+            End If
             unsafe = True
         End If
         Mid$(outside, item.FirstIndex + 1, Len(item.Value)) = String$(Len(item.Value), ChrW(0))
@@ -10248,12 +10447,18 @@ Private Function PdfStreams(ByVal path As String, ByVal data As String) As Strin
 PDF_SCAN_SCRIPT
     WriteUtf8 scriptPath, script
     ' Outer PowerShell waits for the hidden helper, checks its exit code, and kills it after 60 s.
-    command = "$p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ & Replace(scriptPath, "'", "''") & """ -pdf """ & Replace(path, "'", "''") & """ -output """ & Replace(scanFile, "'", "''") & """'; if(!$p.WaitForExit(60000)){$p.Kill();exit 1};exit $p.ExitCode"
+    command = "$p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ & Replace(scriptPath, "'", "''") & """ -pdf """ & Replace(path, "'", "''") & """ -output """ & Replace(scanFile, "'", "''") & """'; if(!$p.WaitForExit(60000)){$p.Kill();exit 124};exit $p.ExitCode"
     WriteUtf8 fs.BuildPath(tempDir, "launch.ps1"), command
     code = CreateObject("WScript.Shell").Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " & Chr$(34) & fs.BuildPath(tempDir, "launch.ps1") & Chr$(34), 0, True)
+    If code = 124 Then
+        scanHelperStatus = "timeout"
+        AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held; decode helper timeout"
+        GoTo Held
+    End If
     If code <> 0 Then GoTo Held
     If Not fs.FileExists(scanFile & ".status") Then GoTo Held
     If Trim$(ReadLatin1(scanFile & ".status", 256)) <> "ok" Then GoTo Held
+    scanHelperStatus = "ok"
     For scanPass = 0 To 1
         scanPath = scanFile
         where = "inside a content stream"
@@ -10269,10 +10474,19 @@ PDF_SCAN_SCRIPT
                 For Each label In Array("user name", "profile folder", "computer name", "domain", "logon server")
                     If InStr(notes, CStr(label)) > 0 Then kind = kind & IIf(Len(kind) > 0, " / ", "") & CStr(label)
                 Next label
+                If Len(kind) = 0 Then kind = PdfKind(data)
                 If Len(kind) = 0 Then kind = "an unknown name kind"
             End If
-            PdfStreams = where & " held " & kind
-            Exit For
+            If Len(PdfStreams) > 0 Then PdfStreams = PdfStreams & "; "
+            If Len(notes) > 0 Then
+                For Each label In Split(notes, "; ")
+                    AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(label) & "; stream /FlateDecode; decode helper ok"
+                Next label
+                PdfStreams = PdfStreams & notes
+            Else
+                PdfStreams = PdfStreams & where & " held " & kind
+                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & where & " held " & kind & "; stream /FlateDecode; decode helper ok"
+            End If
         End If
     Next scanPass
 ScanCleanup:
@@ -10291,6 +10505,8 @@ ScanCleanup:
     If failureNumber <> 0 Then Err.Raise failureNumber, "PdfStreams", failureText
     Exit Function
 Held:
+    If scanHelperStatus <> "timeout" Then scanHelperStatus = "held:unreadable"
+    AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held; decode helper " & scanHelperStatus
     PdfStreams = "a compressed part it could not read held an unknown name kind"
     GoTo ScanCleanup
 Failed:
@@ -10299,15 +10515,31 @@ Failed:
 End Function
 
 Private Function PdfGuard(ByVal path As String) As String
-    Dim data As String, cleaned As String, again As String, notes As String, remaining As String, unsafe As Boolean
+    Dim data As String, cleaned As String, again As String, notes As String, remaining As String, unsafe As Boolean, hit As Variant
     step = currentIdentity & ": pdf privacy check"
+    scanHelperStatus = "not run"
     On Error GoTo Failed
     data = ReadLatin1(path, 4194304)
-    notes = PdfStreams(path, data)
-    If Len(notes) > 0 Then PdfGuard = notes: Exit Function
     notes = PdfPlan(data, cleaned, unsafe)
+    remaining = PdfStreams(path, data)
+    If Len(remaining) > 0 Then
+        If Len(notes) > 0 Then
+            For Each hit In Split(notes, "; ")
+                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(hit) & "; decode helper " & scanHelperStatus
+            Next hit
+            remaining = notes & "; " & remaining
+        End If
+        PdfGuard = remaining
+        Exit Function
+    End If
     If Len(notes) = 0 Then Exit Function
-    If unsafe Then PdfGuard = notes: Exit Function
+    For Each hit In Split(notes, "; ")
+        AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(hit) & "; decode helper " & scanHelperStatus
+    Next hit
+    If unsafe Then
+        PdfGuard = notes
+        Exit Function
+    End If
     PdfWrite path, cleaned
     data = ReadLatin1(path, 4194304)
     If data <> cleaned Then PdfGuard = notes & "; write/read verification failed": Exit Function
@@ -10315,12 +10547,15 @@ Private Function PdfGuard(ByVal path As String) As String
     If Len(remaining) > 0 Then PdfGuard = remaining: Exit Function
     remaining = PdfPlan(data, again, unsafe)
     If Len(remaining) > 0 Then PdfGuard = notes & "; re-check found a hit": Exit Function
-    AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & notes & "; replaced in place, re-checked clean"
+    For Each hit In Split(notes, "; ")
+        AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(hit) & "; replaced in place, re-checked clean"
+    Next hit
     RecordMitigation "pdf-metadata-scrubbed", False, True
     Exit Function
 Failed:
     If Len(notes) = 0 Then notes = "elsewhere held an unknown name kind"
     Err.Clear
+    AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & notes & "; decode helper " & scanHelperStatus
     PdfGuard = notes & "; could not be checked or scrubbed"
 End Function
 
@@ -16285,6 +16520,9 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
                 fallbackSuccesses("drawing-assembly-edges-part-space") = fallbackSuccesses("drawing-assembly-edges-part-space") + 1
             End If
             For Each record In mine
+                record("askedComponent") = CStr(component.Name2)
+                record("edgeCount") = UBound(raw) - LBound(raw) + 1
+                record("edgeFrame") = IIf(moved, "component", "identity")
                 record("p0") = ShiftPoint(record("p0"), shift)
                 If record("kind") = "line" Then record("p1") = ShiftPoint(record("p1"), shift)
                 If record("kind") = "circle" Then record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(record("raw")(3)), CDbl(record("raw")(4)), CDbl(record("raw")(5)), CDbl(record("raw")(6)))
@@ -16296,6 +16534,31 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
         If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0)) & "; the view showed: " & shownNames
     Next k
 End Sub
+
+Private Function DrawingMissPoint(ByVal point As Variant) As String
+    DrawingMissPoint = NumberList(Array(CDbl(point(0)) * 1000#, CDbl(point(1)) * 1000#, CDbl(point(2)) * 1000#))
+End Function
+
+Private Function DrawingMiss(ByVal view As Object, ByVal records As Collection, ByVal valueMm As Double) As String
+    Dim record As Object, counts As Object, text As String, component As String, sampled As Long
+    Set counts = CreateObject("Scripting.Dictionary")
+    text = "drawing: miss " & NumberList(Array(valueMm)) & ": " & view.GetName2()
+    For Each record In records
+        component = record("askedComponent")
+        If Not counts.Exists(component) Then
+            counts(component) = 0
+            text = text & "; (" & component & ") " & CStr(record("edgeCount")) & " edges, frame " & record("edgeFrame") & ": "
+        End If
+        If sampled < 8 Then
+            sampled = sampled + 1
+            If counts(component) > 0 Then text = text & "; "
+            text = text & DrawingMissPoint(record("model0"))
+            If record("kind") = "line" Then text = text & "-" & DrawingMissPoint(record("model1"))
+        End If
+        counts(component) = counts(component) + 1
+    Next record
+    DrawingMiss = text
+End Function
 
 Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant, Optional ByVal assemblyName As String) As Collection
     ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
@@ -16332,6 +16595,13 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
     spaceName = IIf(chosen = 0, "model", "view")
     For Each record In found
+        record("model0") = RecordPoint(record, "p0", chosen, matrix)
+        If record("kind") = "line" Then record("model1") = RecordPoint(record, "p1", chosen, matrix)
+        If Not record.Exists("edgeCount") Then
+            record("edgeCount") = UBound(raw) - LBound(raw) + 1
+            record("edgeFrame") = IIf(chosen = 0, "identity", "view inverse")
+            record("askedComponent") = ""
+        End If
         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
         If record("kind") = "circle" Then

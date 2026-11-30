@@ -107,7 +107,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.29.1'
+BUILDER_VERSION = '2026.11.30.1'
 sw_major = 26
 BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
@@ -1730,7 +1730,8 @@ def assembly_view_edges(view, components, assembly=''):
         label = wanted[key]['name']
         seen.add(label)
         set_step('GetVisibleEntities2', 'assembly_view_edges')
-        found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
+        entities = list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ())
+        found = view_edge_records(entities)
         if not found:
             raise RuntimeError('%s: GetVisibleEntities2 returned no edges for the component %s' % (name, label))
         box = wanted[label]
@@ -1750,11 +1751,29 @@ def assembly_view_edges(view, components, assembly=''):
             if 'raw' in record:
                 record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
             record['component'] = label
+            set_step('Name2', 'assembly_view_edges')
+            record['asked_component'] = str(component.Name2)
+            record['edge_count'] = len(entities)
+            record['edge_frame'] = 'component' if rung else 'identity'
         records += found
     missing = sorted((c['name'] for c in components if c['name'] not in seen))
     if missing:
         raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
     return records
+
+def drawing_miss(view, records, value):
+    """One bounded sample per view, using the same model frame as the requested points."""
+    groups = {}
+    for record in records:
+        groups.setdefault(record.get('asked_component', ''), []).append(record)
+    parts = []
+    remaining = 8
+    for component, found in groups.items():
+        sample = '; '.join(('-'.join((','.join(('%.9g' % (c / MM) for c in p)) for p in r['model_points'])) for r in found[:remaining]))
+        remaining = max(0, remaining - len(found))
+        parts.append('(%s) %d edges, frame %s: %s' % (component, found[0]['edge_count'], found[0]['edge_frame'], sample))
+    set_step('GetName2', 'drawing_miss')
+    return 'drawing: miss %g: %s %s' % (value, view.GetName2(), '; '.join(parts))
 
 def drawing_edges(view, bbox, components=None, assembly=''):
     """The visible line and circle edges of a drawing view, in model meters, flattened along the
@@ -1789,6 +1808,9 @@ def drawing_edges(view, bbox, components=None, assembly=''):
         sample = found[0]['points'][0]
         raise RuntimeError('%s: the visible edge points lie outside the model box %s mm as model coordinates and as view coordinates (first point %s, transform %s)' % (name, bbox, sample, matrix))
     for record in found:
+        record['model_points'] = [convert(p) for p in record['points']]
+        record.setdefault('edge_count', len(entities) if not components else 0)
+        record.setdefault('edge_frame', 'identity' if space == 'model' else 'view inverse')
         record['flat'] = [flat(convert(p), drop) for p in record['points']]
         if record['kind'] == 'circle':
             axis = record['axis']
@@ -6830,6 +6852,27 @@ def pdf_kind(data):
             kinds.append(kind)
     return ' / '.join(kinds)
 
+def pdf_xmp_decoded(raw):
+    """Decode XML references once, rejecting every unknown or malformed reference."""
+    entities = {b'amp': b'&', b'lt': b'<', b'gt': b'>', b'quot': b'"', b'apos': b"'"}
+
+    def reference(match):
+        if not match[0].endswith(b';'):
+            raise ValueError('XML reference')
+        token = match[0][1:-1]
+        if token in entities:
+            return entities[token]
+        if re.fullmatch(b'#[0-9]+', token):
+            code = int(token[1:])
+        elif re.fullmatch(b'#x[0-9A-Fa-f]+', token):
+            code = int(token[2:], 16)
+        else:
+            raise ValueError('XML reference')
+        if not (code in (9, 10, 13) or 32 <= code <= 55295 or 57344 <= code <= 65533 or (65536 <= code <= 1114111)):
+            raise ValueError('XML character')
+        return chr(code).encode('utf-8')
+    return re.sub(b'&[^;]*;|&[^;]*$', reference, raw)
+
 def pdf_names_normalized(dictionary):
     """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
 
@@ -6886,14 +6929,17 @@ def pdf_strings(data, streams):
 
 def pdf_inspect(data):
     """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
-    Streams always take precedence, including uncompressed XMP streams. Never return any document value."""
+    Only allow-listed XMP text in validated unfiltered metadata streams can be scrubbed. Never return any document value."""
     if len(data) > SWEEP_CAP:
         raise SweepTooLarge('over the sweep size cap')
     streams = [(m.start(), m.end()) for m in re.finditer(b'(?s)\\bstream[\\r\\n].*?(?:\\bendstream\\b|$)', data)]
 
     def inside(a, b):
         return any((a < end and b > start for start, end in streams))
-    changes, notes = ([], [])
+    changes, notes, metadata, diagnostics = ([], [], [], [])
+    compressed_hit = False
+    helper_status = 'not run'
+    pdf_inspect.helper_status = helper_status
     for match in re.finditer(b'\\bstream(?:\\r\\n|\\n|\\r)', data):
         if match.start() and data[match.start() - 1:match.start()].isalnum():
             continue
@@ -6917,8 +6963,16 @@ def pdf_inspect(data):
                 raise ValueError('dictionary')
             dictionary = prefix[i:]
             dictionary = pdf_names_normalized(dictionary)
-            if re.search(b'/Type\\s*/Metadata\\b', dictionary):
+            is_metadata = bool(re.search(b'/Type\\s*/Metadata\\b', dictionary))
+            if is_metadata:
                 where = 'in compressed metadata'
+            type_name = re.search(b'/Type\\s*(/[A-Za-z0-9]+)', dictionary)
+            filter_name = re.search(b'/Filter\\s*(/[A-Za-z0-9]+)', dictionary)
+            if type_name and type_name[1] not in (b'/Metadata', b'/ObjStm', b'/XObject'):
+                type_name = (None, b'/other')
+            if filter_name and filter_name[1] != b'/FlateDecode':
+                filter_name = (None, b'/unsupported')
+            location = 'stream' + (' /Type ' + type_name[1].decode() if type_name else '') + (' ' + filter_name[1].decode() if filter_name else ' no filter')
             length = re.search(b'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)', dictionary)
             if not length or finish < 0:
                 raise ValueError('length')
@@ -6938,14 +6992,35 @@ def pdf_inspect(data):
                 if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data:
                     raise ValueError('inflate')
                 _, hits, _ = pdf_inspect(content)
-                kinds = [k for _, k in hits]
+                if helper_status in ('not run', 'ok'):
+                    child_status = pdf_inspect.helper_status
+                    helper_status = 'ok' if child_status == 'not run' else child_status
                 kind = pdf_kind(content)
                 if kind:
-                    kinds.append(kind)
-                for kind in kinds:
-                    notes.append((where, kind))
+                    hits.append((where, kind))
+                if hits:
+                    compressed_hit = True
+                for field, kind in hits:
+                    notes.append((field if field.startswith('/') else where, kind))
+                    diagnostics.append((location + ' ' + field, kind, 'ok'))
+            elif is_metadata:
+                metadata.append((start, start + size))
+            kind = pdf_kind(content)
+            if kind:
+                diagnostics.append((location, kind, 'ok' if filter_name else 'not run'))
+        except TimeoutError:
+            helper_status = 'timeout'
+            kind = 'an unknown name kind'
+            notes.append(('a compressed part it could not read', kind))
+            diagnostics.append(('stream', kind, helper_status))
         except Exception:
-            notes.append(('a compressed part it could not read', 'an unknown name kind'))
+            helper_status = 'held:unreadable'
+            kind = pdf_kind(data[start:finish if finish >= 0 else len(data)]) or 'an unknown name kind'
+            notes.append(('a compressed part it could not read', kind))
+            diagnostics.append(('stream', kind, 'held:unreadable'))
+
+    def plain_metadata(a, b):
+        return any((a >= start and b <= end for start, end in metadata))
     for key, a, b, value in pdf_strings(data, streams):
         if b < 0:
             notes.append(('elsewhere', 'an unknown name kind'))
@@ -6974,29 +7049,40 @@ def pdf_inspect(data):
             notes.append((where, kind))
             if where != 'elsewhere' and (not inside(a, b)):
                 changes.append((a, b, replacement))
-    for packet in re.finditer(b'(?s)<(?:x:xmpmeta|xmpmeta)\\b.*?</(?:x:xmpmeta|xmpmeta)>', data):
-        field = 'elsewhere'
+    for packet in re.finditer(b'(?s)<(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b.*?</(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)>', data):
+        field, stack = ('elsewhere', [])
         for node in re.finditer(b'<[^>]*>|[^<]+', packet[0]):
             raw = node[0]
-            if raw.startswith(b'<'):
-                tag = re.match(b'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b', raw)
-                if tag:
-                    field = tag[1].decode('ascii')
-                if re.match(b'</(?:dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b', raw):
-                    field = 'elsewhere'
+            try:
+                decoded_kind = pdf_kind(pdf_xmp_decoded(raw))
+            except ValueError:
+                notes.append(('elsewhere', 'an unknown name kind'))
                 continue
-            kind = pdf_kind(raw)
+            if raw.startswith(b'<'):
+                if decoded_kind:
+                    notes.append(('elsewhere', decoded_kind))
+                tag = re.match(b'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b', raw)
+                if raw.startswith(b'</'):
+                    field = stack.pop() if stack else 'elsewhere'
+                elif not raw.startswith((b'<?', b'<!')) and (not raw.endswith(b'/>')):
+                    stack.append(field)
+                    if tag:
+                        field = tag[1].decode('ascii')
+                    elif not re.match(b'<rdf:(?:Seq|Bag|Alt|li)\\b', raw):
+                        field = 'elsewhere'
+                continue
+            kind = decoded_kind
             if kind:
                 a, b = (packet.start() + node.start(), packet.start() + node.end())
-                where = 'inside a content stream' if inside(a, b) else field
+                where = 'inside a content stream' if inside(a, b) and (not plain_metadata(a, b)) else field
                 notes.append((where, kind))
-                if field != 'elsewhere' and (not inside(a, b)):
+                if field != 'elsewhere' and (not inside(a, b) or plain_metadata(a, b)):
                     changes.append((a, b, b'x' * len(raw)))
     masked = bytearray(data)
     for a, b, replacement in changes:
         masked[a:b] = replacement
     for start, end in streams:
-        kind = pdf_kind(data[start:end])
+        kind = pdf_kind(bytes(masked[start:end]))
         if kind:
             notes.append(('inside a content stream', kind))
     outside = bytearray(masked)
@@ -7005,35 +7091,47 @@ def pdf_inspect(data):
     kind = pdf_kind(bytes(outside))
     if kind:
         notes.append(('elsewhere', kind))
-    unsafe = any((w in ('elsewhere', 'inside a content stream', 'in compressed metadata', 'a compressed part it could not read') for w, k in notes))
+    pdf_inspect.diagnostics = diagnostics
+    pdf_inspect.helper_status = helper_status
+    unsafe = compressed_hit or any((w in ('elsewhere', 'inside a content stream', 'in compressed metadata', 'a compressed part it could not read') for w, k in notes))
     return (bytes(masked), list(dict.fromkeys(notes)), unsafe)
 
 def pdf_guard(path):
     set_step('pdf privacy check')
-    notes = []
+    notes, diagnostics = ([], [])
+    helper_status = 'not run'
+
+    def held(reason):
+        for where, kind in notes or [('elsewhere', 'an unknown name kind')]:
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where, kind, helper_status))
+        for where, kind, status in diagnostics:
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where, kind, status))
+        return reason
     try:
         original = path.read_bytes()
         cleaned, notes, unsafe = pdf_inspect(original)
+        diagnostics = pdf_inspect.diagnostics
+        helper_status = pdf_inspect.helper_status
         if not notes:
             return ''
         reason = '; '.join(('%s held %s' % note for note in notes))
         if unsafe:
-            return reason
+            return held(reason)
         path.write_bytes(cleaned)
         verified = path.read_bytes()
         if verified != cleaned or len(verified) != len(original):
-            return reason + '; write/read verification failed'
+            return held(reason + '; write/read verification failed')
         again, remaining, unsafe = pdf_inspect(verified)
         if remaining:
-            return reason + '; re-check found a hit'
+            return held(reason + '; re-check found a hit')
         for where, kind in notes:
             log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; replaced in place, re-checked clean' % (where, kind))
         record_mitigation('pdf-metadata-scrubbed', always=True)
         return ''
     except SweepTooLarge:
-        return 'elsewhere held an unknown name kind; ' + TOO_LARGE
+        return held('elsewhere held an unknown name kind; ' + TOO_LARGE)
     except Exception:
-        return ('; '.join(('%s held %s' % note for note in notes)) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed'
+        return held(('; '.join(('%s held %s' % note for note in notes)) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed')
 
 def export_guard(path):
     path = pathlib.Path(path)
