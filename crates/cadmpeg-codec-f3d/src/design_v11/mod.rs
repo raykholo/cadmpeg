@@ -967,6 +967,7 @@ fn restrict_group_spans(
             occurrences: BTreeMap::new(),
             current: Vec::new(),
             unproduced: BTreeSet::new(),
+            unstated: None,
         })
         .collect();
     let owners = ir
