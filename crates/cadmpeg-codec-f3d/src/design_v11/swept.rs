@@ -649,10 +649,13 @@ fn extrude(
                     }
                 }
             }
-            None => {
-                unread.push(PROFILE);
-                selections::unread_empty()
-            }
+            None => match selections::spatial_profile(profile, model) {
+                Some(selection) => selection,
+                None => {
+                    unread.push(PROFILE);
+                    selections::unread_empty()
+                }
+            },
         },
     };
     let direction = match source_direction {

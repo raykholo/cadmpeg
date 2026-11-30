@@ -540,7 +540,10 @@ impl<'a> Read<'a> {
             return None;
         };
         let NativeOwner::Sketch(sketch) = &within else {
-            return None;
+            let part = PickTarget::Native {
+                within: Some(within.clone()),
+            };
+            return selections::selection(vec![named(part, profile.record_index)]).ok();
         };
         if profile.region_selection.is_none() {
             let whole = PickTarget::Sketch(sketch.clone());

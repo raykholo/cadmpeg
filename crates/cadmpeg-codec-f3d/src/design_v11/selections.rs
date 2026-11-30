@@ -696,6 +696,46 @@ fn loop_encloses_nothing<'a>(
     true
 }
 
+/// The selection of a profile of a spatial sketch: the curves of its loops,
+/// or the native selection within the sketch when the profile is not
+/// resolved. `None` for a planar profile and for a sketch the model lacks.
+pub(super) fn spatial_profile(
+    value: &cadmpeg_ir::features::profiles::ProfileRef,
+    model: &cadmpeg_ir::document::Model,
+) -> Option<OrderedSelection> {
+    use cadmpeg_ir::features::profiles::ProfileRef;
+    match value {
+        ProfileRef::SpatialSketchProfiles { sketch, profiles } => {
+            let held = model
+                .spatial_sketches
+                .iter()
+                .find(|item| &item.id == sketch)?;
+            let mut seen = HashSet::new();
+            let mut picks = Vec::new();
+            for index in profiles.as_slice() {
+                let ring = held.profiles.get(usize::try_from(*index).ok()?)?;
+                for usage in ring.boundary() {
+                    if seen.insert(usage.entity.clone()) {
+                        picks.push(picked(PickTarget::SpatialSketchEntity(
+                            usage.entity.clone(),
+                        )));
+                    }
+                }
+            }
+            selection(picks).ok()
+        }
+        ProfileRef::SpatialSketchSelection { sketch, selections } => selection(
+            selections
+                .iter()
+                .map(|text| named(text, Some(NativeOwner::SpatialSketch(sketch.clone()))))
+                .collect::<Projected<_>>()
+                .ok()?,
+        )
+        .ok(),
+        ProfileRef::Planar(_) => None,
+    }
+}
+
 /// The profile selection by its source record, within the sketch that holds it.
 pub(super) fn native_profile(
     value: &PlanarProfileRef,
@@ -855,5 +895,17 @@ mod tests {
         // The outer loop encloses the circle, so it is not a region alone.
         let outer = PlanarProfileRef::sketch_profiles(sketch.id.clone(), vec![0]).unwrap();
         assert!(planar(&outer, std::slice::from_ref(&sketch), &entities).is_err());
+    }
+
+    #[test]
+    fn a_spatial_profile_needs_its_sketch_and_a_planar_one_is_not_spatial() {
+        use cadmpeg_ir::features::profiles::ProfileRef;
+        let model = cadmpeg_ir::document::Model::default();
+        let sketch =
+            cadmpeg_ir::sketches::SpatialSketchId::mint("f3d:model:spatial-sketch#t").unwrap();
+        let spatial = ProfileRef::spatial_sketch_profiles(sketch, vec![0]).unwrap();
+        assert!(spatial_profile(&spatial, &model).is_none());
+        let planar = ProfileRef::Planar(PlanarProfileRef::Native("f3d:profile#t".into()));
+        assert!(spatial_profile(&planar, &model).is_none());
     }
 }
