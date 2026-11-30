@@ -5,6 +5,7 @@ routes = [
   { pattern = "fixtures.dutchmancad.xyz", custom_domain = true },
   { pattern = "portal.dutchmancad.xyz", custom_domain = true },
   { pattern = "progress.dutchmancad.xyz", custom_domain = true },
+  { pattern = "dutchmancad.xyz/telemetry/*", zone_name = "dutchmancad.xyz" },
 ]
 
 [vars]
@@ -28,3 +29,10 @@ crons = ["17 3 * * *"]
 name = "TELEMETRY_EDGE_LIMITER"
 namespace_id = "1001"
 simple = { limit = 60, period = 60 }
+
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "dutchman-telemetry"
+# The dutchman-telemetry database (not secret).
+database_id = "c5d7edec-bd13-4ac1-b891-b946c99380d5"
+migrations_dir = "migrations-telemetry"
