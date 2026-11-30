@@ -129,10 +129,25 @@ impl Fixture {
         }
         bytes.extend_from_slice(&17_u32.to_le_bytes());
         lp_utf16(&mut bytes, "Coque");
-        let mut tail = [0; 78];
-        tail[0..4].copy_from_slice(&2_u32.to_le_bytes());
-        tail[31..35].copy_from_slice(&16_u32.to_le_bytes());
-        bytes.extend_from_slice(&tail);
+        if typed {
+            // A frame of typed references stores the 196-byte typed tail.
+            bytes.extend_from_slice(&2_u32.to_le_bytes());
+            bytes.extend_from_slice(&[0; 15]);
+            marked(&mut bytes, 89);
+            bytes.extend_from_slice(&16_u32.to_le_bytes());
+            bytes.extend_from_slice(&64_u32.to_le_bytes());
+            bytes.extend_from_slice(&0.25_f64.to_le_bytes());
+            bytes.extend_from_slice(&64_u32.to_le_bytes());
+            marked(&mut bytes, 88);
+            bytes.extend_from_slice(&[0; 2]);
+            marked(&mut bytes, 87);
+            bytes.extend_from_slice(&[0; 2]);
+        } else {
+            let mut tail = [0; 78];
+            tail[0..4].copy_from_slice(&2_u32.to_le_bytes());
+            tail[31..35].copy_from_slice(&16_u32.to_le_bytes());
+            bytes.extend_from_slice(&tail);
+        }
         indexed_header(&mut bytes, *b"259", 90);
         for (record, value) in &self.scalars {
             let mut scalar = vec![0; 105];
