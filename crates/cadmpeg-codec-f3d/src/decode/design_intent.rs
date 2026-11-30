@@ -1794,6 +1794,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         &model.features,
         &mut model.feature_input_topologies,
     )?;
+    super::rcmini_probe::probe(&model.features, &model.feature_input_topologies);
     losses.extend(
         crate::design::decode::operands::sketch_profiles::sketchless_profile_selection_losses(
             scan,

@@ -7331,6 +7331,7 @@ pub(crate) mod geometry_admission;
 mod mesh_import;
 mod mesh_operations;
 mod prereqs;
+mod rcmini_probe;
 
 #[cfg(test)]
 mod tests;
