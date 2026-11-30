@@ -776,8 +776,15 @@ fn bind_one_extrude_profile_selection(
                             {
                                 let held = crate::ids::neutral_sketch_id(placement);
                                 if sketches.iter().any(|candidate| candidate.id == held) {
+                                    if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                                        eprintln!("TRACE native to sketch {}", feature.id);
+                                    }
                                     *profile = ProfileRef::Planar(PlanarProfileRef::Sketch(held));
+                                } else if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                                    eprintln!("TRACE native sketch absent {}", feature.id);
                                 }
+                            } else if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                                eprintln!("TRACE native placements not unique {}", feature.id);
                             }
                         }
                     }
@@ -1018,6 +1025,15 @@ fn bind_one_extrude_profile_selection(
                                 false,
                             )
                         });
+                    if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                        eprintln!(
+                            "TRACE bind {} explicit {} identified {} planar {}",
+                            feature.id,
+                            explicit_profiles.is_some(),
+                            scope.extrude_profile().is_some_and(|o| o.identified_region_selection().is_some()),
+                            scope.extrude_profile().is_some_and(|o| o.planar_region_selection().is_some())
+                        );
+                    }
                     let mut unresolved_region_operand = None;
                     if explicit_profiles.is_none() {
                         if let Some((operand, stream)) = scope

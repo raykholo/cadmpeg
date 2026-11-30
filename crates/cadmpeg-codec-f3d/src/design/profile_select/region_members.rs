@@ -89,6 +89,9 @@ pub(super) fn resolve_selected(
             let Some(entity) =
                 sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
             else {
+                if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                    eprintln!("TRACE member {} has no unique entity", member.curve_primary_id);
+                }
                 return Ok(None);
             };
             members.push((
@@ -111,6 +114,9 @@ pub(super) fn resolve_selected(
         resolution.ctx,
     )?
     else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE arrangement match failed profile_record {}", profile.record_index);
+        }
         return Ok(None);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
@@ -387,6 +393,13 @@ pub(super) fn resolve_selected_stale(
         }
         owned.push(members);
     }
+    if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+        eprintln!(
+            "TRACE stale {stale} profile_record {} owned {:?} states {states:?}",
+            profile.record_index,
+            owned.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+    }
     if !stale {
         return Ok(None);
     }
@@ -396,6 +409,9 @@ pub(super) fn resolve_selected_stale(
         super::cap_regions::compact::removed_candidate(sketch, resolution, states, sweep)?
     };
     let Some(candidate) = candidate else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE stale no transition candidate");
+        }
         return Ok(None);
     };
     let PlanarProfileRef::SketchRegions { regions, .. } = &candidate else {

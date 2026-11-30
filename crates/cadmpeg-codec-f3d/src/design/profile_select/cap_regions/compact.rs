@@ -679,12 +679,21 @@ pub(in crate::design::profile_select) fn added_candidate(
         return two_sided::added_candidate(sketch, resolution, state_ids, sweep);
     }
     if !matches!(sweep.operation, BooleanOp::Join | BooleanOp::NewBody) {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 1");
+        }
         return Ok(None);
     }
     let Some(far) = blind_length(&sweep) else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 2");
+        }
         return Ok(None);
     };
     let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 3");
+        }
         return Ok(None);
     };
     let Some(transition) = state
@@ -692,9 +701,15 @@ pub(in crate::design::profile_select) fn added_candidate(
         .as_ref()
         .filter(|transition| transition.previous_state_id == Some(state_ids.1))
     else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 4");
+        }
         return Ok(None);
     };
     let Some(frame) = PlaneFrame::of_sketch(sketch) else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 5");
+        }
         return Ok(None);
     };
     let Some((height, caps)) = super::far_caps(
@@ -703,9 +718,15 @@ pub(in crate::design::profile_select) fn added_candidate(
         &transition.topology.faces.inserted,
         resolution.linear_tolerance,
     ) else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 6");
+        }
         return Ok(None);
     };
     if (height - far).abs() > resolution.linear_tolerance || caps.iter().any(Cap::assumed) {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 7");
+        }
         return Ok(None);
     }
     let work = ProfileGeometryWork::new();
@@ -716,9 +737,15 @@ pub(in crate::design::profile_select) fn added_candidate(
     let Some(ResolvedProfileSelection::Regions(regions)) =
         super::cap_profile_selection(sketch, scoped, state_ids.0, state_ids.1, None)?
     else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 8");
+        }
         return Ok(None);
     };
     if work.assumed_flags().into_iter().any(|assumed| assumed) {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 9");
+        }
         return Ok(None);
     }
     let outline = caps
@@ -726,6 +753,9 @@ pub(in crate::design::profile_select) fn added_candidate(
         .flat_map(|cap| cap.pieces.iter().cloned())
         .collect::<Vec<_>>();
     let Some((before, _)) = unique_state(resolution.histories, state_ids.1) else {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 10");
+        }
         return Ok(None);
     };
     let deleted = deleted_sides(before, &transition.topology.faces.deleted, &frame);
@@ -738,6 +768,9 @@ pub(in crate::design::profile_select) fn added_candidate(
         (far.min(0.0), far.max(0.0)),
         resolution.linear_tolerance,
     ) {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE added_candidate exit 11");
+        }
         return Ok(None);
     }
     Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok())

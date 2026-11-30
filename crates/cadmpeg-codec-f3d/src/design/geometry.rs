@@ -1718,6 +1718,39 @@ fn match_member_rings(
                 }
                 found = Some((*index, *hole, *joined));
             }
+            if found.is_none() && std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                let tail = |id: &cadmpeg_ir::sketches::SketchEntityId| {
+                    let text = format!("{id:?}");
+                    text.rsplit('c').next().unwrap_or("").to_owned()
+                };
+                eprintln!(
+                    "TRACE unmatched ring {ring_index} members {:?}",
+                    members
+                        .iter()
+                        .map(|member| (tail(&member.entity), member.reversed))
+                        .collect::<Vec<_>>()
+                );
+                for candidate in source.iter().filter(|candidate| {
+                    candidate.curves + 4 >= members.len() && candidate.curves <= members.len() + 4
+                }) {
+                    eprintln!(
+                        "TRACE   candidate face {} hole {:?} joined {} frags {:?}",
+                        candidate.face,
+                        candidate.hole,
+                        candidate.joined,
+                        candidate
+                            .ring
+                            .fragments
+                            .iter()
+                            .map(|fragment| (
+                                tail(&fragment.curve.entity),
+                                fragment.curve.reversed,
+                                fragment.coincident.len()
+                            ))
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
             if found.is_some() {
                 identity_unique &= identity_matches == 1;
                 crossing_runs |= crossing;
