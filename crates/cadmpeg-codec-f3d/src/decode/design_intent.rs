@@ -963,13 +963,14 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             &scope_histories,
             &chamfer_senses,
         );
-    let bound_outputs = crate::history::feature_outputs::bind_feature_outputs(
+    let bound_outputs = crate::history::feature_outputs::bind_feature_outputs_with_history(
         &mut model.features,
         &design.design_parameter_scopes,
         &mut design.asm_histories,
         geometry.bodies,
         &scope_histories,
         geometry.primary_brep,
+        &prereqs.design_body_bindings,
     )?;
     losses.extend(bound_outputs.losses);
     let feature_ids = model
@@ -1112,9 +1113,26 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         },
         geometry.bodies,
         derived_snapshots,
+        &bound_outputs.historical,
         &mut losses,
     )?;
     model.history_bodies = history_bodies;
+    crate::history::feature_outputs::attach_historical_outputs(
+        &mut model.features,
+        &model.history_bodies,
+        &bound_outputs.historical,
+    )?;
+    for output in &bound_outputs.historical {
+        if !model.history_bodies.iter().any(|body| {
+            body.produced_by.as_ref() == Some(&output.feature)
+                && body.state.identifier == output.state
+        }) {
+            losses.push(F3dLossCode::FeatureOutputBodyUnbound.note(format!(
+                "{} body slot {} has no decoded historical output at state {}",
+                output.feature, output.slot, output.state
+            )));
+        }
+    }
     design.history_body_consumers.remaining_work = remaining_work;
     crate::history::body_writers::attach(
         &model.features,
