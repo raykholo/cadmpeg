@@ -16544,3 +16544,93 @@ type = "u32"
 source = "spec"
 anchor = "u32 `0`, four `CString` values"
 value = 0
+
+[[record]]
+name = "bend_block_trailer"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "ends with a 67-byte trailer: f64 `1`, a zero byte, eight `ff` bytes, u32 `1`, u32 `1`, 30 zero bytes and twelve `ff` bytes"
+size = 67
+endianness = "little"
+
+[[record.field]]
+name = "scale"
+offset = 0
+type = "f64"
+source = "spec"
+anchor = "trailer: f64 `1`"
+value = 1.0
+
+[[record.field]]
+name = "flag"
+offset = 8
+type = "u8"
+source = "spec"
+anchor = "f64 `1`, a zero byte"
+value = 0
+
+[[record.field]]
+name = "minus_ones"
+offset = 9
+type = "bytes[8]"
+source = "spec"
+anchor = "a zero byte, eight `ff` bytes"
+endianness = "n/a"
+
+[[record.field]]
+name = "one_first"
+offset = 17
+type = "u32"
+source = "spec"
+anchor = "eight `ff` bytes, u32 `1`, u32 `1`"
+value = 1
+
+[[record.field]]
+name = "one_second"
+offset = 21
+type = "u32"
+source = "spec"
+anchor = "u32 `1`, u32 `1`, 30 zero bytes"
+value = 1
+
+[[record.field]]
+name = "zeros"
+offset = 25
+type = "bytes[30]"
+source = "spec"
+anchor = "u32 `1`, 30 zero bytes"
+endianness = "n/a"
+
+[[record.field]]
+name = "end_marks"
+offset = 55
+type = "bytes[12]"
+source = "spec"
+anchor = "30 zero bytes and twelve `ff` bytes"
+endianness = "n/a"
+
+[[record]]
+name = "bend_flange_block_lead"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "the flange's own feature-object block (twelve zero bytes, 35 bytes"
+size = 47
+endianness = "little"
+
+[[record.field]]
+name = "zeros"
+offset = 0
+type = "bytes[12]"
+source = "spec"
+anchor = "block (twelve zero bytes"
+endianness = "n/a"
+
+[[record.field]]
+name = "body"
+offset = 12
+type = "bytes[35]"
+source = "spec"
+anchor = "twelve zero bytes, 35 bytes"
+endianness = "n/a"

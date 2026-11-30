@@ -1,8 +1,9 @@
 use super::{
-    at_cut_list_tail, axistail, cut_item_lead, cut_list_sort_head, cutlist, cutlistsort,
-    detailcabinet, dimtol, displaydim, feature, fromendspec, histitem, is_turn_block,
-    scaled_bodies, sheet_metal_flags, solidfolder, turn_block_after_zeros, weldment, zero12,
-    BASE_FLANGE_TAILS, M12345,
+    at_cut_list_tail, axistail, bend_displays_at, bend_trailer_end, cut_item_lead,
+    cut_list_sort_head, cutlist, cutlistsort, declared_class_start, detailcabinet, dimtol,
+    displaydim, feature, fromendspec, histitem, is_turn_block, named_object_has_id,
+    named_object_start, next_named_object, scaled_bodies, sheet_metal_flags, solidfolder,
+    turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
 };
 use crate::carchive::reader::Reader;
 use crate::carchive::reader::Stop;
@@ -1009,4 +1010,247 @@ fn a_base_flange_tail_is_one_of_five_lengths() {
     for length in [0, 70, 72, 73, 76, 78, 80] {
         assert!(!BASE_FLANGE_TAILS.contains(&length), "{length}");
     }
+}
+
+/// The 67-byte trailer that ends a bend's block.
+fn bend_trailer() -> Vec<u8> {
+    let mut bytes = 1.0_f64.to_le_bytes().to_vec();
+    bytes.push(0);
+    bytes.extend([0xff; 8]);
+    bytes.extend(1_u32.to_le_bytes());
+    bytes.extend(1_u32.to_le_bytes());
+    bytes.extend([0; 30]);
+    bytes.extend([0xff; 12]);
+    bytes
+}
+
+/// A bend's block of `length` bytes (a head, filler and the trailer), the flange's feature-object block (twelve zero
+/// bytes, 35 bytes and a block tail whose +55 string is empty), then `after` filler bytes.
+fn bend_block_and_flange_block(length: usize, after: usize) -> (Vec<u8>, usize) {
+    let trailer = bend_trailer();
+    let mut bytes = vec![0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 1];
+    bytes.resize(length - trailer.len(), 0x11);
+    bytes.extend(&trailer);
+    bytes.extend([0; 12]);
+    bytes.extend([0x22; 35]);
+    bytes.extend([0xff, 0xfe, 0xff, 0x00]);
+    let string_end = bytes.len();
+    bytes.extend([0x00, 0xff, 0xff, 0x00, 0x00]);
+    bytes.resize(string_end + 54, 0x33);
+    bytes.extend([2, 0]);
+    bytes.resize(string_end + 64 + 142 + after, 0x44);
+    (bytes, string_end)
+}
+
+#[test]
+fn a_bend_trailer_is_found_within_the_window() {
+    let mut bytes = vec![0x11; 30];
+    bytes.extend(bend_trailer());
+    bytes.extend([0x11; 10]);
+    assert_eq!(
+        with_reader(&bytes, |r| bend_trailer_end(r, 0)),
+        Some(30 + 67)
+    );
+    assert_eq!(with_reader(&bytes, |r| bend_trailer_end(r, 31)), None);
+    let mut far = vec![0x11; 400];
+    far.extend(bend_trailer());
+    assert_eq!(with_reader(&far, |r| bend_trailer_end(r, 0)), None);
+    for byte in [0, 8, 9, 17, 21, 25, 54, 55, 66] {
+        let mut changed = bytes.clone();
+        changed[30 + byte] ^= 0x01;
+        assert_eq!(
+            with_reader(&changed, |r| bend_trailer_end(r, 0)),
+            None,
+            "{byte}"
+        );
+    }
+}
+
+#[test]
+fn the_displays_of_a_bend_begin_after_the_flange_block() {
+    for length in [215, 287] {
+        let (bytes, string_end) = bend_block_and_flange_block(length, 6);
+        assert_eq!(
+            with_reader(&bytes, |r| bend_displays_at(r, 0)),
+            Ok(Some(string_end + 64 + 142)),
+            "{length}"
+        );
+        assert_eq!(
+            with_reader(&bytes, |r| bend_displays_at(r, 20)),
+            Ok(Some(string_end + 64 + 142)),
+            "{length}"
+        );
+    }
+}
+
+#[test]
+fn a_bend_block_with_a_wrong_head_or_flange_block_has_no_later_form() {
+    let (good, string_end) = bend_block_and_flange_block(215, 6);
+    let mut head = good.clone();
+    head[4] = 9;
+    let mut zeros = good.clone();
+    zeros[215 + 5] = 1;
+    let mut tail = good.clone();
+    tail[string_end + 54] = 3;
+    let short = good[..string_end + 20].to_vec();
+    for (name, bytes) in [
+        ("head", head),
+        ("zeros", zeros),
+        ("tail", tail),
+        ("short", short),
+    ] {
+        assert_eq!(
+            with_reader(&bytes, |r| bend_displays_at(r, 0)),
+            Ok(None),
+            "{name}"
+        );
+    }
+    let (odd, _) = bend_block_and_flange_block(250, 0);
+    assert_eq!(with_reader(&odd, |r| bend_displays_at(r, 0)), Ok(None));
+}
+
+/// A class declaration of `name`.
+fn declaration(name: &str) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xff, 0x01, 0x00];
+    bytes.extend(u16::try_from(name.len()).expect("length").to_le_bytes());
+    bytes.extend(name.as_bytes());
+    bytes
+}
+
+/// A name `CString` of `name`, the eight bytes after it and the object identifier `id`.
+fn name_and_id(name: &str, id: u32) -> Vec<u8> {
+    let mut bytes = vec![0xff, 0xfe, 0xff, u8::try_from(name.len()).expect("length")];
+    for unit in name.encode_utf16() {
+        bytes.extend(unit.to_le_bytes());
+    }
+    bytes.extend([0, 0, 0, 0, 0, 0, 0, 0x40]);
+    bytes.extend(id.to_le_bytes());
+    bytes.extend([0; 4]);
+    bytes
+}
+
+/// The class map with `moNodeName_c` at index 4.
+fn node_name_known() -> HashMap<u32, Arc<str>> {
+    HashMap::from([(4, Arc::from("moNodeName_c")), (5, Arc::from("Other_c"))])
+}
+
+fn with_known_reader<T>(bytes: &[u8], read: impl FnOnce(&Reader<'_>) -> T) -> T {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let reader = Reader::new(&ctx, bytes, 0, node_name_known(), 0, None);
+    read(&reader)
+}
+
+#[test]
+fn a_class_declaration_is_found_by_its_end() {
+    let mut bytes = vec![0x11; 5];
+    bytes.extend(declaration("moLongClassName_c"));
+    let end = bytes.len();
+    assert_eq!(
+        with_reader(&bytes, |r| declared_class_start(r, end)),
+        Ok(Some(5))
+    );
+    assert_eq!(
+        with_reader(&bytes, |r| declared_class_start(r, end - 1)),
+        Ok(None)
+    );
+    let mut wrong_length = bytes.clone();
+    wrong_length[9] += 1;
+    assert_eq!(
+        with_reader(&wrong_length, |r| declared_class_start(r, end)),
+        Ok(None)
+    );
+    let mut bad_name = bytes.clone();
+    bad_name[12] = b' ';
+    assert_eq!(
+        with_reader(&bad_name, |r| declared_class_start(r, end)),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_named_object_opens_with_a_known_class_or_a_declaration() {
+    let mut known = vec![0x11; 6];
+    known.extend([0x10, 0x80, 0x04, 0x80]);
+    let known_cursor = known.len();
+    known.extend(name_and_id("Bend1", 7));
+    let mut declared = vec![0x11; 6];
+    declared.extend(declaration("moExampleFeature_c"));
+    declared.extend([0x04, 0x80]);
+    let declared_cursor = declared.len();
+    declared.extend(name_and_id("Hem1", 8));
+    for with_declarations in [false, true] {
+        assert_eq!(
+            with_known_reader(&known, |r| named_object_start(
+                r,
+                known_cursor,
+                with_declarations
+            )),
+            Ok(Some(6)),
+            "{with_declarations}"
+        );
+    }
+    assert_eq!(
+        with_known_reader(&declared, |r| named_object_start(r, declared_cursor, false)),
+        Ok(None)
+    );
+    assert_eq!(
+        with_known_reader(&declared, |r| named_object_start(r, declared_cursor, true)),
+        Ok(Some(6))
+    );
+    let mut other = known.clone();
+    other[8] = 0x05;
+    assert_eq!(
+        with_known_reader(&other, |r| named_object_start(r, known_cursor, true)),
+        Ok(None)
+    );
+    assert_eq!(
+        with_known_reader(&known, |r| named_object_start(r, known_cursor + 1, true)),
+        Ok(None)
+    );
+}
+
+#[test]
+fn a_parameter_object_has_no_identifier() {
+    let mut bytes = vec![0x10, 0x80, 0x04, 0x80];
+    bytes.extend(name_and_id("D1", u32::MAX));
+    let cursor = 4;
+    assert!(!with_known_reader(&bytes, |r| named_object_has_id(
+        r, cursor
+    )));
+    let mut feature = vec![0x10, 0x80, 0x04, 0x80];
+    feature.extend(name_and_id("D1", 93));
+    assert!(with_known_reader(&feature, |r| named_object_has_id(
+        r, cursor
+    )));
+    assert!(!with_known_reader(&feature[..20], |r| named_object_has_id(
+        r, cursor
+    )));
+}
+
+#[test]
+fn the_next_named_object_after_a_bend_skips_parameter_objects() {
+    let mut bytes = vec![0x11; 7];
+    bytes.extend([0x46, 0x80, 0x04, 0x80]);
+    bytes.extend(name_and_id("D3", u32::MAX));
+    bytes.extend([0x11; 40]);
+    bytes.extend(declaration("moTemplateFlatPattern_c"));
+    let wanted = bytes.len() - declaration("moTemplateFlatPattern_c").len();
+    bytes.extend([0x04, 0x80]);
+    bytes.extend(name_and_id("Flat-Pattern", 93));
+    bytes.extend([0x11; 20]);
+    assert_eq!(
+        with_known_reader(&bytes, |r| next_named_object(r, 0, 1024, true)),
+        Ok(Some(wanted))
+    );
+    assert_eq!(
+        with_known_reader(&bytes, |r| next_named_object(r, 0, 60, true)),
+        Ok(None)
+    );
+    // The earlier form accepts the parameter object's known class tag and skips the declaration.
+    assert_eq!(
+        with_known_reader(&bytes, |r| next_named_object(r, 0, 1024, false)),
+        Ok(Some(7))
+    );
 }
