@@ -20,13 +20,23 @@ use super::topology_rows::KeyedRows;
 use crate::history_records::AsmHistory;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+pub(crate) struct HistoricalOutput {
+    pub(crate) feature: cadmpeg_ir::features::FeatureId,
+    pub(crate) history: usize,
+    pub(crate) state: i64,
+    pub(crate) slot: i64,
+    pub(crate) selectors: Vec<u64>,
+}
+
 pub(crate) struct BoundFeatureOutputs {
+    pub(crate) historical: Vec<HistoricalOutput>,
     pub(crate) losses: Vec<cadmpeg_ir::report::loss::LossNote>,
     pub(crate) sweep_kinds: crate::design::feature_project::sweep_fallback::OutputFacts,
     /// The placed result state of each feature, in input slice order.
     pub(crate) placements: Vec<Option<PlacedState>>,
 }
 
+#[cfg(test)]
 pub(crate) fn bind_feature_outputs(
     features: &mut [cadmpeg_ir::features::Feature],
     scopes: &[crate::records::feature::scope::DesignParameterScope],
@@ -35,9 +45,30 @@ pub(crate) fn bind_feature_outputs(
     scope_histories: &HashMap<String, String>,
     primary_brep: Option<&str>,
 ) -> Result<BoundFeatureOutputs, cadmpeg_core::CodecError> {
+    bind_feature_outputs_with_history(
+        features,
+        scopes,
+        histories,
+        active_bodies,
+        scope_histories,
+        primary_brep,
+        &[],
+    )
+}
+
+pub(crate) fn bind_feature_outputs_with_history(
+    features: &mut [cadmpeg_ir::features::Feature],
+    scopes: &[crate::records::feature::scope::DesignParameterScope],
+    histories: &mut [AsmHistory],
+    active_bodies: &[cadmpeg_ir::topology::Body],
+    scope_histories: &HashMap<String, String>,
+    primary_brep: Option<&str>,
+    bindings: &[crate::records::bodies::DesignBodyBinding],
+) -> Result<BoundFeatureOutputs, cadmpeg_core::CodecError> {
     use cadmpeg_ir::features::selections::EdgeSelection;
     use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
 
+    let mut historical = Vec::new();
     let mut losses = Vec::new();
     let mut sweep_kinds = crate::design::feature_project::sweep_fallback::OutputFacts::default();
     let mut datum_plane_frames = HashMap::<
@@ -1059,17 +1090,47 @@ pub(crate) fn bind_feature_outputs(
         let source = historical_brep_source(&histories[history_index].id);
         let mut resolved = Vec::new();
         let mut saved_edges = Vec::new();
+        let mut historical_count = 0;
         for slot in &outputs {
+            let selectors = bindings
+                .iter()
+                .filter(|pair| {
+                    pair.history_only
+                        && pair.blob_name().strip_prefix("BREP.") == source
+                        && pair.consumers.iter().any(|consumer| {
+                            scopes.iter().any(|scope| {
+                                u64::from(scope.record_index) == *consumer
+                                    && crate::ids::native_stream(&scope.id)
+                                        == crate::ids::native_stream(pair.id())
+                                    && consumes_after_result(
+                                        scope,
+                                        state_id,
+                                        &histories[history_index],
+                                    )
+                            })
+                        })
+                })
+                .map(|pair| pair.asm_body_key)
+                .collect::<Vec<_>>();
             if let Some(body) = stored_active.resolve(&[*slot], source) {
                 resolved.extend(body.iter().cloned());
             } else if stored_active.is_saved_edge(*slot, source) {
                 saved_edges.push(slot.to_string());
+            } else if !selectors.is_empty() {
+                historical.push(HistoricalOutput {
+                    feature: feature.id.clone(),
+                    history: history_index,
+                    state: state_id,
+                    slot: *slot,
+                    selectors,
+                });
+                historical_count += 1;
             }
         }
-        if resolved.len() + saved_edges.len() != outputs.len() {
+        if resolved.len() + saved_edges.len() + historical_count != outputs.len() {
             losses.push(crate::loss::F3dLossCode::FeatureOutputBodyUnbound.note(format!(
                 "{} has {} affected body slot(s) without a unique active body in its BREP namespace.",
-                feature.id, outputs.len() - resolved.len() - saved_edges.len()
+                feature.id, outputs.len() - resolved.len() - saved_edges.len() - historical_count
             )));
         }
         if !saved_edges.is_empty() {
@@ -1115,6 +1176,7 @@ pub(crate) fn bind_feature_outputs(
         super::stored_bodies::finalize_body_sets(feature, base_scope);
     }
     Ok(BoundFeatureOutputs {
+        historical,
         losses,
         sweep_kinds,
         placements: placements
@@ -1355,4 +1417,49 @@ pub(crate) fn bind_sweep_result_modes(
             };
         });
     }
+}
+
+fn consumes_after_result(
+    scope: &crate::records::feature::scope::DesignParameterScope,
+    state: i64,
+    history: &AsmHistory,
+) -> bool {
+    let Some(consumer) = scope.history_state_id() else {
+        return false;
+    };
+    let Some(order) = history.states_oldest_first() else {
+        return false;
+    };
+    let position = |id| {
+        order
+            .iter()
+            .position(|index| history.states()[*index].state_id == id)
+    };
+    matches!((position(consumer), position(state)), (Some(later), Some(earlier)) if later > earlier)
+}
+
+pub(crate) fn attach_historical_outputs(
+    features: &mut [cadmpeg_ir::features::Feature],
+    bodies: &[cadmpeg_ir::history_body::HistoryBody],
+    requested: &[HistoricalOutput],
+) -> Result<(), cadmpeg_core::CodecError> {
+    for feature in features {
+        let mut outputs = feature.evaluation.outputs().clone();
+        for body in bodies.iter().filter(|body| {
+            body.produced_by.as_ref() == Some(&feature.id)
+                && body.state_of.is_none()
+                && requested.iter().any(|output| {
+                    output.feature == feature.id && output.state == body.state.identifier
+                })
+        }) {
+            if !outputs.contains(&body.topology.body.id) {
+                outputs.push(body.topology.body.id.clone());
+            }
+        }
+        feature.evaluation.set_outputs(
+            cadmpeg_ir::features::selections::DistinctMembers::try_from(outputs)
+                .map_err(cadmpeg_core::CodecError::from)?,
+        );
+    }
+    Ok(())
 }

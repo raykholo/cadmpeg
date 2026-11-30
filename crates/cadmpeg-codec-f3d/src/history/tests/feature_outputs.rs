@@ -1972,3 +1972,5 @@ fn base_feature_output_blob_selects_its_complete_output_chain() {
     }));
     assert_eq!(feature.evaluation.outputs(), &[body.id]);
 }
+
+mod consumed_outputs;

@@ -3401,6 +3401,9 @@ fn check_feature_references(
             if ids
                 .bodies(body.as_str(), crate::index::StandardIndex)
                 .is_none()
+                && !ir.model.history_bodies.iter().any(|nest| {
+                    nest.produced_by.as_ref() == Some(&feature.id) && &nest.topology.body.id == body
+                })
             {
                 ref_error(findings, feature.id.as_str(), "output body", body.as_str());
             }

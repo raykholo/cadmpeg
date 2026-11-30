@@ -601,3 +601,73 @@ fn a_captured_base_feature_keeps_its_component_when_its_consumer_moves() {
     follow_consumed_inputs(&mut model, vec![(consumer, target)], &BTreeMap::new()).unwrap();
     assert_eq!(model.features[0].product_definition, Some(source));
 }
+
+#[test]
+fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
+    use cadmpeg_ir::history_body::{BodyTopology, HistoryBody, HistoryStateRef};
+    let native = native();
+    let mut model = model(&native);
+    for (feature, op) in model.features.iter_mut().zip(["new_body", "join"]) {
+        feature.evaluation.set_definition(json::from_value(cadmpeg_core::json!({
+            "kind": "operation", "value": {"kind": "extrude", "value": {
+                "profile": {"kind": "planar", "value": {"kind": "native", "value": "test:profile"}},
+                "direction": {"kind": "explicit", "vector": {"x": 0.0, "y": 0.0, "z": 1.0}},
+                "start": {"kind": "profile_plane"},
+                "extent": {"kind": "one_sided", "side": {"termination": {"kind": "blind", "length": 4.0}}},
+                "op": op, "solid": true
+            }}
+        })).unwrap());
+    }
+    let owner = model.product_definitions[0].id.clone();
+    let mut x = cadmpeg_ir::examples::unit_cube()
+        .unwrap()
+        .geometry
+        .bodies
+        .remove(0);
+    x.id = "test:history:body#x".try_into().unwrap();
+    let mut y = x.clone();
+    y.id = "test:model:body#y".try_into().unwrap();
+    model.product_definitions[0].bodies = vec![y.id.clone()];
+    model.product_definitions[1].bodies.clear();
+    let a = model.features[0].id.clone();
+    model.history_bodies.push(HistoryBody {
+        id: "test:history:nest#x".try_into().unwrap(),
+        produced_by: Some(a.clone()),
+        consumed_by: Some(model.features[1].id.clone()),
+        state_of: None,
+        state: HistoryStateRef {
+            ordinal: 0,
+            identifier: 1,
+        },
+        topology: BodyTopology::new(x.clone()),
+    });
+    model.features[0]
+        .evaluation
+        .set_outputs(DistinctMembers::default());
+    crate::history::feature_outputs::attach_historical_outputs(
+        &mut model.features,
+        &model.history_bodies,
+        &[crate::history::feature_outputs::HistoricalOutput {
+            feature: a,
+            history: 0,
+            state: 1,
+            slot: 1,
+            selectors: vec![1],
+        }],
+    )
+    .unwrap();
+    let mut ir = cadmpeg_ir::CadIr::empty();
+    ir.model = model;
+    ir.geometry.bodies.push(y.clone());
+    let mut losses = Vec::new();
+    super::attach_with_implicit_roots(&native, &mut ir, &mut losses, &BTreeSet::new()).unwrap();
+    assert_eq!(ir.model.features[0].evaluation.outputs(), &[x.id]);
+    assert_eq!(
+        ir.model.features[0].product_definition.as_ref(),
+        Some(&owner)
+    );
+    assert_eq!(ir.geometry.bodies.len(), 1);
+    assert_eq!(ir.geometry.bodies[0].id, y.id);
+    assert_eq!(ir.model.history_bodies[0].state.identifier, 1);
+    assert!(losses.is_empty());
+}
