@@ -2623,6 +2623,20 @@ pub(crate) mod detail_cabinet_link_tail {
     pub(crate) const WORD: usize = 2;
 }
 
+/// Byte offsets for the `sketch_relation_head_before_10000` record.
+///
+/// Spec §Sketch objects. Record length 30 B.
+///
+/// ```text
+/// The bytes a sketch relation writes after its i32 `-1` in a file whose `swVersion` is below 10000, before its operand handles.
+/// ```
+pub(crate) mod sketch_relation_head_before_10000 {
+    /// Stated value of `zeros` (`bytes[14]`). Spec §Sketch objects.
+    pub(crate) const ZEROS_VALUE: [u8; 14] = [
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+}
+
 /// Byte offsets for the `weldment_feature_own_bytes` record.
 ///
 /// Spec §2.3. Record length 8 B.
@@ -4103,6 +4117,34 @@ pub(crate) mod profile_line_side_words {
     pub(crate) const NEXT_SIDE: usize = 84;
     /// Offset of `identity` (`u32`, little-endian). Spec §5.
     pub(crate) const IDENTITY: usize = 88;
+}
+
+/// Byte offsets for the `sketch_dimension_parameter_trailer` record.
+///
+/// Spec §Sketch objects. Record length 32 B.
+///
+/// ```text
+/// The trailer of a sketch dimension's moLengthParameter_c or moAngleParameter_c after its tolerance pointer.
+/// ```
+pub(crate) mod sketch_dimension_parameter_trailer {
+    /// Offset of `operand_count` (`u16`, little-endian). Spec §Sketch objects.
+    pub(crate) const OPERAND_COUNT: usize = 24;
+    /// Offset of `word` (`u32`, little-endian). Spec §Sketch objects.
+    pub(crate) const WORD: usize = 26;
+}
+
+/// Byte offsets for the `sketch_dimension_parameter_trailer_before_10000` record.
+///
+/// Spec §Sketch objects. Record length 32 B.
+///
+/// ```text
+/// The trailer of a sketch dimension's moLengthParameter_c or moAngleParameter_c after its tolerance pointer in a file whose swVersion is below 10000.
+/// ```
+pub(crate) mod sketch_dimension_parameter_trailer_before_10000 {
+    /// Offset of `operand_count` (`u16`, little-endian). Spec §Sketch objects.
+    pub(crate) const OPERAND_COUNT: usize = 22;
+    /// Offset of `word` (`u32`, little-endian). Spec §Sketch objects.
+    pub(crate) const WORD: usize = 24;
 }
 
 /// Byte offsets for the `from_end_spec_stamped_start` record.

@@ -1,7 +1,8 @@
 use super::{
-    at_cut_list_tail, axistail, cut_item_lead, cut_list_sort_head, cutlistsort, detailcabinet,
-    feature, fromendspec, histitem, is_turn_block, scaled_bodies, sheet_metal_flags, solidfolder,
-    turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
+    at_cut_list_tail, axistail, cut_item_lead, cut_list_sort_head, cutlist, cutlistsort,
+    detailcabinet, dimtol, displaydim, feature, fromendspec, histitem, is_turn_block,
+    scaled_bodies, sheet_metal_flags, solidfolder, turn_block_after_zeros, weldment, zero12,
+    BASE_FLANGE_TAILS, M12345,
 };
 use crate::carchive::reader::Reader;
 use crate::carchive::reader::Stop;
@@ -576,6 +577,162 @@ fn a_solid_body_folder_before_10000_ends_in_ten_zero_bytes_and_a_word() {
     let (result, end) = read_object(&bytes, Some(9000), solidfolder);
     assert!(result.is_ok());
     assert_eq!(end, folder_end);
+}
+
+/// A cut-list folder of a file of `version`: the feature, `zeros` zero bytes, an empty body
+/// list and the folder tail.
+fn cut_list_folder(version: u32, zeros: usize) -> Vec<u8> {
+    let mut bytes = feature_bytes(version);
+    bytes.extend(std::iter::repeat_n(0, zeros));
+    bytes.extend(LIST);
+    bytes.extend([0, 0]);
+    bytes.extend(cut_list_tail(2));
+    bytes
+}
+
+#[test]
+fn a_cut_list_folder_before_10000_ends_its_header_in_ten_zero_bytes() {
+    let bytes = cut_list_folder(9000, 10);
+    let (result, end) = read_object(&bytes, Some(9000), cutlist);
+    assert!(result.is_ok());
+    assert_eq!(end, bytes.len());
+}
+
+#[test]
+fn a_cut_list_folder_before_10000_with_twelve_zero_bytes_stops() {
+    let bytes = cut_list_folder(9000, 12);
+    let (result, end) = read_object(&bytes, Some(9000), cutlist);
+    assert!(result.is_err());
+    assert!(end < bytes.len());
+}
+
+#[test]
+fn a_cut_list_folder_from_10000_ends_its_header_in_twelve_zero_bytes() {
+    let bytes = cut_list_folder(10000, 12);
+    let (result, end) = read_object(&bytes, Some(10000), cutlist);
+    assert!(result.is_ok());
+    assert_eq!(end, bytes.len());
+}
+
+#[test]
+fn a_cut_list_folder_from_10000_with_ten_zero_bytes_stops() {
+    let bytes = cut_list_folder(10000, 10);
+    let (result, _) = read_object(&bytes, Some(10000), cutlist);
+    assert!(matches!(result, Err(Stop::Bad(_))));
+}
+
+/// A display dimension whose bytes before its identifier count are `head` long: one identifier,
+/// the 109 bytes before the string, an empty `CString`, 132 bytes and two null pointers.
+fn display_dimension(head: usize) -> Vec<u8> {
+    let mut bytes = vec![0; head];
+    bytes.extend(1u32.to_le_bytes());
+    bytes.extend(7u32.to_le_bytes());
+    bytes.extend([0; 109]);
+    bytes.extend([0xff, 0xfe, 0xff, 0x00]);
+    bytes.extend([0; 132]);
+    bytes.extend([0; 4]);
+    bytes
+}
+
+#[test]
+fn a_display_dimension_before_10000_writes_147_bytes_before_its_identifier_count() {
+    let bytes = display_dimension(147);
+    let (result, end) = read_object(&bytes, Some(9000), displaydim);
+    assert!(result.is_ok());
+    assert_eq!(end, bytes.len());
+}
+
+#[test]
+fn a_display_dimension_from_10000_writes_151_bytes_before_its_identifier_count() {
+    let bytes = display_dimension(151);
+    let (result, end) = read_object(&bytes, Some(10000), displaydim);
+    assert!(result.is_ok());
+    assert_eq!(end, bytes.len());
+}
+
+#[test]
+fn a_display_dimension_with_the_head_of_the_other_layout_stops() {
+    let (before, _) = read_object(&display_dimension(151), Some(9000), displaydim);
+    assert!(before.is_err());
+    let (after, _) = read_object(&display_dimension(147), Some(10000), displaydim);
+    assert!(after.is_err());
+}
+
+/// A `moDimTolerance_c` body up to its zero bytes: two u32, two f64, a byte `1`, three f64, two
+/// empty `CString` values, a byte, u32 `1`, a byte `1` and three f64.
+fn tolerance_body() -> Vec<u8> {
+    let mut bytes = vec![0; 8];
+    bytes.extend(0.0_f64.to_le_bytes());
+    bytes.extend(0.0_f64.to_le_bytes());
+    bytes.push(1);
+    for value in [1.0_f64, 1.0, 0.5] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes.extend([0xff, 0xfe, 0xff, 0x00, 0xff, 0xfe, 0xff, 0x00]);
+    bytes.push(0);
+    bytes.extend(1u32.to_le_bytes());
+    bytes.push(1);
+    for value in [1.0_f64, 1.0, 0.5] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes
+}
+
+/// The identifier a parameter's trailer holds after its tolerance.
+const TOLERANCE_NEXT: [u8; 4] = [0x14, 0, 0, 0];
+
+#[test]
+fn a_tolerance_before_10000_ends_in_two_zero_bytes() {
+    let mut bytes = tolerance_body();
+    bytes.extend([0; 2]);
+    let body_end = bytes.len();
+    bytes.extend(TOLERANCE_NEXT);
+    let (result, end) = read_object(&bytes, Some(9000), dimtol);
+    assert!(result.is_ok());
+    assert_eq!(end, body_end);
+}
+
+#[test]
+fn a_tolerance_from_10000_ends_in_six_zero_bytes() {
+    for version in [10000, 11000] {
+        let mut bytes = tolerance_body();
+        bytes.extend([0; 6]);
+        let body_end = bytes.len();
+        bytes.extend(TOLERANCE_NEXT);
+        let (result, end) = read_object(&bytes, Some(version), dimtol);
+        assert!(result.is_ok(), "{version}");
+        assert_eq!(end, body_end, "{version}");
+    }
+}
+
+#[test]
+fn a_tolerance_with_the_zero_run_of_the_other_layout_stops() {
+    let mut short = tolerance_body();
+    short.extend([0; 2]);
+    short.extend(TOLERANCE_NEXT);
+    let (result, _) = read_object(&short, Some(10000), dimtol);
+    assert!(result.is_err());
+    let mut long = tolerance_body();
+    long.extend([0; 6]);
+    long.extend(TOLERANCE_NEXT);
+    let (result, end) = read_object(&long, Some(9000), dimtol);
+    assert!(result.is_ok());
+    assert_ne!(end, long.len() - TOLERANCE_NEXT.len());
+}
+
+#[test]
+fn a_tolerance_followed_by_strings_reads_three_strings_and_a_u32() {
+    let mut bytes = tolerance_body();
+    bytes.extend([0; 6]);
+    for _ in 0..3 {
+        bytes.extend([0xff, 0xfe, 0xff, 0x00]);
+    }
+    bytes.extend([0; 4]);
+    let body_end = bytes.len();
+    bytes.extend(TOLERANCE_NEXT);
+    let (result, end) = read_object(&bytes, Some(17000), dimtol);
+    assert!(result.is_ok());
+    assert_eq!(end, body_end);
 }
 
 /// A detail cabinet before its own fields: `fields` is the bytes after the

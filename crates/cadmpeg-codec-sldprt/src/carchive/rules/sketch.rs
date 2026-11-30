@@ -5,8 +5,10 @@ use std::sync::Arc;
 
 use super::super::reader::{bad, Ptr, Reader, Res, V};
 use super::feature::{
-    is_handle_block_version, isclass, isver, objat, refblock, ver_or, M12345, UCS,
+    before_named_string, is_handle_block_version, isclass, isver, objat, refblock, ver_or, M12345,
+    UCS,
 };
+use crate::layout::sketch_relation_head_before_10000 as relation_head;
 
 /// The rule state shared by the sketch rules.
 #[derive(Debug, Clone, Copy, Default)]
@@ -121,6 +123,9 @@ pub(crate) fn handle(r: &mut Reader<'_>) -> Res<V> {
     Ok(V::from(slot))
 }
 
+/// The bytes of the f64 `-1` a curve record holds after its endpoint indices.
+const F64_MINUS_ONE: [u8; 8] = [0, 0, 0, 0, 0, 0, 0xf0, 0xbf];
+
 /// `rhead`: the 64 bytes every sketch record starts with.
 fn rhead(r: &mut Reader<'_>) -> Res<V> {
     if !isattr(r, r.p) {
@@ -142,7 +147,10 @@ fn rhead(r: &mut Reader<'_>) -> Res<V> {
     r.skip(9);
     r.f64()?;
     let w = r.pu16(r.p)?;
-    if r.eq(r.p, &[0, 0]) || w >= 0x100 {
+    // Before 11000 the endpoint indices, a u32 and the f64 `-1` follow at once; the f64 stands 8
+    // bytes on, where the later form holds its endpoint indices and u32.
+    let endpoints_first = r.eq(r.p + 8, &F64_MINUS_ONE);
+    if !endpoints_first && (r.eq(r.p, &[0, 0]) || w >= 0x100) {
         // Before 11000 the next word is the tag .
         r.expect_zeros(8, "record zeros 2")?;
     }
@@ -157,6 +165,34 @@ fn rhead(r: &mut Reader<'_>) -> Res<V> {
     ]))
 }
 
+/// Where a record's object pointer stands from the start of its attribute record.
+const RECORD_OBJECT_AT: usize = 35;
+
+/// The coordinate masks of a point record: two coordinates (`0x1e`, `0x1f`) or three (`0x0e`).
+const POINT_COORDINATE_MASKS: [u16; 3] = [0x001e, 0x001f, 0x000e];
+
+/// Whether the record at the reader's position, an attribute record that holds an object pointer
+/// at +35, is a point record projected from outside the sketch that stands among the curve
+/// records: a coordinate mask follows the head where a curve holds its endpoint indices, and the
+/// f64 `-1` of a curve is absent. The read position is unchanged.
+fn listed_point_follows(r: &mut Reader<'_>) -> Res<bool> {
+    if r.eq(r.p + RECORD_OBJECT_AT, &[0, 0]) {
+        return Ok(false);
+    }
+    let snapshot = r.snapshot();
+    let found = point_mask_after_head(r);
+    r.restore(snapshot);
+    found
+}
+
+/// Whether a coordinate mask and no curve ending follow the head of the record at the reader's
+/// position.
+fn point_mask_after_head(r: &mut Reader<'_>) -> Res<bool> {
+    rhead(r)?;
+    let mask = r.pu16(r.p)?;
+    Ok(POINT_COORDINATE_MASKS.contains(&mask) && !r.eq(r.p + 8, &F64_MINUS_ONE))
+}
+
 /// `line`: a curve record.
 fn line(reader: &mut Reader<'_>) -> Res<V> {
     let mut value = rhead(reader)?;
@@ -169,7 +205,7 @@ fn line(reader: &mut Reader<'_>) -> Res<V> {
     if i1 == 0xffff
         && first == 0xffff_fffe
         && reader.zeros(reader.p, 4)
-        && reader.eq(reader.p + 4, &[0, 0, 0, 0, 0, 0, 0xf0, 0xbf])
+        && reader.eq(reader.p + 4, &F64_MINUS_ONE)
     {
         reader.skip(4);
     }
@@ -492,15 +528,25 @@ fn core(r: &mut Reader<'_>, gi: usize) -> Res<(usize, Rel)> {
         return Err(bad("relation -1"));
     }
     let ver = ver_or(r, 0);
-    let l = if ver >= 18000 { 17 } else { 16 };
-    if !r.zeros(r.p, l - 2) || !(r.eq(r.p + l - 2, &[0, 0]) || r.eq(r.p + l - 2, &[1, 0])) {
-        return Err(bad("relation 16 zero"));
+    if before_named_string(r) {
+        // Before 10000 the zero run is 14 bytes, no flag word leads the type, and the u16 before
+        // the last word is a u32.
+        r.expect_zeros(relation_head::ZEROS_VALUE.len(), "relation 14 zero")?;
+        r.u32()?;
+        r.u32()?;
+        r.u32()?;
+        r.u32()?;
+    } else {
+        let l = if ver >= 18000 { 17 } else { 16 };
+        if !r.zeros(r.p, l - 2) || !(r.eq(r.p + l - 2, &[0, 0]) || r.eq(r.p + l - 2, &[1, 0])) {
+            return Err(bad("relation 16 zero"));
+        }
+        r.skip(l);
+        r.u32()?;
+        r.u32()?;
+        r.u16()?;
+        r.u32()?;
     }
-    r.skip(l);
-    r.u32()?;
-    r.u32()?;
-    r.u16()?;
-    r.u32()?;
     let mut ops = 0;
     while ishandle(r)? {
         r.ptr(None)?;
@@ -689,7 +735,11 @@ pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
     let mut lines: Vec<V> = Vec::new();
     loop {
         if isattr(reader, reader.p) {
-            lines.push(line(reader)?);
+            if listed_point_follows(reader)? {
+                record(reader)?;
+            } else {
+                lines.push(line(reader)?);
+            }
             continue;
         }
         if reader.eq(reader.p, &[0, 0])

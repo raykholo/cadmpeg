@@ -13,6 +13,8 @@ use crate::layout::from_end_spec_stamped_start as from_end;
 use crate::layout::revolution_line_reference_record_tail as record_tail;
 use crate::layout::revolution_turn_block as turn;
 use crate::layout::sheet_metal_flag_words as sheet_flags;
+use crate::layout::sketch_dimension_parameter_trailer as trailer;
+use crate::layout::sketch_dimension_parameter_trailer_before_10000 as trailer_before_10000;
 use crate::layout::weldment_feature_own_bytes as weldment_own;
 
 mod hole_data;
@@ -143,7 +145,7 @@ pub(crate) fn new(r: &Reader<'_>) -> bool {
 
 /// Whether the file declares a `swVersion` below [`NAMED_STRING_VERSION`]. A
 /// stream of no declared version reads as the later layout.
-fn before_named_string(r: &Reader<'_>) -> bool {
+pub(crate) fn before_named_string(r: &Reader<'_>) -> bool {
     ver_or(r, u32::MAX) < NAMED_STRING_VERSION
 }
 
@@ -1487,14 +1489,24 @@ pub(crate) fn parameter(r: &mut Reader<'_>, integer: bool) -> Res<V> {
         return Err(Stop::End(r.p));
     }
     let oid = r.pu32(q)?;
-    if tlen < 26 + x {
+    // Before 10000 the trailer holds two fewer zero bytes before its measure word and two more
+    // after the role, so the count and role stand two bytes earlier.
+    let (count_at, role_at) = if before_named_string(r) {
+        (
+            trailer_before_10000::OPERAND_COUNT,
+            trailer_before_10000::WORD,
+        )
+    } else {
+        (trailer::OPERAND_COUNT + x, trailer::WORD + x)
+    };
+    if tlen < count_at + U16_LEN {
         return Err(Stop::End(r.p));
     }
-    let cnt = r.pu16(q + 24 + x)?;
-    if tlen < 30 + x {
+    let cnt = r.pu16(q + count_at)?;
+    if tlen < role_at + U32_LEN {
         return Err(Stop::End(r.p));
     }
-    let role = r.pu32(q + 26 + x)?;
+    let role = r.pu32(q + role_at)?;
     let off = r.st.core.offdim.last().copied().unwrap_or(0);
     let mut ops = Vec::new();
     if off != 0 {
@@ -2667,10 +2679,22 @@ pub(crate) fn fromendspec(r: &mut Reader<'_>) -> Res<V> {
     Ok(V::from(off))
 }
 
+/// The bytes a display dimension writes before its identifier count, in a file whose `swVersion` is
+/// [`NAMED_STRING_VERSION`] or above.
+const DISPLAY_HEAD: usize = 151;
+
+/// The bytes a display dimension writes before its identifier count, in a file whose `swVersion` is
+/// below [`NAMED_STRING_VERSION`]: its named-object header has no `CString`.
+const DISPLAY_HEAD_BEFORE_10000: usize = 147;
+
 /// The display-dimension classes (`displaydim`).
 pub(crate) fn displaydim(r: &mut Reader<'_>) -> Res<V> {
     r.favflag = None;
-    r.skip(151);
+    r.skip(if before_named_string(r) {
+        DISPLAY_HEAD_BEFORE_10000
+    } else {
+        DISPLAY_HEAD
+    });
     let k = r.u32()?;
     if k > 4096 {
         return Err(bad("display id count"));
@@ -3282,6 +3306,14 @@ pub(crate) fn idmaps(reader: &mut Reader<'_>) -> Res<V> {
     Ok(list(out))
 }
 
+/// The zero bytes a `moDimTolerance_c` writes after its last f64 triple, in a file whose `swVersion` is
+/// [`NAMED_STRING_VERSION`] or above.
+const TOLERANCE_ZEROS: usize = 6;
+
+/// The zero bytes a `moDimTolerance_c` writes after its last f64 triple, in a file whose `swVersion` is
+/// below [`NAMED_STRING_VERSION`].
+const TOLERANCE_ZEROS_BEFORE_10000: usize = 2;
+
 /// `moDimTolerance_c`.
 pub(crate) fn dimtol(r: &mut Reader<'_>) -> Res<V> {
     let kind = r.u32()?;
@@ -3296,11 +3328,18 @@ pub(crate) fn dimtol(r: &mut Reader<'_>) -> Res<V> {
     r.u32()?;
     r.u8()?;
     f64s(r, 3)?;
-    r.expect_zeros(6, "tolerance 6 zero")?;
-    for _ in 0..3 {
-        r.cstring()?;
+    let zeros = if before_named_string(r) {
+        TOLERANCE_ZEROS_BEFORE_10000
+    } else {
+        TOLERANCE_ZEROS
+    };
+    r.expect_zeros(zeros, "tolerance zero bytes")?;
+    if r.eq(r.p, &FFFEFF) {
+        for _ in 0..3 {
+            r.cstring()?;
+        }
+        r.expect_zeros(4, "tolerance u32 0")?;
     }
-    r.expect_zeros(4, "tolerance u32 0")?;
     Ok(V::map([
         ("kind", V::from(kind)),
         ("limits", list(vec![V::from(lo), V::from(hi)])),
@@ -3434,7 +3473,8 @@ pub(crate) fn helix(reader: &mut Reader<'_>) -> Res<V> {
 /// `moCutListFolder_c`.
 pub(crate) fn cutlist(r: &mut Reader<'_>) -> Res<V> {
     let n = feature(r, "moFtrFolder_c")?;
-    r.expect_zeros(12, "cut list 12 zero")?;
+    let zeros = folder_zeros(r);
+    r.expect_zeros(zeros, "cut list zero bytes")?;
     let bodies = r.ptr(Some(SUOBLIST))?;
     let mut items = Vec::new();
     loop {
@@ -3468,7 +3508,11 @@ pub(crate) fn cutlist(r: &mut Reader<'_>) -> Res<V> {
 }
 
 /// The most identifiers a cut-list item's lead holds.
+// resource-cap: MAX_CUT_ITEM_IDS = 1
 const MAX_CUT_ITEM_IDS: u32 = 64;
+
+/// The byte length of a u16.
+const U16_LEN: usize = 2;
 
 /// The byte length of a u32.
 const U32_LEN: usize = 4;

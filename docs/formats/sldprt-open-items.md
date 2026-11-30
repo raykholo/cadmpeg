@@ -1118,6 +1118,14 @@ The face geometry after a `moFaceRefPlnData_c` in an in-context part has two obs
 
 **Need.** A file with each form, and the same file's other configurations, compared for the field that selects the form.
 
+### DR-1167. Item list of a cut-list folder that holds a property list
+
+**Question.** Which bytes after a cut-list folder's body list start the next item or end the folder when the u32 count, identifiers, three u32 words and u32 `1` of an item lead are followed by a property list and no component stands within 80 bytes?
+
+**Known.** The first body in the `suObList` is a `moCompSolidBody_c`. After it, a u32 count *n*, *n* u32 identifiers, three u32 words (the first holds the same u16 twice, or all three are zero) and u32 `1` stand among zero bytes, then u32 `0x11` and `CString` values: for each property a name, a type name, an expression and a value. The folder tail (`sldprt.md` §2.3, cut-list folder) follows the property list at a distance of several thousand bytes. In some files the tail holds u32 `0` in place of its last u32 `1`.
+
+**Need.** The grammar of the property list (its count word and the number of `CString` values per property) and the position of the next item component after it.
+
 ## 7. Assembly documents
 
 ### AS-01. Mate-list record layout

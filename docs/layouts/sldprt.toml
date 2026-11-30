@@ -11069,6 +11069,52 @@ source = "spec"
 anchor = "a little-endian u16 link word"
 
 [[record]]
+name = "sketch_relation_head_before_10000"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/sketch.rs"
+kind = "byte"
+section = "Sketch objects"
+anchor = "In files of `swVersion` below 10000 the relation writes fourteen zero bytes after the i32"
+size = 30
+endianness = "little"
+note = "The bytes a sketch relation writes after its i32 `-1` in a file whose `swVersion` is below 10000, before its operand handles."
+
+[[record.field]]
+name = "zeros"
+offset = 0
+type = "bytes[14]"
+source = "spec"
+anchor = "fourteen zero bytes"
+value = [0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0]
+
+[[record.field]]
+name = "relation_type"
+offset = 14
+type = "u32"
+source = "spec"
+anchor = "the u32 relation type"
+
+[[record.field]]
+name = "second"
+offset = 18
+type = "u32"
+source = "spec"
+anchor = "a u32, a u32 in place of the u16"
+
+[[record.field]]
+name = "third"
+offset = 22
+type = "u32"
+source = "spec"
+anchor = "a u32 in place of the u16 (its high half is zero)"
+
+[[record.field]]
+name = "last"
+offset = 26
+type = "u32"
+source = "spec"
+anchor = "and the last u32"
+
+[[record]]
 name = "weldment_feature_own_bytes"
 parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
 kind = "byte"
@@ -16337,6 +16383,47 @@ anchor = "a little-endian u32 at trailer +26"
 offset = 30
 size = 2
 note = "Two bytes."
+
+[[record]]
+name = "sketch_dimension_parameter_trailer_before_10000"
+kind = "byte"
+section = "Sketch objects"
+anchor = "In files of `swVersion` below 10000 the trailer holds fourteen bytes after the identifier"
+size = 32
+endianness = "little"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+note = "The trailer of a sketch dimension's moLengthParameter_c or moAngleParameter_c after its tolerance pointer in a file whose swVersion is below 10000."
+
+[[record.field]]
+name = "object_id"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "the parameter's object identifier as a little-endian u32 at trailer +0"
+
+[[record.gap]]
+offset = 4
+size = 14
+note = "Fourteen bytes."
+
+[[record.field]]
+name = "operand_count"
+offset = 22
+type = "u16"
+source = "spec"
+anchor = "the operand count stands at trailer +22"
+
+[[record.field]]
+name = "word"
+offset = 24
+type = "u32"
+source = "spec"
+anchor = "the u32 at trailer +24"
+
+[[record.gap]]
+offset = 28
+size = 4
+note = "Four bytes."
 
 [[record]]
 name = "sketch_external_handle_block_54"

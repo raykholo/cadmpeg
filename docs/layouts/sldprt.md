@@ -2883,6 +2883,23 @@ Parsed by:
 | 0 | 2 | `zeros` | `bytes[2]` | little | spec | followed by two zero bytes · value `[0, 0]` |
 | 2 | 2 | `word` | `u16` | little | spec | a little-endian u16 link word |
 
+## `sketch_relation_head_before_10000`
+
+Spec §Sketch objects · layout: byte offsets · size: 30 B
+
+The bytes a sketch relation writes after its i32 `-1` in a file whose `swVersion` is below 10000, before its operand handles.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/sketch.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 14 | `zeros` | `bytes[14]` | little | spec | fourteen zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
+| 14 | 4 | `relation_type` | `u32` | little | spec | the u32 relation type |
+| 18 | 4 | `second` | `u32` | little | spec | a u32, a u32 in place of the u16 |
+| 22 | 4 | `third` | `u32` | little | spec | a u32 in place of the u16 (its high half is zero) |
+| 26 | 4 | `last` | `u32` | little | spec | and the last u32 |
+
 ## `weldment_feature_own_bytes`
 
 Spec §2.3 · layout: byte offsets · size: 8 B
@@ -4603,6 +4620,26 @@ Unstated regions:
 
 - `4..20` (16 B): Sixteen bytes.
 - `30..32` (2 B): Two bytes.
+
+## `sketch_dimension_parameter_trailer_before_10000`
+
+Spec §Sketch objects · layout: byte offsets · size: 32 B
+
+The trailer of a sketch dimension's moLengthParameter_c or moAngleParameter_c after its tolerance pointer in a file whose swVersion is below 10000.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `object_id` | `u32` | little | spec | the parameter's object identifier as a little-endian u32 at trailer +0 |
+| 22 | 2 | `operand_count` | `u16` | little | spec | the operand count stands at trailer +22 |
+| 24 | 4 | `word` | `u32` | little | spec | the u32 at trailer +24 |
+
+Unstated regions:
+
+- `4..18` (14 B): Fourteen bytes.
+- `28..32` (4 B): Four bytes.
 
 ## `sketch_external_handle_block_54`
 
