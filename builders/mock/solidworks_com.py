@@ -4222,6 +4222,12 @@ class DrawingView:
         self.app.record('GetFirstDisplayDimension5')
         return self.dimensions[0] if self.dimensions else None
 
+    def SetDisplayMode3(self, use_parent, mode, facetted, edges):
+        self.app.record('SetDisplayMode3', use_parent, mode, facetted, edges)
+        self.hidden_edges_shown = mode == 1
+        self.component_edges = {}
+        return True
+
     def GetVisibleEntities2(self, component, kind):
         self.app.record('GetVisibleEntities2', getattr(component, 'name', component), kind)
         if self.app.no_visible_entities or self.orientation is None:
@@ -4238,7 +4244,11 @@ class DrawingView:
                 wire, shift = self.wire['components'][component.name]
                 # app.assembly_edges_part_space: the points of a component's edges are in the part's own coordinates (the origin of the part at its origin).
                 self.component_edges[component.name] = self.visible_edges(wire, shift if self.app.assembly_edges_part_space else (0.0, 0.0, 0.0))
-            return tuple(self.component_edges[component.name])
+            result = self.component_edges[component.name]
+            if self.app.assembly_seating_rim_hidden and component.name == 'pin' and not getattr(self, 'hidden_edges_shown', False):
+                # The pin's lower rim seats against the block and is occluded in a hidden-lines-removed view.
+                result = [edge for edge in result if edge.kind_of_edge != 'circle' or edge.circle[2] > (0.0 if self.app.assembly_edges_part_space else 0.01) + 1e-8]
+            return tuple(result)
         if getattr(self, 'edges', None) is None:
             self.edges = self.visible_edges()
         return tuple(self.edges)
@@ -4548,6 +4558,7 @@ class Application:
         # An assembly's drawing view (D19a): assembly_edges_part_space: the edge points of a component are its part's own coordinates, not the assembly's;
         # assembly_view_no_components: IView.GetVisibleComponents answers nothing.
         self.assembly_edges_part_space = self.assembly_view_no_components = False
+        self.assembly_seating_rim_hidden = False
         self.pdf_extra = ''        # text the PDF carries besides its own (a personal name, to test the privacy scan)
         self.name_opt_in = False        # final, per-run consent; unattended/default is Cancel
         self.assembly_view_name_form = ''        # how GetVisibleComponents writes Name2: see VisibleComponent

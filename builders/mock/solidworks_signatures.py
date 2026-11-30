@@ -124,7 +124,7 @@ METHODS = {
     # (swBOMConfigurationAnchorType_e), BomType (swBomType_e), Configuration, TableTemplate, Hidden, IndentedNumberingType (swNumberingType_e),
     # DetailedCutList) -> IBomTableAnnotation (an ITableAnnotation: RowCount, ColumnCount, Text(Row, Col)). Written from memory of the API Help and
     # the interop (help.solidworks.com is not readable here); builders/solidworks-api-audit.md lists it as unverified.
-    'IView': {'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
+    'IView': {'SetDisplayMode3': 'BIBB', 'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
               'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': '',
               'GetVisibleComponents': '', 'InsertBomTable4': 'BDDIISSBIB'},
     'ITableAnnotation': {'Text': 'II'},
