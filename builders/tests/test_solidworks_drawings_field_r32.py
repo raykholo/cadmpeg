@@ -440,8 +440,9 @@ class CompressedPrivacy(PackageBase):
         for text in ('DeflateStream','WaitForExit(60000)','held:unreadable','FixtureScan-',
                      'fs.GetSpecialFolder(2)', 'ScanTempRemove tempDir', 'ScanTempInFolder(folder)',
                      '.Popup(', '120, "SolidWorks fixtures"', 'answer = -1',
-                     'name opt-in: no answer in 120 s, kept private', 'SESSIONNAME', '"services"'):
+                     'name opt-in: no answer in 120 s, kept private'):
             self.assertIn(text,vb)
+        self.assertNotIn('Environ$("SESSIONNAME")', vb)
         cleanup=vb[vb.index('Private Function NameCleanupFailed'):vb.index('Private Sub NamePrivateCount')]
         self.assertNotIn('SweepDelete',cleanup)
 

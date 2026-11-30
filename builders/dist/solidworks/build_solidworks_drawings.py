@@ -116,7 +116,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.30.1'
+BUILDER_VERSION = '2026.11.30.2'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -417,8 +417,6 @@ def make_zip(app, folder, results, archive):
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
     if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
-        return True
-    if environment_value('SESSIONNAME').lower() in ('', 'services'):
         return True
     try:
         return not sys.stdout.isatty()
