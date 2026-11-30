@@ -258,11 +258,20 @@ fn same_body(
     if left != right {
         return false;
     }
-    let versions = |state| {
-        history
-            .entity_versions(state)
-            .into_iter()
-            .map(|version| (version.entity_ref, version.record_ref))
+    let memberships = history.identity_memberships(
+        &archive.archive.keys().copied().collect(),
+        &left.iter().copied().collect(),
+    );
+    let versions = |state: &AsmDeltaState| {
+        let ordinal = history
+            .states()
+            .iter()
+            .position(|member| std::ptr::eq(member, state));
+        memberships
+            .revisions
+            .iter()
+            .filter(|(index, _)| Some(*index) == ordinal)
+            .map(|(_, version)| (version.entity_ref, version.record_ref))
             .collect::<BTreeMap<_, _>>()
     };
     let older = versions(before);
