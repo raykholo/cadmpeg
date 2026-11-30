@@ -58,7 +58,7 @@ use crate::product::{ProductNodes, UnresolvedLink};
 mod joints;
 mod native_values;
 mod operations;
-mod parameters;
+pub(crate) mod parameters;
 pub(crate) mod sketches;
 pub(crate) mod states;
 
@@ -543,6 +543,7 @@ fn places(
             },
             placement: None,
             component: None,
+            driven_by: None,
             native_ref: Some(link.object.clone()),
         });
     }
@@ -577,6 +578,7 @@ fn unresolved_places(objects: &[ObjectRecord], unresolved: &[UnresolvedLink]) ->
             },
             placement: link.placement.and_then(fixed).map(Box::new),
             component: None,
+            driven_by: None,
             native_ref: Some(link.object.clone()),
         });
     }
@@ -943,6 +945,7 @@ fn feature(
         },
         placement,
         component: None,
+        driven_by: None,
         native_ref: legacy.native_ref.clone(),
     }
 }
