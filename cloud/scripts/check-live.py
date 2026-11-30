@@ -166,7 +166,8 @@ def telemetry_probes():
         statuses.append(actual)
         if actual != expected:
             out.append(f'telemetry {method} {path}: expected {expected}, got {actual}')
-    if statuses == [404, 404, 404]:
+    # Not activated: the apex is the static GitHub Pages site, which answers 404, or 405 to a POST.
+    if statuses in ([404, 404, 404], [405, 404, 404]):
         return False, []
     return not out, out
 
