@@ -231,3 +231,46 @@ fn a_body_pattern_charges_an_unselected_body_that_a_later_state_deletes() {
         .source_properties
         .contains_key(&cadmpeg_core::nonblank_literal!("history_only_bodies")));
 }
+
+#[test]
+fn a_loft_leaves_out_an_inserted_body_that_the_body_map_does_not_select() {
+    use cadmpeg_ir::features::operation_settings::BooleanOp;
+    use cadmpeg_ir::features::LoftGuidance;
+    for deleted_later in [false, true] {
+        let (mut feature, scope, _, body) = native_base_feature();
+        feature
+            .evaluation
+            .set_definition(FeatureDefinition::Operation(FeatureOperation::Loft {
+                sections: Vec::new(),
+                guidance: LoftGuidance::Guides(Vec::new()),
+                op: BooleanOp::NewBody,
+                closed: false,
+                solid: true,
+                ruled: false,
+                linearize: false,
+                max_degree: None,
+                allow_multi_profile_faces: None,
+            }));
+        let losses = bind_feature_outputs(
+            std::slice::from_mut(&mut feature),
+            std::slice::from_ref(&scope),
+            &mut [pattern_history(deleted_later)],
+            std::slice::from_ref(&body),
+            &Default::default(),
+            Some("BREP.selected.smbh"),
+        )
+        .unwrap()
+        .losses;
+        let unbound = losses
+            .iter()
+            .filter(|loss| loss.code == F3dLossCode::FeatureOutputBodyUnbound.kind())
+            .count();
+        assert_eq!(unbound, usize::from(deleted_later));
+        assert_eq!(
+            feature
+                .source_properties
+                .contains_key(&cadmpeg_core::nonblank_literal!("history_only_bodies")),
+            !deleted_later
+        );
+    }
+}

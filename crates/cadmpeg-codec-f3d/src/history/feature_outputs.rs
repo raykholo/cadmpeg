@@ -1068,12 +1068,18 @@ pub(crate) fn bind_feature_outputs(
                     cadmpeg_ir::features::patterns::PatternSeed::Bodies(_)
                 ))
         );
+        // A Loft can also create a history-only body that the design's body
+        // map leaves out, beside the body it selects.
+        let loft = matches!(
+            feature.evaluation.definition(),
+            FeatureDefinition::Operation(FeatureOperation::Loft { .. })
+        );
         for slot in &outputs {
             if let Some(body) = stored_active.resolve(&[*slot], source) {
                 resolved.extend(body.iter().cloned());
             } else if stored_active.is_saved_edge(*slot, source) {
                 saved_edges.push(slot.to_string());
-            } else if body_pattern
+            } else if (body_pattern || loft)
                 && stored_active.is_unmapped_in_source(*slot, source)
                 && !history_deletes_body(&histories[history_index], *slot)
             {
