@@ -428,6 +428,59 @@ fn to_object_revolve_construction(
     })
 }
 
+/// A fixed-angle `Revolve` scope whose prologue has the unmarked u32-one
+/// layout and whose angle reference is a 51-byte typed local reference. The
+/// referenced angle owner is the second-to-last ordered reference, and the
+/// frame length is not part of the form.
+fn typed_u32_one_revolve_construction(
+    bytes: &[u8],
+    scope: &DesignParameterScope,
+    parameter_owners: &[DesignParameterOwner],
+    start: usize,
+) -> Option<path_features::DesignRevolveConstruction> {
+    if design_feature_family(&scope.kind())? != DesignFeatureFamily::Revolve {
+        return None;
+    }
+    let count = scope.reference_members().len();
+    if !matches!(count, 6 | 8)
+        || bytes.get(start + unmarked_u32_one::ZERO_RUN_10..start + unmarked_u32_one::OPERATION)
+            != Some(&[0; 10])
+        || View::u32_le_at(bytes, start + unmarked_u32_one::EXTENT_KIND) != Some(2)
+        || bytes.get(start + unmarked_u32_one::DIRECTION_KIND) != Some(&0)
+        || View::u32_le_at(bytes, start + unmarked_u32_one::U32_ONE) != Some(1)
+    {
+        return None;
+    }
+    let operation = match View::u32_le_at(bytes, start + unmarked_u32_one::OPERATION)? {
+        1 => DesignExtrudeOperation::Join,
+        2 => DesignExtrudeOperation::Cut,
+        3 => DesignExtrudeOperation::Intersect,
+        4 => DesignExtrudeOperation::NewBody,
+        _ => return None,
+    };
+    let angle_record_index = crate::bytes::typed_local_reference_target(
+        bytes,
+        start + unmarked_u32_one::ANGLE_REFERENCE_MARKER,
+    )?;
+    if scope.reference_members().values().nth(count - 2) != Some(&angle_record_index) {
+        return None;
+    }
+    let angle = unique_revolve_angle_owner(scope, parameter_owners, Some(angle_record_index), 0)?;
+    Some(path_features::DesignRevolveConstruction {
+        operation,
+        operation_offset: u64::try_from(start + unmarked_u32_one::OPERATION).ok()?,
+        travel: path_features::DesignRevolveTravel::Angle(cadmpeg_ir::scalar::PositiveAngle::new(
+            angle.evaluated_value().get(),
+        )?),
+        angle_record_index,
+        angle_offset: angle.evaluated_value_offset(),
+        second_side: None,
+        opposite_angle: None,
+        solid: None,
+        reversed: false,
+    })
+}
+
 fn marker_one_revolve_prologue(bytes: &[u8], scope: &DesignParameterScope, start: usize) -> bool {
     matches!(scope.reference_members().len(), 6 | 8)
         && bytes.get(start + revolve::MARKER) == Some(&1)
@@ -572,6 +625,11 @@ pub(super) fn exact_path_feature_construction(
     }
     if let Some(construction) =
         to_object_revolve_construction(bytes, scope, parameter_owners, start)
+    {
+        return Some(DesignPathFeatureConstruction::Revolve(construction));
+    }
+    if let Some(construction) =
+        typed_u32_one_revolve_construction(bytes, scope, parameter_owners, start)
     {
         return Some(DesignPathFeatureConstruction::Revolve(construction));
     }

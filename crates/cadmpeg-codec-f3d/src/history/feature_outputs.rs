@@ -1059,17 +1059,32 @@ pub(crate) fn bind_feature_outputs(
         let source = historical_brep_source(&histories[history_index].id);
         let mut resolved = Vec::new();
         let mut saved_edges = Vec::new();
+        let mut unmapped = Vec::new();
+        let body_pattern = matches!(
+            feature.evaluation.definition(),
+            FeatureDefinition::Operation(FeatureOperation::Pattern { seeds, .. })
+                if seeds.iter().any(|seed| matches!(
+                    seed,
+                    cadmpeg_ir::features::patterns::PatternSeed::Bodies(_)
+                ))
+        );
         for slot in &outputs {
             if let Some(body) = stored_active.resolve(&[*slot], source) {
                 resolved.extend(body.iter().cloned());
             } else if stored_active.is_saved_edge(*slot, source) {
                 saved_edges.push(slot.to_string());
+            } else if body_pattern
+                && stored_active.is_unmapped_in_source(*slot, source)
+                && !history_deletes_body(&histories[history_index], *slot)
+            {
+                unmapped.push(slot.to_string());
             }
         }
-        if resolved.len() + saved_edges.len() != outputs.len() {
+        if resolved.len() + saved_edges.len() + unmapped.len() != outputs.len() {
             losses.push(crate::loss::F3dLossCode::FeatureOutputBodyUnbound.note(format!(
                 "{} has {} affected body slot(s) without a unique active body in its BREP namespace.",
-                feature.id, outputs.len() - resolved.len() - saved_edges.len()
+                feature.id,
+                outputs.len() - resolved.len() - saved_edges.len() - unmapped.len()
             )));
         }
         if !saved_edges.is_empty() {
@@ -1078,7 +1093,14 @@ pub(crate) fn bind_feature_outputs(
                 saved_edges.join(","),
             );
         }
-        let complete_sweep_output = resolved.len() == outputs.len() && saved_edges.is_empty();
+        if !unmapped.is_empty() {
+            feature.source_properties.insert(
+                cadmpeg_core::nonblank_literal!("history_only_bodies"),
+                unmapped.join(","),
+            );
+        }
+        let complete_sweep_output =
+            resolved.len() + unmapped.len() == outputs.len() && saved_edges.is_empty();
         feature.evaluation.set_outputs(
             cadmpeg_ir::features::selections::DistinctMembers::try_from(resolved)
                 .map_err(cadmpeg_core::CodecError::from)?,
@@ -1132,6 +1154,17 @@ pub(crate) fn bind_feature_outputs(
                 })
             })
             .collect(),
+    })
+}
+
+/// Whether any state of `history` deletes body `slot`. A body that no state
+/// deletes stays in the final stream of the history.
+fn history_deletes_body(history: &AsmHistory, slot: i64) -> bool {
+    history.states().iter().any(|state| {
+        state
+            .transition
+            .as_ref()
+            .is_some_and(|transition| transition.topology.bodies.deleted.contains(&slot))
     })
 }
 

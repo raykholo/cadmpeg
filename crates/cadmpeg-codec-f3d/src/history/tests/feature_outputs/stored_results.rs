@@ -143,3 +143,91 @@ fn feature_outputs_keep_the_copies_that_a_paste_into_another_component_inserts()
         .iter()
         .all(|loss| loss.code != F3dLossCode::FeatureOutputBodyUnbound.kind()));
 }
+
+/// A history of the blob `selected.smbh` that inserts bodies 1 and 2 at state
+/// 1, and deletes body 2 at a later state when `delete_later` holds.
+fn pattern_history(delete_later: bool) -> crate::history_records::AsmHistory {
+    use super::{bodies_topology, state};
+    let stream = "f3d:asset/Breps.BlobParts/BREP.selected.smbh";
+    let id = format!("{stream}:asm-history#1");
+    let mut states = Vec::new();
+    if delete_later {
+        states.push(state(2, 2, Some(1), bodies_topology(&[1])));
+    }
+    states.push(state(1, 1, Some(0), bodies_topology(&[1, 2])));
+    states.push(state(0, 0, None, bodies_topology(&[])));
+    for (state, _, _) in &mut states {
+        state.id = format!("{stream}:asm-delta-state#{}", state.state_id);
+        state.parent = id.clone();
+    }
+    crate::test_support::history::history(id, 0, None, false, states)
+}
+
+fn body_pattern_feature() -> (
+    cadmpeg_ir::features::Feature,
+    crate::records::feature::scope::DesignParameterScope,
+    cadmpeg_ir::topology::Body,
+) {
+    use cadmpeg_ir::features::patterns::{PatternKind, PatternSeed};
+    let (mut feature, scope, _, body) = native_base_feature();
+    feature
+        .evaluation
+        .set_definition(FeatureDefinition::Operation(FeatureOperation::Pattern {
+            seeds: vec![PatternSeed::Bodies(BodySelection::Native(
+                "test:group#1".into(),
+            ))],
+            pattern: PatternKind::UNRESOLVED_LINEAR,
+        }));
+    (feature, scope, body)
+}
+
+#[test]
+fn a_body_pattern_leaves_out_an_inserted_body_that_the_body_map_does_not_select() {
+    let (mut feature, scope, body) = body_pattern_feature();
+    let losses = bind_feature_outputs(
+        std::slice::from_mut(&mut feature),
+        std::slice::from_ref(&scope),
+        &mut [pattern_history(false)],
+        std::slice::from_ref(&body),
+        &Default::default(),
+        Some("BREP.selected.smbh"),
+    )
+    .unwrap()
+    .losses;
+    assert_eq!(feature.evaluation.outputs().as_slice(), [body.id]);
+    assert!(losses
+        .iter()
+        .all(|loss| loss.code != F3dLossCode::FeatureOutputBodyUnbound.kind()));
+    assert_eq!(
+        feature
+            .source_properties
+            .get(&cadmpeg_core::nonblank_literal!("history_only_bodies"))
+            .map(String::as_str),
+        Some("2")
+    );
+}
+
+#[test]
+fn a_body_pattern_charges_an_unselected_body_that_a_later_state_deletes() {
+    let (mut feature, scope, body) = body_pattern_feature();
+    let losses = bind_feature_outputs(
+        std::slice::from_mut(&mut feature),
+        std::slice::from_ref(&scope),
+        &mut [pattern_history(true)],
+        std::slice::from_ref(&body),
+        &Default::default(),
+        Some("BREP.selected.smbh"),
+    )
+    .unwrap()
+    .losses;
+    assert_eq!(
+        losses
+            .iter()
+            .filter(|loss| loss.code == F3dLossCode::FeatureOutputBodyUnbound.kind())
+            .count(),
+        1
+    );
+    assert!(!feature
+        .source_properties
+        .contains_key(&cadmpeg_core::nonblank_literal!("history_only_bodies")));
+}

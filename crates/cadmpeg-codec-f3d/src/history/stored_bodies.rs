@@ -68,6 +68,22 @@ impl<'a> ActiveBodies<'a> {
                 .is_some_and(cadmpeg_asm::brep::emit::is_saved_free_edge_body)
     }
 
+    /// Whether `source` holds active bodies and none of them is at `slot`: the
+    /// design's body map selects the other bodies of the stream and leaves
+    /// `slot` out.
+    pub(super) fn is_unmapped_in_source(&self, slot: i64, source: Option<&str>) -> bool {
+        source.is_some()
+            && !self
+                .by_slot
+                .get(&slot)
+                .is_some_and(|bodies| bodies.iter().any(|body| self.in_source(body, source)))
+            && self
+                .by_slot
+                .values()
+                .flatten()
+                .any(|body| self.in_source(body, source))
+    }
+
     /// Whether `slot` has an active result body or an ambiguous identity in `source`.
     pub(super) fn contains_in_source(&self, slot: i64, source: Option<&str>) -> bool {
         !self.is_saved_edge(slot, source)
