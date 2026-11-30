@@ -1,10 +1,10 @@
 use super::{
     at_cut_list_tail, axistail, bend_displays_at, bend_later_tail, bend_trailer_end, cut_item_lead,
     cut_item_properties, cut_list_sort_head, cutlist, cutlistsort, declared_class_start,
-    detailcabinet, dimtol, display_object_at, displaydim, feature, fromendspec, histitem,
-    is_turn_block, named_object_has_id, named_object_start, next_display_object, next_named_object,
-    scaled_bodies, sheet_metal_flags, solidfolder, turn_block_after_zeros, weldment, zero12,
-    BASE_FLANGE_TAILS, M12345,
+    detailcabinet, dimtol, display_object_at, displaydim, favhandle, featdimhandle, feature,
+    fromendspec, histitem, is_turn_block, named_object_has_id, named_object_start,
+    next_display_object, next_named_object, scaled_bodies, sheet_metal_flags, solidfolder,
+    turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
 };
 use crate::carchive::reader::Reader;
 use crate::carchive::reader::Stop;

@@ -4071,10 +4071,10 @@ fn named_object_start(reader: &Reader<'_>, cursor: usize, declared: bool) -> Res
     };
     let node = reader.pu16(node_at)?;
     if node & 0x8000 == 0
-        || !reader
+        || reader
             .known
             .get(&u32::from(node & 0x7fff))
-            .is_some_and(|class| &**class == "moNodeName_c")
+            .is_none_or(|class| &**class != "moNodeName_c")
     {
         return Ok(None);
     }
