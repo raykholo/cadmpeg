@@ -17,6 +17,7 @@ SPEC = core.load_spec('alibre')
 SCRIPT = (ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').read_text(encoding='utf-8')
 DESIGNS = {d['id']: d for d in emit_alibre.designs(SPEC)}
 MATES = {d['id']: d for d in emit_alibre.mate_designs()}   # the builder's own constraint fixtures (builders/spec/recipes/alibre-mates.json)
+SELECTION = {d['id']: d for d in emit_alibre.selection_designs()}   # the selection fixtures (builders/spec/recipes/alibre-selection.json)
 SCRIPTED = [i for i, d in DESIGNS.items() if 'not_scripted' not in d]
 PARTS = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P04d', 'P04e', 'P05a', 'P05b', 'P05c', 'P05d', 'P05e', 'P05f',
          'P10a', 'P10b', 'P11a', 'P11b', 'P12a', 'P12b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P16a']
@@ -318,7 +319,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.30.1', '2026.11.25.1'))
+        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.30.2', '2026.11.30.1'))
 
     def test_third_real_run_fixes(self):
         # a bounded Angle between (fixed ZX, moving YZ) planes gives the turn 90 - phi: [lo, hi] is stored as [90 - hi, 90 - lo]; a wider range is not stored
@@ -571,7 +572,7 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         # the booklet's own list is untouched: the fixtures are built after every booklet design
         self.assertEqual(len(DESIGNS), 141)
         self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
-        self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES))
+        self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES) + list(SELECTION))
         self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
 
     def test_each_recipe_carries_the_constraint_it_names(self):
@@ -636,6 +637,111 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         # -Only M02b needs P03a and P16a, found by the recipe names among the design's ops
         self.assertEqual(sorted(set(re.findall(r'"recipe":"(P\d\d[a-z])"', json.dumps(MATES['M02b']['ops'], separators=(',', ':'))))), ['P03a', 'P16a'])
         self.assertIn('(?:recipe|base)', SCRIPT)
+
+
+class AlibreSelectionFixtureTest(unittest.TestCase):
+    """T01 to T05: parts whose features pick a face or an edge, each pick recorded by geometry in the recipe's expect data."""
+
+    def test_ids_order_and_scripting(self):
+        self.assertEqual(list(SELECTION), ['T01a', 'T02a', 'T03a', 'T03b', 'T04a', 'T04b', 'T05a', 'T05b', 'T05c'])
+        self.assertFalse(set(SELECTION) & (set(DESIGNS) | set(MATES)))
+        self.assertEqual([i for i, d in SELECTION.items() if 'not_scripted' in d], [])
+        self.assertEqual(len(DESIGNS), 141)   # the booklet's own list is untouched
+
+    def picks(self, i):
+        return SELECTION[i]['expect']['selections']
+
+    def test_every_selection_names_a_feature_of_the_recipe(self):
+        for i, d in SELECTION.items():
+            ops = d['ops']
+            for sel in self.picks(i):
+                op = ops[sel['step'] - 1]
+                self.assertEqual(sel['feature'], ('Fillet' if op['type'] == 'fillet' else 'Sketch') + str(sel['step']), i)
+                self.assertEqual(op['type'], 'fillet' if sel['kind'] == 'fillet_edges' else 'sketch', i)
+                if sel['kind'] == 'sketch_face':
+                    self.assertEqual(op['on_face']['face'], {'contains': sel['face']['contains'], 'normal': sel['face']['normal']}, i)
+                else:
+                    self.assertEqual([e['edge'] for e in op['edges']], [{'through': e['through'], 'dir': e['dir']} for e in sel['edges']], i)
+                    self.assertEqual(op['r'], sel['r'], i)
+            # every fillet and every sketch on a face of the recipe is recorded, none is missing
+            self.assertEqual([k + 1 for k, op in enumerate(ops) if op['type'] == 'fillet' or 'on_face' in op], [s['step'] for s in self.picks(i)], i)
+
+    def test_fillet_edges_name_the_two_faces_they_lie_between(self):
+        for i in ('T01a', 'T02a', 'T04a', 'T04b'):
+            for sel in self.picks(i):
+                for e in sel['edges'] if sel['kind'] == 'fillet_edges' else []:
+                    x, y, _ = e['through']
+                    self.assertEqual([f['normal'] for f in e['faces']], ['+X' if x > 0 else '-X', '+Y' if y > 0 else '-Y'])
+                    for f in e['faces']:
+                        axis = {'X': 0, 'Y': 1}[f['normal'][1]]
+                        self.assertEqual(f['contains'][axis], e['through'][axis])
+
+    def test_two_fillets_two_features_and_one_fillet_several_edges(self):
+        self.assertEqual([(s['feature'], len(s['edges'])) for s in self.picks('T01a')], [('Fillet3', 1), ('Fillet4', 1)])
+        self.assertNotEqual(self.picks('T01a')[0]['edges'][0]['through'], self.picks('T01a')[1]['edges'][0]['through'])
+        self.assertEqual([(s['feature'], len(s['edges'])) for s in self.picks('T02a')], [('Fillet3', 3)])
+
+    def test_sketches_on_two_faces_one_lateral(self):
+        for i in ('T03a', 'T03b'):
+            top, side = self.picks(i)
+            self.assertEqual((top['face']['normal'], top['lateral'], side['lateral']), ('+Z', False, True), i)
+            self.assertIn(side['face']['normal'], ('+X', '-X', '+Y', '-Y'), i)
+        self.assertEqual([s['face']['normal'] for s in self.picks('T03a')], ['+Z', '+X'])
+        self.assertEqual([s['face']['normal'] for s in self.picks('T03b')], ['+Z', '-Y'])
+
+    def test_a_later_cut_trims_or_splits_the_face_an_earlier_sketch_names(self):
+        for i, effect in (('T04a', 'trims'), ('T04b', 'splits')):
+            e = SELECTION[i]['expect']
+            self.assertEqual(e['later_change']['effect'], effect)
+            ops = SELECTION[i]['ops']
+            cut = ops[e['later_change']['step'] - 1]
+            self.assertEqual((cut['type'], cut['op'], cut['direction']), ('extrude', 'cut', '-'))
+            named = [s for s in e['selections'] if s['kind'] == 'sketch_face']
+            self.assertEqual(named[0]['face'], named[-1]['face'])   # the boss sketch and the cut sketch name the one top face the cut then changes
+            self.assertLess(named[0]['step'], e['later_change']['step'])
+            self.assertLess(self.picks(i)[0]['step'], e['later_change']['step'])   # the fillet comes first too
+        splits = SELECTION['T04b']['expect']['later_change']['faces_after']
+        self.assertEqual(len([f for f in splits if f['normal'] == '+Z' and f['z'] == 10]), 2)
+
+    def test_reversed_extrusion_and_its_end_face(self):
+        for i, rev, sk in (('T05a', True, '-Z'), ('T05b', False, '+Z'), ('T05c', True, '+Z')):
+            e = SELECTION[i]['expect']
+            ex = SELECTION[i]['ops'][1]
+            self.assertEqual((ex['direction'] == '-', e['reversed']), (rev, rev), i)
+            self.assertEqual(e['selections'][0]['face']['normal'], sk, i)
+            picked = e[e['selections'][0]['picked']]
+            self.assertEqual((picked['normal'], picked['contains']), (e['selections'][0]['face']['normal'], e['selections'][0]['face']['contains']), i)
+        # the end face of a reversed extrusion points down and the start face (the sketch plane) points up; not reversed, the other way round
+        self.assertEqual([SELECTION['T05a']['expect'][k]['normal'] for k in ('start_face', 'end_face')], ['+Z', '-Z'])
+        self.assertEqual([SELECTION['T05b']['expect'][k]['normal'] for k in ('start_face', 'end_face')], ['-Z', '+Z'])
+        self.assertEqual(SELECTION['T05c']['expect']['selections'][0]['picked'], 'start_face')
+
+    def test_volumes_follow_from_the_geometry(self):
+        k = 1 - math.pi / 4
+        self.assertAlmostEqual(SELECTION['T01a']['expect']['volume'], 6000 - k * 10 * (4 + 9), 1)
+        self.assertAlmostEqual(SELECTION['T02a']['expect']['volume'], 6000 - 3 * k * 40, 1)
+        self.assertAlmostEqual(SELECTION['T03a']['expect']['volume'], 6000 + 2 * math.pi * 9 * 4, 1)
+        for i in ('T05a', 'T05b', 'T05c'):
+            self.assertAlmostEqual(SELECTION[i]['expect']['volume'], 6000 + math.pi * 16 * 5, 1)
+
+    def test_runtime_orients_a_sketch_on_each_face_and_reverses_what_it_is_told(self):
+        for expected in ("'+Z' { return @($p[0], $p[1]) }", "'-Z' { return @(-$p[0], $p[1]) }", "'+X' { return @(-$p[2], $p[1]) }", "'-X' { return @($p[2], $p[1]) }",
+                         "'+Y' { return @($p[0], -$p[2]) }", "'-Y' { return @($p[0], $p[2]) }", '$rev = ($op.direction -eq \'-\')', 'AddExtrudedCutout($sketch'):
+            self.assertIn(expected, SCRIPT)
+        self.assertIn("recipe records ' + $want.Count + ' selections", SCRIPT)
+
+    def test_mock_plan(self):
+        for i, d in SELECTION.items():
+            for call in alibre_com.plan(d):
+                self.assertIn(call, alibre_com.SIGNATURES, i)
+                self.assertIn('.' + call + '(', SCRIPT, i)
+        self.assertIn('AddExtrudedCutout', alibre_com.plan(SELECTION['T04a']))
+        self.assertNotIn('AddExtrudedCutout', alibre_com.plan(SELECTION['T01a']))
+        rows = alibre_com.run(list(SELECTION.values()), alibre_com.Application(), '.')
+        self.assertEqual([r['status'] for r in rows], ['ok'] * 9)
+
+    def test_only_builds_one_fixture_alone(self):
+        self.assertIn('$row.selections = @($state.selections)', SCRIPT)
 
 
 if __name__ == '__main__':

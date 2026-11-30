@@ -1,0 +1,1576 @@
+{
+ "schema_version": 1,
+ "app": "alibre",
+ "units": "mm",
+ "source": "builders/docs/alibre.md (selection fixtures for topology-signature decoders, builder-only: not booklet rows)",
+ "recipes": [
+  {
+   "base": null,
+   "id": "T01",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Selection fixture: a 20 x 30 x 10 block with two fillets in two separate fillet features: R2 on the vertical edge at (10, 15), then R3 on the vertical edge at (-10, -15).",
+   "source_text": "Block 20 x 30 x 10 (P01a). Fillet feature 1: R2 on the vertical edge at x = +10, y = +15 (between the +X and +Y faces). Fillet feature 2: R3 on the vertical edge at x = -10, y = -15 (between the -X and -Y faces). Each fillet is its own feature and picks one edge.",
+   "expect": {
+    "a": {
+     "volume": 5972.1,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Fillet3",
+       "kind": "fillet_edges",
+       "r": 2,
+       "edges": [
+        {
+         "through": [
+          10,
+          15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "+X",
+           "contains": [
+            10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "+Y",
+           "contains": [
+            0,
+            15,
+            5
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "step": 4,
+       "feature": "Fillet4",
+       "kind": "fillet_edges",
+       "r": 3,
+       "edges": [
+        {
+         "through": [
+          -10,
+          -15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "-X",
+           "contains": [
+            -10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "-Y",
+           "contains": [
+            0,
+            -15,
+            5
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "fillet",
+       "edges": [
+        {
+         "edge": {
+          "through": [
+           10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        }
+       ],
+       "r": 2
+      },
+      {
+       "type": "fillet",
+       "edges": [
+        {
+         "edge": {
+          "through": [
+           -10,
+           -15,
+           5
+          ],
+          "dir": "Z"
+         }
+        }
+       ],
+       "r": 3
+      }
+     ],
+     "source_text": "two fillets, two features",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "T02",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Selection fixture: a 20 x 30 x 10 block with one fillet feature, R2, over three vertical edges.",
+   "source_text": "Block 20 x 30 x 10 (P01a). One fillet feature, R2, picking three edges: the vertical edges at (10, 15), (-10, 15) and (-10, -15). The fourth vertical edge stays sharp.",
+   "expect": {
+    "a": {
+     "volume": 5974.25,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Fillet3",
+       "kind": "fillet_edges",
+       "r": 2,
+       "edges": [
+        {
+         "through": [
+          10,
+          15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "+X",
+           "contains": [
+            10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "+Y",
+           "contains": [
+            0,
+            15,
+            5
+           ]
+          }
+         ]
+        },
+        {
+         "through": [
+          -10,
+          15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "-X",
+           "contains": [
+            -10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "+Y",
+           "contains": [
+            0,
+            15,
+            5
+           ]
+          }
+         ]
+        },
+        {
+         "through": [
+          -10,
+          -15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "-X",
+           "contains": [
+            -10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "-Y",
+           "contains": [
+            0,
+            -15,
+            5
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "fillet",
+       "edges": [
+        {
+         "edge": {
+          "through": [
+           10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        },
+        {
+         "edge": {
+          "through": [
+           -10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        },
+        {
+         "edge": {
+          "through": [
+           -10,
+           -15,
+           5
+          ],
+          "dir": "Z"
+         }
+        }
+       ],
+       "r": 2
+      }
+     ],
+     "source_text": "one fillet, three edges",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "T03",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Selection fixture: a 20 x 30 x 10 block with a sketch on the top face and a sketch on a lateral face, each extruded as a boss.",
+   "source_text": "Block 20 x 30 x 10 (P01a). Sketch 1 on the top face (+Z, z = 10): circle R3 centered at (-5, 0). Boss 4 up. Then a sketch on a lateral face: (a) the +X face (x = 10): circle R3 centered at (10, 0, 5), boss 4 outward; (b) the -Y face (y = -15): rectangle (-5, -15, 3) to (5, -15, 7), boss 3 outward.",
+   "expect": {
+    "a": {
+     "volume": 6226.19,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       14,
+       15,
+       14
+      ]
+     ],
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Sketch3",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "lateral": false,
+       "sketch_center": [
+        -5,
+        0,
+        10
+       ]
+      },
+      {
+       "step": 5,
+       "feature": "Sketch5",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+X",
+        "contains": [
+         10,
+         0,
+         5
+        ]
+       },
+       "lateral": true,
+       "sketch_center": [
+        10,
+        0,
+        5
+       ]
+      }
+     ]
+    },
+    "b": {
+     "volume": 6233.1,
+     "bbox": [
+      [
+       -10,
+       -18,
+       0
+      ],
+      [
+       10,
+       15,
+       14
+      ]
+     ],
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Sketch3",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "lateral": false,
+       "sketch_center": [
+        -5,
+        0,
+        10
+       ]
+      },
+      {
+       "step": 5,
+       "feature": "Sketch5",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "-Y",
+        "contains": [
+         0,
+         -15,
+         5
+        ]
+       },
+       "lateral": true,
+       "sketch_rect": [
+        [
+         -5,
+         -15,
+         3
+        ],
+        [
+         5,
+         -15,
+         7
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          -5,
+          0,
+          10
+         ],
+         "r": 3
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 4,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          10,
+          0,
+          5
+         ],
+         "r": 3
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          10,
+          0,
+          5
+         ],
+         "normal": "+X"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 4,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "top circle boss and +X face circle boss",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          -5,
+          0,
+          10
+         ],
+         "r": 3
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 4,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_2pt",
+         "p1": [
+          -5,
+          -15,
+          3
+         ],
+         "p2": [
+          5,
+          -15,
+          7
+         ]
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          -15,
+          5
+         ],
+         "normal": "-Y"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 3,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "top circle boss and -Y face rectangle boss",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "T04",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Selection fixture: a block, a fillet on the vertical edge at (10, 15), a boss sketched on the top face, then a cut across the top face that trims it (a) or splits it in two (b).",
+   "source_text": "Block 20 x 30 x 10 (P01a). Feature 3: R2 fillet on the vertical edge at (10, 15) (picks the +X and +Y faces). Feature 4: sketch on the top face (+Z, z = 10), circle R3 at the origin, boss 5 up. Feature 6: sketch on the same top face, rectangle across the whole width in y, cut 4 deep: (a) x from 6 to 10 trims the top face (and the +X face and the fillet face, which it cuts at z 6 to 10); (b) x from 4 to 7 splits the top face into two faces (x -10 to 4 and x 7 to 10).",
+   "expect": {
+    "a": {
+     "volume": 5656.22,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       15
+      ]
+     ],
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Fillet3",
+       "kind": "fillet_edges",
+       "r": 2,
+       "edges": [
+        {
+         "through": [
+          10,
+          15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "+X",
+           "contains": [
+            10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "+Y",
+           "contains": [
+            0,
+            15,
+            5
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "step": 4,
+       "feature": "Sketch4",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "lateral": false,
+       "sketch_center": [
+        0,
+        0,
+        10
+       ]
+      },
+      {
+       "step": 6,
+       "feature": "Sketch6",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "lateral": false,
+       "sketch_rect": [
+        [
+         6,
+         -15,
+         10
+        ],
+        [
+         10,
+         15,
+         10
+        ]
+       ]
+      }
+     ],
+     "later_change": {
+      "step": 7,
+      "feature": "Extrude7",
+      "effect": "trims",
+      "faces_after": [
+       {
+        "normal": "+Z",
+        "x_range": [
+         -10,
+         6
+        ],
+        "z": 10
+       },
+       {
+        "normal": "+X",
+        "z_range": [
+         0,
+         6
+        ]
+       },
+       {
+        "normal": "+Z",
+        "z": 6,
+        "x_range": [
+         6,
+         10
+        ],
+        "note": "new floor of the cut"
+       }
+      ]
+     }
+    },
+    "b": {
+     "volume": 5772.79,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       15
+      ]
+     ],
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Fillet3",
+       "kind": "fillet_edges",
+       "r": 2,
+       "edges": [
+        {
+         "through": [
+          10,
+          15,
+          5
+         ],
+         "dir": "Z",
+         "faces": [
+          {
+           "normal": "+X",
+           "contains": [
+            10,
+            0,
+            5
+           ]
+          },
+          {
+           "normal": "+Y",
+           "contains": [
+            0,
+            15,
+            5
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "step": 4,
+       "feature": "Sketch4",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "lateral": false,
+       "sketch_center": [
+        0,
+        0,
+        10
+       ]
+      },
+      {
+       "step": 6,
+       "feature": "Sketch6",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "lateral": false,
+       "sketch_rect": [
+        [
+         4,
+         -15,
+         10
+        ],
+        [
+         7,
+         15,
+         10
+        ]
+       ]
+      }
+     ],
+     "later_change": {
+      "step": 7,
+      "feature": "Extrude7",
+      "effect": "splits",
+      "faces_after": [
+       {
+        "normal": "+Z",
+        "x_range": [
+         -10,
+         4
+        ],
+        "z": 10
+       },
+       {
+        "normal": "+Z",
+        "x_range": [
+         7,
+         10
+        ],
+        "z": 10
+       },
+       {
+        "normal": "+Z",
+        "z": 6,
+        "x_range": [
+         4,
+         7
+        ],
+        "note": "floor of the cut"
+       }
+      ]
+     }
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "fillet",
+       "edges": [
+        {
+         "edge": {
+          "through": [
+           10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        }
+       ],
+       "r": 2
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          10
+         ],
+         "r": 3
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_2pt",
+         "p1": [
+          6,
+          -15,
+          10
+         ],
+         "p2": [
+          10,
+          15,
+          10
+         ]
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 4,
+       "direction": "-",
+       "op": "cut",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "cut x 6..10 trims the top, +X and fillet faces",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "fillet",
+       "edges": [
+        {
+         "edge": {
+          "through": [
+           10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        }
+       ],
+       "r": 2
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          10
+         ],
+         "r": 3
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_2pt",
+         "p1": [
+          4,
+          -15,
+          10
+         ],
+         "p2": [
+          7,
+          15,
+          10
+         ]
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 4,
+       "direction": "-",
+       "op": "cut",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "cut x 4..7 splits the top face",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "T05",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Selection fixture: a 20 x 30 x 10 extrusion drawn on XY, reversed (down, to z = -10) or not, with a boss sketched on its end face or its start face.",
+   "source_text": "Sketch on XY, rectangle 20 x 30 centered on the origin. (a) Extrude 10 reversed, to z = -10 (the start face is the XY plane's face at z = 0, normal +Z; the end face is z = -10, normal -Z). Sketch on the end face (z = -10): circle R4 at (0, 0), boss 5 outward (down to z = -15). (b) The same extrusion not reversed (up to z = 10, end face z = 10, normal +Z), circle R4 on the end face, boss 5 up to z = 15. (c) The reversed extrusion, circle R4 on its start face (z = 0, normal +Z), boss 5 up to z = 5.",
+   "expect": {
+    "a": {
+     "volume": 6251.33,
+     "bbox": [
+      [
+       -10,
+       -15,
+       -15
+      ],
+      [
+       10,
+       15,
+       0
+      ]
+     ],
+     "reversed": true,
+     "start_face": {
+      "normal": "+Z",
+      "contains": [
+       0,
+       0,
+       0
+      ]
+     },
+     "end_face": {
+      "normal": "-Z",
+      "contains": [
+       0,
+       0,
+       -10
+      ]
+     },
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Sketch3",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "-Z",
+        "contains": [
+         0,
+         0,
+         -10
+        ]
+       },
+       "picked": "end_face",
+       "sketch_center": [
+        0,
+        0,
+        -10
+       ]
+      }
+     ]
+    },
+    "b": {
+     "volume": 6251.33,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       15
+      ]
+     ],
+     "reversed": false,
+     "start_face": {
+      "normal": "-Z",
+      "contains": [
+       0,
+       0,
+       0
+      ]
+     },
+     "end_face": {
+      "normal": "+Z",
+      "contains": [
+       0,
+       0,
+       10
+      ]
+     },
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Sketch3",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         10
+        ]
+       },
+       "picked": "end_face",
+       "sketch_center": [
+        0,
+        0,
+        10
+       ]
+      }
+     ]
+    },
+    "c": {
+     "volume": 6251.33,
+     "bbox": [
+      [
+       -10,
+       -15,
+       -10
+      ],
+      [
+       10,
+       15,
+       5
+      ]
+     ],
+     "reversed": true,
+     "start_face": {
+      "normal": "+Z",
+      "contains": [
+       0,
+       0,
+       0
+      ]
+     },
+     "end_face": {
+      "normal": "-Z",
+      "contains": [
+       0,
+       0,
+       -10
+      ]
+     },
+     "selections": [
+      {
+       "step": 3,
+       "feature": "Sketch3",
+       "kind": "sketch_face",
+       "face": {
+        "normal": "+Z",
+        "contains": [
+         0,
+         0,
+         0
+        ]
+       },
+       "picked": "start_face",
+       "sketch_center": [
+        0,
+        0,
+        0
+       ]
+      }
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "-",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          -10
+         ],
+         "r": 4
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          -10
+         ],
+         "normal": "-Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "reversed, sketch on the end face",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          10
+         ],
+         "r": 4
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "not reversed, sketch on the end face",
+     "scripted": true,
+     "why_not": ""
+    },
+    "c": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "-",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "r": 4
+        }
+       ],
+       "dims": true,
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          0
+         ],
+         "normal": "+Z"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "reversed, sketch on the start face",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  }
+ ]
+}

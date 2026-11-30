@@ -18,6 +18,7 @@ SIGNATURES = {
     'AddCircularArcByCenterStartEnd': 6,
     'AddSketchPoint': 2,
     'AddExtrudedBoss': 15,
+    'AddExtrudedCutout': 15,
     'AddRevolvedBoss': 5,
     'AddSimpleHole': 11,
     'AddCounterBoredHole': 13,
@@ -106,7 +107,7 @@ def plan(design):
             if 'width_expression' in op:
                 calls.append('PlaceLinearDimension')
         elif t == 'extrude':
-            calls.append('AddExtrudedBoss')
+            calls.append('AddExtrudedCutout' if op.get('op') == 'cut' else 'AddExtrudedBoss')
         elif t == 'revolve':
             calls.append('AddRevolvedBoss')
         elif t == 'sweep':
