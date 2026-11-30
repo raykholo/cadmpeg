@@ -942,7 +942,7 @@ function CheckStepContent($path, $sc) {
 }
 function NewState($built, $subdefs, $extra, $created, $id) {
     return @{ built = $built; subdefs = $subdefs; extra = $extra; created = $created; id = $id; exact_box = $false; color = $null; placements = $null
-              tree = (New-Object System.Collections.ArrayList); cons = @{}; step_check = $null; asm = $null; reopened = $false; final = $true }
+              tree = (New-Object System.Collections.ArrayList); cons = @{}; step_check = $null; config_check = $null; asm = $null; reopened = $false; final = $true }
 }
 
 # A part file made inside an assembly recipe: the part of another design id, with named configurations that change its extrude depth.
@@ -1149,6 +1149,16 @@ function AsmOps($ops, $asm, $state) {
                 }
                 'axis_align' {
                     [void](AddC $asm (Tgt $asm $oa $c.a) (Tgt $asm $ob $c.b) 2 0.0 $false 'AxisAlign')
+                    if ((Has $c.a 'axis') -and (Has $c.b 'axis')) {
+                        # two design axes Aligned: they point the same (or the opposite) way and are one line. A design axis runs through its part's origin.
+                        $ia = @{ X = 0; Y = 1; Z = 2 }[[string]$c.a.axis]; $ib = @{ X = 0; Y = 1; Z = 2 }[[string]$c.b.axis]
+                        $wa = WorldM $oa; $wb = WorldM $ob
+                        $da = @($wa[4*$ia], $wa[4*$ia + 1], $wa[4*$ia + 2]); $db = @($wb[4*$ib], $wb[4*$ib + 1], $wb[4*$ib + 2])
+                        $gap = @(($wa[12] - $wb[12]), ($wa[13] - $wb[13]), ($wa[14] - $wb[14]))
+                        $along = Dot3 $gap $db
+                        $perp = [math]::Sqrt([math]::Max(0.0, (Dot3 $gap $gap) - $along * $along))
+                        Expect ([math]::Abs([math]::Abs((Dot3 $da $db)) - 1) -lt 1e-6 -and $perp -lt 1e-5) ('the two ' + $c.a.axis + ' design axes are not one line')
+                    }
                 }
                 'axis_offset' {
                     # a design axis held at a distance from a design plane, bounded: the travel of a point of the component, whatever its turn
@@ -1214,6 +1224,12 @@ function AsmOps($ops, $asm, $state) {
                 if ($tp.config) { Expect ($tp.occ.Configuration.Name -eq $tp.config) ('part configuration ' + $tp.config + ' did not survive the save') }
                 AddTree $state $tp.occ $tp.file $tp.want $tp.name $tp.rs $tp.occ
             }
+            if ($state.config_check) {
+                $cc = $state.config_check
+                Expect ([int]$asm.Configurations.Count -eq $cc.count) ('the saved assembly has ' + $asm.Configurations.Count + ' configurations, not ' + $cc.count)
+                Expect ([string]$asm.ActiveConfiguration.Name -eq $cc.active) ('the saved assembly opens with configuration ' + $asm.ActiveConfiguration.Name + ', not ' + $cc.active)
+                Say ('  configurations after the reopen: ' + $asm.Configurations.Count + ', active ' + $asm.ActiveConfiguration.Name + ', second ' + $cc.alt)
+            }
         } elseif (Has $op 'source_edit') {
             # the source part (a part of its own, made in this run: a copy of the file would carry P01a's document id and Alibre would load P01a
             # instead) is edited, saved and closed, every session closed, and the assembly opened again: the component follows the file
@@ -1246,6 +1262,26 @@ function AsmOps($ops, $asm, $state) {
             # the occurrence extents may not follow the edited file in the open session: log them, and let the exported STEP decide (step_check)
             Say ('  edited component extents read ' + [math]::Round($hi.Z * $MMPerUnit, 4) + ' mm high; recipe ' + $se.extrude_depth)
             foreach ($tp in $top) { AddTree $state $tp.occ $tp.file $tp.want $tp.name $tp.rs $tp.occ }
+        } elseif (Has $op 'configuration') {
+            # a second assembly configuration, made and left inactive: the first (master) configuration is active again afterwards. A suppression asked
+            # for in it is tried (set while it is active) and must not show in the master: Alibre keeps one IsSuppressed flag per occurrence (probed), so
+            # a recipe that asks for it fails here by name instead of writing a file whose master configuration lost the component.
+            $cf = $op.configuration
+            Stage ('assembly configuration ' + $cf.name)
+            $masterName = [string]$asm.ActiveConfiguration.Name; $master = $asm.ActiveConfiguration
+            $n0 = [int]$asm.Configurations.Count
+            $alt = $asm.Configurations.AddConfiguration([string]$cf.name, $true)
+            Expect ([int]$asm.Configurations.Count -eq $n0 + 1) ('the assembly has ' + $asm.Configurations.Count + ' configurations, not ' + ($n0 + 1))
+            $found = $false; for ($k = 0; $k -lt $asm.Configurations.Count; $k++) { if ([string]$asm.Configurations.Item($k).Name -eq [string]$cf.name) { $found = $true } }
+            Expect $found ('the assembly has no configuration named ' + $cf.name)
+            if (Has $cf 'suppress') {
+                $asm.ActiveConfiguration = $alt
+                foreach ($sn in $cf.suppress) { $occ[[string]$sn].IsSuppressed = $true }
+            }
+            $asm.ActiveConfiguration = $master
+            Expect ([string]$asm.ActiveConfiguration.Name -eq $masterName) ('the first configuration ' + $masterName + ' is not active again')
+            foreach ($k in $occ.Keys) { Expect (-not $occ[$k].IsSuppressed) ('component ' + $k + ' is suppressed in the first configuration too: Alibre keeps one suppression flag per component') }
+            $state.config_check = @{ count = $n0 + 1; active = $masterName; alt = [string]$cf.name }
         } elseif (Has $op 'step_check') {
             $state.step_check = $op.step_check
         } elseif ($op.type -eq 'app_specific' -and $op.op -eq 'appearance') {
