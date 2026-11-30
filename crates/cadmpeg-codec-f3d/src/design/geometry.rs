@@ -937,6 +937,58 @@ impl ArrangementRing {
         }))
     }
 
+    /// The ring that remains when the curves in `later` are removed from every
+    /// fragment. A fragment whose curves all belong to `later` leaves the
+    /// ring: the walk that a stored selection names predates those curves.
+    /// `None` when no fragment remains.
+    fn without_later(
+        &self,
+        later: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+    ) -> Option<std::borrow::Cow<'_, Self>> {
+        if later.is_empty() || !self.curves().any(|entity| later.contains(entity)) {
+            return Some(std::borrow::Cow::Borrowed(self));
+        }
+        let mut fragments = Vec::with_capacity(self.fragments.len());
+        for fragment in &self.fragments {
+            let mut kept = std::iter::once(&fragment.curve)
+                .chain(&fragment.coincident)
+                .filter(|use_| !later.contains(&use_.entity))
+                .cloned();
+            let Some(curve) = kept.next() else {
+                continue;
+            };
+            let range = fragment.range.filter(|_| curve == fragment.curve);
+            fragments.push(ArrangementFragment {
+                crossing_join: fragment.crossing_join,
+                curve,
+                coincident: kept.collect(),
+                range,
+                joint_curves: fragment.joint_curves.clone(),
+            });
+        }
+        (!fragments.is_empty()).then(|| {
+            std::borrow::Cow::Owned(Self {
+                boundary: self.boundary.clone(),
+                fragments,
+            })
+        })
+    }
+
+    /// The ring without the `later` curves, then without the `unnamed`
+    /// curves.
+    fn without_unnamed_or_later(
+        &self,
+        unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+        later: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+    ) -> Option<std::borrow::Cow<'_, Self>> {
+        match self.without_later(later)? {
+            std::borrow::Cow::Borrowed(ring) => ring.without_unnamed(unnamed),
+            std::borrow::Cow::Owned(ring) => ring
+                .without_unnamed(unnamed)
+                .map(|ring| std::borrow::Cow::Owned(ring.into_owned())),
+        }
+    }
+
     /// The ring in which consecutive fragments with one curve and direction
     /// join where only curves outside the ring meet that curve. `None` when
     /// no fragments join.
@@ -1450,6 +1502,7 @@ pub(super) fn arrangement_regions_matching_member_rings(
         MemberRings {
             uses: rings,
             counted: None,
+            later: &HashSet::new(),
         },
         unnamed,
         tolerance,
@@ -1469,6 +1522,7 @@ pub(super) fn arrangement_regions_matching_counted_rings(
     entities: &[cadmpeg_ir::sketches::SketchEntity],
     rings: &CountedMemberRings,
     unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+    later: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
     tolerance: f64,
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
@@ -1487,6 +1541,7 @@ pub(super) fn arrangement_regions_matching_counted_rings(
         MemberRings {
             uses: &uses,
             counted: Some(rings),
+            later,
         },
         unnamed,
         tolerance,
@@ -1501,6 +1556,7 @@ fn member_ring_regions(
     MemberRings {
         uses: rings,
         counted,
+        later,
     }: MemberRings<'_>,
     unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
     tolerance: f64,
@@ -1515,6 +1571,7 @@ fn member_ring_regions(
         .flatten()
         .map(|use_| use_.entity.clone())
         .chain(unnamed.iter().cloned())
+        .chain(later.iter().cloned())
         .collect::<HashSet<_>>();
     let focused = arrangement_focus(sketch, entities, &focus, tolerance);
     let (sketch, entities) = match &focused {
@@ -1532,6 +1589,7 @@ fn member_ring_regions(
     let rings = MemberRings {
         uses: rings,
         counted,
+        later,
     };
     if let Some(selected) =
         match_member_rings(&faces, rings, unnamed, entities, tolerance, work, false)?
@@ -1561,6 +1619,7 @@ struct MemberRingCandidate<'a> {
 fn member_ring_candidates<'a>(
     faces: &'a [SketchArrangementFace],
     unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+    later: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
     work: &ProfileGeometryWork,
     crossing: bool,
     counted: bool,
@@ -1575,16 +1634,19 @@ fn member_ring_candidates<'a>(
                 .map(|(hole, ring)| (Some(hole), ring)),
         ) {
             let ring = if crossing {
-                if !ring.fragments.iter().any(|fragment| fragment.crossing_join) {
+                let Some(base) = ring.without_later(later) else {
+                    continue;
+                };
+                if !base.fragments.iter().any(|fragment| fragment.crossing_join) {
                     continue;
                 }
-                let alternative = ring.crossing_runs(work)?;
+                let alternative = base.crossing_runs(work)?;
                 let Some(filtered) = alternative.without_unnamed(unnamed) else {
                     continue;
                 };
                 std::borrow::Cow::Owned(filtered.into_owned())
             } else {
-                let Some(filtered) = ring.without_unnamed(unnamed) else {
+                let Some(filtered) = ring.without_unnamed_or_later(unnamed, later) else {
                     continue;
                 };
                 filtered
@@ -1620,6 +1682,7 @@ fn match_member_rings(
     MemberRings {
         uses: rings,
         counted,
+        later,
     }: MemberRings<'_>,
     unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
     entities: &[cadmpeg_ir::sketches::SketchEntity],
@@ -1644,6 +1707,7 @@ fn match_member_rings(
     let candidates = geometric!(member_ring_candidates(
         faces,
         unnamed,
+        later,
         work,
         false,
         counted.is_some()
@@ -1664,7 +1728,7 @@ fn match_member_rings(
             let source: &[MemberRingCandidate<'_>] = if crossing {
                 geometric!(alternatives
                     .get_or_insert_with(|| member_ring_candidates(
-                        faces, unnamed, work, true, false
+                        faces, unnamed, later, work, true, false
                     ))
                     .as_deref())
             } else {
@@ -1784,6 +1848,9 @@ type CountedMemberRings = [Vec<(cadmpeg_ir::sketches::SketchEntityUse, [u32; 2])
 struct MemberRings<'a> {
     uses: &'a [Vec<cadmpeg_ir::sketches::SketchEntityUse>],
     counted: Option<&'a CountedMemberRings>,
+    /// Curves that the stored selection predates: no ring names them, and a
+    /// fragment of only such curves is not part of a named ring.
+    later: &'a HashSet<cadmpeg_ir::sketches::SketchEntityId>,
 }
 
 enum MemberRingMultiplicity {

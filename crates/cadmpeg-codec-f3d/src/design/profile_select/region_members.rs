@@ -45,16 +45,31 @@ pub(super) fn resolve(
         }
         rings.push(members);
     }
-    let Some(selected) = crate::design::geometry::arrangement_regions_matching_counted_rings(
-        sketch,
-        entities,
-        &rings,
-        &unnamed_curves(curves, sketch, entities),
-        resolution.linear_tolerance,
-        resolution.profile_work,
-        resolution.ctx,
-    )?
-    else {
+    let unnamed = unnamed_curves(curves, sketch, entities);
+    let mut later = std::collections::HashSet::new();
+    let mut selected = None;
+    for attempt in 0..2 {
+        if attempt == 1 {
+            later = later_curves(stream, owner, profile, curves, sketch, entities);
+            if later.is_empty() {
+                break;
+            }
+        }
+        selected = crate::design::geometry::arrangement_regions_matching_counted_rings(
+            sketch,
+            entities,
+            &rings,
+            &unnamed,
+            &later,
+            resolution.linear_tolerance,
+            resolution.profile_work,
+            resolution.ctx,
+        )?;
+        if selected.is_some() {
+            break;
+        }
+    }
+    let Some(selected) = selected else {
         return Ok(None);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
@@ -81,6 +96,52 @@ pub(super) fn resolve(
         }
     }
     Ok(profile)
+}
+
+/// The entities of `sketch` whose curve records follow the profile operand in
+/// the stream and that no member names. A Sketch edit after the selection
+/// adds such a curve to the boundary of the region that the selection stores,
+/// so the stored rings omit it.
+fn later_curves(
+    stream: &str,
+    owner: u32,
+    profile: &DesignSketchProfileOperand,
+    curves: &[SketchCurveIdentity],
+    sketch: &Sketch,
+    entities: &[SketchEntity],
+) -> std::collections::HashSet<cadmpeg_ir::sketches::SketchEntityId> {
+    let Some(regions) = profile
+        .planar_region_selection()
+        .and_then(|selection| selection.resolution_regions())
+    else {
+        return std::collections::HashSet::new();
+    };
+    let named = regions
+        .iter()
+        .flat_map(|region| &region.members)
+        .map(|member| u64::from(member.curve_primary_id.get()))
+        .collect::<std::collections::HashSet<_>>();
+    let later = curves
+        .iter()
+        .filter(|curve| {
+            crate::ids::native_stream(&curve.id) == Some(stream)
+                && curve.owner_reference == Some(owner)
+                && curve.record_index > profile.record_index
+                && !named.contains(&curve.primary_id.get())
+        })
+        .map(|curve| curve.id.as_str())
+        .collect::<std::collections::HashSet<_>>();
+    entities
+        .iter()
+        .filter(|entity| entity.sketch == sketch.id)
+        .filter(|entity| {
+            entity
+                .native_ref
+                .as_deref()
+                .is_some_and(|native| later.contains(native))
+        })
+        .map(|entity| entity.id().clone())
+        .collect()
 }
 
 /// The entities of `sketch` whose curve records carry tail marker `1`. A
