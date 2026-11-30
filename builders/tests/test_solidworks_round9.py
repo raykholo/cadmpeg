@@ -72,7 +72,7 @@ class ScopeTests(Round9Base):
         import builders.gen.emit_solidworks as emitter
         import datetime
         # derived, not pinned (the one literal pin is in test_solidworks_version.py): the version built is the one after the last published
-        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 11, 27)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 11, 29)), emitter.BUILDER_VERSION)
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):

@@ -489,8 +489,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.27.3'
-LAST_PUBLISHED = '2026.11.27.2'
+BUILDER_VERSION = '2026.11.29.1'
+LAST_PUBLISHED = '2026.11.27.3'
 
 
 def next_version(last_published=None, today=None):
@@ -1371,6 +1371,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
                  ', %d already built in an earlier run' % earlier if earlier else ''))
     counts += emptied_line()
+    if private_stuck:
+        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent.'
     if sweep_failed:
         return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
@@ -1401,6 +1403,10 @@ def make_zip(app, folder, results, archive):
     every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
     macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
     # Only this run's successful files; stale or failed partial files never enter the zip.
+    if private_stuck: return False
+    if any(p.name.lower().startswith('fixturescan-') for p in folder.rglob('*')):
+        log_line(folder, 'zip', 'zip refused: scan temp in output folder')
+        return False
     names = list(dict.fromkeys(['results.json'] + [n for r in results if not r.get('private') for n in r['files']]))        # a private row's files were moved out
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
@@ -1476,6 +1482,8 @@ def make_zip(app, folder, results, archive):
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
     if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+        return True
+    if environment_value('SESSIONNAME').lower() in ('', 'services'):     # no interactive desktop (a service or a scheduled task)
         return True
     try:
         return not sys.stdout.isatty()
@@ -2349,7 +2357,7 @@ def view_component_label(name2, assembly=''):
     other prefix (sub-1/pin-1) is not top-level: its label keeps the "/", so it never matches a top-level name."""
     text = str(name2).split('@')[0]
     head, slash, tail = text.partition('/')
-    if slash and assembly and head.lower() == str(assembly).lower() and '/' not in tail:
+    if slash and assembly and re.fullmatch(re.escape(str(assembly)) + r'(?:-[0-9]+)?', head, re.I) and '/' not in tail:
         text = tail
     return re.sub(r'-\d+$', '', text)
 
@@ -6930,33 +6938,350 @@ def save(doc, path):
     summary_readback(doc)
 
 
+NAME_CHOICE_HEAD = 'These files still contain your name as SolidWorks wrote it:'
+NAME_CHOICE_OK = "OK: Keep my name in these files. They go into the zip. They may be published in the public domain with your name in them, and that can't be undone after upload."
+NAME_CHOICE_CANCEL = 'Cancel: keep them out of the zip, in the -private folder next to it (not deleted).'
+
+
+def plain_place(reason):
+    places = []
+    for note in reason.split('; '):
+        where, _, kinds = note.partition(' held ')
+        place = {
+            '/Author': "in the PDF's author field",
+            'dc:creator': "in the PDF's author field",
+            '/Title': "in the PDF's title field",
+            'dc:title': "in the PDF's title field",
+            '/Subject': "in the PDF's subject field",
+            'dc:description': "in the PDF's subject field",
+            '/Keywords': "in the PDF's keywords field",
+            'pdf:Keywords': "in the PDF's keywords field",
+            '/Creator': "in the PDF's creator field",
+            'xmp:CreatorTool': "in the PDF's creator field",
+            '/Producer': "in the PDF's producer field",
+            'pdf:Producer': "in the PDF's producer field",
+            'inside a content stream': 'printed inside the drawing',
+            'run folder': 'in the saved file path (your run folder)',
+        }.get(where, 'elsewhere in the PDF')
+        labels = [label for kind, label in [
+            ('user name', 'your name'),
+            ('profile folder', 'your profile folder name'),
+            ('computer name', 'computer name'),
+            ('domain', 'domain name'),
+            ('logon server', 'logon server name'),
+        ] if kind in kinds.split(' / ')]
+        joined = ' and '.join(labels) if len(labels) < 3 else ', '.join(labels[:-1]) + ' and ' + labels[-1]
+        if joined and joined != 'your name': place += ': ' + joined
+        if place not in places: places.append(place)
+    return '; '.join(places)
+
+
+def name_choice_text(items):
+    lines = list(items)
+    shown = lines[:15]
+    if len(lines) > 15: shown.append('+%d more' % (len(lines)-15))
+    return NAME_CHOICE_HEAD + '\n' + '\n'.join(shown) + '\n\n' + NAME_CHOICE_OK + '\n' + NAME_CHOICE_CANCEL
+
+
+def name_values(reason):
+    pairs = [('user name', environment_value('USERNAME')), ('profile folder', leaf_of(_backslashes(environment_value('USERPROFILE')))),
+             ('computer name', environment_value('COMPUTERNAME')), ('domain', environment_value('USERDOMAIN')),
+             ('logon server', environment_value('LOGONSERVER').replace('\\', ''))]
+    return list(dict.fromkeys(value for kind,value in pairs if value and kind in reason))
+
+
+def personal_name_list(path):
+    text = str(path)
+    names = [m[1] for m in re.finditer(r'(?i)(?:^|[\\/])Users[\\/]([^\\/]+)', text) if m[1].lower() not in ('public','default','all users','shared')]
+    data = text.encode('utf-8')
+    names += [word for word in needle_words() if any(pattern.search(data) for pattern in needle_patterns(word))]
+    return list(dict.fromkeys(names))
+
+
+def finish_name_choice(app, folder, results):
+    """Only the final consent window may display raw identity values; no persisted text contains them."""
+    global current_identity
+    saved_identity = current_identity
+    active = {name:reason for name,reason in name_holds.items() if (folder/name).is_file() and
+              any(name in row.get('files',[]) for row in results)}
+    names_allowed.clear()
+    if not active: return
+    current_identity = 'setup'
+    consentable = {name:reason for name,reason in active.items() if name_found.get(name, name_values(reason))}
+    allowed = False
+    if consentable:
+        items = [name + ': ' + ', '.join(name_found.get(name, name_values(reason))) + ' (' + plain_place(reason) + ')' for name,reason in consentable.items()]
+        if hasattr(app, 'name_opt_in'):
+            allowed = bool(app.name_opt_in)
+            if hasattr(app, 'record'): app.record('NameOptIn', name_choice_text(items))
+        elif not unattended():
+            import ctypes
+            allowed = ctypes.windll.user32.MessageBoxW(0, name_choice_text(items), 'SolidWorks fixtures', 0x141) == 1
+        if allowed: names_allowed.append(True)
+        log_line(folder, 'setup', ('name opt-in: allowed for %d file(s)' if allowed else 'not allowed, %d file(s) kept private') % len(consentable) + '; ' + ', '.join(consentable))
+    for row in results:
+        held = [n for n in row.get('files',[]) if n in active]
+        if not held: continue
+        current_identity = row.get('id', saved_identity)
+        if allowed and all(name in consentable for name in held):
+            counts = row.setdefault('mitigations', {}).setdefault('name-allowed', dict(count=0))
+            counts['count'] += 1
+            for name in held: log_line(folder, 'option', 'kept as written: the volunteer allowed their name (pdf %s)' % active[name])
+            log_line(folder, 'option', 'mitigations: name-allowed=1')
+        else:
+            target = folder.parent / (folder.name + '-private')
+            original = list(row['files'])
+            moved = []
+            try:
+                target.mkdir(exist_ok=True)
+                for name in original:
+                    destination = target/name
+                    number = 2
+                    while destination.exists():
+                        destination = target/('%s (%d)%s' % (pathlib.Path(name).stem, number, pathlib.Path(name).suffix))
+                        number += 1
+                    (folder/name).replace(destination)
+                    moved.append((name, destination))
+                row.update(private=True, files=['%s (kept in %s, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)' % (n,target.name) for n in [dest.name for _, dest in moved]])
+                if private_run:
+                    log_line(folder, 'option', 'kept private: the run folder is personal, as agreed; moved to %s-private, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published' % folder.name)
+                for name in held:
+                    if not active[name].startswith('run folder held'):
+                        log_line(folder, 'option', 'kept private: the pdf %s; moved to %s-private; not in the zip and not published' % (active[name],folder.name))
+            except Exception as exc:
+                for name, destination in reversed(moved):
+                    try: destination.replace(folder/name)
+                    except Exception: pass
+                message = 'kept in place, not zipped: could not move to the -private folder (%s)' % safe_error(exc)
+                row.update(status='failed', files=original, error=message)
+                private_stuck.extend(original)
+                log_line(folder, 'option', message)
+    private_stuck.extend(name for name in active if (not allowed or name not in consentable) and (folder/name).exists() and name not in private_stuck)
+    current_identity = saved_identity
+    write_results(folder,results)
+
+
+def pdf_kind(data):
+    words = [environment_value('USERNAME'), leaf_of(_backslashes(environment_value('USERPROFILE'))),
+             environment_value('COMPUTERNAME'), environment_value('USERDOMAIN'), environment_value('LOGONSERVER').replace('\\', '')]
+    kinds = []
+    for kind, word in zip(('user name', 'profile folder', 'computer name', 'domain', 'logon server'), words):
+        hit = word and any(pattern.search(data) for pattern in needle_patterns(word))
+        if word:
+            for form in (word, word.lower(), word.upper()):
+                raw = re.escape(form.encode('utf-16-be'))
+                before, after = (rb'(?<!\x00[A-Za-z0-9])', rb'(?!\x00[A-Za-z0-9])') if name_inside_components(word.lower()) else (rb'\x00[\\/]', rb'(?=\x00[\\/])')
+                hit = hit or bool(re.search(before + raw + after, data, re.I))
+        if hit:
+            kinds.append(kind)
+    return ' / '.join(kinds)
+
+
+def pdf_names_normalized(dictionary):
+    """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
+    def fix(match):
+        name = re.sub(rb'#([0-9A-Fa-f]{2})', lambda h: bytes([int(h[1], 16)]), match[0])
+        if b'#' in name: raise ValueError('name')
+        return name
+    return re.sub(rb'/[^\x00\t\n\f\r ()<>\[\]{}/%]*', fix, dictionary)
+
+
+def pdf_literal_end(data, start, limit):
+    """Index just past the ')' closing the literal string whose '(' is at start; -1 when it never closes."""
+    depth, i = 0, start
+    while i < limit:
+        c = data[i]
+        if c == 0x5c: i += 2; continue
+        if c == 0x28: depth += 1
+        elif c == 0x29:
+            depth -= 1
+            if depth == 0: return i + 1
+        i += 1
+    return -1
+
+
+def pdf_strings(data, streams):
+    """Yield (key, start, end, value) for every literal/hex string; end is -1 for a literal that never closes outside a stream."""
+    import bisect
+    starts = [a for a, _ in streams]
+    opener = re.compile(rb'(?:/([A-Za-z0-9#]+)\s*)?(\(|<(?!<)[0-9A-Fa-f\s]*>)', re.S)
+    pos = 0
+    while True:
+        token = opener.search(data, pos)
+        if not token: return
+        a = token.start(2)
+        if token[2] != b'(':
+            pos = token.end(2)
+            yield token[1], a, pos, token[2]
+            continue
+        k = bisect.bisect_right(starts, a) - 1
+        in_stream = k >= 0 and a < streams[k][1]
+        end = pdf_literal_end(data, a, streams[k][1] if in_stream else len(data))
+        if end < 0:
+            if in_stream:
+                pos = streams[k][1]   # binary noise: the raw stream is checked separately
+                continue
+            yield token[1], a, -1, b''
+            return
+        pos = end
+        yield token[1], a, end, data[a:end]
+
+
+def pdf_inspect(data):
+    """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
+    Streams always take precedence, including uncompressed XMP streams. Never return any document value."""
+    if len(data) > SWEEP_CAP:
+        raise SweepTooLarge('over the sweep size cap')
+    streams = [(m.start(), m.end()) for m in re.finditer(rb'(?s)\bstream[\r\n].*?(?:\bendstream\b|$)', data)]
+    def inside(a, b):
+        return any(a < end and b > start for start, end in streams)
+    changes, notes = [], []
+    for match in re.finditer(rb'\bstream(?:\r\n|\n|\r)', data):
+        if match.start() and data[match.start()-1:match.start()].isalnum(): continue
+        start = match.end()
+        finish = data.find(b'endstream', start)
+        where = 'inside a content stream'
+        try:
+            # Walk back through nested dictionaries (DecodeParms may itself be a dictionary).
+            prefix = data[:match.start()].rstrip()
+            if not prefix.endswith(b'>>'): raise ValueError('dictionary')
+            depth, i = 1, len(prefix)-2
+            while i > 0 and depth:
+                i -= 1
+                if prefix[max(0,i-1):i+1] == b'>>': depth += 1; i -= 1
+                elif prefix[max(0,i-1):i+1] == b'<<': depth -= 1; i -= 1
+            if depth: raise ValueError('dictionary')
+            dictionary = prefix[i:]
+            dictionary = pdf_names_normalized(dictionary)
+            if re.search(rb'/Type\s*/Metadata\b', dictionary): where = 'in compressed metadata'
+            length = re.search(rb'/Length\s+(\d+)\b(?!\s+\d+\s+R)', dictionary)
+            if not length or finish < 0: raise ValueError('length')
+            size = int(length[1])
+            if finish < start+size or data[start+size:finish] not in (b'', b'\n', b'\r', b'\r\n'):
+                raise ValueError('length')
+            content = data[start:start+size]
+            if re.search(rb'/Filter\b', dictionary):
+                if not re.search(rb'/Filter\s*/FlateDecode\b', dictionary): raise ValueError('filter')
+                predictor = re.search(rb'/Predictor\s+(\d+)', dictionary)
+                if predictor and int(predictor[1]) >= 2: raise ValueError('predictor')
+                import zlib
+                inflater = zlib.decompressobj()
+                content = inflater.decompress(content, SWEEP_CAP+1)
+                if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data: raise ValueError('inflate')
+                # Also decode PDF literal/hex strings in object streams and page content.
+                _, hits, _ = pdf_inspect(content)
+                kinds = [k for _, k in hits]
+                kind = pdf_kind(content)
+                if kind: kinds.append(kind)
+                for kind in kinds: notes.append((where, kind))
+        except Exception:
+            notes.append(('a compressed part it could not read', 'an unknown name kind'))
+    # Literal escapes and hex strings are decoded before checking (FEFF strings are big endian).
+    for key, a, b, value in pdf_strings(data, streams):
+        if b < 0:
+            notes.append(('elsewhere', 'an unknown name kind'))
+            break
+        try:
+            if value.startswith(b'<'):
+                digits = re.sub(rb'\s', b'', value[1:-1])
+                if len(digits) % 2: digits += b'0'
+                decoded = bytes.fromhex(digits.decode('ascii'))
+                replacement = b'<' + re.sub(rb'[0-9A-Fa-f]', b'0', value[1:-1]) + b'>'
+            else:
+                decoded = re.sub(rb'\\([0-7]{1,3}|\r\n|[\r\n]|.)',
+                    lambda m: bytes([int(m[1], 8) & 255]) if re.fullmatch(rb'[0-7]{1,3}', m[1]) else
+                    {b'n': b'\n', b'r': b'\r', b't': b'\t', b'b': b'\b', b'f': b'\f', b'\r': b'', b'\n': b'', b'\r\n': b''}.get(m[1], m[1]), value[1:-1])
+                replacement = b'(' + b'x' * (len(value)-2) + b')'
+            scan = decoded[2:].decode('utf-16-be').encode('utf-16-le') if decoded.startswith(b'\xfe\xff') else decoded
+            kind = pdf_kind(scan)
+        except (ValueError, UnicodeError):
+            continue
+        if kind:
+            in_dictionary = data.rfind(b'<<', 0, a) > data.rfind(b'>>', 0, a)
+            try: fname = pdf_names_normalized(b'/' + key)[1:] if key else b''
+            except ValueError: fname = b''
+            where = 'inside a content stream' if inside(a,b) else ('/' + fname.decode('ascii') if in_dictionary and fname in (b'Author',b'Title',b'Creator',b'Producer',b'Subject',b'Keywords') else 'elsewhere')
+            notes.append((where, kind))
+            if where != 'elsewhere' and not inside(a,b):
+                changes.append((a,b,replacement))
+    # XMP text nodes, with an allow-list of field labels; rdf containers inherit the nearest field.
+    for packet in re.finditer(rb'(?s)<(?:x:xmpmeta|xmpmeta)\b.*?</(?:x:xmpmeta|xmpmeta)>', data):
+        field = 'elsewhere'
+        for node in re.finditer(rb'<[^>]*>|[^<]+', packet[0]):
+            raw = node[0]
+            if raw.startswith(b'<'):
+                tag = re.match(rb'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw)
+                if tag: field = tag[1].decode('ascii')
+                if re.match(rb'</(?:dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw): field = 'elsewhere'
+                continue
+            kind = pdf_kind(raw)
+            if kind:
+                a,b = packet.start()+node.start(), packet.start()+node.end()
+                where = 'inside a content stream' if inside(a,b) else field
+                notes.append((where,kind))
+                if field != 'elsewhere' and not inside(a,b): changes.append((a,b,b'x'*len(raw)))
+    masked = bytearray(data)
+    for a,b,replacement in changes: masked[a:b] = replacement
+    for start,end in streams:
+        kind = pdf_kind(data[start:end])
+        if kind: notes.append(('inside a content stream',kind))
+    outside = bytearray(masked)
+    for start,end in streams: outside[start:end] = b'\0' * (end-start)
+    kind = pdf_kind(bytes(outside))
+    if kind: notes.append(('elsewhere',kind))
+    unsafe = any(w in ('elsewhere','inside a content stream','in compressed metadata','a compressed part it could not read') for w,k in notes)
+    return bytes(masked), list(dict.fromkeys(notes)), unsafe
+
+
+def pdf_guard(path):
+    set_step('pdf privacy check')
+    notes = []
+    try:
+        original = path.read_bytes()
+        cleaned, notes, unsafe = pdf_inspect(original)
+        if not notes: return ''
+        reason = '; '.join('%s held %s' % note for note in notes)
+        if unsafe: return reason
+        path.write_bytes(cleaned)
+        verified = path.read_bytes()
+        if verified != cleaned or len(verified) != len(original): return reason + '; write/read verification failed'
+        again, remaining, unsafe = pdf_inspect(verified)
+        if remaining: return reason + '; re-check found a hit'
+        for where,kind in notes:
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; replaced in place, re-checked clean' % (where,kind))
+        record_mitigation('pdf-metadata-scrubbed', always=True)
+        return ''
+    except SweepTooLarge:
+        return 'elsewhere held an unknown name kind; ' + TOO_LARGE
+    except Exception:
+        return ('; '.join('%s held %s' % note for note in notes) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed'
+
+
 def export_guard(path):
-    """Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names
-    (never rewritten). A PDF with a name in it, or either file that cannot be read, is deleted and the row fails. The .sld* files are
-    compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard."""
     path = pathlib.Path(path)
     suffix = path.suffix.lower()
-    if suffix not in ('.dxf', '.pdf') or not path.is_file():
-        return
+    if suffix not in ('.dxf', '.pdf') or not path.is_file(): return
     problem = ''
     try:
         if suffix == '.dxf':
             text, encoding = sweep_read(path)
             cleaned = scrub_text(text)
-            if cleaned != text:
-                sweep_write(path, cleaned, encoding)
-        elif sweep_scan(path):
-            problem = 'carried a personal name'
+            if cleaned != text: sweep_write(path, cleaned, encoding)
+        else:
+            problem = pdf_guard(path)
     except SweepTooLarge:
         problem = TOO_LARGE
     except Exception:
         problem = 'could not be checked'
     if problem:
-        if private_run and suffix == '.pdf' and problem == 'carried a personal name':
-            private_kept.append(path.name)           # agreed at the run folder box: the drawing stays, private
+        if suffix == '.pdf':
+            private_kept.append(problem)
+            name_holds[path.name] = problem
+            name_found[path.name] = name_values(problem)
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s; held for the final privacy decision' % problem)
             return
-        if not sweep_try(sweep_delete, path):
-            sweep_try(sweep_truncate, path)
+        if not sweep_try(sweep_delete, path): sweep_try(sweep_truncate, path)
+        set_step('pdf privacy check' if suffix == '.pdf' else 'dxf privacy check')
         raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
 
 
@@ -6978,8 +7303,9 @@ def safe_error(exc):
 
 def write_results(folder, results):
     # Replace only after the complete new JSON has been written.
+    for row in results: row['setup'] = {'name_opt_in': bool(names_allowed)}
     pending = folder / 'results.json.tmp'
-    pending.write_text(dump_json(results, indent=2), encoding='utf-8')
+    pending.write_text(dump_json([dict(row, setup={'name_opt_in': bool(names_allowed)}) for row in results], indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
 
 
@@ -7030,7 +7356,10 @@ notices = []
 # holds its name) instead of deleted; the sweep leaves it alone. Empty for the builder and for a run folder that is not personal.
 private_run = []
 private_kept = []
-private_stuck = []       # file names of a personal run that could neither be moved out of the zipped folder nor removed: no zip is made
+name_holds = {}
+name_found = {}
+names_allowed = []
+private_stuck = []       # private files kept in place after a failed move or failed drawing: no zip is made
 
 
 class PersonalPathError(RuntimeError):
@@ -7359,6 +7688,13 @@ def sweep_file(path, expected=None):
     list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
     name = pathlib.Path(path).name
     suffix = pathlib.Path(path).suffix.lower()
+    if name.lower().startswith('fixturescan-'):
+        private_stuck.append(name)
+        return 'zip refused: scan temp in output folder'
+    if name in private_stuck: return ''
+    if name in name_holds:
+        if not names_allowed and name not in private_stuck: private_stuck.append(name)
+        return ''
     try:
         if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
             if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
@@ -7370,7 +7706,7 @@ def sweep_file(path, expected=None):
             # The builder's own file, by name without regard to case (SolidWorks writes .SLDPRT where the row says .sldprt). A PDF of its own is
             # still scanned (never rewritten); the .sld* files are compressed and are not.
             own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
-            if own and suffix != '.pdf':
+            if own and (suffix != '.pdf' or (names_allowed and name in name_holds)):
                 return ''
             try:
                 hit = sweep_scan(path)
@@ -7604,6 +7940,10 @@ def run(app, output=None, run_mode='left', previous=None):
     go, notice_note = confirm_user_name_notice()
     if not go:
         raise UserCancelled('Canceled at the user name notice; nothing was built.')
+    name_holds.clear()
+    name_found.clear()
+    names_allowed.clear()
+    private_stuck.clear()
     readback_state.clear()
     notices[:] = [notice_note]
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
@@ -8026,6 +8366,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     row['seconds'] = round(time.perf_counter() - start, 4)
                     write_results(folder, results)
                     log_mitigations(folder)
+        current_identity = 'setup'
+        finish_name_choice(app, folder, results)
         counts = {}
         for r in results:
             counts[r['status']] = counts.get(r['status'], 0) + 1
@@ -8111,9 +8453,14 @@ Private sweepEmptied As String
 Private sweepEmptiedCount As Long
 Private privateRun As Boolean
 Private privateKept As Boolean
+Private pdfPrivateReason As String
+Private nameHolds As Object
+Private nameFound As Object
+Private namesAllowed As Boolean
 Private privateCount As Long
 Private privateIds As String
 Private privateStuck As String
+Private scanTempDir As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -8244,6 +8591,9 @@ Public Sub main()
     finalMessage = TemplateRefusal()
     If Len(finalMessage) > 0 Then GoTo Cleanup
     ' The up-front notice, once per run (the launcher shows it itself): Cancel builds nothing.
+    Set nameHolds = CreateObject("Scripting.Dictionary")
+    Set nameFound = CreateObject("Scripting.Dictionary")
+    namesAllowed = False
     noticeNote = NoticeStep(launched)
     If Len(noticeNote) = 0 Then
         finalMessage = "Canceled at the user name notice. Nothing was built."
@@ -8325,6 +8675,7 @@ Public Sub main()
             RunDesign i, folder, version, build, CLng(pieces(0))
         End If
     Next i
+    NameFinish folder
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
     AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
@@ -8354,6 +8705,7 @@ Fatal:
 Cleanup:
     On Error Resume Next
     Err.Clear
+    If Len(scanTempDir) > 0 Then ScanTempRemove scanTempDir
     ' Every way out of main passes here (done, the error handler, an early exit): the folder is swept once, so an error part way leaves
     ' no unswept text file. The sweep before the zip counts as that once.
     If Len(folder) > 0 And Not swept Then
@@ -8394,7 +8746,7 @@ Cleanup:
 End Sub
 
 Private Function IsUnattended() As Boolean
-    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
+    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1" Or Len(Trim$(Environ$("SESSIONNAME"))) = 0 Or LCase$(Trim$(Environ$("SESSIONNAME"))) = "services")
 End Function
 
 Private Sub EnsureFolder(ByVal fs As Object, ByVal path As String)
@@ -8419,7 +8771,9 @@ Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal f
     If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
     counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
         " not scripted" & earlier & " (details in FixtureBuilder.log)." & EmptiedLine()
-    If sweepListFailed Then
+    If Len(privateStuck) > 0 Then
+        FinishMessage = counts & vbLf & "Kept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent."
+    ElseIf sweepListFailed Then
         FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
     ElseIf zipMade Then
         FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
@@ -8466,6 +8820,32 @@ Private Sub ZipRemoveOld(ByVal folder As String)
     If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
     Err.Clear
 End Sub
+
+Private Sub ScanTempRemove(ByVal tempDir As String)
+    ' The per-run scan folder under the Windows temp folder holds only files the scan wrote: remove them, then the empty folder.
+    ' Never a recursive folder delete; an error here is left to the caller's Err check.
+    Dim fs As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Not fs.FolderExists(tempDir) Then Exit Sub
+    If fs.GetFolder(tempDir).Files.Count > 0 Then fs.DeleteFile fs.BuildPath(tempDir, "*"), True
+    RmDir tempDir
+End Sub
+
+Private Function ScanTempInFolder(ByVal folder As String) As Boolean
+    Dim fs As Object, item As Object
+    On Error GoTo Failed
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each item In fs.GetFolder(folder).Files
+        If LCase$(Left$(item.Name, 12)) = "fixturescan-" Then ScanTempInFolder = True: Exit Function
+    Next item
+    For Each item In fs.GetFolder(folder).SubFolders
+        If LCase$(Left$(item.Name, 12)) = "fixturescan-" Then ScanTempInFolder = True: Exit Function
+        If ScanTempInFolder(item.Path) Then ScanTempInFolder = True: Exit Function
+    Next item
+    Exit Function
+Failed:
+    ScanTempInFolder = True
+End Function
 
 Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Boolean
     ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. True only if the exit code is 0, the zip exists and holds something,
@@ -8574,7 +8954,12 @@ Private Function MakeZip(ByVal folder As String) As Boolean
     ' A personal run (the drawings package, after OK): every drawing is private and was moved out, so the folder must hold exactly results.json and
     ' FixtureDrawings.log. Checked before every zip route (both Compress-Archive tries and the Shell.Application fallback zip the whole folder):
     ' anything else there, or a folder that cannot be listed, means no zip.
-    If privateRun Then
+    If ScanTempInFolder(folder) Then
+        AppendLog folder, "setup", "zip", 0, 0, "zip refused: scan temp in output folder"
+        Exit Function
+    End If
+    If Len(privateStuck) > 0 Then Exit Function
+    If privateRun And Not namesAllowed Then
         extra = PrivateRunExtra(folder)
         If Len(extra) > 0 Then
             AppendLog folder, "setup", "zip", 0, 0, "zip: not made: on a personal run the folder may hold only results.json and FixtureDrawings.log; it also holds " & extra
@@ -8719,7 +9104,7 @@ PersistRow:
     If elapsed < 0 Then elapsed = elapsed + 86400#
     resultRow = "{""id"":" & Quote(identity) & ",""status"":" & Quote(status) & _
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
-        ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
+        ",""setup"":{""name_opt_in"":" & IIf(namesAllowed, "true", "false") & "},""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
     If (status = "ok" Or keepFiles) And Len(placementReport) > 0 Then resultRow = resultRow & ",""placements"":" & Quote(CleanError(placementReport))
     If (status = "ok" Or keepFiles) And Len(limitNotes) > 0 Then resultRow = resultRow & ",""limits"":" & Quote(CleanError(limitNotes))
@@ -9296,9 +9681,6 @@ End Sub
 
 
 Private Sub ExportGuard(ByVal path As String)
-    ' Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names (not
-    ' rewritten). A PDF with a name in it, a file over 4 MB (too large to check) or one that cannot be read is deleted and the row fails. The
-    ' .sld* files are compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard.
     Dim fs As Object, ext As String, text As String, cleaned As String, problem As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     ext = LCase$(fs.GetExtensionName(path))
@@ -9311,8 +9693,8 @@ Private Sub ExportGuard(ByVal path As String)
             cleaned = PrivacyScrub(text)
             If cleaned <> text Then SweepWrite path, cleaned
         End If
-    ElseIf StrayHasNeedle(path) Then
-        problem = "carried a personal name"
+    Else
+        problem = PdfGuard(path)
     End If
     If Err.Number <> 0 Then
         problem = "could not be checked"
@@ -9321,15 +9703,626 @@ Private Sub ExportGuard(ByVal path As String)
     Err.Clear
     On Error GoTo 0
     If Len(problem) > 0 Then
-        If privateRun And ext = "pdf" And problem = "carried a personal name" Then
-            ' Agreed at the run folder box (drawings package): the drawing stays, private.
+        If ext = "pdf" Then
             privateKept = True
+            pdfPrivateReason = problem
+            NameHold fs.GetFileName(path), problem
+            AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & problem & "; held for the final privacy decision"
             Exit Sub
         End If
         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
+        step = currentIdentity & ": pdf privacy check"
         Err.Raise 5, , "privacy: " & ext & " " & problem
     End If
 End Sub
+
+Private Sub NameHold(ByVal leaf As String, ByVal reason As String, Optional ByVal rawNames As String = "")
+    If nameHolds Is Nothing Then Set nameHolds = CreateObject("Scripting.Dictionary")
+    If nameHolds.Exists(leaf) Then
+        If InStr(CStr(nameHolds(leaf)), reason) = 0 Then nameHolds(leaf) = CStr(nameHolds(leaf)) & "; " & reason
+    Else
+        nameHolds(leaf) = reason
+    End If
+    If nameFound Is Nothing Then Set nameFound = CreateObject("Scripting.Dictionary")
+    If Len(rawNames) = 0 Then rawNames = NameValues(reason)
+    If nameFound.Exists(leaf) Then
+        If Len(rawNames) > 0 And InStr(CStr(nameFound(leaf)), rawNames) = 0 Then nameFound(leaf) = CStr(nameFound(leaf)) & IIf(Len(CStr(nameFound(leaf))) > 0, ", ", "") & rawNames
+    Else
+        nameFound(leaf) = rawNames
+    End If
+End Sub
+
+Private Function PersonalNameList(ByVal path As String) As String
+    Dim regex As Object, item As Object, words As Variant, word As Variant, result As String, data As String
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.IgnoreCase = True
+    regex.Pattern = "(^|[\\/])Users[\\/]([^\\/]+)"
+    For Each item In regex.Execute(path)
+        word = CStr(item.SubMatches(1))
+        If InStr("|public|default|all users|shared|", "|" & LCase$(CStr(word)) & "|") = 0 Then result = CStr(word)
+    Next item
+    data = AsciiLower(BytesAsLatin1(path, "utf-8"))
+    words = Array(EnvText("USERNAME"), LeafOf(Replace(EnvText("USERPROFILE"), "/", "\")), EnvText("COMPUTERNAME"), EnvText("USERDOMAIN"), Replace(EnvText("LOGONSERVER"), "\", ""))
+    For Each word In words
+        If Len(CStr(word)) > 0 Then
+            If NeedleInBytes(data, AsciiLower(BytesAsLatin1(CStr(word), "utf-8")), False, NameInsideComponents(LCase$(CStr(word)))) Then
+                If InStr(1, result, CStr(word), vbTextCompare) = 0 Then result = result & IIf(Len(result) > 0, ", ", "") & CStr(word)
+            End If
+        End If
+    Next word
+    PersonalNameList = result
+End Function
+
+Private Function NameValues(ByVal reason As String) As String
+    Dim words As Variant, kinds As Variant, k As Long, result As String, seen As Object
+    Set seen = CreateObject("Scripting.Dictionary")
+    words = Array(EnvText("USERNAME"), LeafOf(Replace(EnvText("USERPROFILE"), "/", "\")), EnvText("COMPUTERNAME"), EnvText("USERDOMAIN"), Replace(EnvText("LOGONSERVER"), "\", ""))
+    kinds = Array("user name", "profile folder", "computer name", "domain", "logon server")
+    For k = 0 To 4
+        If Len(CStr(words(k))) > 0 And InStr(reason, CStr(kinds(k))) > 0 Then
+            If Not seen.Exists(CStr(words(k))) Then
+                seen.Add CStr(words(k)), True
+                If Len(result) > 0 Then result = result & ", "
+                result = result & CStr(words(k))
+            End If
+        End If
+    Next k
+    NameValues = result
+End Function
+
+Private Function PlainPlace(ByVal reason As String) As String
+    Dim note As Variant, parts As Variant, where As String, kinds As String, place As String
+    Dim labels As String, joined As String, values As Variant, k As Long, result As String, seen As Object
+    Set seen = CreateObject("Scripting.Dictionary")
+    For Each note In Split(reason, "; ")
+        parts = Split(CStr(note), " held ", 2)
+        where = parts(0): kinds = ""
+        If UBound(parts) > 0 Then kinds = " / " & parts(1) & " / "
+        Select Case where
+        Case "/Author", "dc:creator": place = "in the PDF's author field"
+        Case "/Title", "dc:title": place = "in the PDF's title field"
+        Case "/Subject", "dc:description": place = "in the PDF's subject field"
+        Case "/Keywords", "pdf:Keywords": place = "in the PDF's keywords field"
+        Case "/Creator", "xmp:CreatorTool": place = "in the PDF's creator field"
+        Case "/Producer", "pdf:Producer": place = "in the PDF's producer field"
+        Case "inside a content stream": place = "printed inside the drawing"
+        Case "run folder": place = "in the saved file path (your run folder)"
+        Case Else: place = "elsewhere in the PDF"
+        End Select
+        labels = ""
+        If InStr(kinds, " / user name / ") > 0 Then labels = labels & "|your name"
+        If InStr(kinds, " / profile folder / ") > 0 Then labels = labels & "|your profile folder name"
+        If InStr(kinds, " / computer name / ") > 0 Then labels = labels & "|computer name"
+        If InStr(kinds, " / domain / ") > 0 Then labels = labels & "|domain name"
+        If InStr(kinds, " / logon server / ") > 0 Then labels = labels & "|logon server name"
+        joined = ""
+        If Len(labels) > 0 Then
+            values = Split(Mid$(labels, 2), "|")
+            For k = 0 To UBound(values)
+                If k > 0 Then
+                    If k = UBound(values) Then
+                        joined = joined & " and "
+                    Else
+                        joined = joined & ", "
+                    End If
+                End If
+                joined = joined & values(k)
+            Next k
+        End If
+        If Len(joined) > 0 And joined <> "your name" Then place = place & ": " & joined
+        If Not seen.Exists(place) Then
+            seen.Add place, True
+            If Len(result) > 0 Then result = result & "; "
+            result = result & place
+        End If
+    Next note
+    PlainPlace = result
+End Function
+
+Private Sub NameFinish(ByVal folder As String)
+    Dim tail As String, rowPos As Long, mitigationPos As Long, activeCount As Long, rowAllowed As Boolean
+    Dim fs As Object, key As Variant, listing As String, count As Long, answer As Long, regex As Object, rows As Object, row As Object, leafRx As Object, leaf As Object, held As Boolean, prefix As String, updated As String, target As String, reason As String, destination As String, number As Long, moves As Object, movedKey As Variant
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    namesAllowed = False
+    If nameHolds Is Nothing Then Exit Sub
+    For Each key In nameHolds.Keys
+        If fs.FileExists(fs.BuildPath(folder, CStr(key))) Then
+            activeCount = activeCount + 1
+            If Len(CStr(nameFound(key))) > 0 Then
+                count = count + 1
+                If count <= 15 Then listing = listing & CStr(key) & ": " & CStr(nameFound(key)) & " (" & PlainPlace(CStr(nameHolds(key))) & ")" & vbCrLf
+            End If
+        End If
+    Next key
+    If activeCount = 0 Then Exit Sub
+    If count > 15 Then listing = listing & "+" & CStr(count - 15) & " more" & vbCrLf
+    ' This one window deliberately displays names. No name list goes through a log or result writer.
+    If count > 0 And Not IsUnattended() Then answer = CreateObject("WScript.Shell").Popup("These files still contain your name as SolidWorks wrote it:" & vbCrLf & listing & vbCrLf & "OK: Keep my name in these files. They go into the zip. They may be published in the public domain with your name in them, and that can't be undone after upload." & vbCrLf & "Cancel: keep them out of the zip, in the -private folder next to it (not deleted).", 120, "SolidWorks fixtures", vbOKCancel + vbDefaultButton2 + vbInformation)
+    If answer = -1 Then AppendLog folder, "setup", "name opt-in", 0, 0, "name opt-in: no answer in 120 s, kept private"
+    namesAllowed = (answer = vbOK)
+    listing = ""
+    For Each key In nameHolds.Keys
+        If fs.FileExists(fs.BuildPath(folder, CStr(key))) And Len(CStr(nameFound(key))) > 0 Then listing = listing & IIf(Len(listing) > 0, ", ", "") & CStr(key)
+    Next key
+    If count > 0 Then
+        If namesAllowed Then
+            AppendLog folder, "setup", "name opt-in", 0, 0, "name opt-in: allowed for " & CStr(count) & " file(s); " & listing
+        Else
+            AppendLog folder, "setup", "name opt-in", 0, 0, "not allowed, " & CStr(count) & " file(s) kept private; " & listing
+        End If
+    End If
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.Pattern = "\{""id"":""([^""]+)"",""status"":""ok"",""error"":""[^""]*"",""files"":\[[^\]]*\]"
+    Set rows = regex.Execute(resultRows)
+    Set leafRx = CreateObject("VBScript.RegExp")
+    leafRx.Global = True
+    leafRx.Pattern = """([^""]+)"""
+    For Each row In rows
+        prefix = row.Value
+        listing = Mid$(prefix, InStr(prefix, """files"":") + 8)
+        held = False
+        rowAllowed = namesAllowed
+        reason = ""
+        For Each leaf In leafRx.Execute(listing)
+            key = CStr(leaf.SubMatches(0))
+            If nameHolds.Exists(key) Then
+                held = True
+                If InStr(reason, CStr(nameHolds(key))) = 0 Then reason = reason & IIf(Len(reason) > 0, "; ", "") & CStr(nameHolds(key))
+                If Len(CStr(nameFound(key))) = 0 Then rowAllowed = False
+            End If
+        Next leaf
+        If held Then
+            If rowAllowed Then
+                AppendLog folder, CStr(row.SubMatches(0)), "option", 0, 0, "kept as written: the volunteer allowed their name (pdf " & reason & ")"
+                RecordMitigation "name-allowed", False, True
+                AppendLog folder, CStr(row.SubMatches(0)), "option", 0, 0, "mitigations: name-allowed=1"
+                rowPos = InStr(resultRows, prefix)
+                mitigationPos = InStr(rowPos + Len(prefix), resultRows, """mitigations"":{") + Len("""mitigations"":{")
+                If mitigationPos > Len("""mitigations"":{") Then
+                    tail = Mid$(resultRows, mitigationPos)
+                    resultRows = Left$(resultRows, mitigationPos - 1) & """name-allowed"":{""count"":1}" & IIf(Left$(tail, 1) = "}", "", ",") & tail
+                End If
+            Else
+                On Error GoTo MoveFailed
+                Set moves = Nothing
+                target = folder & "-private"
+                If Not fs.FolderExists(target) Then fs.CreateFolder target
+                Set moves = CreateObject("Scripting.Dictionary")
+                updated = prefix
+                For Each leaf In leafRx.Execute(listing)
+                    key = CStr(leaf.SubMatches(0))
+                    destination = fs.BuildPath(target, CStr(key))
+                    number = 2
+                    Do While fs.FileExists(destination)
+                        destination = fs.BuildPath(target, fs.GetBaseName(CStr(key)) & " (" & CStr(number) & ")." & fs.GetExtensionName(CStr(key)))
+                        number = number + 1
+                    Loop
+                    fs.MoveFile fs.BuildPath(folder, CStr(key)), destination
+                    moves.Add CStr(key), destination
+                    updated = Replace(updated, Quote(CStr(key)), Quote(fs.GetFileName(destination) & " (kept in " & fs.GetFileName(target) & ", in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)"))
+                Next leaf
+                updated = Replace(updated, "{""id"":", "{""private"":true,""id"":")
+                resultRows = Replace(resultRows, prefix, updated)
+                AppendLog folder, CStr(row.SubMatches(0)), "option", 0, 0, "kept private: the pdf " & reason & "; moved to " & fs.GetFileName(target) & "; not in the zip and not published"
+                NamePrivateCount CStr(row.SubMatches(0))
+            End If
+        End If
+NameNextRow:
+        On Error GoTo 0
+    Next row
+    For Each key In nameHolds.Keys
+        If Not namesAllowed Or Len(CStr(nameFound(key))) = 0 Then
+            If fs.FileExists(fs.BuildPath(folder, CStr(key))) Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & CStr(key)
+        End If
+    Next key
+    resultRows = Replace(resultRows, """name_opt_in"":false", """name_opt_in"":" & IIf(namesAllowed, "true", "false"))
+    WriteUtf8 fs.BuildPath(folder, "results.json"), "[" & resultRows & "]"
+    Exit Sub
+MoveFailed:
+    reason = Err.Description
+    On Error Resume Next
+    If Not moves Is Nothing Then
+        For Each movedKey In moves.Keys
+            fs.MoveFile CStr(moves(movedKey)), fs.BuildPath(folder, CStr(movedKey))
+        Next movedKey
+    End If
+    On Error GoTo 0
+    updated = Left$(prefix, InStr(prefix, Quote("files") & ":") + Len(Quote("files") & ":") - 1) & listing
+    updated = Replace(updated, Quote("status") & ":" & Quote("ok"), Quote("status") & ":" & Quote("failed"))
+    updated = Replace(updated, Quote("error") & ":" & Quote(""), Quote("error") & ":" & Quote("kept in place, not zipped: could not move to the -private folder (" & reason & ")"))
+    resultRows = Replace(resultRows, prefix, updated)
+    tail = NameCleanupFailed(fs, folder, listing, leafRx)
+    If Len(tail) = 0 Then tail = "private move failed"
+    If Len(tail) > 0 Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & tail
+    Err.Clear
+    Resume NameNextRow
+End Sub
+
+Private Function NameCleanupFailed(ByVal fs As Object, ByVal folder As String, ByVal listing As String, ByVal leafRx As Object) As String
+    Dim leaf As Object, key As String, failed As String
+    On Error Resume Next
+    For Each leaf In leafRx.Execute(listing)
+        key = CStr(leaf.SubMatches(0))
+        If fs.FileExists(fs.BuildPath(folder, key)) Then failed = failed & IIf(Len(failed) > 0, ", ", "") & key
+        If Err.Number <> 0 Then
+            failed = failed & IIf(Len(failed) > 0, ", ", "") & key
+            Err.Clear
+        End If
+    Next leaf
+    NameCleanupFailed = failed
+End Function
+
+Private Sub NamePrivateCount(ByVal identity As String)
+    ' The drawings package overrides this to add to its finish-message counts.
+End Sub
+
+Private Function PdfBigEndianHit(ByVal data As String, ByVal word As String, ByVal wholeWord As Boolean) As Boolean
+    ' Swap only the short needle, not millions of file bytes; the zero byte belongs to the preceding BE character.
+    Dim little As String, needle As String, i As Long, pos As Long, before As String, after As String
+    little = BytesAsLatin1(word, "unicode")
+    For i = 1 To Len(little) - 1 Step 2
+        needle = needle & Mid$(little, i + 1, 1) & Mid$(little, i, 1)
+    Next i
+    needle = AsciiLower(needle)
+    If Len(needle) = 0 Then Exit Function
+    pos = InStr(1, data, needle, vbBinaryCompare)
+    Do While pos > 0
+        before = ""
+        after = ""
+        If pos > 2 Then
+            If Mid$(data, pos - 2, 1) = ChrW(0) Then before = Mid$(data, pos - 1, 1)
+        End If
+        If pos + Len(needle) < Len(data) Then
+            If Mid$(data, pos + Len(needle), 1) = ChrW(0) Then after = Mid$(data, pos + Len(needle) + 1, 1)
+        End If
+        If wholeWord Then
+            If Not IsAsciiAlnum(before) And Not IsAsciiAlnum(after) Then PdfBigEndianHit = True: Exit Function
+        Else
+            If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then PdfBigEndianHit = True: Exit Function
+        End If
+        pos = InStr(pos + 1, data, needle, vbBinaryCompare)
+    Loop
+End Function
+
+Private Function PdfKind(ByVal data As String) As String
+    Dim words As Variant, kinds As Variant, k As Long, word As String, f As Variant, scan As String
+    words = Array(EnvText("USERNAME"), LeafOf(Replace(EnvText("USERPROFILE"), "/", "\")), EnvText("COMPUTERNAME"), EnvText("USERDOMAIN"), Replace(EnvText("LOGONSERVER"), "\", ""))
+    kinds = Array("user name", "profile folder", "computer name", "domain", "logon server")
+    scan = AsciiLower(data)
+    For k = 0 To 4
+        word = CStr(words(k))
+        If Len(word) > 0 Then
+            For Each f In Array(word, LCase$(word), UCase$(word))
+                If NeedleInBytes(scan, AsciiLower(BytesAsLatin1(CStr(f), "utf-8")), False, NameInsideComponents(LCase$(word))) Or NeedleInBytes(scan, AsciiLower(BytesAsLatin1(CStr(f), "unicode")), True, NameInsideComponents(LCase$(word))) Or NeedleInBytes(scan, AsciiLower(AnsiAsLatin1(CStr(f))), False, NameInsideComponents(LCase$(word))) Or PdfBigEndianHit(scan, CStr(f), NameInsideComponents(LCase$(word))) Then
+                    If InStr(PdfKind, CStr(kinds(k))) = 0 Then PdfKind = PdfKind & IIf(Len(PdfKind) > 0, " / ", "") & CStr(kinds(k))
+                    Exit For
+                End If
+            Next f
+        End If
+    Next k
+End Function
+
+Private Function PdfDecoded(ByVal value As String) As String
+    Dim i As Long, c As String, result As String, digits As String, code As Long, k As Long
+    i = 2
+    Do While i < Len(value)
+        c = Mid$(value, i, 1)
+        If Left$(value, 1) = "<" Then
+            If InStr("0123456789abcdefABCDEF", c) > 0 Then digits = digits & c
+        ElseIf c = "\" Then
+            i = i + 1
+            c = Mid$(value, i, 1)
+            If c >= "0" And c <= "7" Then
+                code = 0
+                k = 0
+                Do While i < Len(value) And k < 3
+                    c = Mid$(value, i, 1)
+                    If c < "0" Or c > "7" Then Exit Do
+                    code = code * 8 + CLng(c)
+                    i = i + 1
+                    k = k + 1
+                Loop
+                result = result & ChrW(code And 255)
+                i = i - 1
+            Else
+                If c = vbCr Or c = vbLf Then
+                    If c = vbCr And Mid$(value, i + 1, 1) = vbLf Then i = i + 1
+                Else
+                    If c = "n" Then c = vbLf
+                    If c = "r" Then c = vbCr
+                    If c = "t" Then c = vbTab
+                    If c = "b" Then c = ChrW(8)
+                    If c = "f" Then c = ChrW(12)
+                    result = result & c
+                End If
+            End If
+        Else
+            result = result & c
+        End If
+        i = i + 1
+    Loop
+    If Left$(value, 1) = "<" Then
+        If Len(digits) Mod 2 = 1 Then digits = digits & "0"
+        For i = 1 To Len(digits) Step 2
+            result = result & ChrW(CLng("&H" & Mid$(digits, i, 2)))
+        Next i
+    End If
+    If Left$(result, 2) = ChrW(254) & ChrW(255) Then
+        digits = ""
+        For i = 3 To Len(result) - 1 Step 2
+            digits = digits & Mid$(result, i + 1, 1) & Mid$(result, i, 1)
+        Next i
+        result = digits
+    End If
+    PdfDecoded = result
+End Function
+
+Private Function PdfInStream(ByVal data As String, ByVal pos As Long) As Boolean
+    Dim start As Long, finish As Long
+    start = InStrRev(Left$(data, pos), "stream" & vbLf)
+    If start = 0 Then start = InStrRev(Left$(data, pos), "stream" & vbCr)
+    Do While start > 1
+        If Not IsAsciiAlnum(Mid$(data, start - 1, 1)) Then Exit Do
+        finish = start - 1
+        start = InStrRev(Left$(data, finish), "stream" & vbLf)
+        If start = 0 Then start = InStrRev(Left$(data, finish), "stream" & vbCr)
+    Loop
+    If start > 0 Then
+        finish = InStr(start, data, "endstream")
+        PdfInStream = (finish = 0 Or pos < finish)
+    End If
+End Function
+
+Private Function PdfNameDecoded(ByVal name As String) As String
+    ' Decodes #xx escapes in a PDF name; the invalid-hex form keeps its # so it never matches a known key.
+    Dim i As Long, result As String, code As String
+    i = 1
+    Do While i <= Len(name)
+        code = Mid$(name, i + 1, 2)
+        If Mid$(name, i, 1) = "#" And code Like "[0-9A-Fa-f][0-9A-Fa-f]" Then
+            result = result & ChrW(CLng("&H" & code))
+            i = i + 3
+        Else
+            result = result & Mid$(name, i, 1)
+            i = i + 1
+        End If
+    Loop
+    PdfNameDecoded = result
+End Function
+
+Private Function PdfLiteralEnd(ByVal data As String, ByVal start As Long, ByVal limit As Long) As Long
+    ' 1-based position of the ")" that closes the literal string opened at start (nested parentheses counted, backslash escapes skipped); 0 when it never closes.
+    Dim depth As Long, i As Long, c As String
+    i = start
+    Do While i <= limit
+        c = Mid$(data, i, 1)
+        If c = "\" Then
+            i = i + 1
+        ElseIf c = "(" Then
+            depth = depth + 1
+        ElseIf c = ")" Then
+            depth = depth - 1
+            If depth = 0 Then PdfLiteralEnd = i: Exit Function
+        End If
+        i = i + 1
+    Loop
+End Function
+
+Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef unsafe As Boolean) As String
+    Dim outside As String
+    Dim streamSpans As Object, streamAt As Long, skipTo As Long, literalEnd As Long, literalLimit As Long, inRaw As Boolean, keyName As String
+    Dim regex As Object, found As Object, item As Object, value As String, kind As String, where As String, notes As String, pos As Long, replacement As String, field As String, node As Object, nodes As Object, packet As Object, packets As Object
+    cleaned = data
+    unsafe = False
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.Pattern = "\bstream[\r\n][\s\S]*?(endstream\b|$)"
+    Set streamSpans = regex.Execute(data)
+    regex.Pattern = "(/([A-Za-z0-9#]+)\s*)?(\(|<([0-9a-fA-F\s]*)>)"
+    Set found = regex.Execute(data)
+    skipTo = 0
+    For Each item In found
+        If item.FirstIndex < skipTo Then GoTo StringDone
+        value = CStr(item.SubMatches(2))
+        pos = item.FirstIndex + Len(item.Value) - Len(value) + 1
+        If value = "(" Then
+            ' A real scanner: nested parentheses and backslash escapes. Inside a raw stream it stops at the stream's end.
+            literalLimit = Len(data)
+            inRaw = False
+            Do While streamAt < streamSpans.Count
+                If streamSpans.Item(streamAt).FirstIndex + streamSpans.Item(streamAt).Length >= pos Then Exit Do
+                streamAt = streamAt + 1
+            Loop
+            If streamAt < streamSpans.Count Then
+                If streamSpans.Item(streamAt).FirstIndex < pos Then inRaw = True: literalLimit = streamSpans.Item(streamAt).FirstIndex + streamSpans.Item(streamAt).Length
+            End If
+            literalEnd = PdfLiteralEnd(data, pos, literalLimit)
+            If literalEnd = 0 Then
+                If inRaw Then
+                    skipTo = literalLimit
+                    GoTo StringDone
+                End If
+                If Len(notes) > 0 Then notes = notes & "; "
+                notes = notes & "elsewhere held an unknown name kind"
+                unsafe = True
+                Exit For
+            End If
+            value = Mid$(data, pos, literalEnd - pos + 1)
+            skipTo = literalEnd
+        End If
+        kind = PdfKind(PdfDecoded(value))
+        If Len(kind) > 0 Then
+            keyName = PdfNameDecoded(CStr(item.SubMatches(1)))
+            where = "/" & keyName
+            If InStr("|Author|Title|Creator|Producer|Subject|Keywords|", "|" & keyName & "|") = 0 Or Len(keyName) = 0 Then where = "elsewhere": unsafe = True
+            If InStrRev(Left$(data, item.FirstIndex), "<<") <= InStrRev(Left$(data, item.FirstIndex), ">>") Then where = "elsewhere": unsafe = True
+            If PdfInStream(data, pos) Then where = "inside a content stream": unsafe = True
+            If Len(notes) > 0 Then notes = notes & "; "
+            notes = notes & where & " held " & kind
+            If where <> "inside a content stream" And where <> "elsewhere" Then
+                replacement = "(" & String$(Len(value) - 2, "x") & ")"
+                If Left$(value, 1) = "<" Then replacement = "<" & String$(Len(value) - 2, "0") & ">"
+                Mid$(cleaned, pos, Len(value)) = replacement
+            End If
+        End If
+StringDone:
+    Next item
+    regex.Pattern = "<(x:xmpmeta|xmpmeta)\b[\s\S]*?</(x:xmpmeta|xmpmeta)>"
+    Set packets = regex.Execute(data)
+    For Each packet In packets
+        regex.Pattern = "<[^>]*>|[^<]+"
+        Set nodes = regex.Execute(packet.Value)
+        field = "elsewhere"
+        For Each node In nodes
+            value = node.Value
+            If Left$(value, 1) = "<" Then
+                For Each item In Array("dc:creator", "xmp:CreatorTool", "pdf:Producer", "dc:title", "dc:description", "pdf:Keywords")
+                    If Left$(value, Len(CStr(item)) + 1) = "<" & CStr(item) Then field = CStr(item)
+                    If Left$(value, Len(CStr(item)) + 2) = "</" & CStr(item) Then field = "elsewhere"
+                Next item
+            Else
+                kind = PdfKind(value)
+                If Len(kind) > 0 Then
+                    pos = packet.FirstIndex + node.FirstIndex + 1
+                    where = field
+                    If PdfInStream(data, pos) Then where = "inside a content stream"
+                    If Len(notes) > 0 Then notes = notes & "; "
+                    notes = notes & where & " held " & kind
+                    If where = "elsewhere" Or where = "inside a content stream" Then
+                        unsafe = True
+                    Else
+                        Mid$(cleaned, pos, Len(value)) = String$(Len(value), "x")
+                    End If
+                End If
+            End If
+        Next node
+    Next packet
+    outside = cleaned
+    regex.Pattern = "\bstream[\r\n][\s\S]*?(endstream\b|$)"
+    For Each item In regex.Execute(cleaned)
+        kind = PdfKind(item.Value)
+        If Len(kind) > 0 Then
+            If Len(notes) > 0 Then notes = notes & "; "
+            notes = notes & "inside a content stream held " & kind
+            unsafe = True
+        End If
+        Mid$(outside, item.FirstIndex + 1, Len(item.Value)) = String$(Len(item.Value), ChrW(0))
+    Next item
+    kind = PdfKind(outside)
+    If Len(kind) > 0 Then
+        If Len(notes) > 0 Then notes = notes & "; "
+        notes = notes & "elsewhere held " & kind
+        unsafe = True
+    End If
+    PdfPlan = notes
+End Function
+
+Private Sub PdfWrite(ByVal path As String, ByVal data As String)
+    Dim stream As Object
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "iso-8859-1"
+    stream.Open
+    stream.WriteText data
+    stream.SaveToFile path, 2
+    stream.Close
+End Sub
+
+
+Private Function PdfStreams(ByVal path As String, ByVal data As String) As String
+    Dim fs As Object, tempDir As String, scanFile As String, scriptPath As String, script As String, command As String
+    Dim code As Long, decoded As String, cleaned As String, notes As String, kind As String, unsafe As Boolean, where As String, label As Variant, scanPass As Long, scanPath As String
+    Dim failureNumber As Long, failureText As String
+    On Error GoTo Failed
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    tempDir = fs.BuildPath(fs.GetSpecialFolder(2), "FixtureScan-" & fs.GetTempName)
+    If Len(currentFolder) > 0 Then
+        If LCase$(Left$(fs.GetAbsolutePathName(tempDir), Len(fs.GetAbsolutePathName(currentFolder)) + 1)) = LCase$(fs.GetAbsolutePathName(currentFolder) & "\") Then Err.Raise 5, , "scan temp must be outside the output folder"
+    End If
+    fs.CreateFolder tempDir
+    scanTempDir = tempDir
+    scanFile = fs.BuildPath(tempDir, "FixtureScan-decoded.bin")
+    scriptPath = fs.BuildPath(tempDir, "scan.ps1")
+PDF_SCAN_SCRIPT
+    WriteUtf8 scriptPath, script
+    ' Outer PowerShell waits for the hidden helper, checks its exit code, and kills it after 60 s.
+    command = "$p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ & Replace(scriptPath, "'", "''") & """ -pdf """ & Replace(path, "'", "''") & """ -output """ & Replace(scanFile, "'", "''") & """'; if(!$p.WaitForExit(60000)){$p.Kill();exit 1};exit $p.ExitCode"
+    WriteUtf8 fs.BuildPath(tempDir, "launch.ps1"), command
+    code = CreateObject("WScript.Shell").Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " & Chr$(34) & fs.BuildPath(tempDir, "launch.ps1") & Chr$(34), 0, True)
+    If code <> 0 Then GoTo Held
+    If Not fs.FileExists(scanFile & ".status") Then GoTo Held
+    If Trim$(ReadLatin1(scanFile & ".status", 256)) <> "ok" Then GoTo Held
+    For scanPass = 0 To 1
+        scanPath = scanFile
+        where = "inside a content stream"
+        If scanPass = 1 Then
+            scanPath = scanFile & ".metadata"
+            where = "in compressed metadata"
+        End If
+        decoded = ReadLatin1(scanPath, 4194304)
+        notes = PdfPlan(decoded, cleaned, unsafe)
+        kind = PdfKind(decoded)
+        If Len(notes) > 0 Or Len(kind) > 0 Then
+            If Len(kind) = 0 Then
+                For Each label In Array("user name", "profile folder", "computer name", "domain", "logon server")
+                    If InStr(notes, CStr(label)) > 0 Then kind = kind & IIf(Len(kind) > 0, " / ", "") & CStr(label)
+                Next label
+                If Len(kind) = 0 Then kind = "an unknown name kind"
+            End If
+            PdfStreams = where & " held " & kind
+            Exit For
+        End If
+    Next scanPass
+ScanCleanup:
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Len(tempDir) > 0 Then
+        ScanTempRemove tempDir
+    End If
+    If Err.Number <> 0 Then
+        PdfStreams = "a compressed part it could not read held an unknown name kind"
+        Err.Clear
+    Else
+        scanTempDir = ""
+    End If
+    On Error GoTo 0
+    If failureNumber <> 0 Then Err.Raise failureNumber, "PdfStreams", failureText
+    Exit Function
+Held:
+    PdfStreams = "a compressed part it could not read held an unknown name kind"
+    GoTo ScanCleanup
+Failed:
+    failureNumber = Err.Number: failureText = Err.Description
+    Resume ScanCleanup
+End Function
+
+Private Function PdfGuard(ByVal path As String) As String
+    Dim data As String, cleaned As String, again As String, notes As String, remaining As String, unsafe As Boolean
+    step = currentIdentity & ": pdf privacy check"
+    On Error GoTo Failed
+    data = ReadLatin1(path, 4194304)
+    notes = PdfStreams(path, data)
+    If Len(notes) > 0 Then PdfGuard = notes: Exit Function
+    notes = PdfPlan(data, cleaned, unsafe)
+    If Len(notes) = 0 Then Exit Function
+    If unsafe Then PdfGuard = notes: Exit Function
+    PdfWrite path, cleaned
+    data = ReadLatin1(path, 4194304)
+    If data <> cleaned Then PdfGuard = notes & "; write/read verification failed": Exit Function
+    remaining = PdfStreams(path, data)
+    If Len(remaining) > 0 Then PdfGuard = remaining: Exit Function
+    remaining = PdfPlan(data, again, unsafe)
+    If Len(remaining) > 0 Then PdfGuard = notes & "; re-check found a hit": Exit Function
+    AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & notes & "; replaced in place, re-checked clean"
+    RecordMitigation "pdf-metadata-scrubbed", False, True
+    Exit Function
+Failed:
+    If Len(notes) = 0 Then notes = "elsewhere held an unknown name kind"
+    Err.Clear
+    PdfGuard = notes & "; could not be checked or scrubbed"
+End Function
 
 Private Function SummaryStatus(ByVal field As Long) As String
     ' Ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours.
@@ -9823,6 +10816,20 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
     Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean, reason As String, capped As Boolean
     fileName = fs.GetFileName(path)
     ext = LCase$(fs.GetExtensionName(path))
+    If LCase$(Left$(fileName, 12)) = "fixturescan-" Then
+        privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & fileName
+        SweepNote notes, "zip refused: scan temp in output folder"
+        Exit Sub
+    End If
+    If InStr(", " & privateStuck & ", ", ", " & fileName & ", ") > 0 Then Exit Sub
+    If ext = "pdf" Then
+        If Not nameHolds Is Nothing Then
+            If nameHolds.Exists(fileName) Then
+                If Not namesAllowed Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & fileName
+                Exit Sub
+            End If
+        End If
+    End If
     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
         If Not SweepDelete(fs, path) Then
             If SweepTruncate(fs, path) Then
@@ -15204,6 +16211,19 @@ Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, B
     ComponentFits = True
 End Function
 
+Private Function AssemblyOwnPrefix(ByVal prefix As String, ByVal own As String) As Boolean
+    Dim tail As String, i As Long
+    If Len(own) = 0 Then Exit Function
+    If StrComp(prefix, own, vbTextCompare) = 0 Then AssemblyOwnPrefix = True: Exit Function
+    If StrComp(Left$(prefix, Len(own) + 1), own & "-", vbTextCompare) <> 0 Then Exit Function
+    tail = Mid$(prefix, Len(own) + 2)
+    If Len(tail) = 0 Then Exit Function
+    For i = 1 To Len(tail)
+        If Mid$(tail, i, 1) < "0" Or Mid$(tail, i, 1) > "9" Then Exit Function
+    Next i
+    AssemblyOwnPrefix = True
+End Function
+
 Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection, ByVal assemblyName As String)
     ' The drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing gives a part's), so each component
     ' the view shows is asked in turn (IView.GetVisibleComponents). components(k) = Array(name, low, high, shift) in meters: the component's box in the assembly
@@ -15227,7 +16247,7 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
         If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
         ' Only a prefix that is exactly the assembly's own name is removed: a component under any other prefix (sub-1/pin-1) is not top-level and never matches.
         If InStr(label, "/") > 0 Then
-            If StrComp(Left$(label, InStr(label, "/") - 1), assemblyName, vbTextCompare) = 0 And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)
+            If AssemblyOwnPrefix(Left$(label, InStr(label, "/") - 1), assemblyName) And InStr(InStr(label, "/") + 1, label, "/") = 0 Then label = Mid$(label, InStr(label, "/") + 1)
         End If
         size = Len(label)
         Do While size > 0
@@ -16770,6 +17790,8 @@ End Sub
 # The VBA editor takes at most 1023 characters on one line (2026.11.27.1, field: two not-scripted reasons of 1040 characters broke the import).
 # A string literal longer than VB_STRING_PIECE is written as pieces joined with " & _" line continuations, well under the limit and under
 # VBA's 24 continuations per statement.
+PDF_SCAN_PS = "param([string]$pdf,[string]$output)\n$ErrorActionPreference='Stop'\ntry {\n $bytes=[IO.File]::ReadAllBytes($pdf); $enc=[Text.Encoding]::GetEncoding(28591); $text=$enc.GetString($bytes)\n $sink=New-Object IO.MemoryStream; $metadataSink=New-Object IO.MemoryStream\n foreach($m in [regex]::Matches($text,'\\bstream(?:\\r\\n|\\r|\\n)')) {\n  $prefix=$text.Substring(0,$m.Index).TrimEnd(); if(!$prefix.EndsWith('>>')) { throw 'dictionary' }\n  $depth=1; $i=$prefix.Length-2\n  while($i -gt 0 -and $depth -gt 0) { $i--; $pair=$prefix.Substring([Math]::Max(0,$i-1),2); if($pair -eq '>>'){$depth++;$i--} elseif($pair -eq '<<'){$depth--;$i--} }\n  if($depth -ne 0){throw 'dictionary'}; $dict=$prefix.Substring($i)\n  $dict=[regex]::Replace($dict,'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*',{param($m) [regex]::Replace($m.Value,'#([0-9A-Fa-f]{2})',{param($h) [string][char][Convert]::ToInt32($h.Groups[1].Value,16)})})\n  if([regex]::IsMatch($dict,'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*#')){throw 'name'}\n  $len=[regex]::Match($dict,'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)'); if(!$len.Success){throw 'length'}\n  $start=$m.Index+$m.Length; $size=[int]$len.Groups[1].Value; $end=$text.IndexOf('endstream',$start)\n  if($end -lt ($start+$size)){throw 'length'}; if($text.Substring($start+$size,$end-$start-$size) -notmatch '^(\\r\\n|\\r|\\n)?$'){throw 'length'}\n  if($dict -notmatch '/Filter\\b'){continue}\n  if($dict -notmatch '/Filter\\s*/FlateDecode\\b'){throw 'filter'}\n  $pred=[regex]::Match($dict,'/Predictor\\s+(\\d+)'); if($pred.Success -and [int]$pred.Groups[1].Value -ge 2){throw 'predictor'}\n  if($size -lt 8){throw 'inflate'}\n  $cmf=[int]$bytes[$start]; $flg=[int]$bytes[$start+1]\n  if(($cmf -band 15) -ne 8 -or ($cmf -shr 4) -gt 7 -or (($cmf*256+$flg)%31) -ne 0 -or ($flg -band 32) -ne 0){throw 'zlib'}\n  $input=New-Object IO.MemoryStream(,$bytes[($start+2)..($start+$size-5)])\n  $deflate=New-Object IO.Compression.DeflateStream($input,[IO.Compression.CompressionMode]::Decompress)\n  $decoded=New-Object IO.MemoryStream; $buffer=New-Object byte[] 8192\n  try { while(($n=$deflate.Read($buffer,0,$buffer.Length)) -gt 0){$decoded.Write($buffer,0,$n); if($decoded.Length -gt 4194304){throw 'size'}} } finally {$deflate.Dispose();$input.Dispose()}\n  $raw=$decoded.ToArray(); $decoded.Dispose()\n  [long]$a=1; [long]$b=0; foreach($v in $raw){$a=($a+$v)%65521;$b=($b+$a)%65521}\n  [long]$check=($b*65536+$a); [long]$expected=0; for($j=$start+$size-4;$j -lt $start+$size;$j++){$expected=$expected*256+$bytes[$j]}\n  if($check -ne $expected){throw 'checksum'}\n  $destination=$sink; if($dict -match '/Type\\s*/Metadata\\b'){$destination=$metadataSink}; $destination.Write($raw,0,$raw.Length); $destination.WriteByte(10); if(($sink.Length+$metadataSink.Length) -gt 4194304){throw 'size'}\n }\n [IO.File]::WriteAllBytes($output,$sink.ToArray()); $sink.Dispose(); [IO.File]::WriteAllBytes($output+'.metadata',$metadataSink.ToArray()); $metadataSink.Dispose()\n [IO.File]::WriteAllText($output+'.status','ok'); exit 0\n} catch { [IO.File]::WriteAllText($output+'.status','held:unreadable'); exit 1 }\n"
+
 VB_STRING_PIECE = 400
 VBA_MAX_LINE = 1023
 
@@ -17464,6 +18486,7 @@ def emit(spec):
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
     vb = VB_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION).replace('DESIGN_COUNT', str(len(designs)))
     vb = vb.replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
+    vb = vb.replace('PDF_SCAN_SCRIPT', '\n'.join('    script = script & ' + _vb(line + '\n') + ' & vbCrLf' for line in PDF_SCAN_PS.splitlines()))
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'

@@ -4098,7 +4098,7 @@ class VisibleComponent:
         self.name = name
         # form (app.assembly_view_name_form): how SolidWorks may write the name: 'upper' (BLOCK-1), 'prefix' (F10a/block-1), 'suffix' (block-1@F10a),
         # 'renamed' (a name that is none of the recipe's, ghost-<name>-1), 'subassembly' (inside another subassembly: sub-1/block-1, not top-level).
-        self.Name2 = {'': name + '-1', 'upper': name.upper() + '-1', 'prefix': 'F10a/' + name + '-1', 'suffix': name + '-1@F10a',
+        self.Name2 = {'': name + '-1', 'upper': name.upper() + '-1', 'prefix': 'F10a/' + name + '-1', 'instance': 'F10a-1/' + name + '-1', 'suffix': name + '-1@F10a',
                       'renamed': 'ghost-' + name + '-1', 'subassembly': 'sub-1/' + name + '-1'}[form]
 
 
@@ -4549,6 +4549,7 @@ class Application:
         # assembly_view_no_components: IView.GetVisibleComponents answers nothing.
         self.assembly_edges_part_space = self.assembly_view_no_components = False
         self.pdf_extra = ''        # text the PDF carries besides its own (a personal name, to test the privacy scan)
+        self.name_opt_in = False        # final, per-run consent; unattended/default is Cancel
         self.assembly_view_name_form = ''        # how GetVisibleComponents writes Name2: see VisibleComponent
         self.edge_on_rims_as_lines = self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False

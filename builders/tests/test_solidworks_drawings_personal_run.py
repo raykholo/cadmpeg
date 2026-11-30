@@ -107,14 +107,14 @@ class PrivateDrawings(PersonalRun):
             return sorted(bundle.namelist())
 
     def test_ok_keeps_the_pdf_marks_the_row_private_and_keeps_every_private_file_out_of_the_zip(self):
-        rows, boxes, app, base, log = self.go(True, pdf_extra=' /Author (jdoe)')
+        rows, boxes, app, base, log = self.go(True, pdf_extra='<< /Author (jdoe) >>')
         self.assertEqual([(r['id'], r['status'], r.get('private')) for r in rows], [('D11a', 'ok', True)])
         private = OUT_NAME + '-private'
         note = ' (kept in %s, %s; not in the zip and not published)' % (private, SHARED)
         self.assertEqual(rows[0]['files'], ['D11a.slddrw' + note, 'D11a.pdf' + note, 'D11a.dxf' + note])
         out = base / OUT_NAME
         self.assertEqual(sorted(p.name for p in (base / private).iterdir()), ['D11a.dxf', 'D11a.pdf', 'D11a.slddrw'])
-        self.assertIn('jdoe', (base / private / 'D11a.pdf').read_text())
+        self.assertNotIn('jdoe', (base / private / 'D11a.pdf').read_text())
         self.assertEqual(sorted(p.name for p in out.iterdir()), ['FixtureDrawings.log', 'results.json'])
         self.assertEqual(self.zip_names(base), sorted(OUT_NAME + '/' + n for n in ('FixtureDrawings.log', 'results.json')))
         with zipfile.ZipFile(base / (OUT_NAME + '.zip')) as bundle:
@@ -157,7 +157,7 @@ class PrivateDrawings(PersonalRun):
         self.assertEqual(sorted(p.name for p in (base / OUT_NAME).iterdir()), ['FixtureDrawings.log', 'results.json'])
         self.assertEqual(len(list((base / (OUT_NAME + '-private')).iterdir())), 3 * len(made))
 
-    def test_a_failed_move_fails_the_row_and_leaves_no_file_to_zip(self):
+    def test_a_failed_move_keeps_originals_and_blocks_zip(self):
         original = Path.replace
 
         def replace(path, target):
@@ -168,9 +168,9 @@ class PrivateDrawings(PersonalRun):
             rows, boxes, app, base, log = self.go(True)
         self.assertEqual(rows[0]['status'], 'failed')
         self.assertNotIn('private', rows[0])
-        self.assertEqual(rows[0]['files'], [])
-        self.assertEqual(self.zip_names(base), sorted(OUT_NAME + '/' + n for n in ('FixtureDrawings.log', 'results.json')))
-        self.assertEqual(sorted(p.name for p in (base / OUT_NAME).iterdir()), ['FixtureDrawings.log', 'results.json'])
+        self.assertEqual(rows[0]['files'], ['D11a.slddrw','D11a.pdf','D11a.dxf'])
+        self.assertFalse((base / (OUT_NAME + '.zip')).exists())
+        self.assertTrue(all((base/OUT_NAME/n).exists() for n in rows[0]['files']))
 
     def test_a_removal_that_fails_after_a_failed_move_blocks_the_zip(self):
         original, unlink = Path.replace, Path.unlink
@@ -187,10 +187,10 @@ class PrivateDrawings(PersonalRun):
         with patch.object(Path, 'replace', replace), patch.object(Path, 'unlink', locked):
             rows, boxes, app, base, log = self.go(True)
         self.assertEqual(rows[0]['status'], 'failed')
-        self.assertIn('removing the files failed: Permission denied (D11a.pdf)', rows[0]['error'])
+        self.assertIn('kept in place, not zipped: could not move to the -private folder (Permission denied)', rows[0]['error'])
         self.assertFalse((base / (OUT_NAME + '.zip')).exists())              # a private file is still in the folder: no zip
         finish = self.scope['LAST_FINISH'][0]
-        self.assertIn('The zip was not made because these private files could not be moved out of the output folder or removed: D11a.pdf; nothing was sent.', finish)
+        self.assertIn('kept in place, not zipped: could not move to the -private folder', finish)
         self.assertNotIn('post this zip', finish)
 
     def test_the_log_never_names_a_personal_run_folder(self):
@@ -218,7 +218,7 @@ class PrivateDrawings(PersonalRun):
         self.assertIn('1 drawing (D11a) is in the folder %s-private' % OUT_NAME, message)
 
     def test_a_dxf_failure_leaves_no_file_anywhere_and_no_private_row(self):
-        rows, boxes, app, base, log = self.go(True, pdf_extra=' /Author (jdoe)', dxf_missing=True)
+        rows, boxes, app, base, log = self.go(True, pdf_extra='<< /Author (jdoe) >>', dxf_missing=True)
         self.assertEqual(rows[0]['status'], 'failed')
         self.assertNotIn('private', rows[0])
         self.assertEqual(rows[0]['files'], [])
@@ -226,12 +226,11 @@ class PrivateDrawings(PersonalRun):
         self.assertFalse((base / (OUT_NAME + '-private')).exists())
         self.assertEqual(self.zip_names(base), sorted(OUT_NAME + '/' + n for n in ('FixtureDrawings.log', 'results.json')))
 
-    def test_a_run_folder_that_is_not_personal_stays_strict(self):
-        rows, app, out, entries, run = self.run_package(pdf_extra=' /Author (jdoe)')
-        self.assertEqual(rows[0]['status'], 'failed')
-        self.assertIn('privacy: pdf carried a personal name', rows[0]['error'])
+    def test_a_neutral_run_keeps_cleaned_metadata_public(self):
+        rows, app, out, entries, run = self.run_package(pdf_extra='<< /Author (jdoe) >>')
+        self.assertEqual(rows[0]['status'], 'ok')
         self.assertNotIn('private', rows[0])
-        self.assertEqual(sorted(p.name for p in out.iterdir() if p.suffix in ('.pdf', '.slddrw', '.dxf')), [])
+        self.assertNotIn('jdoe', (out / 'D11a.pdf').read_text())
 
     def test_the_finish_text_says_the_package_reads_the_builder_run_folder(self):
         rows, app, out, entries, run = self.run_package()
@@ -256,54 +255,21 @@ class PersonalRunMacro(PackageBase):
         self.assertIn('If Len(personalNote) > 0 Then AppendLog folder, "setup", "option", 0, 0, personalNote', main)
         self.assertLess(main.index('PackageDescend('), main.index('PackageRunFolderNotice('))        # asked about the folder drawn from
 
-    def test_the_macro_keeps_a_personal_pdf_after_ok_moves_it_out_of_the_zip_and_says_so(self):
+    def test_the_macro_defers_private_decision_until_after_building(self):
         vb = re.sub(r'^\d+ ', '', self.emitted()[BAS], flags=re.M)
         guard = vba_body(vb, 'Sub ExportGuard')
-        self.assertIn('If privateRun And ext = "pdf" And problem = "carried a personal name" Then', guard)
-        self.assertLess(guard.index('privateKept = True'), guard.index('Err.Raise 5, , "privacy: "'))
-        self.assertIn('privateRun = (InStr(personalNote, "drawing anyway on OK") > 0)', vb)
-        self.assertNotIn('privateKeptNames', vb)          # a kept file is moved out of the zipped folder at once, so the sweep never needs an exemption
+        self.assertIn('If ext = "pdf" Then', guard)
+        self.assertIn('NameHold fs.GetFileName(path), problem', guard)
         run = vba_body(vb, 'Sub RunPackage')
-        self.assertLess(run.index('AttemptPackage index, folder'), run.index('files = PackageMovePrivate(folder, identity)'))
-        self.assertIn('moved to " & fs.GetFileName(folder) & "-private, in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published"', run)
-        move = vba_body(vb, 'Function PackageMovePrivate')
-        self.assertIn('target = folder & "-private"', move)
-        self.assertIn('fs.MoveFile fs.BuildPath(folder, identity & CStr(extension)), fs.BuildPath(target, identity & CStr(extension))', move)
-        self.assertIn('" (kept in " & fs.GetFileName(target) & ", in the shared Public Documents folder, which other users of this computer can read; not in the zip and not published)"', move)
-        self.assertIn('",""private"":true"', vb)
-        finish = vba_body(vb, 'Function FinishMessage')
-        self.assertIn('-private, in the shared Public Documents folder, which other users of this computer can read; ', finish)
-        self.assertIn('not in the zip and not published. ', finish)
-        self.assertIn('If Len(privateStuck) > 0 Then', finish)
-        self.assertIn('could not be moved out of the output folder or removed: " & privateStuck', finish)
-        self.assertIn('a personal name or path (the run folder is personal, as you agreed).', finish)
-        self.assertIn('ElseIf zipMade And privateCount > 0 And made = privateCount Then', finish)
-        self.assertIn('Nothing else needs posting: the zip holds only results.json and the log, which hold no path', finish)
-        self.assertIn('The drawings package reads the builder run folder, so keep that folder.', finish)
-        # EVERY row that made files is private on a personal run, whatever the PDF scan says; a stuck file blocks the zip.
-        self.assertIn('If privateRun Then', run[run.index('AttemptPackage index, folder'):])
-        self.assertNotIn('If privateKept Then', run)
-        self.assertIn('If privateRun Then privateStuck = privateStuck & IIf(Len(privateStuck) > 0, ", ", "") & removeFailed', run)
-        main = vb.split('Public Sub main()', 1)[1].split('\nEnd Sub', 1)[0]
-        self.assertIn('If Not sweepListFailed And Len(privateStuck) = 0 Then zipMade = MakeZip(folder)', main)
-        self.assertIn('IIf(Len(personalNote) > 0, "(personal, name not logged)", fs.GetFileName(runFolder))', main)
-        self.assertIn('hideNames = (Len(PersonalWhy(chosenFolder, True)) > 0)', main)
-        self.assertIn('runFolder = PackageDescend(chosenFolder, descendNote, hideNames)', main)
-        self.assertIn('shownOwn = "(personal, name not logged)"', vba_body(vb, 'Function PackageDescend'))
-        # On a personal run the folder must hold exactly results.json and the log before ANY zip route runs: both Compress-Archive tries and the
-        # Shell.Application fallback zip the whole folder (fixtures lead re-review of 6e352c4: ZipWithShell had no guard).
+        self.assertIn('NameHold identity & ".slddrw"', run)
+        finish = vba_body(vb, 'Sub NameFinish')
+        self.assertIn('vbDefaultButton2', finish)
+        self.assertIn('fs.MoveFile', finish)
+        self.assertIn('resultRows = Replace(resultRows, prefix, updated)', finish)
         make = vba_body(vb, 'Function MakeZip')
-        guard = make.index('extra = PrivateRunExtra(folder)')
-        self.assertLess(guard, make.index('If ZipPowerShell(folder, errorFile)'))
-        self.assertLess(guard, make.index('If ZipWithShell(folder)'))
-        self.assertIn('If privateRun Then', make[:guard])
-        self.assertIn('MakeZip = False', make[guard:make.index('If ZipPowerShell(folder, errorFile)')])
-        extra = vba_body(vb, 'Function PrivateRunExtra')
-        for text in ('If leaf <> "results.json" And leaf <> "fixturedrawings.log" Then', 'fs.GetFolder(folder).SubFolders', 'On Error GoTo unreadable',
-                     'PrivateRunExtra = "a folder that could not be listed"'):
-            self.assertIn(text, extra)
-        self.assertNotIn('privateRun', vba_body(vb, 'Function ZipPowerShell'))        # the whole folder, so the zip layout is <folder>/ as in the twin
-        self.assertEqual(vb.count("sweepListFailed = True        ' neither clean nor gone: no zip (fail closed)"), 2)
+        self.assertIn('If Len(privateStuck) > 0 Then Exit Function', make)
+        self.assertIn('If privateRun And Not namesAllowed Then', make)
+        self.assertLess(make.index('extra = PrivateRunExtra(folder)'), make.index('If ZipPowerShell(folder, errorFile)'))
 
     def test_a_close_failure_is_added_after_the_original_error_in_the_macro(self):
         vb = re.sub(r'^\d+ ', '', self.emitted()[BAS], flags=re.M)
