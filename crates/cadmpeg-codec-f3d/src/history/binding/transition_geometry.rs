@@ -60,32 +60,95 @@ pub(crate) fn unchanged<V: SlotVersions>(
             .zip(record(newer, slot))
             .is_some_and(|(before, after)| same_content(before, after))
     };
-    let Some(free_edges) = inserted_saved_free_edges(transition, newer, archive) else {
+    let free_edges = inserted_saved_free_edges(transition, newer, archive);
+    let tracing = crate::history::body_history_tail::trace_on();
+    let trace = crate::history::body_history_tail::trace;
+    if tracing {
+        trace(format_args!(
+            "unchanged previous={:?} free_edges_ok={} records inserted={:?} deleted={:?} updated={:?}",
+            transition.previous_state_id,
+            free_edges.is_some(),
+            transition.records.inserted,
+            transition.records.deleted,
+            transition.records.updated
+        ));
+    }
+    let Some(free_edges) = free_edges else {
         return false;
     };
-    transition.previous_state_id.is_some()
-        && families.iter().all(|family| {
-            family.inserted.iter().all(|slot| free_edges.contains(slot))
-                && family.deleted.is_empty()
-                && family.updated.iter().all(same)
-        })
-        && transition
-            .records
-            .inserted
-            .iter()
-            .all(|slot| free_edges.contains(slot) || record(newer, slot).is_some_and(attribute))
-        && transition
-            .records
-            .deleted
-            .iter()
-            .all(|slot| record(older, slot).is_some_and(attribute))
-        && transition.records.updated.iter().all(|slot| {
-            record(older, slot)
-                .zip(record(newer, slot))
-                .is_some_and(|(before, after)| {
-                    (attribute(before) && attribute(after)) || same_content(before, after)
-                })
-        })
+    let describe = |versions: &V, slot: &i64| {
+        let revision = versions.revision_of(*slot);
+        let found = revision.and_then(|revision| archive.get(&revision));
+        format!(
+            "slot={slot} rev={revision:?} record={:?}",
+            found.map(|r| (&r.name, &r.tokens))
+        )
+    };
+    let mut ok = transition.previous_state_id.is_some();
+    for (index, family) in families.iter().enumerate() {
+        let inserted = family.inserted.iter().all(|slot| free_edges.contains(slot));
+        let deleted = family.deleted.is_empty();
+        let updated = family.updated.iter().all(same);
+        if tracing && !(inserted && deleted && updated && family.updated.is_empty()) {
+            trace(format_args!(
+                "unchanged family={index} inserted_ok={inserted} deleted_empty={deleted} updated_ok={updated} updated={:?}",
+                family.updated
+            ));
+            for slot in &family.updated {
+                trace(format_args!(
+                    "unchanged family={index} older[{}] newer[{}] same={}",
+                    describe(older, slot),
+                    describe(newer, slot),
+                    same(slot)
+                ));
+            }
+        }
+        ok &= inserted && deleted && updated;
+    }
+    let inserted_ok = transition
+        .records
+        .inserted
+        .iter()
+        .all(|slot| free_edges.contains(slot) || record(newer, slot).is_some_and(attribute));
+    let deleted_ok = transition
+        .records
+        .deleted
+        .iter()
+        .all(|slot| record(older, slot).is_some_and(attribute));
+    let updated_ok = transition.records.updated.iter().all(|slot| {
+        record(older, slot)
+            .zip(record(newer, slot))
+            .is_some_and(|(before, after)| {
+                (attribute(before) && attribute(after)) || same_content(before, after)
+            })
+    });
+    if tracing {
+        trace(format_args!(
+            "unchanged records inserted_ok={inserted_ok} deleted_ok={deleted_ok} updated_ok={updated_ok}"
+        ));
+        for slot in &transition.records.inserted {
+            trace(format_args!(
+                "unchanged inserted newer[{}]",
+                describe(newer, slot)
+            ));
+        }
+        for slot in &transition.records.deleted {
+            trace(format_args!(
+                "unchanged deleted older[{}]",
+                describe(older, slot)
+            ));
+        }
+        for slot in &transition.records.updated {
+            trace(format_args!(
+                "unchanged updated older[{}] newer[{}]",
+                describe(older, slot),
+                describe(newer, slot)
+            ));
+        }
+    }
+    let result = ok && inserted_ok && deleted_ok && updated_ok;
+    trace(format_args!("unchanged result={result}"));
+    result
 }
 
 /// The slots of the saved free edges that a transition inserts, with their

@@ -18,6 +18,21 @@ use super::history_states::PlacedState;
 use crate::history_records::{AsmDeltaState, AsmHistory};
 use crate::loss::F3dLossCode;
 
+/// Temporary diagnostic switch: `CADMPEG_F3D_BHIST_TRACE=1`.
+pub(crate) fn trace_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        std::env::var_os("CADMPEG_F3D_BHIST_TRACE").is_some_and(|value| value == "1")
+    })
+}
+
+/// Temporary diagnostic line; callers guard costly arguments with `trace_on`.
+pub(crate) fn trace(args: std::fmt::Arguments<'_>) {
+    if trace_on() {
+        eprintln!("BHIST_TRACE {args}");
+    }
+}
+
 // resource-cap: MAX_HISTORY_TAIL_WORK = 4
 const MAX_HISTORY_TAIL_WORK: usize = 1 << 21;
 
@@ -74,11 +89,18 @@ pub(crate) fn collect(
     let mut state_maps = HashMap::new();
     let mut touch_cache = HashMap::new();
     for (body, (feature_index, feature)) in latest {
+        trace(format_args!(
+            "collect body={body} last_feature={} ordinal={}",
+            feature.id, feature.ordinal
+        ));
         let Some(history_id) = super::history_bodies::output_history(
             std::iter::once(body.as_str()),
             histories,
             primary_brep,
         ) else {
+            trace(format_args!(
+                "collect body={body} no output_history; unread"
+            ));
             unread.push((body.clone(), feature.id.clone()));
             continue;
         };
@@ -103,15 +125,28 @@ pub(crate) fn collect(
             .states_oldest_first()
             .and_then(|order| order.last().copied())
         else {
+            trace(format_args!("collect body={body} head state unread"));
             tails.push(unproved(history.id.clone(), TailStart::Unread, None, false));
             continue;
         };
         let head = &history.states()[head];
+        trace(format_args!(
+            "collect body={body} history={} head_state={} placement={:?}",
+            history.id,
+            head.state_id,
+            placements
+                .get(feature_index)
+                .and_then(Option::as_ref)
+                .map(|p| (p.history, p.state_id)),
+        ));
         let Some(placement) = placements
             .get(feature_index)
             .and_then(Option::as_ref)
             .filter(|p| p.history == history_index)
         else {
+            trace(format_args!(
+                "collect body={body} no placement in history; tail unproved"
+            ));
             tails.push(unproved(
                 head.id.clone(),
                 TailStart::Unread,
@@ -125,6 +160,9 @@ pub(crate) fn collect(
             .entry(history_index)
             .or_insert_with(|| super::history_states::history_state_index(history));
         if matches!(states.get(&current), Some(None)) {
+            trace(format_args!(
+                "collect body={body} repeated state {current}; tail unproved"
+            ));
             tails.push(unproved(
                 head.id.clone(),
                 TailStart::Repeated(current),
@@ -134,9 +172,13 @@ pub(crate) fn collect(
             continue;
         }
         if current == head.state_id {
+            trace(format_args!("collect body={body} current == head; no tail"));
             continue;
         }
         let Some(slot) = super::body_closures::stable_ref(body.as_str()) else {
+            trace(format_args!(
+                "collect body={body} no stable slot; tail unproved"
+            ));
             tails.push(unproved(
                 head.id.clone(),
                 TailStart::Known(current),
@@ -146,7 +188,7 @@ pub(crate) fn collect(
             continue;
         };
         let work = WorkBudget::new(MAX_HISTORY_TAIL_WORK);
-        if changed_after_with_cache(
+        let changed = changed_after_with_cache(
             history,
             histories,
             states,
@@ -154,7 +196,13 @@ pub(crate) fn collect(
             slot,
             &work,
             &mut touch_cache,
-        ) {
+        );
+        trace(format_args!(
+            "collect body={body} slot={slot} current={current} head={} changed_after={changed} cached_archive={}",
+            head.state_id,
+            history.cached_record_archive().is_some()
+        ));
+        if changed {
             let slot_text = slot.to_string();
             let produced_output = features.iter().enumerate().any(|(index, producer)| {
                 producer.suppressed != Some(true)
@@ -169,6 +217,10 @@ pub(crate) fn collect(
                                 )
                         })
             });
+            trace(format_args!(
+                "collect body={body} produced_output={produced_output} results={}",
+                results.len()
+            ));
             let produced = produced_output
                 || results.iter().any(|result| {
                     if !work.charge_by(work_units(features.len()))
@@ -211,6 +263,10 @@ pub(crate) fn collect(
                                 ))
                     })
                 });
+            trace(format_args!(
+                "collect body={body} produced={produced} budget_exhausted={}",
+                work.exhausted()
+            ));
             let mut tail = unproved(
                 head.id.clone(),
                 TailStart::Known(current),
@@ -231,16 +287,23 @@ fn same_body(
     body: i64,
     work: &WorkBudget,
 ) -> bool {
+    trace(format_args!(
+        "same_body before_state={} after_state={} body={body}",
+        before.state_id, after.state_id
+    ));
     let Some(archive) = history.cached_record_archive() else {
+        trace(format_args!("same_body: no cached record archive"));
         return false;
     };
     let Some((left, right)) = history.topology(before).zip(history.topology(after)) else {
+        trace(format_args!("same_body: topology missing for a state"));
         return false;
     };
     if !work.charge_by(work_units(history.states().len()))
         || !work.charge_by(work_units(left.slots().len()))
         || !work.charge_by(work_units(right.slots().len()))
     {
+        trace(format_args!("same_body: work budget exhausted"));
         return false;
     }
     let closure = |topology| {
@@ -253,9 +316,21 @@ fn same_body(
         (!members.is_empty()).then_some(members)
     };
     let Some((left, right)) = closure(left).zip(closure(right)) else {
+        trace(format_args!("same_body: closure unavailable or empty"));
         return false;
     };
+    trace(format_args!(
+        "same_body closure sizes left={} right={} equal={}",
+        left.len(),
+        right.len(),
+        left == right
+    ));
     if left != right {
+        trace(format_args!(
+            "same_body closure only_left={:?} only_right={:?}",
+            left.difference(&right).collect::<Vec<_>>(),
+            right.difference(&left).collect::<Vec<_>>()
+        ));
         return false;
     }
     let memberships = history.identity_memberships(
@@ -276,17 +351,37 @@ fn same_body(
     };
     let older = versions(before);
     let newer = versions(after);
-    left.iter().all(|slot| {
-        older
-            .get(slot)
-            .and_then(|revision| archive.archive.get(revision))
-            .zip(
-                newer
-                    .get(slot)
-                    .and_then(|revision| archive.archive.get(revision)),
-            )
-            .is_some_and(|(before, after)| same_body_record(before, after))
-    })
+    trace(format_args!(
+        "same_body versions older={} newer={} archive_keys={} body_slot older_rev={:?} newer_rev={:?}",
+        older.len(),
+        newer.len(),
+        archive.archive.len(),
+        older.get(&body),
+        newer.get(&body)
+    ));
+    let mut all_same = true;
+    for slot in &left {
+        let old_rev = older.get(slot);
+        let new_rev = newer.get(slot);
+        let old_record = old_rev.and_then(|revision| archive.archive.get(revision));
+        let new_record = new_rev.and_then(|revision| archive.archive.get(revision));
+        let same = old_record
+            .zip(new_record)
+            .is_some_and(|(before, after)| same_body_record(before, after));
+        if !same {
+            all_same = false;
+            trace(format_args!(
+                "same_body slot={slot} DIFFERS old_rev={old_rev:?} new_rev={new_rev:?} old={:?} new={:?}",
+                old_record.map(|r| (&r.name, &r.tokens)),
+                new_record.map(|r| (&r.name, &r.tokens)),
+            ));
+            if !trace_on() {
+                return false;
+            }
+        }
+    }
+    trace(format_args!("same_body result={all_same}"));
+    all_same
 }
 
 fn same_body_record(before: &cadmpeg_asm::sab::Record, after: &cadmpeg_asm::sab::Record) -> bool {
@@ -349,15 +444,26 @@ fn changed_after_with_cache(
     let Some(chain) =
         super::output_chain::OutputChain::resolve(histories, current, previous, Some(&history.id))
     else {
+        trace(format_args!(
+            "changed_after {previous}->{current} body={body}: output chain unresolved"
+        ));
         return true;
     };
     for id in chain.states {
         let Some(state) = states.get(&id).copied().flatten() else {
+            trace(format_args!("changed_after chain state {id} missing"));
             return true;
         };
         let Some(transition) = state.transition.as_ref() else {
+            trace(format_args!(
+                "changed_after chain state {id} has no transition"
+            ));
             return true;
         };
+        trace(format_args!(
+            "changed_after {previous}->{current} body={body} chain_state={id} previous_state_id={:?} geometry_unchanged={}",
+            transition.previous_state_id, transition.geometry_unchanged
+        ));
         if transition.geometry_unchanged {
             continue;
         }
@@ -412,6 +518,9 @@ fn changed_after_with_cache(
                     let Some(bodies) = bodies else {
                         return true;
                     };
+                    trace(format_args!(
+                        "changed_after chain_state={id} deleted_side={deleted} touched_bodies={bodies:?}"
+                    ));
                     if bodies.contains(&body) {
                         return true;
                     }
