@@ -1793,7 +1793,8 @@ fn a_current_body_in_no_history_is_inherited_by_every_state_with_a_loss() {
 #[test]
 fn an_admitted_suppressed_group_scope_keeps_the_preceding_evaluation() {
     let mut design = design(&["a", "group"], "group", Vec::new());
-    design.ir.design.features[1].suppressed = Some(true);
+    design.ir.design.features[1].suppressed =
+        Some(cadmpeg_ir::design::dimension::Dimension::Literal(true));
     let stored = [Stored {
         name: "BREP.x",
         states: &[1],
