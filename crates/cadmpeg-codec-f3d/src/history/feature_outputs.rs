@@ -1047,6 +1047,38 @@ pub(crate) fn bind_feature_outputs(
                 "{} has no complete unique output transition chain from state {previous_state_id} to state {state_id}.",
                 feature.id
             )));
+            if std::env::var_os("CADMPEG_F3D_TRACE_CHAIN").is_some() {
+                eprintln!(
+                    "trace-chain feature={} from={} previous={previous_state_id} state={state_id} bound={:?}",
+                    feature.id, placement.from.state_id, bound_history
+                );
+                let resolved = bound_history.and_then(|h| {
+                    super::output_chain::OutputChain::resolve(
+                        histories,
+                        state_id,
+                        previous_state_id,
+                        Some(histories[h].id.as_str()),
+                    )
+                });
+                match resolved {
+                    None => eprintln!("trace-chain   resolve=none"),
+                    Some(chain) => {
+                        eprintln!(
+                            "trace-chain   resolve=some states={:?} contains_from={}",
+                            chain.states,
+                            chain.states.contains(&placement.from.state_id)
+                        );
+                        for state in &chain.states {
+                            let entry = match state_outputs.get(&(chain.history, *state)) {
+                                None => "missing".to_owned(),
+                                Some(None) => "ambiguous-or-unreadable".to_owned(),
+                                Some(Some(outputs)) => format!("outputs={outputs:?}"),
+                            };
+                            eprintln!("trace-chain   state={state} {entry}");
+                        }
+                    }
+                }
+            }
             continue;
         };
         let outputs = crate::records::feature::derived_base::derived_base_output_order(

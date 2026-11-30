@@ -1261,6 +1261,14 @@ fn incomplete_feature_families(ir: &CadIr) -> std::collections::BTreeMap<&str, u
         if !feature_is_incomplete(feature) {
             continue;
         }
+        if std::env::var_os("CADMPEG_F3D_TRACE_CHAIN").is_some() {
+            let definition = format!("{:?}", feature.evaluation.definition());
+            eprintln!(
+                "trace-incomplete feature={} definition={}",
+                feature.id,
+                definition.chars().take(240).collect::<String>()
+            );
+        }
         let family = feature.source_tag.as_deref().unwrap_or_else(|| {
             if let cadmpeg_ir::features::FeatureDefinition::Operation(
                 cadmpeg_ir::features::FeatureOperation::Native { kind, .. },
