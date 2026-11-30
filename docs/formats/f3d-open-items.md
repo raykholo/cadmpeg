@@ -4331,18 +4331,6 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
 
-### DR-1173. Mirror plane face recipe without a persistent tag
-
-**Question.** Which face does a Mirror plane operand name when its face recipe states one Design reference that no persistent-subentity tag carries?
-
-**Known.** The plane group stores one face-recipe member whose recipe program is `[0, -1]`, whose prefix states one reference with a negative Design reference and selector `1`, and whose token no persistent-subentity tag of the document carries with that selector. The member has no preceding candidate face and no historical support context. The planar faces that the Mirror transition inserts are the reflections of the planar faces of the preceding state across one plane, and that plane is a face plane of the preceding state.
-
-**Need.** A Mirror whose plane operand is a face of a body in the same document, with the persistent-subentity tag and Design reference of that face, and the same Mirror with the face of an inserted component.
-
-**Conflict.** None.
-
-**Note.** The decoder leaves the Mirror plane unresolved and keeps the plane group as the native selection.
-
 ### DR-1174. Frame of a WorkPlane placement with a nonzero opaque word
 
 **Question.** In which frame does the matrix of a `WorkPlane` placement state its plane when bytes 45 and 46 of the placement frame store a nonzero opaque u16?

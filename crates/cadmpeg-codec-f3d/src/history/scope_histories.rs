@@ -215,5 +215,52 @@ pub(crate) fn bind_scope_histories(
             }
         }
     }
+    // A scope whose preceding state is the result state of bound scopes of its
+    // stream, all of which read one history, reads that history when it holds
+    // the scope's state pair.
+    loop {
+        let mut progress = false;
+        for (scope, scope_candidates) in &candidates {
+            if resolved.contains_key(&scope.id) {
+                continue;
+            }
+            let (Some(previous_state_id), Some(stream)) = (
+                scope.previous_history_state_id(),
+                crate::ids::native_stream(&scope.id),
+            ) else {
+                continue;
+            };
+            let mut predecessors = scopes
+                .iter()
+                .filter(|other| {
+                    crate::ids::native_stream(&other.id) == Some(stream)
+                        && other.history_state_id() == Some(previous_state_id)
+                        && other.record_index < scope.record_index
+                })
+                .filter_map(|other| resolved.get(&other.id));
+            let Some(history_id) = predecessors.next().cloned() else {
+                continue;
+            };
+            if predecessors.any(|other| *other != history_id) {
+                continue;
+            }
+            let Some(history) = scope_candidates
+                .iter()
+                .find(|history| history.id == history_id)
+            else {
+                continue;
+            };
+            insert_scope_history_binding(&mut resolved, &scope.id, &history.id);
+            inferred_scopes.insert(scope.id.clone());
+            losses.push(crate::loss::F3dLossCode::HistoricalPredecessorHistoryInferred.note(format!(
+                "scope {}: its state pair occurs in several histories; it reads {}, the history that the scopes with its preceding state as their result state read.",
+                scope.id, history.id
+            )));
+            progress = true;
+        }
+        if !progress {
+            break;
+        }
+    }
     resolved
 }

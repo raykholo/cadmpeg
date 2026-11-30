@@ -27,6 +27,7 @@ mod planes;
 mod recipe_projection;
 mod recipes;
 mod reverse_normal_bodies;
+mod scope_history_predecessor;
 mod selections;
 mod shell;
 mod state_pairs;
