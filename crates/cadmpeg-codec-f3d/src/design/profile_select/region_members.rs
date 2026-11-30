@@ -72,6 +72,14 @@ pub(super) fn resolve_selected(
     let Selected {
         stream, profile, ..
     } = selected;
+    let trace = std::env::var_os("CADMPEG_TRACE_RINGS").is_some();
+    if trace {
+        eprintln!(
+            "TRACE resolve profile_record {} sketch_entities {}",
+            profile.record_index,
+            entities.len()
+        );
+    }
     let Some(selection) = selected.selection() else {
         return Ok(None);
     };
@@ -79,6 +87,9 @@ pub(super) fn resolve_selected(
         return Ok(None);
     };
     let Some(regions) = selection.resolution_regions() else {
+        if trace {
+            eprintln!("TRACE no resolution regions");
+        }
         return Ok(None);
     };
     let mut rings = Vec::new();
@@ -88,6 +99,12 @@ pub(super) fn resolve_selected(
             let Some(entity) =
                 sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
             else {
+                if trace {
+                    eprintln!(
+                        "TRACE member {} has no unique entity",
+                        member.curve_primary_id
+                    );
+                }
                 return Ok(None);
             };
             members.push((
@@ -100,6 +117,9 @@ pub(super) fn resolve_selected(
         }
         rings.push(members);
     }
+    if trace {
+        eprintln!("TRACE rings {}", rings.len());
+    }
     let Some(selected) = crate::design::geometry::arrangement_regions_matching_counted_rings(
         sketch,
         entities,
@@ -110,6 +130,9 @@ pub(super) fn resolve_selected(
         resolution.ctx,
     )?
     else {
+        if trace {
+            eprintln!("TRACE arrangement match failed");
+        }
         return Ok(None);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();

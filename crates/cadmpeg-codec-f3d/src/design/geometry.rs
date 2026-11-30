@@ -1529,6 +1529,26 @@ fn member_ring_regions(
         ctx,
         ArrangementMode::CrossingRuns
     )?);
+    if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+        eprintln!(
+            "TRACE faces {} entities {} focus {} ring_sizes {:?} face_rings {:?}",
+            faces.len(),
+            entities.len(),
+            focused.is_some(),
+            rings.iter().map(Vec::len).collect::<Vec<_>>(),
+            faces
+                .iter()
+                .map(|face| (
+                    face.ring.curves().count(),
+                    face.holes
+                        .iter()
+                        .flatten()
+                        .map(|hole| hole.curves().count())
+                        .collect::<Vec<_>>()
+                ))
+                .collect::<Vec<_>>()
+        );
+    }
     let rings = MemberRings {
         uses: rings,
         counted,
@@ -1717,6 +1737,14 @@ fn match_member_rings(
                     return Ok(None);
                 }
                 found = Some((*index, *hole, *joined));
+            }
+            if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                eprintln!(
+                    "TRACE ring {ring_index} members {} crossing {crossing} same_len {} identity {identity_matches} found {}",
+                    members.len(),
+                    source.iter().filter(|candidate| candidate.curves == members.len()).count(),
+                    found.is_some()
+                );
             }
             if found.is_some() {
                 identity_unique &= identity_matches == 1;
