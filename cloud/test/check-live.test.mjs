@@ -19,6 +19,7 @@ def response(code):
     raise urllib.error.HTTPError('https://example.invalid', code, '', {}, None)
 for codes, active, valid in [
     ([404,404,404], False, True),
+    ([405,404,404], False, True),
     ([400,405,401], True, True),
     ([400,404,401], False, False),
     ([500,500,500], False, False),
