@@ -1,263 +1,263 @@
 {
  "A01a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A01b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A01c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A01d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A01e": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A02a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A02b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A03a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A03b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A04a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A04b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A05a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A05b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A06a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A06b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A07a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A07b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A08a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation."
  },
  "A08b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation."
  },
  "A09a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "View representations (per-view component visibility) are not covered by this journal."
  },
  "A09b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "View representations (per-view component visibility) are not covered by this journal."
  },
  "A10a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation."
  },
  "A10b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation."
  },
  "A11a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A11b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A11c": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A12a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A12b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation."
  },
  "A12c": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A13a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A13b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A14a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A14b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A14c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A15a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A15b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A15c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A16a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A16b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A16c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A17a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A17b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A18a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A18b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A18c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A19a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A19b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A19c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A20a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A20b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A20c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "A21a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A21b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A21c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A22a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A22b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Component patterns need the component pattern builders, not confirmed in public NX Open documentation."
  },
  "A23a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "A23b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "A23c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Mirrored part files, breaking an external link and editing a source part are not covered by this journal."
  },
  "A25a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A25b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A25c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A25d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A26a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "A26b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation."
  },
  "P01a": {
   "scripted": true,
@@ -268,120 +268,120 @@
   "why_not": ""
  },
  "P02a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P02b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P03a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
  },
  "P03b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
  },
  "P04a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P04b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P04c": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P04d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation."
  },
  "P04e": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation."
  },
  "P05a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P05b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P05c": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P05d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed in public NX Open documentation."
  },
  "P05e": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed in public NX Open documentation."
  },
  "P05f": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed in public NX Open documentation."
  },
  "P06a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P06b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P07a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
  },
  "P07b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
  },
  "P08a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
  },
  "P08b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
  },
  "P09a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sketches on a model face need face selection; only datum planes are made."
  },
  "P09b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sketches on a model face need face selection; only datum planes are made."
  },
  "P10a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P10b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P11a": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P11b": {
-  "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P12a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only."
  },
  "P12b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only."
  },
  "P13a": {
   "scripted": true,
@@ -393,19 +393,19 @@
  },
  "P14a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "3D sketches (curve-based paths in space) are not covered by this journal."
  },
  "P14b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "3D sketches (curve-based paths in space) are not covered by this journal."
  },
  "P15a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation."
  },
  "P15b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation."
  },
  "P16a": {
   "scripted": true,
@@ -413,146 +413,146 @@
  },
  "S01a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S01b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02e": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02f": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02g": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02h": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S02i": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S03a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S03b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S03c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S03d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S03e": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S03f": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04e": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04f": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S04g": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S05a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S06a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S06b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S06c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S06d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S07a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S07b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S07c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S13a": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S13b": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S13c": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  },
  "S13d": {
   "scripted": false,
-  "why_not": "NX journal currently implements only a single XY rectangle/circle sketch and positive distance extrusion; this recipe needs feature, selection, assembly or sheet-metal APIs not yet verified for this journal."
+  "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."
  }
 }

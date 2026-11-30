@@ -11,60 +11,233 @@ def new_output_folder(parent):
     raise RuntimeError('No unused run folder')
 
 
-def build_part(session, nx, out, row):
-    part = session.Parts.NewDisplay(row['id'], nx.Part.Units.Millimeters)
-    try:
-        sketch_op, extrude = row['ops']
-        entity = sketch_op['entities'][0]
-        z = entity.get('c', [0, 0, 0])[2]
-        plane = part.Planes.CreatePlane(nx.Point3d(0, 0, z), nx.Vector3d(0, 0, 1), nx.SmartObject.UpdateOption.WithinModeling)
-        sb = part.Sketches.CreateSketchInPlaceBuilder2(None)
-        try:
-            sb.PlaneReference = plane
-            sketch = sb.Commit()
-        finally:
-            sb.Destroy()
-        curves = []
-        if entity['type'] == 'rect_center':
-            x, y, z = entity['c']
-            w, h = entity['w']/2, entity['h']/2
-            points = [(x-w,y-h,z), (x+w,y-h,z), (x+w,y+h,z), (x-w,y+h,z)]
-            for a, b in zip(points, points[1:] + points[:1]):
-                curves.append(part.Curves.CreateLine(nx.Point3d(*a), nx.Point3d(*b)))
+PLANE_NORMAL = {'XY': 'Z', 'XZ': 'Y', 'YZ': 'X'}
+IN_PLANE = {'Z': (0, 1), 'Y': (0, 2), 'X': (1, 2)}   # world coordinate indexes of a sketch plane's two axes
+UNIT = {'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}
+MEASURED = {}   # saved part or assembly id -> (volume, bbox) as measured in this run
+
+
+def plane_of(plane):
+    """(origin, normal letter) of a sketch plane given as in the spec."""
+    if isinstance(plane, str):
+        return [0, 0, 0], PLANE_NORMAL[plane]
+    if 'base' in plane:
+        letter = PLANE_NORMAL[plane['base']]
+        origin = [0, 0, 0]
+        origin['XYZ'.index(letter)] = plane['offset']
+        return origin, letter
+    return list(plane['origin']), plane['normal']
+
+
+def make_curves(part, nx, normal, entity):
+    iu, iv = IN_PLANE[normal]
+    u, v = UNIT['XYZ'[iu]], UNIT['XYZ'[iv]]
+    kind = entity['type']
+    def at(base, du, dv):
+        p = list(base); p[iu] += du; p[iv] += dv
+        return p
+    if kind in ('rect_center', 'rect_2pt'):
+        if kind == 'rect_center':
+            c, w, h = entity['c'], entity['w'] / 2, entity['h'] / 2
+            lo, hi = at(c, -w, -h), at(c, w, h)
         else:
-            curves.append(part.Curves.CreateArc(nx.Point3d(*entity['c']), nx.Vector3d(1,0,0), nx.Vector3d(0,1,0), entity['r'], 0, 2*math.pi))
-        for curve in curves:
-            sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
-            sketch.CreateFixedConstraint(curve)
-        sketch.Update()
+            lo, hi = entity['p1'], entity['p2']
+        corners = [at(lo, 0, 0), at(lo, hi[iu] - lo[iu], 0), at(lo, hi[iu] - lo[iu], hi[iv] - lo[iv]), at(lo, 0, hi[iv] - lo[iv])]
+        return [part.Curves.CreateLine(nx.Point3d(*a), nx.Point3d(*b)) for a, b in zip(corners, corners[1:] + corners[:1])]
+    if kind == 'line':
+        return [part.Curves.CreateLine(nx.Point3d(*entity['a']), nx.Point3d(*entity['b']))]
+    centre = entity['c']
+    if kind == 'circle':
+        start, end = 0, 2 * math.pi
+    else:
+        def angle(p):
+            return math.atan2(p[iv] - centre[iv], p[iu] - centre[iu])
+        start, end = angle(entity['a']), angle(entity['b'])
+        if (end - start) % (2 * math.pi) > math.pi:
+            start, end = end, start
+        end = start + (end - start) % (2 * math.pi)
+    return [part.Curves.CreateArc(nx.Point3d(*centre), nx.Vector3d(*u), nx.Vector3d(*v), entity['r'], start, end)]
+
+
+def make_sketch(part, nx, op):
+    origin, normal = plane_of(op['plane'])
+    plane = part.Planes.CreatePlane(nx.Point3d(*origin), nx.Vector3d(*UNIT[normal]), nx.SmartObject.UpdateOption.WithinModeling)
+    sb = part.Sketches.CreateSketchInPlaceBuilder2(None)
+    try:
+        sb.PlaneReference = plane
+        sketch = sb.Commit()
+    finally:
+        sb.Destroy()
+    curves = []
+    for entity in op['entities']:
+        curves += make_curves(part, nx, normal, entity)
+    for curve in curves:
+        sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+        sketch.CreateFixedConstraint(curve)
+    sketch.Update()
+    return dict(curves=curves, origin=origin, normal=normal)
+
+
+def make_section(part, nx, sketch):
+    section = part.Sections.CreateSection(0.001, 0.001, 0.05)
+    rule = part.ScRuleFactory.CreateRuleCurveDumb(sketch['curves'])
+    section.AddToSection([rule], sketch['curves'][0], None, None, nx.Point3d(*sketch['origin']), nx.Section.Mode.Create, False)
+    return section
+
+
+def make_direction(part, nx, vector, origin=(0, 0, 0)):
+    return part.Directions.CreateDirection(nx.Point3d(*origin), nx.Vector3d(*vector), nx.SmartObject.UpdateOption.WithinModeling)
+
+
+def find_edge(part, nx, body, selector):
+    """The one straight edge of `body` through selector['through'] along selector['dir']; zero or several is an error."""
+    through, axis = selector['through'], 'XYZ'.index(selector['dir'])
+    found = []
+    for edge in body.GetEdges():
+        a, b = edge.GetVertices()
+        pa, pb = (a.X, a.Y, a.Z), (b.X, b.Y, b.Z)
+        if all(abs(pa[i] - pb[i]) < 1e-4 for i in range(3) if i != axis) and \
+           all(abs(pa[i] - through[i]) < 1e-4 for i in range(3) if i != axis) and \
+           min(pa[axis], pb[axis]) - 1e-4 <= through[axis] <= max(pa[axis], pb[axis]) + 1e-4:
+            found.append(edge)
+    if len(found) != 1:
+        raise RuntimeError('edge selection')
+    return found[0]
+
+
+def find_face(uf, body, selector):
+    """The one planar face of `body` containing selector['contains'] with outward normal selector['normal'] (+X..-Z)."""
+    point, sign, axis = selector['contains'], -1 if selector['normal'][0] == '-' else 1, 'XYZ'.index(selector['normal'][1])
+    found = []
+    for face in body.GetFaces():
+        data = uf.Modl.AskFaceData(face.Tag)
+        # (type, point on the plane, plane normal, box, radius, radius data, normal flag: 1 same as the plane normal, -1 opposite)
+        origin, normal, flag = data[1], data[2], data[6]
+        out = [n * flag for n in normal]
+        if abs(out[axis] * sign - 1) < 1e-6 and abs(origin[axis] - point[axis]) < 1e-4:
+            found.append(face)
+    if len(found) != 1:
+        raise RuntimeError('face selection')
+    return found[0]
+
+
+def rule_collector(part, rule):
+    collector = part.ScCollectors.CreateCollector()
+    collector.ReplaceRules([rule], False)
+    return collector
+
+
+def apply_op(part, nx, uf, op, state):
+    kind = op['type']
+    if kind == 'sketch':
+        sketch = make_sketch(part, nx, op)
+        state['sketches'][op.get('name', 'last')] = state['sketches']['last'] = sketch
+    elif kind == 'extrude':
+        sketch = state['sketches']['last']
         builder = part.Features.CreateExtrudeBuilder(None)
         try:
-            section = part.Sections.CreateSection(0.001, 0.001, 0.05)
-            rule = part.ScRuleFactory.CreateRuleCurveDumb(curves)
-            section.AddToSection([rule], curves[0], None, None, nx.Point3d(0,0,z), nx.Section.Mode.Create, False)
-            builder.Section = section
-            builder.Direction = part.Directions.CreateDirection(nx.Point3d(0,0,z), nx.Vector3d(0,0,1), nx.SmartObject.UpdateOption.WithinModeling)
+            builder.Section = make_section(part, nx, sketch)
+            builder.Direction = make_direction(part, nx, UNIT[sketch['normal']], sketch['origin'])
             builder.Limits.StartExtend.Value.RightHandSide = '0'
-            builder.Limits.EndExtend.Value.RightHandSide = str(extrude['distance'])
+            builder.Limits.EndExtend.Value.RightHandSide = str(op['distance'])
             builder.CommitFeature()
         finally:
             builder.Destroy()
-        # Only neutral attributes are set. NX's internal saved-by history cannot
-        # reliably be reset through NX Open: the byte scan is authoritative.
-        part.SetUserAttribute('Author', -1, '', nx.Update.Option.Now)
-        part.SetUserAttribute('Company', -1, '', nx.Update.Option.Now)
-        native = out / (row['id'] + '.prt')
-        status = part.SaveAs(str(native))
-        status.Dispose()
-        step = session.DexManager.CreateStepCreator()
+    elif kind == 'revolve':
+        sketch = state['sketches']['last']
+        builder = part.Features.CreateRevolveBuilder(None)
         try:
-            step.ExportAs = nx.StepCreator.ExportAsOption.Ap214
-            step.InputFile = str(native)
-            step.OutputFile = str(out / (row['id'] + '.stp'))
-            step.FileSaveFlag = False
-            step.Commit()
+            builder.Section = make_section(part, nx, sketch)
+            origin = nx.Point3d(0, 0, 0)
+            builder.Axis = part.Axes.CreateAxis(part.Points.CreatePoint(origin), make_direction(part, nx, UNIT['Z']),
+                                                nx.SmartObject.UpdateOption.WithinModeling)
+            builder.Limits.StartExtend.Value.RightHandSide = '0'
+            builder.Limits.EndExtend.Value.RightHandSide = str(op['angle'])
+            builder.CommitFeature()
         finally:
-            step.Destroy()
+            builder.Destroy()
+    elif kind == 'sweep':
+        builder = part.Features.CreateSweepAlongGuideBuilder(None)
+        try:
+            builder.Section = make_section(part, nx, state['sketches'][op['profile']])
+            builder.Guide = make_section(part, nx, state['sketches'][op['path']])
+            builder.CommitFeature()
+        finally:
+            builder.Destroy()
+    elif kind == 'loft':
+        builder = part.Features.CreateThroughCurvesBuilder(None)
+        try:
+            for name in op['profiles']:
+                builder.SectionsList.Append(make_section(part, nx, state['sketches'][name]))
+            builder.CommitFeature()
+        finally:
+            builder.Destroy()
+    elif kind in ('fillet', 'chamfer'):
+        body = list(part.Bodies)[0]
+        selectors = op['edges'] if kind == 'fillet' else [op['edge']]
+        edges = [find_edge(part, nx, body, s['edge']) for s in selectors]
+        collector = rule_collector(part, part.ScRuleFactory.CreateRuleEdgeDumb(edges))
+        if kind == 'fillet':
+            builder = part.Features.CreateEdgeBlendBuilder(None)
+            try:
+                builder.AddChainset(collector, str(op['r']))
+                builder.CommitFeature()
+            finally:
+                builder.Destroy()
+        else:
+            builder = part.Features.CreateChamferBuilder(None)
+            try:
+                options = nx.Features.ChamferBuilder.ChamferOption
+                builder.Option = options.SymmetricOffsets if op['mode'] == 'distance' else options.AsymmetricOffsets
+                builder.FirstOffset = str(op['d1'])
+                if op['mode'] == 'two_distances':
+                    builder.SecondOffset = str(op['d2'])
+                builder.SmartCollector = collector
+                builder.CommitFeature()
+            finally:
+                builder.Destroy()
+    elif kind == 'shell':
+        body = list(part.Bodies)[0]
+        faces = [find_face(uf, body, s['face']) for s in op['remove_faces']]
+        builder = part.Features.CreateShellBuilder(None)
+        try:
+            builder.RemovedFacesCollector = rule_collector(part, part.ScRuleFactory.CreateRuleFaceDumb(faces))
+            builder.DefaultThickness.RightHandSide = str(op['thickness'])
+            builder.CommitFeature()
+        finally:
+            builder.Destroy()
+    else:
+        raise RuntimeError('unsupported operation')
+
+
+def save_and_export(session, nx, out, part, ident):
+    # Only neutral attributes are set. NX's internal saved-by history cannot
+    # reliably be reset through NX Open: the byte scan is authoritative.
+    part.SetUserAttribute('Author', -1, '', nx.Update.Option.Now)
+    part.SetUserAttribute('Company', -1, '', nx.Update.Option.Now)
+    native = out / (ident + '.prt')
+    status = part.SaveAs(str(native))
+    status.Dispose()
+    step = session.DexManager.CreateStepCreator()
+    try:
+        step.ExportAs = nx.StepCreator.ExportAsOption.Ap214
+        step.InputFile = str(native)
+        step.OutputFile = str(out / (ident + '.stp'))
+        step.FileSaveFlag = False
+        step.Commit()
+    finally:
+        step.Destroy()
+
+
+def build_part(session, nx, out, row):
+    from NXOpen import UF
+    uf = UF.UFSession.GetUFSession()
+    part = session.Parts.NewDisplay(row['id'], nx.Part.Units.Millimeters)
+    try:
+        state = dict(sketches={})
+        for op in row['ops']:
+            apply_op(part, nx, uf, op, state)
+        save_and_export(session, nx, out, part, row['id'])
         # Measure actual solid bodies, never substitute recipe expectations.
         bodies = list(part.Bodies)
         units = [part.UnitCollection.FindObject(n) for n in ('SquareMilliMeter', 'CubicMilliMeter', 'Kilogram', 'MilliMeter')]
@@ -73,13 +246,77 @@ def build_part(session, nx, out, row):
             volume = measure.Volume
         finally:
             measure.Dispose()
-        from NXOpen import UF
-        uf = UF.UFSession.GetUFSession()
         boxes = [uf.Modl.AskBoundingBox(body.Tag) for body in bodies]
-        bbox = [min(b[i] for b in boxes) for i in range(3)] + [max(b[i] for b in boxes) for i in range(3,6)]
+        bbox = [min(b[i] for b in boxes) for i in range(3)] + [max(b[i] for b in boxes) for i in range(3, 6)]
+        MEASURED[row['id']] = (volume, bbox)
         return volume, bbox
     finally:
         part.Close(nx.BasePart.CloseWholeTree.FalseValue, nx.BasePart.CloseModified.CloseModified, None)
+
+
+def rotation(rotate):
+    """3x3 rotation matrix (rows), counter-clockwise by deg about the world axis, Rodrigues."""
+    if not rotate:
+        return [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    x, y, z = rotate['axis']
+    n = math.sqrt(x*x + y*y + z*z)
+    x, y, z = x/n, y/n, z/n
+    c, s = math.cos(math.radians(rotate['deg'])), math.sin(math.radians(rotate['deg']))
+    t = 1 - c
+    m = [[t*x*x + c, t*x*y - s*z, t*x*z + s*y],
+         [t*x*y + s*z, t*y*y + c, t*y*z - s*x],
+         [t*x*z - s*y, t*y*z + s*x, t*z*z + c]]
+    return [[round(v, 12) + 0.0 for v in r] for r in m]
+
+
+def build_assembly(session, nx, out, row):
+    names = {}
+    opened = []
+    def make(ident, ops):
+        for op in ops:
+            if 'subassembly' in op:
+                sub = op['subassembly']
+                names[sub['file']] = row['id'] + '-' + sub['file']
+                MEASURED[names[sub['file']]] = make(names[sub['file']], sub['ops'])
+        part = session.Parts.NewDisplay(ident, nx.Part.Units.Millimeters)
+        try:
+            volume, lows, highs = 0.0, [], []
+            for op in ops:
+                ins = op.get('insert')
+                if not ins:
+                    continue
+                at = [70, 0, 0] if ins['at'] == 'off_to_side_default' else ins['at']
+                key = names.get(ins['recipe'], ins['recipe'])
+                if key not in MEASURED:
+                    raise RuntimeError('component missing')
+                base, load = session.Parts.OpenBase(str(out / (key + '.prt')))
+                load.Dispose()
+                opened.append(base)
+                r = rotation(ins.get('rotate'))
+                matrix = nx.Matrix3x3()
+                # Orientation rows are the component's own X, Y, Z axes written in world coordinates (columns of r).
+                matrix.Xx, matrix.Xy, matrix.Xz = r[0][0], r[1][0], r[2][0]
+                matrix.Yx, matrix.Yy, matrix.Yz = r[0][1], r[1][1], r[2][1]
+                matrix.Zx, matrix.Zy, matrix.Zz = r[0][2], r[1][2], r[2][2]
+                component, load = part.ComponentAssembly.AddComponent(base, 'Entire Part', ins.get('name', key), nx.Point3d(*at), matrix, -1)
+                load.Dispose()
+                vol, box = MEASURED[key]
+                volume += vol
+                corners = [[box[0 if i == 0 else 3], box[1 if j == 0 else 4], box[2 if k == 0 else 5]] for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+                world = [[sum(r[a][b] * c[b] for b in range(3)) + at[a] for a in range(3)] for c in corners]
+                lows.append([min(w[a] for w in world) for a in range(3)])
+                highs.append([max(w[a] for w in world) for a in range(3)])
+            save_and_export(session, nx, out, part, ident)
+            # Volume is the sum of the measured component volumes; the box is the corners of each measured component box,
+            # moved by its placement (exact for the 90-degree turns the recipes use).
+            return volume, [min(l[i] for l in lows) for i in range(3)] + [max(h[i] for h in highs) for i in range(3)]
+        finally:
+            part.Close(nx.BasePart.CloseWholeTree.FalseValue, nx.BasePart.CloseModified.CloseModified, None)
+    result = make(row['id'], row['ops'])
+    MEASURED[row['id']] = result
+    for base in opened:
+        base.Close(nx.BasePart.CloseWholeTree.FalseValue, nx.BasePart.CloseModified.UseResponses, None)
+    return result
 
 
 def sweep(out, ident, held):
@@ -118,6 +355,7 @@ def run(session=None, parent=None, ident=None):
     parent.mkdir(parents=True, exist_ok=True)
     out = new_output_folder(parent)
     rows, held = [], set()
+    MEASURED.clear()
     release = 'unknown'
     try:
         release = session.GetEnvironmentVariableValue('UGII_VERSION') or 'unknown'
@@ -133,7 +371,7 @@ def run(session=None, parent=None, ident=None):
             if row['error']:
                 continue
             try:
-                row['volume'], row['bbox'] = build_part(session, nx, out, design)
+                row['volume'], row['bbox'] = (build_assembly if design['id'][0] == 'A' else build_part)(session, nx, out, design)
                 row['status'] = 'ok'
             except Exception:
                 row.update(status='failed', error='NX operation failed')

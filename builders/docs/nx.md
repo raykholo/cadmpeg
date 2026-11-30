@@ -2,13 +2,67 @@
 
 Please use a licensed copy.
 
-Download [FixtureBuilderNX.py](https://fixtures.dutchmancad.xyz/builders/nx/FixtureBuilderNX.py). In NX choose File > Execute > NX Open (Ctrl+U), select the Python journal, and run it once. Allow about 2–5 minutes. No extra Python packages are needed. This first version has been tested with a mock only; please note your NX release when returning results. NX (any listed release; note which). No release is refused.
+Download [FixtureBuilderNX.py](https://fixtures.dutchmancad.xyz/builders/nx/FixtureBuilderNX.py). In NX choose File > Execute > NX Open (Ctrl+U), select the Python journal, and run it once. Allow about 5–15 minutes. No extra Python packages are needed. This version has been tested with a recording mock only, never on a real NX; please note your NX release when returning results. NX (any listed release; note which). No release is refused.
 
-The journal makes P01a/b, P13a/b and P16a as separate millimeter parts with fixed rectangle or circle sketches and positive distance extrusions. All other shared P, S and A twins appear as not_scripted with a reason; no approximate replacement features are made. It measures actual solid volume and bounding box (minimum XYZ followed by maximum XYZ). Fixing sketch geometry preserves size but does not add editable dimensional constraints.
+## What it makes
 
-Set FIXTURE_OUTPUT to a neutral output parent folder outside your home directory if needed. Windows defaults to C:\Users\Public\FixtureOut; Linux defaults to /var/tmp/FixtureOut. Each execution atomically creates FixtureBuilderNX-NX-<builder version>, then -2, -3 on collision. It never reuses an existing run folder. For unattended execution set FIXTURE_UNATTENDED=1 and launch the journal using your NX installation's journal runner; it shows no prompts in either mode.
+30 scripted and 109 not expressible, out of 139 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
 
-Send back only the zip beside the run folder, whose name includes the NX release. It contains the scanned .prt and AP214 .stp files, results.json and the run log. Leave your other files private.
+- Parts: P01a/b, P02a/b (revolve about Z), P04a to P04c (constant radius edge blend), P05a to P05c (symmetric and two-distance chamfer), P06a/b (shell, top face removed), P10a/b (sweep along a guide), P11a/b (loft), P13a/b, P16a.
+- Assemblies: components placed by position and turn only, in A01a, A11a to A11c, A12a, A12c, A13a, A13b, A20a, A20b and A23a. A subassembly is saved as its own `.prt` named after the design (for example `A12a-A12-sub.prt`). No constraints are made, so the first part is not fixed in place: the journal records placement, not degrees of freedom.
+
+Every recipe measures the actual solid volume and bounding box (minimum XYZ followed by maximum XYZ) and writes them to `results.json`; the recipe expectations are never substituted. An assembly row sums the measured volumes of its parts and moves each part's measured box by its placement (exact for the 90 and 180 degree turns the recipes use).
+
+## NOT EXPRESSIBLE
+
+The other 109 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made (a cut extrude is not a Hole, a copy placed by hand is not a pattern). The reasons name NX Open members I could not confirm in the public Siemens NX Open documentation; where that is the reason, the feature may well be scriptable by someone who has the NX Open reference for their release.
+
+- Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature.
+  *6:* P03a P03b P07a P07b P08a P08b
+- Variable-radius blends need the edge blend builder variable-radius point members, which are not confirmed in public NX Open documentation.
+  *2:* P04d P04e
+- Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed in public NX Open documentation.
+  *3:* P05d P05e P05f
+- Sketches on a model face need face selection; only datum planes are made.
+  *2:* P09a P09b
+- A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only.
+  *2:* P12a P12b
+- 3D sketches (curve-based paths in space) are not covered by this journal.
+  *2:* P14a P14b
+- Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation.
+  *4:* P15a P15b A10a A10b
+- Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation.
+  *36:* S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S02i S03a S03b S03c S03d S03e S03f S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d
+- Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation.
+  *5:* A01b A01c A01d A01e A12b
+- Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not confirmed in public NX Open documentation.
+  *33:* A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A25a A25b A25c A25d A26a A26b
+- Component patterns need the component pattern builders, not confirmed in public NX Open documentation.
+  *7:* A07a A07b A21a A21b A21c A22a A22b
+- Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation.
+  *2:* A08a A08b
+- View representations (per-view component visibility) are not covered by this journal.
+  *2:* A09a A09b
+- Mirrored part files, breaking an external link and editing a source part are not covered by this journal.
+  *3:* A20c A23b A23c
+
+## Uncertain NX Open names
+
+These are used by the scripted designs and written from the public NX Open reference and recorded journals as I know them, but were not run against NX. If a recipe fails with `NX operation failed`, check these first (the failure message deliberately carries no detail, so no path can leak):
+
+- `Features.CreateEdgeBlendBuilder` with `AddChainset(collector, radius_text)`, `Features.CreateChamferBuilder` with `Option`, `FirstOffset`, `SecondOffset`, `SmartCollector`, and `Features.CreateShellBuilder` with `RemovedFacesCollector` and `DefaultThickness`.
+- `Features.CreateThroughCurvesBuilder` with `SectionsList.Append`, and `Features.CreateSweepAlongGuideBuilder` with `Section` and `Guide`.
+- Edge and face selection: `Body.GetEdges`, `Body.GetFaces`, `Edge.GetVertices`, and `UF.Modl.AskFaceData` (the journal reads the plane normal and its flip flag from the tuple it returns).
+- `ComponentAssembly.AddComponent` with a `Matrix3x3` whose X, Y and Z rows are the component's axes in world coordinates, and `Parts.OpenBase`.
+- Loft: how NX pairs the four sides of the square with the circle is its default; the recipe only checks the bounding box.
+
+## Where results go
+
+Set FIXTURE_OUTPUT to a neutral output parent folder outside your home directory if needed. Windows defaults to C:\Users\Public\FixtureOut; Linux defaults to /var/tmp/FixtureOut. Each execution atomically creates FixtureBuilderNX-NX-<builder version>, then -2, -3 on collision. It never reuses an existing run folder. A folder whose path carries your user name or a cloud-synced folder is refused before anything is written, and the message does not repeat the path. For unattended execution set FIXTURE_UNATTENDED=1 and launch the journal using your NX installation's journal runner; it shows no prompts in either mode.
+
+Send back only the zip beside the run folder, whose name includes the NX release. It contains the scanned .prt and AP214 .stp files, results.json and the run log. Send it to **Dutchy**: in Discord, send Dutchy a direct message with the zip attached (or post it in your volunteer thread), say you used the NX Fixture Builder and give your NX release. Dutchy reads the builder version, your NX release and every recipe's result from the zip, and replies with a receipt. Leave your other files private.
+
+## Privacy
 
 NX may store your account and machine in internal saved-by history. The journal sets neutral Author and Company attributes, but cannot promise to reset internal history. Every output is scanned with the shared privacy byte scanner, including compressed streams and UTF-16. A match or unreadable file is moved into a sibling -private folder, preserved there, and excluded from the zip. The matching field kind is logged, never its value. Those recipes are failed with privacy hold. Do not send the -private folder. Internal NX encodings are not fully documented; please inspect files before sharing. Unexpected NX failures are recorded with generic messages so local paths cannot enter the log.
 
