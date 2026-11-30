@@ -857,6 +857,27 @@ def pdf_kind(data):
             kinds.append(kind)
     return ' / '.join(kinds)
 
+def pdf_xmp_decoded(raw):
+    """Decode XML references once, rejecting every unknown or malformed reference."""
+    entities = {b'amp': b'&', b'lt': b'<', b'gt': b'>', b'quot': b'"', b'apos': b"'"}
+
+    def reference(match):
+        if not match[0].endswith(b';'):
+            raise ValueError('XML reference')
+        token = match[0][1:-1]
+        if token in entities:
+            return entities[token]
+        if re.fullmatch(b'#[0-9]+', token):
+            code = int(token[1:])
+        elif re.fullmatch(b'#x[0-9A-Fa-f]+', token):
+            code = int(token[2:], 16)
+        else:
+            raise ValueError('XML reference')
+        if not (code in (9, 10, 13) or 32 <= code <= 55295 or 57344 <= code <= 65533 or (65536 <= code <= 1114111)):
+            raise ValueError('XML character')
+        return chr(code).encode('utf-8')
+    return re.sub(b'&[^;]*;|&[^;]*$', reference, raw)
+
 def pdf_names_normalized(dictionary):
     """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
 
@@ -922,6 +943,8 @@ def pdf_inspect(data):
         return any((a < end and b > start for start, end in streams))
     changes, notes, metadata, diagnostics = ([], [], [], [])
     compressed_hit = False
+    helper_status = 'not run'
+    pdf_inspect.helper_status = helper_status
     for match in re.finditer(b'\\bstream(?:\\r\\n|\\n|\\r)', data):
         if match.start() and data[match.start() - 1:match.start()].isalnum():
             continue
@@ -974,6 +997,9 @@ def pdf_inspect(data):
                 if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data:
                     raise ValueError('inflate')
                 _, hits, _ = pdf_inspect(content)
+                if helper_status in ('not run', 'ok'):
+                    child_status = pdf_inspect.helper_status
+                    helper_status = 'ok' if child_status == 'not run' else child_status
                 kind = pdf_kind(content)
                 if kind:
                     hits.append((where, kind))
@@ -987,7 +1013,13 @@ def pdf_inspect(data):
             kind = pdf_kind(content)
             if kind:
                 diagnostics.append((location, kind, 'ok' if filter_name else 'not run'))
-        except Exception as exc:
+        except TimeoutError:
+            helper_status = 'timeout'
+            kind = 'an unknown name kind'
+            notes.append(('a compressed part it could not read', kind))
+            diagnostics.append(('stream', kind, helper_status))
+        except Exception:
+            helper_status = 'held:unreadable'
             kind = pdf_kind(data[start:finish if finish >= 0 else len(data)]) or 'an unknown name kind'
             notes.append(('a compressed part it could not read', kind))
             diagnostics.append(('stream', kind, 'held:unreadable'))
@@ -1026,7 +1058,14 @@ def pdf_inspect(data):
         field, stack = ('elsewhere', [])
         for node in re.finditer(b'<[^>]*>|[^<]+', packet[0]):
             raw = node[0]
+            try:
+                decoded_kind = pdf_kind(pdf_xmp_decoded(raw))
+            except ValueError:
+                notes.append(('elsewhere', 'an unknown name kind'))
+                continue
             if raw.startswith(b'<'):
+                if decoded_kind:
+                    notes.append(('elsewhere', decoded_kind))
                 tag = re.match(b'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\\b', raw)
                 if raw.startswith(b'</'):
                     field = stack.pop() if stack else 'elsewhere'
@@ -1037,7 +1076,7 @@ def pdf_inspect(data):
                     elif not re.match(b'<rdf:(?:Seq|Bag|Alt|li)\\b', raw):
                         field = 'elsewhere'
                 continue
-            kind = pdf_kind(raw)
+            kind = decoded_kind
             if kind:
                 a, b = (packet.start() + node.start(), packet.start() + node.end())
                 where = 'inside a content stream' if inside(a, b) and (not plain_metadata(a, b)) else field
@@ -1058,16 +1097,18 @@ def pdf_inspect(data):
     if kind:
         notes.append(('elsewhere', kind))
     pdf_inspect.diagnostics = diagnostics
+    pdf_inspect.helper_status = helper_status
     unsafe = compressed_hit or any((w in ('elsewhere', 'inside a content stream', 'in compressed metadata', 'a compressed part it could not read') for w, k in notes))
     return (bytes(masked), list(dict.fromkeys(notes)), unsafe)
 
 def pdf_guard(path):
     set_step('pdf privacy check')
     notes, diagnostics = ([], [])
+    helper_status = 'not run'
 
     def held(reason):
         for where, kind in notes or [('elsewhere', 'an unknown name kind')]:
-            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper not run' % (where, kind))
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where, kind, helper_status))
         for where, kind, status in diagnostics:
             log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where, kind, status))
         return reason
@@ -1075,6 +1116,7 @@ def pdf_guard(path):
         original = path.read_bytes()
         cleaned, notes, unsafe = pdf_inspect(original)
         diagnostics = pdf_inspect.diagnostics
+        helper_status = pdf_inspect.helper_status
         if not notes:
             return ''
         reason = '; '.join(('%s held %s' % note for note in notes))

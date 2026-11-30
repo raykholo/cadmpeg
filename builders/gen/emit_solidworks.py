@@ -7100,6 +7100,22 @@ def pdf_kind(data):
     return ' / '.join(kinds)
 
 
+def pdf_xmp_decoded(raw):
+    """Decode XML references once, rejecting every unknown or malformed reference."""
+    entities = {b'amp': b'&', b'lt': b'<', b'gt': b'>', b'quot': b'"', b'apos': b"'"}
+    def reference(match):
+        if not match[0].endswith(b';'): raise ValueError('XML reference')
+        token = match[0][1:-1]
+        if token in entities: return entities[token]
+        if re.fullmatch(rb'#[0-9]+', token): code = int(token[1:])
+        elif re.fullmatch(rb'#x[0-9A-Fa-f]+', token): code = int(token[2:], 16)
+        else: raise ValueError('XML reference')
+        if not (code in (9, 10, 13) or 32 <= code <= 0xd7ff or 0xe000 <= code <= 0xfffd or 0x10000 <= code <= 0x10ffff):
+            raise ValueError('XML character')
+        return chr(code).encode('utf-8')
+    return re.sub(rb'&[^;]*;|&[^;]*$', reference, raw)
+
+
 def pdf_names_normalized(dictionary):
     """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
     def fix(match):
@@ -7160,6 +7176,8 @@ def pdf_inspect(data):
         return any(a < end and b > start for start, end in streams)
     changes, notes, metadata, diagnostics = [], [], [], []
     compressed_hit = False
+    helper_status = 'not run'
+    pdf_inspect.helper_status = helper_status
     for match in re.finditer(rb'\bstream(?:\r\n|\n|\r)', data):
         if match.start() and data[match.start()-1:match.start()].isalnum(): continue
         start = match.end()
@@ -7200,6 +7218,9 @@ def pdf_inspect(data):
                 if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data: raise ValueError('inflate')
                 # Also decode PDF literal/hex strings in object streams and page content.
                 _, hits, _ = pdf_inspect(content)
+                if helper_status in ('not run', 'ok'):
+                    child_status = pdf_inspect.helper_status
+                    helper_status = 'ok' if child_status == 'not run' else child_status
                 kind = pdf_kind(content)
                 if kind: hits.append((where, kind))
                 if hits: compressed_hit = True
@@ -7210,7 +7231,13 @@ def pdf_inspect(data):
                 metadata.append((start, start+size))
             kind = pdf_kind(content)
             if kind: diagnostics.append((location, kind, 'ok' if filter_name else 'not run'))
-        except Exception as exc:
+        except TimeoutError:
+            helper_status = 'timeout'
+            kind = 'an unknown name kind'
+            notes.append(('a compressed part it could not read', kind))
+            diagnostics.append(('stream', kind, helper_status))
+        except Exception:
+            helper_status = 'held:unreadable'
             kind = pdf_kind(data[start:finish if finish >= 0 else len(data)]) or 'an unknown name kind'
             notes.append(('a compressed part it could not read', kind))
             diagnostics.append(('stream', kind, 'held:unreadable'))
@@ -7249,7 +7276,14 @@ def pdf_inspect(data):
         field, stack = 'elsewhere', []
         for node in re.finditer(rb'<[^>]*>|[^<]+', packet[0]):
             raw = node[0]
+            try:
+                decoded_kind = pdf_kind(pdf_xmp_decoded(raw))
+            except ValueError:
+                notes.append(('elsewhere', 'an unknown name kind'))
+                continue
             if raw.startswith(b'<'):
+                if decoded_kind:
+                    notes.append(('elsewhere', decoded_kind))
                 tag = re.match(rb'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw)
                 if raw.startswith(b'</'):
                     field = stack.pop() if stack else 'elsewhere'
@@ -7260,7 +7294,7 @@ def pdf_inspect(data):
                     elif not re.match(rb'<rdf:(?:Seq|Bag|Alt|li)\b', raw):
                         field = 'elsewhere'
                 continue
-            kind = pdf_kind(raw)
+            kind = decoded_kind
             if kind:
                 a,b = packet.start()+node.start(), packet.start()+node.end()
                 where = 'inside a content stream' if inside(a,b) and not plain_metadata(a,b) else field
@@ -7276,6 +7310,7 @@ def pdf_inspect(data):
     kind = pdf_kind(bytes(outside))
     if kind: notes.append(('elsewhere',kind))
     pdf_inspect.diagnostics = diagnostics
+    pdf_inspect.helper_status = helper_status
     unsafe = compressed_hit or any(w in ('elsewhere','inside a content stream','in compressed metadata','a compressed part it could not read') for w,k in notes)
     return bytes(masked), list(dict.fromkeys(notes)), unsafe
 
@@ -7283,9 +7318,10 @@ def pdf_inspect(data):
 def pdf_guard(path):
     set_step('pdf privacy check')
     notes, diagnostics = [], []
+    helper_status = 'not run'
     def held(reason):
         for where,kind in notes or [('elsewhere','an unknown name kind')]:
-            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper not run' % (where,kind))
+            log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where,kind,helper_status))
         for where,kind,status in diagnostics:
             log_line(path.parent, 'pdf privacy check', 'privacy: pdf %s held %s; decode helper %s' % (where,kind,status))
         return reason
@@ -7293,6 +7329,7 @@ def pdf_guard(path):
         original = path.read_bytes()
         cleaned, notes, unsafe = pdf_inspect(original)
         diagnostics = pdf_inspect.diagnostics
+        helper_status = pdf_inspect.helper_status
         if not notes: return ''
         reason = '; '.join('%s held %s' % note for note in notes)
         if unsafe: return held(reason)
@@ -10059,6 +10096,56 @@ Private Function PdfKind(ByVal data As String) As String
     Next k
 End Function
 
+Private Function PdfXmpDecoded(ByVal value As String, ByRef invalid As Boolean) As String
+    Dim i As Long, finish As Long, token As String, digits As String, result As String, ch As String
+    Dim code As Double, radix As Long, digit As Long, k As Long, wide As String
+    invalid = False
+    i = 1
+    Do While i <= Len(value)
+        ch = Mid$(value, i, 1)
+        If ch = "&" Then
+            finish = InStr(i + 1, value, ";")
+            If finish = 0 Then GoTo InvalidReference
+            token = Mid$(value, i + 1, finish - i - 1)
+            Select Case token
+                Case "amp": ch = "&"
+                Case "lt": ch = "<"
+                Case "gt": ch = ">"
+                Case "quot": ch = ChrW(34)
+                Case "apos": ch = "'"
+                Case Else
+                    radix = 10
+                    If Left$(token, 1) <> "#" Then GoTo InvalidReference
+                    digits = Mid$(token, 2)
+                    If Left$(digits, 1) = "x" Then radix = 16: digits = Mid$(digits, 2)
+                    If Len(digits) = 0 Then GoTo InvalidReference
+                    code = 0
+                    For k = 1 To Len(digits)
+                        digit = InStr(1, "0123456789abcdef", LCase$(Mid$(digits, k, 1)), vbBinaryCompare) - 1
+                        If digit < 0 Or digit >= radix Then GoTo InvalidReference
+                        code = code * radix + digit
+                        If code > 1114111 Then GoTo InvalidReference
+                    Next k
+                    If Not (code = 9 Or code = 10 Or code = 13 Or (code >= 32 And code <= 55295) Or (code >= 57344 And code <= 65533) Or code >= 65536) Then GoTo InvalidReference
+                    If code < 65536 Then
+                        wide = ChrW(IIf(code > 32767, code - 65536, code))
+                    Else
+                        code = code - 65536
+                        wide = ChrW(55296 + Int(code / 1024) - 65536) & ChrW(56320 + (CLng(code) Mod 1024) - 65536)
+                    End If
+                    ch = BytesAsLatin1(wide, "utf-8")
+            End Select
+            i = finish
+        End If
+        result = result & ch
+        i = i + 1
+    Loop
+    PdfXmpDecoded = result
+    Exit Function
+InvalidReference:
+    invalid = True
+End Function
+
 Private Function PdfDecoded(ByVal value As String) As String
     Dim i As Long, c As String, result As String, digits As String, code As Long, k As Long
     i = 2
@@ -10190,7 +10277,7 @@ Private Function PdfPlainMetadata(ByVal data As String, ByVal pos As Long) As Bo
 End Function
 
 Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef unsafe As Boolean) As String
-    Dim outside As String, fieldStack As Collection, allowed As Boolean
+    Dim outside As String, fieldStack As Collection, allowed As Boolean, invalidReference As Boolean, decodedKind As String
     Dim streamSpans As Object, streamAt As Long, skipTo As Long, literalEnd As Long, literalLimit As Long, inRaw As Boolean, keyName As String
     Dim regex As Object, found As Object, item As Object, value As String, kind As String, where As String, notes As String, pos As Long, replacement As String, field As String, node As Object, nodes As Object, packet As Object, packets As Object
     cleaned = data
@@ -10259,7 +10346,18 @@ StringDone:
         Set fieldStack = New Collection
         For Each node In nodes
             value = node.Value
+            decodedKind = PdfKind(PdfXmpDecoded(value, invalidReference))
+            If invalidReference Then
+                If Len(notes) > 0 Then notes = notes & "; "
+                notes = notes & "elsewhere held an unknown name kind"
+                unsafe = True
+            End If
             If Left$(value, 1) = "<" Then
+                If Len(decodedKind) > 0 Then
+                    If Len(notes) > 0 Then notes = notes & "; "
+                    notes = notes & "elsewhere held " & decodedKind
+                    unsafe = True
+                End If
                 If Left$(value, 2) = "</" Then
                     field = "elsewhere"
                     If fieldStack.Count > 0 Then
@@ -10279,7 +10377,7 @@ StringDone:
                     End If
                 End If
             Else
-                kind = PdfKind(value)
+                kind = decodedKind
                 If Len(kind) > 0 Then
                     pos = packet.FirstIndex + node.FirstIndex + 1
                     where = field
@@ -10303,9 +10401,9 @@ StringDone:
             If Len(notes) > 0 Then notes = notes & "; "
             notes = notes & "inside a content stream held " & kind
             If PdfPlainMetadata(data, item.FirstIndex + 8) Then
-                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream /Type /Metadata no filter held " & kind & "; decode helper not run"
+                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream /Type /Metadata no filter held " & kind & "; decode helper " & scanHelperStatus
             Else
-                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held " & kind & "; decode helper not run"
+                AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held " & kind & "; decode helper " & scanHelperStatus
             End If
             unsafe = True
         End If
@@ -10439,9 +10537,6 @@ Private Function PdfGuard(ByVal path As String) As String
         AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(hit) & "; decode helper " & scanHelperStatus
     Next hit
     If unsafe Then
-        For Each hit In Split(notes, "; ")
-            AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(hit) & "; decode helper ok"
-        Next hit
         PdfGuard = notes
         Exit Function
     End If

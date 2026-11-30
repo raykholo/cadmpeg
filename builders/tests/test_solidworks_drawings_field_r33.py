@@ -100,3 +100,108 @@ class MissingEdges(PackageBase):
         self.assertIn('sampled < 8', text)
         self.assertIn('record("model0")', text)
         self.assertIn('record("askedComponent") = CStr(component.Name2)', text)
+
+
+class XmlReferences(r32.CompressedPrivacy):
+    def test_reference_hits_in_every_xmp_scan_location(self):
+        inspect = self.runtime['pdf_inspect']
+        for spelling in (b'&#x6A;doe', b'&#106;doe', b'&#x6a;d&#111;e'):
+            for field, unsafe_plain in ((b'dc:creator', False), (b'other', True)):
+                text = b'<x:xmpmeta><' + field + b'>' + spelling + b'</' + field + b'></x:xmpmeta>'
+                plain = b'<< /Type /Metadata /Length ' + str(len(text)).encode() + b' >>\nstream\n' + text + b'\nendstream'
+                for data, unsafe_expected in ((text, unsafe_plain), (plain, unsafe_plain),
+                                              (self.pdf(text, b'/Type /Metadata'), True)):
+                    with self.subTest(spelling=spelling, field=field, compressed=data[:25]):
+                        cleaned, notes, unsafe = inspect(data)
+                        self.assertTrue(notes)
+                        self.assertEqual(unsafe, unsafe_expected)
+                        self.assertEqual(len(cleaned), len(data))
+                        if not unsafe:
+                            self.assertNotIn(spelling, cleaned)
+                            self.assertFalse(inspect(cleaned)[1])
+                        else:
+                            self.assertEqual(cleaned, data)
+
+    def test_malformed_unknown_and_invalid_xml_references_hold(self):
+        for ref in (b'&#xZZ;', b'&#106', b'&unknown;', b'&', b'&#0;', b'&#xD800;', b'&#1114112;'):
+            text = b'<x:xmpmeta><dc:creator>' + ref + b'</dc:creator></x:xmpmeta>'
+            plain = b'<< /Type /Metadata /Length ' + str(len(text)).encode() + b' >>\nstream\n' + text + b'\nendstream'
+            for data in (text, plain, self.pdf(text, b'/Type /Metadata')):
+                with self.subTest(ref=ref):
+                    cleaned, notes, unsafe = self.runtime['pdf_inspect'](data)
+                    self.assertTrue(unsafe)
+                    self.assertTrue(notes)
+                    self.assertEqual(cleaned, data)
+
+    def test_predefined_entities_unicode_and_single_decode(self):
+        decode = self.runtime['pdf_xmp_decoded']
+        self.assertEqual(decode(b'&amp;&lt;&gt;&quot;&apos;'), b'&<>"\'')
+        self.assertEqual(decode(b'&amp;#106;'), b'&#106;')
+        self.assertEqual(decode(b'&#x1F600;'), '\U0001f600'.encode())
+        self.assertFalse(self.runtime['pdf_inspect'](b'<dc:creator>&amp;&lt;&gt;&quot;&apos;</dc:creator>')[1])
+
+    def test_reference_attributes_and_unknown_children_hold(self):
+        for text in (b'<dc:creator label="&#106;doe">safe</dc:creator>',
+                     b'<dc:creator><other>&#106;doe</other></dc:creator>',
+                     b'<x:xmpmeta><dc:creator/><other>&#106;doe</other></x:xmpmeta>'):
+            cleaned, notes, unsafe = self.runtime['pdf_inspect'](text)
+            self.assertTrue(unsafe)
+            self.assertTrue(notes)
+            self.assertEqual(cleaned, text)
+
+    def test_held_notes_report_actual_helper_status(self):
+        from pathlib import Path
+        path = Path(self.temp.name)/'status.pdf'
+        for data, status in ((b'<x:xmpmeta><other>&#106;doe</other></x:xmpmeta>', 'not run'),
+                             (self.pdf(b'<dc:creator>&#106;doe</dc:creator>', b'/Type /Metadata'), 'ok'),
+                             (b'<< /Filter /Unknown /Length 1 >>\nstream\nx\nendstream', 'held:unreadable')):
+            log = path.parent/'FixtureDrawings.log'
+            if log.exists(): log.unlink()
+            path.write_bytes(data)
+            self.assertTrue(self.runtime['pdf_guard'](path))
+            self.assertEqual(path.read_bytes(), data)
+            text = log.read_text()
+            self.assertIn('decode helper ' + status, text)
+            if status != 'not run': self.assertNotIn('decode helper not run', text)
+            self.assertNotIn('jdoe', text)
+
+    def test_vba_reference_decoder_and_status_parity(self):
+        from builders.gen import emit_solidworks as emitter
+        vb = emitter.VB_RUNTIME
+        self.assertIn('PdfKind(PdfXmpDecoded(value, invalidReference))', vb)
+        self.assertIn('If invalidReference Then', vb)
+        for entity in ('amp', 'lt', 'gt', 'quot', 'apos'):
+            self.assertIn('Case "' + entity + '"', vb)
+        self.assertIn('Mid$(cleaned, pos, Len(value)) = String$(Len(value), "x")', vb)
+        self.assertNotIn('; decode helper not run"', vb)
+        guard = vb[vb.index('Private Function PdfGuard'):vb.index('Private Function SummaryStatus')]
+        self.assertNotIn('; decode helper ok"', guard)
+        for status in ('timeout', 'held:unreadable', 'ok', 'not run'):
+            self.assertIn('scanHelperStatus = "' + status + '"', vb)
+
+    def test_helper_timeout_is_reported_without_document_values(self):
+        from pathlib import Path
+        from unittest.mock import patch
+        path = Path(self.temp.name)/'timeout.pdf'
+        data = self.pdf(b'jdoe', b'/Type /Metadata')
+        path.write_bytes(data)
+        with patch('zlib.decompressobj', side_effect=TimeoutError):
+            self.assertTrue(self.runtime['pdf_guard'](path))
+        self.assertEqual(path.read_bytes(), data)
+        log = (path.parent/'FixtureDrawings.log').read_text()
+        self.assertIn('decode helper timeout', log)
+        self.assertNotIn('decode helper not run', log)
+        self.assertNotIn('jdoe', log)
+
+    def test_named_and_unicode_references_match_identity_before_scrub(self):
+        from unittest.mock import patch
+        for identity, spelling in (('j&doe', b'j&amp;doe'), ('j<doe', b'j&lt;doe'),
+                                   ('j>doe', b'j&gt;doe'), ('j"doe', b'j&quot;doe'),
+                                   ("j'doe", b'j&apos;doe'), ('j\u00e9doe', b'j&#xE9;doe')):
+            with self.subTest(identity=identity), patch.dict(self.runtime, environment_value=lambda name: identity if name == 'USERNAME' else ''):
+                data = b'<dc:creator>' + spelling + b'</dc:creator>'
+                cleaned, notes, unsafe = self.runtime['pdf_inspect'](data)
+                self.assertIn(('dc:creator', 'user name'), notes)
+                self.assertFalse(unsafe)
+                self.assertEqual(len(cleaned), len(data))
+                self.assertFalse(self.runtime['pdf_inspect'](cleaned)[1])
