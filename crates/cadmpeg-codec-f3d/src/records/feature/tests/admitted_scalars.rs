@@ -200,6 +200,30 @@ fn circular_pattern_construction_refuses_zero_count() {
 }
 
 #[test]
+fn mirror_without_a_tolerance_carrier_states_no_stitch_tolerance() {
+    use crate::records::feature::mirror::DesignMirrorToleranceSource;
+    let wire = r#"{"count":2,"count_record_index":11,"count_offset":0,"seed_group_record_index":20,"plane_group_record_index":30}"#;
+    let construction: DesignMirrorConstruction =
+        serde_json::from_str(wire).expect("mirror without a stated tolerance");
+    assert_eq!(
+        construction.tolerance_source,
+        DesignMirrorToleranceSource::Unstated
+    );
+    assert_eq!(construction.stitch_tolerance, None);
+    assert_eq!(construction.stitch_tolerance_offset, None);
+    assert_eq!(
+        json::to_string(&construction).expect("mirror without a stated tolerance wire"),
+        wire
+    );
+    let mut stated: serde_json::Value = serde_json::from_str(wire).expect("mirror wire");
+    stated["stitch_tolerance"] = 0.001.into();
+    stated["stitch_tolerance_offset"] = 51.into();
+    let error = json::from_value::<DesignMirrorConstruction>(stated)
+        .expect_err("tolerance without carrier");
+    assert!(error.to_string().contains("stitch_tolerance_record_index"));
+}
+
+#[test]
 fn mirror_native_plane_refuses_zero_and_nonunit_normals() {
     let wire = r#"{"count":2,"count_record_index":11,"count_offset":0,"stitch_tolerance":0.001,"stitch_tolerance_offset":51,"stitch_tolerance_record_index":12,"seed_group_record_index":20,"plane_group_record_index":30,"plane_origin":[0.0,0.0,0.0]}"#;
     let mut value: serde_json::Value = serde_json::from_str(wire).unwrap();

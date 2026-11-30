@@ -658,8 +658,8 @@ fn mirror_states_its_plane_and_its_stitch_tolerance() {
         *slot = Some(DesignMirrorConstruction {
             count_record_index: 11,
             count_offset: 0,
-            stitch_tolerance: cadmpeg_ir::scalar::PositiveReal::new(0.001).unwrap(),
-            stitch_tolerance_offset: 0,
+            stitch_tolerance: Some(cadmpeg_ir::scalar::PositiveReal::new(0.001).unwrap()),
+            stitch_tolerance_offset: Some(0),
             tolerance_source: DesignMirrorToleranceSource::Owner { record_index: 12 },
             seed_group_record_index: 20,
             plane_group_record_index: 30,

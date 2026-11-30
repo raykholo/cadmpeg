@@ -2436,6 +2436,10 @@ fn extend_related_design_records(
         &design.asm_histories,
         &prereqs.design_types,
     );
+    crate::history::selection::withdraw_unreproduced_mirror_planes(
+        &mut design.design_parameter_scopes,
+        &design.asm_histories,
+    );
     profile_losses.extend(
         crate::history::selection::bind_edge_identity_bounded_face_rules(
             &mut design.design_edge_identity_operands,

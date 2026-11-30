@@ -1214,3 +1214,130 @@ fn a_mirror_scope_without_a_stored_preceding_state_takes_it_from_its_history() {
     );
     assert!(bound_mirror_plane_in(10, None, 10, &origin, false).is_some());
 }
+
+/// A Mirror scope of the typed form: its construction states no stitch
+/// tolerance, and its plane is the one through `origin` with normal `+z`.
+fn typed_mirror_scope(
+    origin: [f64; 3],
+    tolerance: Option<f64>,
+) -> crate::records::feature::scope::DesignParameterScope {
+    let mut scope = crate::records::feature::scope::DesignParameterScope::empty(
+        "f3d:Design/BulkStream.dat:scope#42",
+        crate::records::feature::scope::DesignFeatureKind::Mirror,
+        42,
+    );
+    scope
+        .try_edit(|draft| {
+            draft.history_state_id = Some(2);
+            draft.previous_history_state_id = Some(1);
+            draft.layout_fixture_tail();
+        })
+        .unwrap();
+    let mut wire = cadmpeg_core::json!({
+        "count": 2, "count_record_index": 11, "count_offset": 0,
+        "seed_group_record_index": 20, "plane_group_record_index": 30,
+        "plane_selection_record_index": 40,
+        "plane_origin": origin, "plane_normal": [0.0, 0.0, 1.0]
+    });
+    if let Some(tolerance) = tolerance {
+        wire["stitch_tolerance"] = cadmpeg_core::json!(tolerance);
+        wire["stitch_tolerance_record_index"] = cadmpeg_core::json!(12);
+        wire["stitch_tolerance_offset"] = cadmpeg_core::json!(0);
+    }
+    if let crate::records::feature::scope::DesignScopePayloadMut::Mirror(slot) = scope.payload_mut()
+    {
+        *slot = Some(json::from_value(wire).expect("mirror construction"));
+    }
+    scope
+}
+
+/// A history whose state 1 holds the plane `z = 1` and whose state 2 adds the
+/// plane `z = -1`, the reflection of the first across `z = 0`.
+fn mirrored_plane_history() -> crate::history_records::AsmHistory {
+    use crate::history_records::AsmHistoricalPlane;
+    use cadmpeg_ir::math::{Point3, Vector3};
+    let plane = |surface, z: f64| AsmHistoricalPlane {
+        surface,
+        origin: Point3::new(0.0, 0.0, z),
+        normal: Vector3::new(0.0, 0.0, z.signum()),
+    };
+    let state = |state_id, topology, next_ref| {
+        (
+            crate::history_records::AsmDeltaState {
+                id: format!("history:state#{state_id}"),
+                parent: "history".into(),
+                byte_offset: 0,
+                state_id,
+                version_flag: 1,
+                state_flag: 0,
+                previous_ref: None,
+                next_ref,
+                node_index: state_id,
+                partner_ref: None,
+                owner_ref: 0,
+                bulletin_boards: Vec::new(),
+                records: Vec::new(),
+                transition: None,
+            },
+            Some(topology),
+            Vec::new(),
+        )
+    };
+    crate::test_support::history::history(
+        "history".into(),
+        0,
+        None,
+        false,
+        vec![
+            state(
+                2,
+                AsmHistoricalTopology {
+                    surface_planes: vec![plane(20, 1.0), plane(21, -1.0)],
+                    ..Default::default()
+                },
+                Some(1),
+            ),
+            state(
+                1,
+                AsmHistoricalTopology {
+                    surface_planes: vec![plane(20, 1.0)],
+                    ..Default::default()
+                },
+                None,
+            ),
+        ],
+    )
+}
+
+#[test]
+fn typed_mirror_keeps_a_plane_that_reproduces_its_inserted_faces() {
+    let history = mirrored_plane_history();
+    let mut scopes = [typed_mirror_scope([0.0, 0.0, 0.0], None)];
+    crate::history::selection::withdraw_unreproduced_mirror_planes(
+        &mut scopes,
+        std::slice::from_ref(&history),
+    );
+    assert!(scopes[0].mirror_construction().is_some());
+}
+
+#[test]
+fn typed_mirror_withdraws_a_plane_that_reproduces_no_inserted_face() {
+    let history = mirrored_plane_history();
+    let mut scopes = [typed_mirror_scope([0.0, 0.0, 5.0], None)];
+    crate::history::selection::withdraw_unreproduced_mirror_planes(
+        &mut scopes,
+        std::slice::from_ref(&history),
+    );
+    assert!(scopes[0].mirror_construction().is_none());
+}
+
+#[test]
+fn mirror_with_a_stated_tolerance_keeps_its_plane_without_the_reproduction_check() {
+    let history = mirrored_plane_history();
+    let mut scopes = [typed_mirror_scope([0.0, 0.0, 5.0], Some(0.001))];
+    crate::history::selection::withdraw_unreproduced_mirror_planes(
+        &mut scopes,
+        std::slice::from_ref(&history),
+    );
+    assert!(scopes[0].mirror_construction().is_some());
+}

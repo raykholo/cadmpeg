@@ -5,6 +5,7 @@ use cadmpeg_core::serde_erase::json;
 use super::compact_feature_reference;
 use super::exact_legacy_mirror_scope_count;
 use super::exact_legacy_mirror_scope_tolerance;
+use super::exact_typed_mirror_scope_tail;
 use crate::records::decal::DesignRecordHeader;
 use crate::records::feature::scope::DesignParameterScope;
 use crate::test_support::lp_utf16;
@@ -375,4 +376,86 @@ fn a_mirror_without_a_body_or_face_group_takes_its_ordinal_one_role_0x10_group_a
         Some(30)
     );
     assert_eq!(seed(&[group(20, 0, selection_run, &[21])]), None);
+}
+
+/// A Mirror scope at record 10 whose frame ends in the typed 196-byte tail.
+fn typed_tail_fixture() -> (Vec<u8>, DesignParameterScope) {
+    use crate::layout::canvas_scope_typed_tail as tail;
+
+    const KIND_END: usize = 44;
+    let mut bytes = vec![0; KIND_END + tail::LEN];
+    let reference = |bytes: &mut Vec<u8>, at: usize, target: u64, guid: &str| {
+        bytes[at] = 1;
+        bytes[at + 1..at + 9].copy_from_slice(&target.to_le_bytes());
+        bytes[at + 9..at + 13].copy_from_slice(&36_u32.to_le_bytes());
+        bytes[at + 13..at + 49].copy_from_slice(guid.as_bytes());
+    };
+    let at = |offset: usize| KIND_END + offset;
+    bytes[at(tail::FEATURE_ORDINAL)..at(tail::FEATURE_ORDINAL) + 4]
+        .copy_from_slice(&1_u32.to_le_bytes());
+    reference(
+        &mut bytes,
+        at(tail::FIRST_COMPANION),
+        13,
+        "B7F34D7B-DAC4-41A5-B67D-D672537C3BFA",
+    );
+    bytes[at(tail::HISTORY_STATE)..at(tail::HISTORY_STATE) + 4]
+        .copy_from_slice(&7_u32.to_le_bytes());
+    bytes[at(tail::EPOCH)..at(tail::EPOCH) + 4].copy_from_slice(&89_u32.to_le_bytes());
+    bytes[at(tail::DURATION)..at(tail::DURATION) + 8].copy_from_slice(&0.25_f64.to_le_bytes());
+    bytes[at(tail::REPEATED_EPOCH)..at(tail::REPEATED_EPOCH) + 4]
+        .copy_from_slice(&89_u32.to_le_bytes());
+    reference(
+        &mut bytes,
+        at(tail::SECOND_COMPANION),
+        12,
+        "5FBE538E-139B-46D4-BCAF-CC796D1E1F78",
+    );
+    reference(
+        &mut bytes,
+        at(tail::THIRD_COMPANION),
+        11,
+        "6CCF41D5-40BE-48ED-A834-18F3EAED6C57",
+    );
+    let mut scope = DesignParameterScope::empty(
+        "scope",
+        crate::records::feature::scope::DesignFeatureKind::Mirror,
+        10,
+    );
+    scope
+        .try_edit(|draft| {
+            draft.kind_offset = 32;
+            draft.feature_ordinal_offset = u64_from_index(KIND_END);
+            draft.previous_history_state_id = Some(7);
+            draft.previous_history_state_id_offset = Some(u64_from_index(at(tail::HISTORY_STATE)));
+            draft.frame_length = u64_from_index(KIND_END + tail::LEN);
+            draft.paired_byte_offset = u64_from_index(KIND_END + tail::LEN);
+        })
+        .unwrap();
+    (bytes, scope)
+}
+
+#[test]
+fn typed_mirror_scope_tail_states_no_stitch_tolerance() {
+    let (bytes, scope) = typed_tail_fixture();
+    assert!(exact_typed_mirror_scope_tail(&bytes, &scope).is_some());
+}
+
+#[test]
+fn typed_mirror_scope_tail_names_the_adjacent_records_and_its_history_state() {
+    use crate::layout::canvas_scope_typed_tail as tail;
+
+    let (bytes, scope) = typed_tail_fixture();
+    let second = 44 + tail::SECOND_COMPANION + 1;
+    let mut moved = bytes.clone();
+    moved[second..second + 8].copy_from_slice(&14_u64.to_le_bytes());
+    assert!(exact_typed_mirror_scope_tail(&moved, &scope).is_none());
+    let state = 44 + tail::HISTORY_STATE;
+    let mut other_state = bytes.clone();
+    other_state[state..state + 4].copy_from_slice(&8_u32.to_le_bytes());
+    assert!(exact_typed_mirror_scope_tail(&other_state, &scope).is_none());
+    let epoch = 44 + tail::REPEATED_EPOCH;
+    let mut other_epoch = bytes;
+    other_epoch[epoch..epoch + 4].copy_from_slice(&90_u32.to_le_bytes());
+    assert!(exact_typed_mirror_scope_tail(&other_epoch, &scope).is_none());
 }

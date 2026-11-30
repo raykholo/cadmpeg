@@ -49,6 +49,12 @@ cadmpeg_core::named_optional_field!(
     u32,
     "seed_feature_scope_record_index"
 );
+cadmpeg_core::named_optional_field!(deserialize_stitch_tolerance, f64, "stitch_tolerance");
+cadmpeg_core::named_optional_field!(
+    deserialize_stitch_tolerance_offset,
+    u64,
+    "stitch_tolerance_offset"
+);
 cadmpeg_core::named_optional_field!(
     deserialize_stitch_tolerance_record_index,
     u32,
@@ -70,11 +76,14 @@ pub(crate) struct DesignMirrorConstruction {
     pub(crate) count_record_index: u32,
     /// Byte offset of the evaluated count scalar.
     pub(crate) count_offset: u64,
-    /// Model-space stitch tolerance in source centimetres.
-    pub(crate) stitch_tolerance: PositiveReal,
-    /// Byte offset of the evaluated stitch-tolerance scalar.
-    pub(crate) stitch_tolerance_offset: u64,
-    /// Owner-backed or inline scope-frame tolerance carrier.
+    /// Model-space stitch tolerance in source centimetres, when the scope
+    /// states one.
+    pub(crate) stitch_tolerance: Option<PositiveReal>,
+    /// Byte offset of the evaluated stitch-tolerance scalar, when the scope
+    /// states one.
+    pub(crate) stitch_tolerance_offset: Option<u64>,
+    /// Owner-backed or inline scope-frame tolerance carrier, or the absence of
+    /// one.
     pub(crate) tolerance_source: DesignMirrorToleranceSource,
     /// Seed group selected by the source operation.
     pub(crate) seed_group_record_index: u32,
@@ -101,8 +110,12 @@ pub(crate) struct DesignMirrorConstruction {
 /// Native carrier of a Mirror stitch tolerance.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum DesignMirrorToleranceSource {
-    Owner { record_index: u32 },
+    Owner {
+        record_index: u32,
+    },
     Scope(DesignMirrorScopeTolerance),
+    /// The scope stores no stitch-tolerance carrier.
+    Unstated,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -114,7 +127,12 @@ struct DesignMirrorConstructionWire {
     /// Byte offset of the evaluated count scalar.
     count_offset: u64,
     /// Positive model-space stitch tolerance in source centimetres.
-    stitch_tolerance: f64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_stitch_tolerance"
+    )]
+    stitch_tolerance: Option<f64>,
     /// Parameter-owner record carrying `stitch_tolerance`, when the source
     /// stores the scalar in a separate owner record.
     #[serde(
@@ -124,7 +142,12 @@ struct DesignMirrorConstructionWire {
     )]
     stitch_tolerance_record_index: Option<u32>,
     /// Byte offset of the evaluated stitch-tolerance scalar.
-    stitch_tolerance_offset: u64,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_stitch_tolerance_offset"
+    )]
+    stitch_tolerance_offset: Option<u64>,
     /// Inline scope-frame carrier used by the legacy Mirror envelope.
     #[serde(
         default,
@@ -251,14 +274,32 @@ impl TryFrom<DesignMirrorConstructionWire> for DesignMirrorConstruction {
         let tolerance_source = match (wire.stitch_tolerance_record_index, wire.stitch_tolerance_scope) {
             (Some(record_index), None) => DesignMirrorToleranceSource::Owner { record_index },
             (None, Some(scope)) => DesignMirrorToleranceSource::Scope(scope),
-            _ => return Err("stitch_tolerance_record_index and stitch_tolerance_scope require exactly one carrier".into()),
+            (None, None) if wire.stitch_tolerance.is_none() && wire.stitch_tolerance_offset.is_none() => DesignMirrorToleranceSource::Unstated,
+            _ => return Err("stitch_tolerance_record_index and stitch_tolerance_scope require exactly one carrier of a stated stitch_tolerance".into()),
+        };
+        let (stitch_tolerance, stitch_tolerance_offset) = match (
+            tolerance_source,
+            wire.stitch_tolerance,
+            wire.stitch_tolerance_offset,
+        ) {
+            (DesignMirrorToleranceSource::Unstated, _, _) => (None, None),
+            (_, Some(value), Some(offset)) => (
+                Some(
+                    PositiveReal::new(value)
+                        .ok_or("stitch_tolerance must be positive and finite")?,
+                ),
+                Some(offset),
+            ),
+            _ => return Err(
+                "stitch_tolerance and stitch_tolerance_offset must occur with a tolerance carrier"
+                    .into(),
+            ),
         };
         Ok(Self {
             count_record_index: wire.count_record_index,
             count_offset: wire.count_offset,
-            stitch_tolerance: PositiveReal::new(wire.stitch_tolerance)
-                .ok_or("stitch_tolerance must be positive and finite")?,
-            stitch_tolerance_offset: wire.stitch_tolerance_offset,
+            stitch_tolerance,
+            stitch_tolerance_offset,
             tolerance_source,
             seed_group_record_index: wire.seed_group_record_index,
             plane_group_record_index: wire.plane_group_record_index,
@@ -286,12 +327,13 @@ impl From<DesignMirrorConstruction> for DesignMirrorConstructionWire {
         {
             DesignMirrorToleranceSource::Owner { record_index } => (Some(record_index), None),
             DesignMirrorToleranceSource::Scope(scope) => (None, Some(scope)),
+            DesignMirrorToleranceSource::Unstated => (None, None),
         };
         Self {
             count: 2,
             count_record_index: record.count_record_index,
             count_offset: record.count_offset,
-            stitch_tolerance: record.stitch_tolerance.get(),
+            stitch_tolerance: record.stitch_tolerance.map(PositiveReal::get),
             stitch_tolerance_record_index,
             stitch_tolerance_offset: record.stitch_tolerance_offset,
             stitch_tolerance_scope,

@@ -1786,6 +1786,167 @@ pub(super) fn historical_mirror_plane(
     resolved
 }
 
+/// Largest distance, in millimetres, from a reflected plane to an inserted plane
+/// that makes them one plane.
+const EPS_MIRROR_REFLECTED_PLANE_DISTANCE: f64 = 1.0e-6;
+/// Largest deviation of the absolute dot product of two unit normals from one
+/// that makes the planes parallel.
+const EPS_MIRROR_REFLECTED_PLANE_NORMAL: f64 = 1.0e-9;
+
+/// Withdraw the construction of a typed Mirror whose plane the history
+/// contradicts.
+///
+/// A Mirror of bodies inserts the reflections of planar faces of its preceding
+/// state. A typed Mirror scope states no stitch tolerance and no second
+/// carrier of its plane, so its stored plane is kept only when every planar
+/// face its transition inserts is the reflection of a planar face of the
+/// preceding state across that plane. A plane that reproduces no inserted face,
+/// or a transition that inserts no planar face, leaves the scope without a
+/// construction.
+pub(crate) fn withdraw_unreproduced_mirror_planes(
+    scopes: &mut [crate::records::feature::scope::DesignParameterScope],
+    histories: &[AsmHistory],
+) {
+    use crate::records::feature::mirror::DesignMirrorToleranceSource;
+    use crate::records::feature::scope::{DesignFeatureKind, DesignScopePayloadMut};
+
+    let work_planes = scopes
+        .iter()
+        .filter(|scope| scope.kind() == DesignFeatureKind::WorkPlane)
+        .filter_map(|scope| {
+            let stream = crate::ids::native_stream(&scope.id)?.to_owned();
+            let transform = scope.work_plane_transform()?;
+            Some((
+                (stream, scope.record_index),
+                (
+                    cadmpeg_ir::math::Point3::new(
+                        transform[0][3] * MIRROR_WORK_PLANE_TO_MILLIMETRE,
+                        transform[1][3] * MIRROR_WORK_PLANE_TO_MILLIMETRE,
+                        transform[2][3] * MIRROR_WORK_PLANE_TO_MILLIMETRE,
+                    ),
+                    cadmpeg_ir::math::Vector3::new(
+                        transform[0][2],
+                        transform[1][2],
+                        transform[2][2],
+                    ),
+                ),
+            ))
+        })
+        .collect::<HashMap<_, _>>();
+    let mut withdrawn = Vec::new();
+    for (index, scope) in scopes.iter().enumerate() {
+        let Some(construction) = scope.mirror_construction() else {
+            continue;
+        };
+        if construction.tolerance_source != DesignMirrorToleranceSource::Unstated {
+            continue;
+        }
+        let plane = match construction.plane {
+            Some(plane) => Some((plane.origin().get(), *plane.normal().as_raw())),
+            None => construction
+                .plane_scope_record_index
+                .map(|reference| reference.value)
+                .or(construction
+                    .construction_plane_scope
+                    .map(|selected| selected.scope_record_index))
+                .or(construction
+                    .assumed_plane_scope
+                    .as_ref()
+                    .map(|assumed| assumed.scope_record_index))
+                .and_then(|record| {
+                    let stream = crate::ids::native_stream(&scope.id)?.to_owned();
+                    work_planes.get(&(stream, record)).copied()
+                }),
+        };
+        let Some((origin, normal)) = plane else {
+            continue;
+        };
+        let reproduced = (|| {
+            let state_id = scope.history_state_id()?;
+            let previous_state_id = effective_scope_previous_history_state_id(scope, histories)?;
+            let (history, state, previous) =
+                unique_history_state_pair(histories, state_id, previous_state_id)?;
+            mirror_reproduces_inserted_planes(
+                history.topology(previous)?,
+                history.topology(state)?,
+                origin,
+                normal,
+            )
+        })();
+        if reproduced != Some(true) {
+            withdrawn.push(index);
+        }
+    }
+    for index in withdrawn {
+        if let DesignScopePayloadMut::Mirror(slot) = scopes[index].payload_mut() {
+            *slot = None;
+        }
+    }
+}
+
+/// Millimetres in one source centimetre, for the frame of a `WorkPlane`.
+const MIRROR_WORK_PLANE_TO_MILLIMETRE: f64 = 10.0;
+
+/// Whether every plane row that `after` adds to `before` is the reflection of a
+/// plane row of `before` across the plane through `origin` with `normal`, or
+/// `None` when `after` adds no plane row.
+fn mirror_reproduces_inserted_planes(
+    before: &AsmHistoricalTopology,
+    after: &AsmHistoricalTopology,
+    origin: cadmpeg_ir::math::Point3,
+    normal: cadmpeg_ir::math::Vector3,
+) -> Option<bool> {
+    let length = normal.norm();
+    if !length.is_finite() || length == 0.0 {
+        return Some(false);
+    }
+    let unit = normal.scale(1.0 / length);
+    let reflected = |held: &crate::history_records::AsmHistoricalPlane| {
+        let distance = held.origin.vector_from(origin).dot(unit);
+        let tilt = held.normal.dot(unit);
+        (
+            cadmpeg_ir::math::Point3::new(
+                held.origin.x - 2.0 * distance * unit.x,
+                held.origin.y - 2.0 * distance * unit.y,
+                held.origin.z - 2.0 * distance * unit.z,
+            ),
+            cadmpeg_ir::math::Vector3::new(
+                held.normal.x - 2.0 * tilt * unit.x,
+                held.normal.y - 2.0 * tilt * unit.y,
+                held.normal.z - 2.0 * tilt * unit.z,
+            ),
+        )
+    };
+    let mut inserted = after
+        .surface_planes
+        .iter()
+        .filter(|plane| {
+            before
+                .surface_planes
+                .iter()
+                .all(|held| held.surface != plane.surface)
+        })
+        .peekable();
+    inserted.peek()?;
+    Some(inserted.all(|plane| {
+        let plane_length = plane.normal.norm();
+        before.surface_planes.iter().any(|held| {
+            let (reflected_origin, reflected_normal) = reflected(held);
+            let reflected_length = reflected_normal.norm();
+            plane_length > 0.0
+                && reflected_length > 0.0
+                && (reflected_normal.dot(plane.normal) / (reflected_length * plane_length)).abs()
+                    >= 1.0 - EPS_MIRROR_REFLECTED_PLANE_NORMAL
+                && plane
+                    .origin
+                    .vector_from(reflected_origin)
+                    .dot(plane.normal.scale(1.0 / plane_length))
+                    .abs()
+                    <= EPS_MIRROR_REFLECTED_PLANE_DISTANCE
+        })
+    }))
+}
+
 fn mirror_planes_coincident(left: &HistoricalMirrorPlane, right: &HistoricalMirrorPlane) -> bool {
     let dot = left.normal.dot(right.normal);
     let normal_distance = right.origin.vector_from(left.origin).dot(left.normal);

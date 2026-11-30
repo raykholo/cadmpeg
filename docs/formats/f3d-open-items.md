@@ -4330,3 +4330,27 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 **Conflict.** None.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
+
+### DR-1173. Mirror plane face recipe without a persistent tag
+
+**Question.** Which face does a Mirror plane operand name when its face recipe states one Design reference that no persistent-subentity tag carries?
+
+**Known.** The plane group stores one face-recipe member whose recipe program is `[0, -1]`, whose prefix states one reference with a negative Design reference and selector `1`, and whose token no persistent-subentity tag of the document carries with that selector. The member has no preceding candidate face and no historical support context. The planar faces that the Mirror transition inserts are the reflections of the planar faces of the preceding state across one plane, and that plane is a face plane of the preceding state.
+
+**Need.** A Mirror whose plane operand is a face of a body in the same document, with the persistent-subentity tag and Design reference of that face, and the same Mirror with the face of an inserted component.
+
+**Conflict.** None.
+
+**Note.** The decoder leaves the Mirror plane unresolved and keeps the plane group as the native selection.
+
+### DR-1174. Frame of a WorkPlane placement with a nonzero opaque word
+
+**Question.** In which frame does the matrix of a `WorkPlane` placement state its plane when bytes 45 and 46 of the placement frame store a nonzero opaque u16?
+
+**Known.** "WorkPlane placement" defines the matrix of a frame whose bytes 45 and 46 are zero as the constructed plane. For a nonzero word the decoder reads the matrix as the plane and charges `work-plane.inferred-axis-assumed`. A Mirror whose plane operand names such a `WorkPlane` reflects the planar faces of its preceding state across a plane that is not the plane of the stored matrix: the matrix states a different normal, and its translation along its normal equals the distance between the mirror plane and a face plane that another Mirror of the same document reflects across.
+
+**Need.** `WorkPlane` items that offset a plane from a body face, with the face and the offset distance in the source, and the Design plane entity of each.
+
+**Conflict.** The reading of the stored matrix as the model-space plane of the frame conflicts with the reflected faces of the Mirror.
+
+**Note.** The decoder keeps the construction of a Mirror without a stitch tolerance only when the plane reproduces the faces its transition inserts, so such a Mirror stays native.

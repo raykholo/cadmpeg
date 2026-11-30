@@ -367,7 +367,20 @@ fn reflection(stored: &DesignMirrorConstruction, source: &mut Source<'_>) -> Mir
         }
     };
     let selection = source.selection(pick.into_iter().collect(), MIRROR_PLANE);
-    let tolerance = stored.stitch_tolerance.get() * MM_PER_CM;
+    let stitch_tolerance = match (stored.stitch_tolerance, stored.tolerance_source) {
+        (Some(value), DesignMirrorToleranceSource::Owner { record_index }) => {
+            let tolerance = value.get() * MM_PER_CM;
+            Length::new(tolerance)
+                .map(|literal| source.owned(literal, tolerance, Quantity::LENGTH, record_index))
+        }
+        (Some(value), DesignMirrorToleranceSource::Scope(_)) => {
+            Length::new(value.get() * MM_PER_CM).map(Dimension::Literal)
+        }
+        (_, _) => {
+            source.unstated("the stitch tolerance");
+            None
+        }
+    };
     MirrorLayout {
         plane: construction(
             vec![input(
@@ -376,12 +389,7 @@ fn reflection(stored: &DesignMirrorConstruction, source: &mut Source<'_>) -> Mir
             )],
             resolved,
         ),
-        stitch_tolerance: Length::new(tolerance).map(|literal| match stored.tolerance_source {
-            DesignMirrorToleranceSource::Owner { record_index } => {
-                source.owned(literal, tolerance, Quantity::LENGTH, record_index)
-            }
-            DesignMirrorToleranceSource::Scope(_) => Dimension::Literal(literal),
-        }),
+        stitch_tolerance,
     }
 }
 

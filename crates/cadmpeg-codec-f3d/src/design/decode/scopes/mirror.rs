@@ -221,6 +221,62 @@ fn exact_legacy_mirror_scope_tolerance(
     ))
 }
 
+/// Read the typed tail of a Mirror scope.
+///
+/// The 196-byte tail of the typed Canvas form also closes a Mirror scope of
+/// typed local references. Its scalar lane is the evaluation epoch and
+/// duration, so a Mirror scope with this tail and no owner-local ordinal-one
+/// tolerance record states no stitch tolerance.
+fn exact_typed_mirror_scope_tail(bytes: &[u8], scope: &DesignParameterScope) -> Option<()> {
+    use crate::layout::canvas_scope_typed_tail as tail_layout;
+
+    let kind_code_units = scope.source_kind_name().encode_utf16().count();
+    let kind_end = usize::try_from(scope.kind_offset())
+        .ok()?
+        .checked_add(kind_code_units.checked_mul(2)?)?;
+    let paired = usize::try_from(scope.paired_byte_offset()).ok()?;
+    if paired.checked_sub(kind_end)? != tail_layout::LEN
+        || paired.checked_sub(usize::try_from(scope.byte_offset()).ok()?)?
+            != usize::try_from(scope.frame_length()).ok()?
+    {
+        return None;
+    }
+    let tail = bytes.get(kind_end..paired)?;
+    let record = scope.record_index;
+    let reference = |at: usize, guid: &str, target: u32| {
+        crate::bytes::typed_local_reference(tail, at) == Some((target, guid))
+    };
+    let duration = View::f64_le_at(tail, tail_layout::DURATION)?;
+    (View::u32_le_at(tail, tail_layout::FEATURE_ORDINAL)? != 0
+        && tail.get(tail_layout::ZERO_PREFIX..tail_layout::FIRST_COMPANION)? == [0u8; 15]
+        && reference(
+            tail_layout::FIRST_COMPANION,
+            "B7F34D7B-DAC4-41A5-B67D-D672537C3BFA",
+            record.checked_add(3)?,
+        )
+        && Some(i64::from(View::u32_le_at(
+            tail,
+            tail_layout::HISTORY_STATE,
+        )?)) == scope.previous_history_state_id()
+        && duration.is_finite()
+        && duration >= 0.0
+        && View::u32_le_at(tail, tail_layout::EPOCH)?
+            == View::u32_le_at(tail, tail_layout::REPEATED_EPOCH)?
+        && reference(
+            tail_layout::SECOND_COMPANION,
+            "5FBE538E-139B-46D4-BCAF-CC796D1E1F78",
+            record.checked_add(2)?,
+        )
+        && tail.get(tail_layout::ZERO_BEFORE_THIRD..tail_layout::THIRD_COMPANION)? == [0u8; 2]
+        && reference(
+            tail_layout::THIRD_COMPANION,
+            "6CCF41D5-40BE-48ED-A834-18F3EAED6C57",
+            record.checked_add(1)?,
+        )
+        && tail.get(tail_layout::ZERO_TAIL..)? == [0u8; 2])
+        .then_some(())
+}
+
 /// The seed group among the construction groups of one Mirror scope.
 fn mirror_seed_group<'a>(
     kind: &crate::records::feature::scope::DesignFeatureKind,
@@ -430,26 +486,32 @@ pub(crate) fn bind_mirror_constructions(
             },
             match (tolerance, inline_tolerance) {
                 (UniqueMatch::One((tolerance, value)), None) => Some((
-                    value,
-                    tolerance.evaluated_value_offset(),
+                    Some((value, tolerance.evaluated_value_offset())),
                     mirror::DesignMirrorToleranceSource::Owner {
                         record_index: tolerance.record_index(),
                     },
                 )),
                 (UniqueMatch::Zero, Some((value, value_offset, scope_tail))) => Some((
-                    value,
-                    value_offset,
+                    Some((value, value_offset)),
                     mirror::DesignMirrorToleranceSource::Scope(scope_tail),
                 )),
+                (UniqueMatch::Zero, None)
+                    if exact_typed_mirror_scope_tail(bytes, &scopes[index]).is_some() =>
+                {
+                    Some((None, mirror::DesignMirrorToleranceSource::Unstated))
+                }
                 _ => None,
             },
         );
         let Some((count_record_index, count_offset)) = count else {
             continue;
         };
-        let Some((stitch_tolerance, stitch_tolerance_offset, tolerance_source)) = tolerance_source
-        else {
+        let Some((stitch_tolerance, tolerance_source)) = tolerance_source else {
             continue;
+        };
+        let (stitch_tolerance, stitch_tolerance_offset) = match stitch_tolerance {
+            Some((value, offset)) => (Some(value), Some(offset)),
+            None => (None, None),
         };
         {
             let construction = Some(DesignMirrorConstruction {
