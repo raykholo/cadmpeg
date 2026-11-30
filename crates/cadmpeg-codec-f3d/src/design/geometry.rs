@@ -1508,6 +1508,7 @@ fn member_ring_regions(
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<MemberRingRegions>, CodecError> {
     if rings.is_empty() {
+        crate::rctrace(format_args!("mrr empty-rings"));
         return Ok(None);
     }
     let focus = rings
@@ -1529,6 +1530,13 @@ fn member_ring_regions(
         ctx,
         ArrangementMode::CrossingRuns
     )?);
+    crate::rctrace(format_args!(
+        "mrr faces={} rings={} sizes={:?} counted={}",
+        faces.len(),
+        rings.len(),
+        rings.iter().map(Vec::len).collect::<Vec<_>>(),
+        counted.is_some()
+    ));
     let rings = MemberRings {
         uses: rings,
         counted,
@@ -1545,6 +1553,10 @@ fn member_ring_regions(
                 .any(|ring| ring.fragments.iter().any(|fragment| fragment.crossing_join))
         })
     {
+        crate::rctrace(format_args!(
+            "mrr first-pass-none exhausted={}",
+            work.arrangement.exhausted()
+        ));
         return Ok(None);
     }
     match_member_rings(&faces, rings, unnamed, entities, tolerance, work, true)
@@ -1694,6 +1706,7 @@ fn match_member_rings(
                         }
                     });
                 if !charged {
+                    crate::rctrace(format_args!("mrr budget fallback={fallback}"));
                     if fallback {
                         work.crossing_run_skipped.set(true);
                     } else {
@@ -1714,6 +1727,7 @@ fn match_member_rings(
                     }
                 }
                 if found.is_some() {
+                    crate::rctrace(format_args!("mrr ring {ring_index} ambiguous"));
                     return Ok(None);
                 }
                 found = Some((*index, *hole, *joined));
@@ -1724,15 +1738,31 @@ fn match_member_rings(
                 break;
             }
         }
-        let (face, hole, joined) = geometric!(found);
+        let Some((face, hole, joined)) = found else {
+            crate::rctrace(format_args!(
+                "mrr ring {ring_index} len={} unmatched fallback={fallback} cands={} samelen={} counted={}",
+                members.len(),
+                candidates.len(),
+                candidates
+                    .iter()
+                    .filter(|candidate| candidate.curves == members.len())
+                    .count(),
+                counted.is_some()
+            ));
+            return Ok(None);
+        };
         joined_rings += usize::from(joined);
         match hole {
             None if !outers.contains(&face) => outers.push(face),
             Some(hole) if !holes.contains(&(face, hole)) => holes.push((face, hole)),
-            _ => return Ok(None),
+            _ => {
+                crate::rctrace(format_args!("mrr ring {ring_index} repeats a face ring"));
+                return Ok(None);
+            }
         }
     }
     if holes.iter().any(|(face, _)| !outers.contains(face)) {
+        crate::rctrace(format_args!("mrr hole ring without outer ring"));
         return Ok(None);
     }
     let mut regions = Vec::new();
@@ -1740,7 +1770,10 @@ fn match_member_rings(
     for face_index in outers {
         let face = &faces[face_index];
         match face.excluded_island {
-            ExcludedIsland::Present => return Ok(None),
+            ExcludedIsland::Present => {
+                crate::rctrace(format_args!("mrr excluded island present"));
+                return Ok(None);
+            }
             ExcludedIsland::Possible => island_absence = true,
             ExcludedIsland::Absent => {}
         }
@@ -1751,6 +1784,11 @@ fn match_member_rings(
             .map(|(_, hole)| islands[*hole].boundary.clone())
             .collect::<Vec<_>>();
         if named.len() != islands.len() {
+            crate::rctrace(format_args!(
+                "mrr islands named={} islands={}",
+                named.len(),
+                islands.len()
+            ));
             return Ok(None);
         }
         regions.push(geometric!(

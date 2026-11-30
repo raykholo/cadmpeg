@@ -80,6 +80,14 @@
 //! carrier bytes needed for passthrough remain available as
 //! [`cadmpeg_ir::unknown::UnknownRecord`] values.
 
+/// Temporary diagnostic trace, enabled by the CADMPEG_RCTRACE environment variable.
+pub(crate) fn rctrace(args: std::fmt::Arguments<'_>) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("CADMPEG_RCTRACE").is_some()) {
+        eprintln!("RCTRACE {args}");
+    }
+}
+
 mod act;
 mod brep;
 mod bytes;
