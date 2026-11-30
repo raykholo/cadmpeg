@@ -88,6 +88,7 @@ mod container;
 mod decode;
 mod design;
 mod design_v11;
+mod diag_probe;
 mod dialect;
 mod f3z;
 mod scoped;
