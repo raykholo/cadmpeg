@@ -459,6 +459,60 @@ fn pieces_of_a_circle_that_span_a_turn_are_one_whole_circle() {
         .is_err());
 }
 
+/// The parabola `(10 t, 20 t (1 - t))` for `t` in `[0, 1]`, as a quadratic
+/// B-spline.
+fn parabola(key: &str) -> SketchEntity {
+    use crate::geometry::pcurve::{PcurveNurbs, PcurveNurbsPoles};
+    use crate::units::FinitePoint2;
+    let points = [(0.0, 0.0), (5.0, 10.0), (10.0, 0.0)]
+        .map(|(u, v)| FinitePoint2::new(Point2::new(u, v)).expect("pole"))
+        .to_vec();
+    entity(
+        key,
+        SketchGeometryDefinition::Nurbs {
+            curve: PcurveNurbs::new(
+                2,
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+                PcurveNurbsPoles::Polynomial { points },
+                false,
+            )
+            .expect("spline"),
+        },
+    )
+}
+
+#[test]
+fn a_spline_is_cut_where_a_line_crosses_it_and_cuts_the_line() {
+    // The line `v = 2.5` meets the parabola where `t (1 - t) = 1/8`.
+    let low = (1.0 - 0.5_f64.sqrt()) / 2.0;
+    let high = (1.0 + 0.5_f64.sqrt()) / 2.0;
+    let entities = vec![line("across", (-5.0, 2.5), (15.0, 2.5)), parabola("arch")];
+    let arrangement = Arrangement::new(&entities, &sketch()).expect("arrangement");
+    assert_cuts(
+        arrangement.spline_cuts(0).expect("spline cuts"),
+        &[low, high],
+    );
+    assert_cuts(
+        arrangement.cuts(0).expect("line cuts"),
+        &[(10.0 * low + 5.0) / 20.0, (10.0 * high + 5.0) / 20.0],
+    );
+    // The middle piece of the spline is the second of three.
+    let covered = arrangement.cover_spline(0, [low, high]).expect("piece");
+    assert_eq!(covered.len(), 1);
+    assert_eq!(covered[0].fragment, Some(Fragment { index: 1, count: 3 }));
+    assert!(arrangement.cover_spline(0, [0.0, 0.5]).is_err());
+}
+
+#[test]
+fn a_spline_beside_a_line_is_not_cut_and_a_second_spline_refuses_it() {
+    let clear = vec![line("above", (-5.0, 20.0), (15.0, 20.0)), parabola("arch")];
+    let arrangement = Arrangement::new(&clear, &sketch()).expect("arrangement");
+    assert!(arrangement.spline_cuts(0).expect("cuts").is_empty());
+    let twin = vec![parabola("arch"), parabola("copy")];
+    let arrangement = Arrangement::new(&twin, &sketch()).expect("arrangement");
+    assert!(arrangement.spline_cuts(0).is_err());
+}
+
 #[test]
 fn a_curve_of_unknown_extent_refuses_every_used_curve() {
     let mut entities = square_and_cut();

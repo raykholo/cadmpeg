@@ -525,6 +525,13 @@ pub(super) fn planar(
                 .find(|item| &item.id == sketch)
                 .ok_or("profile sketch absent")?;
             let ([ring], [0]) = (source.profiles.as_slice(), profiles.as_slice()) else {
+                if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                    eprintln!(
+                        "TRACE profiles rings {:?} selected {:?}",
+                        source.profiles.iter().map(|ring| ring.len()).collect::<Vec<_>>(),
+                        profiles.as_slice()
+                    );
+                }
                 return Err("selected loops have no region nesting");
             };
             // A further curve can bound a hole of the loop.

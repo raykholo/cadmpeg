@@ -568,16 +568,31 @@ pub(in crate::design::profile_select) fn removed_candidate(
     sweep: Sweep<'_>,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 1");
+        }
         return Ok(None);
+    }
     };
     let Some(transition) = state.transition.as_ref() else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 2");
+        }
         return Ok(None);
+    }
     };
     if transition.previous_state_id != Some(state_ids.1) {
         return Ok(None);
     }
     let Some((before, _)) = unique_state(resolution.histories, state_ids.1) else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 3");
+        }
         return Ok(None);
+    }
     };
     let tolerance = resolution.linear_tolerance;
     let Some(planes) = changed_planes(
@@ -586,7 +601,12 @@ pub(in crate::design::profile_select) fn removed_candidate(
         &transition.topology.faces,
         tolerance,
     ) else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 4");
+        }
         return Ok(None);
+    }
     };
     let work = ProfileGeometryWork::new();
     let Some(regions) = atomic_sketch_regions(
@@ -597,10 +617,20 @@ pub(in crate::design::profile_select) fn removed_candidate(
         resolution.ctx,
     )?
     else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 5");
+        }
         return Ok(None);
+    }
     };
     let Some(sampled) = sample_regions(&regions, tolerance, resolution.profile_work) else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 6");
+        }
         return Ok(None);
+    }
     };
     let selected: Vec<_> = sampled
         .iter()
@@ -621,10 +651,20 @@ pub(in crate::design::profile_select) fn removed_candidate(
     let Some(ResolvedProfileSelection::Regions(regions)) =
         super::trimmed_selection(&sampled, &selected, tolerance)
     else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 7");
+        }
         return Ok(None);
+    }
     };
     let Ok(candidate) = PlanarProfileRef::sketch_regions(sketch.id.clone(), regions) else {
+        {
+        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+            eprintln!("TRACE removed_candidate exit 8");
+        }
         return Ok(None);
+    }
     };
     if selection_agrees(
         sketch,

@@ -101,6 +101,9 @@ pub(super) fn ring_holds(
                 (left - right).abs() <= parameter_tolerance
             }
         };
+        // A piece that is the whole circle starts where the walk enters it:
+        // any fragment that covers a full turn holds it.
+        let whole_turn = periodic && piece[1] - piece[0] >= TAU - parameter_tolerance;
         let Some(fragment) = ring
             .fragments
             .iter()
@@ -108,9 +111,14 @@ pub(super) fn ring_holds(
             .position(|(index, fragment)| {
                 !claimed[index]
                     && fragment.curve == *member
-                    && fragment
-                        .range
-                        .is_some_and(|[low, high]| same(low, piece[0]) && same(high, piece[1]))
+                    && fragment.range.is_some_and(|[low, high]| {
+                        if whole_turn {
+                            let turn = (high - low).rem_euclid(TAU);
+                            turn <= parameter_tolerance || TAU - turn <= parameter_tolerance
+                        } else {
+                            same(low, piece[0]) && same(high, piece[1])
+                        }
+                    })
             })
         else {
             return Ok(false);

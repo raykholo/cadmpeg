@@ -12,9 +12,12 @@ use std::collections::BTreeMap;
 use std::f64::consts::TAU;
 use std::rc::Rc;
 
+use cadmpeg_core::convert::f64_from_index;
+
 use crate::design::selection::{BoundaryUse, Fragment, SketchRegion};
 use crate::features::profiles::SketchProfileBoundaryUse;
 use crate::features::selections::NonEmptyMembers;
+use crate::geometry::pcurve::evaluator::PcurveEvaluatorLanes;
 use crate::math::portable::Portable;
 use crate::math::Point2;
 use crate::sketches::{SketchEntity, SketchEntityId, SketchGeometryDefinition, SketchId};
@@ -107,6 +110,9 @@ impl Bounds {
 
 enum Kind {
     Curve(Curve),
+    /// A rational B-spline curve that is evaluated and cut by sampling and
+    /// exact refinement.
+    Spline(Spline),
     /// An isolated point bounds no region and cuts no curve.
     Point,
     /// A curve that is not read as a line, arc, or circle, with a box that
@@ -168,6 +174,9 @@ impl Curve {
                     (major * cos).portable_hypot(minor * sin),
                     (major * sin).portable_hypot(minor * cos),
                 )))
+            }
+            SketchGeometryDefinition::Nurbs { curve } if Spline::of(curve).is_some() => {
+                Spline::of(curve).map_or(Kind::Unread(None), Kind::Spline)
             }
             SketchGeometryDefinition::Nurbs { curve } => Kind::Unread(Bounds::of_points(
                 curve
@@ -276,6 +285,21 @@ impl Curve {
         }
     }
 
+    /// The signed offset of a point from the carrier of the curve: the
+    /// distance to the line, positive to its left, or the distance from the
+    /// circle.
+    fn carrier_offset(self, point: Point2) -> f64 {
+        match self {
+            Self::Line { start, end } => {
+                ((end.u - start.u) * (point.v - start.v) - (end.v - start.v) * (point.u - start.u))
+                    / distance(start, end)
+            }
+            Self::Arc { center, radius, .. } | Self::Circle { center, radius } => {
+                distance(point, center) - radius
+            }
+        }
+    }
+
     /// The points where the carriers of two curves meet. A point may lie off
     /// either curve.
     fn carrier_points(self, other: Self) -> Vec<Point2> {
@@ -320,6 +344,231 @@ impl Curve {
             }
         }
     }
+}
+
+/// Samples per knot span when a spline is cut.
+const SPLINE_SAMPLES_PER_SPAN: usize = 64;
+/// Bisection and minimisation steps that refine a spline parameter. Each step
+/// halves the bracket, so the result is exact to the precision of `f64`.
+const SPLINE_REFINEMENT_STEPS: usize = 100;
+/// Segments of the polyline that sums the area under a spline interval.
+const SPLINE_AREA_SEGMENTS: usize = 256;
+
+/// A non-periodic rational B-spline curve in sketch millimetres.
+#[derive(Debug, Clone)]
+struct Spline {
+    degree: usize,
+    knots: Vec<f64>,
+    points: Vec<Point2>,
+    weights: Vec<f64>,
+    bounds: Bounds,
+}
+
+impl Spline {
+    /// The spline of an admitted planar NURBS curve, or none for a periodic
+    /// curve and for lanes that do not describe a spline.
+    fn of(curve: &crate::geometry::pcurve::PcurveNurbs) -> Option<Self> {
+        if curve.periodic() {
+            return None;
+        }
+        let degree = usize::try_from(curve.degree()).ok()?;
+        let knots = curve.knots().as_slice().to_vec();
+        let lanes = PcurveEvaluatorLanes::new(curve.pole_rows());
+        let points = lanes.points().to_vec();
+        let weights = lanes
+            .weights()
+            .map_or_else(|| vec![1.0; points.len()], <[f64]>::to_vec);
+        let count = points.len();
+        if degree == 0
+            || knots.len() != count + degree + 1
+            || weights.len() != count
+            || weights.iter().any(|weight| !(*weight > 0.0))
+            || !(knots[degree] < knots[count])
+        {
+            return None;
+        }
+        let bounds = Bounds::of_points(points.iter().copied())?;
+        Some(Self {
+            degree,
+            knots,
+            points,
+            weights,
+            bounds,
+        })
+    }
+
+    fn domain(&self) -> [f64; 2] {
+        [self.knots[self.degree], self.knots[self.points.len()]]
+    }
+
+    /// The point at `parameter`, by de Boor's algorithm on the homogeneous
+    /// poles.
+    fn point_at(&self, parameter: f64) -> Point2 {
+        let count = self.points.len();
+        let degree = self.degree;
+        let [first, last] = self.domain();
+        let parameter = parameter.clamp(first, last);
+        // The span `k` with `knots[k] <= parameter < knots[k + 1]`, the last
+        // non-empty span at the end of the domain.
+        let mut span = degree;
+        while span + 1 < count && self.knots[span + 1] <= parameter {
+            span += 1;
+        }
+        let mut work = (0..=degree)
+            .map(|offset| {
+                let at = span - degree + offset;
+                let weight = self.weights[at];
+                [
+                    self.points[at].u * weight,
+                    self.points[at].v * weight,
+                    weight,
+                ]
+            })
+            .collect::<Vec<_>>();
+        for level in 1..=degree {
+            for offset in (level..=degree).rev() {
+                let at = span - degree + offset;
+                let gap = self.knots[at + degree - level + 1] - self.knots[at];
+                let alpha = if gap == 0.0 {
+                    0.0
+                } else {
+                    (parameter - self.knots[at]) / gap
+                };
+                for lane in 0..3 {
+                    work[offset][lane] =
+                        (1.0 - alpha) * work[offset - 1][lane] + alpha * work[offset][lane];
+                }
+            }
+        }
+        let [u, v, weight] = work[degree];
+        Point2::new(u / weight, v / weight)
+    }
+
+    fn ends(&self) -> [Point2; 2] {
+        let [first, last] = self.domain();
+        [self.point_at(first), self.point_at(last)]
+    }
+
+    /// Parameters at fixed fractions of every knot span, in ascending order.
+    fn samples(&self) -> Vec<f64> {
+        let [first, last] = self.domain();
+        let mut bounds = vec![first];
+        bounds.extend(
+            self.knots
+                .iter()
+                .copied()
+                .filter(|knot| *knot > first && *knot < last),
+        );
+        bounds.push(last);
+        bounds.dedup();
+        let mut samples = vec![first];
+        for pair in bounds.windows(2) {
+            for step in 1..=SPLINE_SAMPLES_PER_SPAN {
+                let fraction = step_fraction(step, SPLINE_SAMPLES_PER_SPAN);
+                samples.push(pair[0] + fraction * (pair[1] - pair[0]));
+            }
+            if let Some(end) = samples.last_mut() {
+                *end = pair[1];
+            }
+        }
+        samples
+    }
+
+    /// The parameters where the spline meets the carrier of `curve`: every
+    /// sign change of the offset from the carrier, bisected to the precision
+    /// of `f64`, and every sample at which the spline touches the carrier
+    /// within one tolerance without crossing it.
+    fn carrier_parameters(&self, curve: Curve) -> Vec<f64> {
+        let offset = |parameter: f64| curve.carrier_offset(self.point_at(parameter));
+        let samples = self.samples();
+        let values = samples.iter().map(|at| offset(*at)).collect::<Vec<_>>();
+        let mut found = Vec::new();
+        for at in 0..samples.len() {
+            if values[at] == 0.0 {
+                found.push(samples[at]);
+            }
+            if at + 1 < samples.len() && values[at] * values[at + 1] < 0.0 {
+                let (mut low, mut high) = (samples[at], samples[at + 1]);
+                let negative = values[at] < 0.0;
+                for _ in 0..SPLINE_REFINEMENT_STEPS {
+                    let middle = 0.5 * (low + high);
+                    if (offset(middle) < 0.0) == negative {
+                        low = middle;
+                    } else {
+                        high = middle;
+                    }
+                }
+                found.push(0.5 * (low + high));
+            }
+        }
+        for at in 1..samples.len() - 1 {
+            let held = values[at].abs();
+            if held <= values[at - 1].abs()
+                && held <= values[at + 1].abs()
+                && values[at - 1] * values[at] > 0.0
+                && values[at] * values[at + 1] > 0.0
+            {
+                let (mut low, mut high) = (samples[at - 1], samples[at + 1]);
+                for _ in 0..SPLINE_REFINEMENT_STEPS {
+                    let third = (high - low) / 3.0;
+                    let (left, right) = (low + third, high - third);
+                    if offset(left).abs() < offset(right).abs() {
+                        high = right;
+                    } else {
+                        low = left;
+                    }
+                }
+                let touch = 0.5 * (low + high);
+                if offset(touch).abs() <= EPS_CUT_MM {
+                    found.push(touch);
+                }
+            }
+        }
+        found
+    }
+
+    /// The parameter of a point on the spline, or none where the point is
+    /// farther than the tolerance from it.
+    fn parameter(&self, point: Point2) -> Option<f64> {
+        let samples = self.samples();
+        let gap = |parameter: f64| distance(self.point_at(parameter), point);
+        let nearest = (0..samples.len())
+            .min_by(|left, right| gap(samples[*left]).total_cmp(&gap(samples[*right])))?;
+        let mut low = samples[if nearest == 0 { 0 } else { nearest - 1 }];
+        let mut high = samples[(nearest + 1).min(samples.len() - 1)];
+        for _ in 0..SPLINE_REFINEMENT_STEPS {
+            let third = (high - low) / 3.0;
+            let (left, right) = (low + third, high - third);
+            if gap(left) < gap(right) {
+                high = right;
+            } else {
+                low = left;
+            }
+        }
+        let found = 0.5 * (low + high);
+        (gap(found) <= EPS_CUT_MM).then_some(found)
+    }
+
+    /// Twice the signed area under the traversal from `from` to `to`, as the
+    /// integral of `u dv - v du` over a polyline of the interval.
+    fn doubled_area(&self, from: f64, to: f64) -> f64 {
+        let mut total = 0.0;
+        let mut previous = self.point_at(from);
+        for step in 1..=SPLINE_AREA_SEGMENTS {
+            let fraction = step_fraction(step, SPLINE_AREA_SEGMENTS);
+            let next = self.point_at(from + fraction * (to - from));
+            total += previous.u * next.v - next.u * previous.v;
+            previous = next;
+        }
+        total
+    }
+}
+
+/// `step / steps` as a fraction of an interval.
+fn step_fraction(step: usize, steps: usize) -> f64 {
+    f64_from_index(step)
+        .zip(f64_from_index(steps))
+        .map_or(1.0, |(step, steps)| step / steps)
 }
 
 fn polar(center: Point2, radius: f64, angle: f64) -> Point2 {
@@ -429,6 +678,8 @@ fn circle_circle(first: Point2, radius: f64, second: Point2, other: f64) -> Vec<
 enum Slot {
     /// A non-construction curve, by position in the curve list.
     Curve(usize),
+    /// A non-construction spline, by position in the spline list.
+    Spline(usize),
     Construction,
     Point,
     /// A non-construction curve that is not read.
@@ -439,12 +690,16 @@ enum Slot {
 /// them so far.
 pub struct Arrangement {
     curves: Vec<Curve>,
+    /// The non-construction B-spline curves.
+    splines: Vec<Spline>,
     /// The boxes of the non-construction curves that are not read, `None`
     /// where no box is known.
     unread: Vec<Option<Bounds>>,
     slots: BTreeMap<SketchEntityId, Slot>,
     /// The cut parameters of each curve, found when the curve is first used.
     cuts: Vec<OnceCell<Projected<Vec<f64>>>>,
+    /// The cut parameters of each spline.
+    spline_cuts: Vec<OnceCell<Projected<Vec<f64>>>>,
 }
 
 /// The arrangements of the sketches of one decode, each built when a trimmed
@@ -482,10 +737,17 @@ struct Covered {
     to: f64,
 }
 
+/// The curve that a boundary use runs along.
+#[derive(Debug, Clone, Copy)]
+enum Used {
+    Curve(usize),
+    Spline(usize),
+}
+
 /// One boundary use of a ring in traversal order.
 struct Step {
     entity: SketchEntityId,
-    curve: usize,
+    curve: Used,
     fragment: Option<Fragment>,
     /// Parameters of the traversal start and end.
     from: f64,
@@ -501,6 +763,7 @@ impl Arrangement {
     /// The sketch holds more curves than a region is cut against.
     pub fn new(entities: &[SketchEntity], sketch: &SketchId) -> Projected<Self> {
         let mut curves = Vec::new();
+        let mut splines = Vec::new();
         let mut unread = Vec::new();
         let mut slots = BTreeMap::new();
         for entity in entities.iter().filter(|entity| &entity.sketch == sketch) {
@@ -508,12 +771,17 @@ impl Arrangement {
                 _ if entity.construction => Slot::Construction,
                 Kind::Point => Slot::Point,
                 Kind::Curve(curve) => {
-                    admit(curves.len() + unread.len())?;
+                    admit(curves.len() + splines.len() + unread.len())?;
                     curves.push(curve);
                     Slot::Curve(curves.len() - 1)
                 }
+                Kind::Spline(spline) => {
+                    admit(curves.len() + splines.len() + unread.len())?;
+                    splines.push(spline);
+                    Slot::Spline(splines.len() - 1)
+                }
                 Kind::Unread(bounds) => {
-                    admit(curves.len() + unread.len())?;
+                    admit(curves.len() + splines.len() + unread.len())?;
                     unread.push(bounds);
                     Slot::Unread
                 }
@@ -521,11 +789,14 @@ impl Arrangement {
             slots.insert(entity.id().clone(), slot);
         }
         let cuts = curves.iter().map(|_| OnceCell::new()).collect();
+        let spline_cuts = splines.iter().map(|_| OnceCell::new()).collect();
         Ok(Self {
             curves,
+            splines,
             unread,
             slots,
             cuts,
+            spline_cuts,
         })
     }
 
@@ -552,6 +823,18 @@ impl Arrangement {
         }
         let own_ends = curve.ends();
         let mut found = Vec::new();
+        let mut consider = |point: Point2| {
+            let Some(parameter) = curve.parameter(point) else {
+                return;
+            };
+            if own_ends.is_some_and(|ends| {
+                ends.iter()
+                    .any(|end| distance(*end, point) <= EPS_USE_END_MM)
+            }) {
+                return;
+            }
+            found.push(parameter);
+        };
         for (at, other) in self.curves.iter().enumerate() {
             if at == index {
                 continue;
@@ -562,16 +845,18 @@ impl Arrangement {
                 .filter(|point| other.parameter(*point).is_some());
             let touches = other.ends().into_iter().flatten();
             for point in crossings.chain(touches) {
-                let Some(parameter) = curve.parameter(point) else {
-                    continue;
-                };
-                if own_ends.is_some_and(|ends| {
-                    ends.iter()
-                        .any(|end| distance(*end, point) <= EPS_USE_END_MM)
-                }) {
-                    continue;
-                }
-                found.push(parameter);
+                consider(point);
+            }
+        }
+        for spline in &self.splines {
+            if !spline.bounds.meets(around, EPS_USE_END_MM) {
+                continue;
+            }
+            for parameter in spline.carrier_parameters(curve) {
+                consider(spline.point_at(parameter));
+            }
+            for end in spline.ends() {
+                consider(end);
             }
         }
         found.sort_by(f64::total_cmp);
@@ -596,6 +881,71 @@ impl Arrangement {
         Ok(cuts)
     }
 
+    /// The cut parameters of one spline in ascending order, without
+    /// duplicates and without its own ends. A curve that is not read, or a
+    /// second spline, whose box meets the spline's box refuses the spline.
+    fn spline_cuts(&self, index: usize) -> Projected<&[f64]> {
+        self.spline_cuts[index]
+            .get_or_init(|| self.find_spline_cuts(index))
+            .as_ref()
+            .map(Vec::as_slice)
+            .map_err(|reason| *reason)
+    }
+
+    fn find_spline_cuts(&self, index: usize) -> Projected<Vec<f64>> {
+        let spline = &self.splines[index];
+        if self
+            .unread
+            .iter()
+            .any(|bounds| bounds.is_none_or(|bounds| bounds.meets(spline.bounds, EPS_USE_END_MM)))
+        {
+            return Err(UNREAD_CURVE);
+        }
+        if self
+            .splines
+            .iter()
+            .enumerate()
+            .any(|(at, other)| at != index && other.bounds.meets(spline.bounds, EPS_USE_END_MM))
+        {
+            return Err("a spline of the sketch meets another spline");
+        }
+        let ends = spline.ends();
+        let mut found = Vec::new();
+        for curve in &self.curves {
+            if !curve.bounds().meets(spline.bounds, EPS_USE_END_MM) {
+                continue;
+            }
+            for parameter in spline.carrier_parameters(*curve) {
+                if curve.parameter(spline.point_at(parameter)).is_some() {
+                    found.push(parameter);
+                }
+            }
+            for end in curve.ends().into_iter().flatten() {
+                if let Some(parameter) = spline.parameter(end) {
+                    found.push(parameter);
+                }
+            }
+        }
+        found.sort_by(f64::total_cmp);
+        let mut cuts: Vec<f64> = Vec::new();
+        for parameter in found {
+            let point = spline.point_at(parameter);
+            if ends
+                .iter()
+                .any(|end| distance(*end, point) <= EPS_USE_END_MM)
+            {
+                continue;
+            }
+            if cuts
+                .last()
+                .is_none_or(|last| distance(spline.point_at(*last), point) > EPS_USE_END_MM)
+            {
+                cuts.push(parameter);
+            }
+        }
+        Ok(cuts)
+    }
+
     /// The pieces of one curve that a stored interval covers, in ascending
     /// parameter order.
     fn cover(&self, index: usize, interval: [f64; 2]) -> Projected<Vec<Covered>> {
@@ -603,50 +953,24 @@ impl Arrangement {
         let scale = curve.scale();
         let [low, high] = [interval[0].min(interval[1]), interval[0].max(interval[1])];
         let cuts = self.cuts(index)?;
-        let unmatched = "a trimmed boundary use does not start and end at cut points";
         if curve.closed() {
             return cover_circle(cuts, low, high, scale);
         }
         let [first, last] = curve.domain();
-        // The bounds are the start, the cuts, and the end.
-        let count = cuts.len() + 2;
-        let bound = |at: usize| match at {
-            0 => first,
-            _ if at == count - 1 => last,
-            _ => cuts[at - 1],
-        };
-        let nearest = |parameter: f64| {
-            (0..count)
-                .map(|at| (at, (bound(at) - parameter).abs() * scale))
-                .filter(|(_, gap)| *gap <= EPS_USE_END_MM)
-                .min_by(|left, right| left.1.total_cmp(&right.1))
-                .map(|(at, _)| at)
-        };
-        let start = nearest(low).ok_or(unmatched)?;
-        let end = nearest(high).ok_or(unmatched)?;
-        if end <= start {
-            return Err(unmatched);
-        }
-        if start == 0 && end == count - 1 {
-            return Ok(vec![Covered {
-                fragment: None,
-                from: first,
-                to: last,
-            }]);
-        }
-        let pieces = u32::try_from(count - 1).map_err(|_| "the cut count overflows")?;
-        (start..end)
-            .map(|piece| {
-                Ok(Covered {
-                    fragment: Some(Fragment {
-                        index: u32::try_from(piece).map_err(|_| "the piece index overflows")?,
-                        count: pieces,
-                    }),
-                    from: bound(piece),
-                    to: bound(piece + 1),
-                })
-            })
-            .collect()
+        cover_open([first, last], cuts, [low, high], &|left, right| {
+            (left - right).abs() * scale
+        })
+    }
+
+    /// The pieces of one spline that a stored interval covers, in ascending
+    /// parameter order.
+    fn cover_spline(&self, index: usize, interval: [f64; 2]) -> Projected<Vec<Covered>> {
+        let spline = &self.splines[index];
+        let [low, high] = [interval[0].min(interval[1]), interval[0].max(interval[1])];
+        let cuts = self.spline_cuts(index)?;
+        cover_open(spline.domain(), cuts, [low, high], &|left, right| {
+            distance(spline.point_at(left), spline.point_at(right))
+        })
     }
 
     /// The uses of a ring as `(entity, interval, reversed)`, where
@@ -704,11 +1028,26 @@ impl Arrangement {
         joined
     }
 
+    fn used_point(&self, curve: Used, parameter: f64) -> Point2 {
+        match curve {
+            Used::Curve(index) => self.curves[index].point_at(parameter),
+            Used::Spline(index) => self.splines[index].point_at(parameter),
+        }
+    }
+
+    fn used_area(&self, curve: Used, from: f64, to: f64) -> f64 {
+        match curve {
+            Used::Curve(index) => self.curves[index].doubled_area(from, to),
+            Used::Spline(index) => self.splines[index].doubled_area(from, to),
+        }
+    }
+
     fn ring(&self, ring: &[SketchProfileBoundaryUse], hole: bool) -> Projected<Vec<BoundaryUse>> {
         let mut steps = Vec::new();
         for (entity, range, reversed) in self.whole_circles(ring) {
-            let index = match self.slots.get(&entity) {
-                Some(Slot::Curve(index)) => *index,
+            let curve = match self.slots.get(&entity) {
+                Some(Slot::Curve(index)) => Used::Curve(*index),
+                Some(Slot::Spline(index)) => Used::Spline(*index),
                 Some(Slot::Construction) => {
                     return Err("a trimmed boundary use names a construction entity")
                 }
@@ -716,7 +1055,10 @@ impl Arrangement {
                 Some(Slot::Unread) => return Err(UNREAD_CURVE),
                 None => return Err("a trimmed boundary use names an entity outside its sketch"),
             };
-            let mut covered = self.cover(index, range)?;
+            let mut covered = match curve {
+                Used::Curve(index) => self.cover(index, range)?,
+                Used::Spline(index) => self.cover_spline(index, range)?,
+            };
             if reversed {
                 covered.reverse();
             }
@@ -728,7 +1070,7 @@ impl Arrangement {
                 };
                 steps.push(Step {
                     entity: entity.clone(),
-                    curve: index,
+                    curve,
                     fragment: piece.fragment,
                     from,
                     to,
@@ -736,15 +1078,15 @@ impl Arrangement {
             }
         }
         for (step, next) in steps.iter().zip(steps.iter().cycle().skip(1)) {
-            let end = self.curves[step.curve].point_at(step.to);
-            let start = self.curves[next.curve].point_at(next.from);
+            let end = self.used_point(step.curve, step.to);
+            let start = self.used_point(next.curve, next.from);
             if distance(end, start) > EPS_RING_GAP_MM {
                 return Err("a trimmed boundary ring does not close");
             }
         }
         let doubled = steps
             .iter()
-            .map(|step| self.curves[step.curve].doubled_area(step.from, step.to))
+            .map(|step| self.used_area(step.curve, step.from, step.to))
             .sum::<f64>();
         if doubled.abs() <= 2.0 * EPS_RING_AREA_MM2 {
             return Err("a trimmed boundary ring encloses no area");
@@ -798,6 +1140,58 @@ fn admit(held: usize) -> Projected<()> {
 
 fn interval(usage: &SketchProfileBoundaryUse) -> [f64; 2] {
     usage.parameter_range.endpoints()
+}
+
+/// The pieces of an open curve that a stored interval covers. `cuts` holds the
+/// cut parameters between the two ends of `domain`; `gap` measures the
+/// distance in millimetres between two parameters.
+fn cover_open(
+    domain: [f64; 2],
+    cuts: &[f64],
+    [low, high]: [f64; 2],
+    gap: &dyn Fn(f64, f64) -> f64,
+) -> Projected<Vec<Covered>> {
+    let unmatched = "a trimmed boundary use does not start and end at cut points";
+    let [first, last] = domain;
+    // The bounds are the start, the cuts, and the end.
+    let count = cuts.len() + 2;
+    let bound = |at: usize| match at {
+        0 => first,
+        _ if at == count - 1 => last,
+        _ => cuts[at - 1],
+    };
+    let nearest = |parameter: f64| {
+        (0..count)
+            .map(|at| (at, gap(bound(at), parameter)))
+            .filter(|(_, gap)| *gap <= EPS_USE_END_MM)
+            .min_by(|left, right| left.1.total_cmp(&right.1))
+            .map(|(at, _)| at)
+    };
+    let start = nearest(low).ok_or(unmatched)?;
+    let end = nearest(high).ok_or(unmatched)?;
+    if end <= start {
+        return Err(unmatched);
+    }
+    if start == 0 && end == count - 1 {
+        return Ok(vec![Covered {
+            fragment: None,
+            from: first,
+            to: last,
+        }]);
+    }
+    let pieces = u32::try_from(count - 1).map_err(|_| "the cut count overflows")?;
+    (start..end)
+        .map(|piece| {
+            Ok(Covered {
+                fragment: Some(Fragment {
+                    index: u32::try_from(piece).map_err(|_| "the piece index overflows")?,
+                    count: pieces,
+                }),
+                from: bound(piece),
+                to: bound(piece + 1),
+            })
+        })
+        .collect()
 }
 
 /// The pieces of a circle that a stored interval covers. `cuts` holds the

@@ -976,6 +976,9 @@ fn bind_one_extrude_profile_selection(
                             scoped_resolution.profile_work.note_composed_profile_group();
                             unresolved_profile_group = false;
                         } else {
+                            if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                                eprintln!("TRACE compose failed {}", feature.id);
+                            }
                             *profile =
                                 ProfileRef::Planar(PlanarProfileRef::Native(scope.id.clone()));
                         }
@@ -994,6 +997,17 @@ fn bind_one_extrude_profile_selection(
                                 false,
                             )
                         });
+                    if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                        eprintln!(
+                            "TRACE bind {} unresolved_group {unresolved_profile_group} explicit {} groups {} region_selection {}",
+                            feature.id,
+                            explicit_profiles.is_some(),
+                            matching_groups.len(),
+                            scope
+                                .extrude_profile()
+                                .is_some_and(|operand| operand.region_selection.is_some())
+                        );
+                    }
                     let mut unresolved_region_operand = None;
                     if explicit_profiles.is_none() {
                         if let Some((operand, stream)) = scope
