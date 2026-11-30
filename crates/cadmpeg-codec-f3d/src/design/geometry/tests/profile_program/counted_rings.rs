@@ -9,6 +9,16 @@ fn counted_selection(
     entities: &[SketchEntity],
     rings: &[Vec<(&SketchEntity, bool, [u32; 2])>],
 ) -> Option<super::super::super::MemberRingRegions> {
+    counted_selection_after(sketch, entities, rings, &std::collections::HashSet::new())
+}
+
+/// The selection of counted `rings` that predates the `later` curves.
+fn counted_selection_after(
+    sketch: &Sketch,
+    entities: &[SketchEntity],
+    rings: &[Vec<(&SketchEntity, bool, [u32; 2])>],
+    later: &std::collections::HashSet<SketchEntityId>,
+) -> Option<super::super::super::MemberRingRegions> {
     let rings = rings
         .iter()
         .map(|ring| {
@@ -31,6 +41,7 @@ fn counted_selection(
             entities,
             &rings,
             &std::collections::HashSet::new(),
+            later,
             PROFILE_PROGRAM_TOLERANCE,
             &ProfileGeometryWork::new(),
             ctx,
@@ -188,4 +199,40 @@ fn counted_ring_counts_a_line_beyond_the_corner_as_a_piece() {
     assert!(counted_selection(&sketch, &entities, &[ring([2, 2])]).is_some());
     assert!(counted_selection(&sketch, &entities, &[ring([1, 2])]).is_none());
     assert!(counted_selection(&sketch, &entities, &[ring([1, 1])]).is_none());
+}
+
+#[test]
+fn counted_ring_omits_a_curve_that_the_selection_predates() {
+    let id = SketchId::mint("synthetic:test:id#counted-later").unwrap();
+    let entities = vec![
+        line_entity(&id, "bottom", (0.0, 0.0), (5.0, 0.0)),
+        line_entity(&id, "chamfer", (5.0, 0.0), (6.0, 1.0)),
+        line_entity(&id, "right", (6.0, 1.0), (6.0, 2.0)),
+        line_entity(&id, "top", (6.0, 2.0), (0.0, 2.0)),
+        line_entity(&id, "left", (0.0, 2.0), (0.0, 0.0)),
+    ];
+    let sketch = sketch_with_loops(id, &[]);
+    let ring = || {
+        vec![
+            (&entities[0], false, [1, 1]),
+            (&entities[2], false, [1, 1]),
+            (&entities[3], false, [1, 1]),
+            (&entities[4], false, [1, 1]),
+        ]
+    };
+    assert!(counted_selection(&sketch, &entities, &[ring()]).is_none());
+    let later = std::collections::HashSet::from([entities[1].id().clone()]);
+    let selected = counted_selection_after(&sketch, &entities, &[ring()], &later).unwrap();
+    let [SketchProfileRegion::Trimmed {
+        outer_boundary,
+        hole_boundaries,
+    }] = selected.regions.as_slice()
+    else {
+        panic!("one trimmed region: {:?}", selected.regions);
+    };
+    assert!(hole_boundaries.is_empty());
+    assert_eq!(outer_boundary.len(), 5);
+    assert!(outer_boundary
+        .iter()
+        .any(|use_| use_.entity == *entities[1].id()));
 }
