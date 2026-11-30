@@ -791,5 +791,44 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         operand.resolved_face_slots = vec![face];
     }
 
+    // TEMPORARY rcmini probe: remove before commit.
+    if std::env::var_os("CADMPEG_RCMINI_TRACE").is_some()
+        && scope.kind() == crate::records::feature::scope::DesignFeatureKind::OffsetFaces
+    {
+        let clauses = resolve_direct_face_recipe_clauses(
+            &operand.recipe_references,
+            topology,
+            &changed_faces,
+        );
+        let unique = crate::design::face_resolve::resolve_face_operand_history_candidates(operand);
+        let candidates = crate::design::face_resolve::face_operand_candidates(operand);
+        eprintln!(
+            "RCMINI offset scope={} prev={} record={} payload_some={} resolved={} preceding={} changed={} changed_in_candidates={} candidates={} alt={} unref={} clauses={} unique={} recipe_face={} recipe_refs={} changed_faces_total={}",
+            scope.record_index,
+            previous_state_id,
+            operand.record_index(),
+            matches!(
+                &scope.payload(),
+                crate::records::feature::scope::DesignScopePayload::OffsetFaces(Some(_))
+            ),
+            operand.resolved_face_slots.len(),
+            operand.preceding_candidate_faces.len(),
+            operand.changed_candidate_faces.len(),
+            operand
+                .changed_candidate_faces
+                .iter()
+                .filter(|face| candidates.contains(face))
+                .count(),
+            candidates.len(),
+            operand.alternate_selector_candidate_faces.len(),
+            operand.unreferenced_candidate_faces.len(),
+            clauses.len(),
+            unique.is_some(),
+            recipe_face.is_some(),
+            operand.recipe_references.len(),
+            changed_faces.len()
+        );
+    }
+
     Ok(())
 }
