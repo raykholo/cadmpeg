@@ -292,7 +292,10 @@ fn same_body(
 fn same_body_record(before: &cadmpeg_asm::sab::Record, after: &cadmpeg_asm::sab::Record) -> bool {
     use cadmpeg_asm::sab::Token;
 
-    match (before.tokens.as_ref(), after.tokens.as_ref()) {
+    match (
+        super::binding::transition_geometry::content_tokens(before),
+        super::binding::transition_geometry::content_tokens(after),
+    ) {
         (
             [Token::Ref(_), Token::Long(_), left @ ..],
             [Token::Ref(_), Token::Long(_), right @ ..],

@@ -262,3 +262,62 @@ fn transition_geometry_refuses_geometric_change_beside_saved_free_edges() {
     // Deleted saved free edges stay refused.
     assert!(!free_edge_unchanged(false, false, -1, 30));
 }
+
+fn body_record(leading_name: bool, attribute: i64, lump: i64) -> Record {
+    let mut tokens = Vec::new();
+    if leading_name {
+        tokens.push(Token::Ident("body".into()));
+    }
+    tokens.extend([
+        Token::Ref(attribute),
+        Token::Long(204),
+        Token::Ref(-1),
+        Token::Ref(lump),
+        Token::Ref(-1),
+        Token::Ref(4),
+    ]);
+    named("body", tokens)
+}
+
+#[test]
+fn an_archived_body_record_with_its_leading_name_equals_the_live_record() {
+    assert!(same_content(
+        &body_record(true, 149, 3),
+        &body_record(false, 2, 3)
+    ));
+    assert!(!same_content(
+        &body_record(true, 149, 3),
+        &body_record(false, 2, 5)
+    ));
+    assert_eq!(content_tokens(&body_record(true, 1, 3)).len(), 6);
+}
+
+#[test]
+fn a_body_update_that_changes_only_attribute_links_is_unchanged_geometry() {
+    let topology = AsmHistoricalTopology {
+        bodies: vec![1],
+        ..Default::default()
+    };
+    let older = BTreeMap::from([(1, 147)]);
+    let newer = BTreeMap::from([(1, 1)]);
+    let transition = AsmHistoricalTransition::between(
+        Some(AsmStateSnapshot {
+            state_id: 482,
+            topology: &topology,
+            versions: &older,
+        }),
+        AsmStateSnapshot {
+            state_id: 484,
+            topology: &topology,
+            versions: &newer,
+        },
+    )
+    .unwrap();
+    let mut archive = HistoricalRecordArchive::from([
+        (147, body_record(true, 149, 3)),
+        (1, body_record(false, 2, 3)),
+    ]);
+    assert!(unchanged(&transition, &older, &newer, &archive));
+    archive.insert(1, body_record(false, 2, 5));
+    assert!(!unchanged(&transition, &older, &newer, &archive));
+}

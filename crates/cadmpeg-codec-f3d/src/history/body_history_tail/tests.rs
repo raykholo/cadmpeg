@@ -773,3 +773,32 @@ fn body_record_equality_ignores_attribute_links_and_native_keys_and_keeps_change
         assert_eq!(model.features.len(), if changed_geometry { 2 } else { 1 });
     }
 }
+
+#[test]
+fn body_record_equality_ignores_the_leading_name_of_an_archived_record() {
+    use cadmpeg_asm::sab::{Record, Token};
+
+    let body = |archived: bool, attribute: i64, lump: i64| {
+        let mut tokens = Vec::new();
+        if archived {
+            tokens.push(Token::Ident("body".into()));
+        }
+        tokens.extend([
+            Token::Ref(attribute),
+            Token::Long(0),
+            Token::Ref(-1),
+            Token::Ref(lump),
+            Token::Ref(-1),
+            Token::Ref(4),
+        ]);
+        Record {
+            index: 1,
+            name: "body".into(),
+            tokens: tokens.into(),
+            offset: 0,
+            len: 0,
+        }
+    };
+    assert!(same_body_record(&body(true, 671, 3), &body(false, 2, 3)));
+    assert!(!same_body_record(&body(true, 671, 3), &body(false, 2, 7)));
+}
