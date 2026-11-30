@@ -1297,7 +1297,7 @@ In the first form, reverse byte `0` gives the right-handed turn about the stored
 
 **Need.** Save a weldment part. Save it again after each change of one weldment-feature option. Compare the two u32 after the feature-object block.
 
-### EV-43. Object layouts of a stream whose `swVersion` is below 10000
+### EV-44. Object layouts of a stream whose `swVersion` is below 10000
 
 **Question.** Which class bodies after the feature-object block differ in a `ResolvedFeatures` stream whose `swVersion` is below 10000, and which classes of such a stream have no rule?
 
