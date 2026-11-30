@@ -568,6 +568,8 @@ fn curve_samples(
         cadmpeg_ir::scalar::PositiveLength,
         cadmpeg_ir::scalar::FiniteReal,
         cadmpeg_ir::scalar::PositiveReal,
+        cadmpeg_ir::sketches::ReferenceLineDirection,
+        cadmpeg_ir::sketches::OrderedMajorRadius,
     >,
 ) -> Option<Vec<cadmpeg_ir::math::Point2>> {
     use cadmpeg_ir::math::Point2;
