@@ -157,13 +157,27 @@ fn attribute(record: &Record) -> bool {
     record.name.ends_with("-attrib")
 }
 
+/// The payload of a record. An archived record opens with its own name as an
+/// identifier token; the live record does not.
+pub(crate) fn content_tokens(record: &Record) -> &[Token] {
+    match record.tokens.split_first() {
+        Some((Token::Ident(name), rest))
+            if record.name == *name || record.name.ends_with(&format!("-{name}")) =>
+        {
+            rest
+        }
+        _ => &record.tokens[..],
+    }
+}
+
 pub(crate) fn same_content(before: &Record, after: &Record) -> bool {
     if before.name != after.name {
         return false;
     }
-    match (before.tokens.split_first(), after.tokens.split_first()) {
+    let (before, after) = (content_tokens(before), content_tokens(after));
+    match (before.split_first(), after.split_first()) {
         (Some((Token::Ref(_), before)), Some((Token::Ref(_), after))) => before == after,
-        _ => before.tokens == after.tokens,
+        _ => before == after,
     }
 }
 
