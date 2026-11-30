@@ -155,7 +155,7 @@ def telemetry_probes():
         ('/telemetry/v1/report', 'GET', None, 405),
         ('/telemetry/v1/admin/summary', 'GET', None, 401),
     ):
-        request = urllib.request.Request(base + path, data=body, method=method)
+        request = urllib.request.Request(base + path, data=body, method=method, headers={'User-Agent': 'check-live'})
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 actual = response.status
