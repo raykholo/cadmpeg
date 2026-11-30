@@ -589,7 +589,7 @@ fn attach_records(
         annotations,
     )?;
     attach_feature_operations(ctx, ir, model, annotations, losses)?;
-    expressions::attach_block_dimension_parameter_consumers(
+    expressions::attach_block_dimension_parameters(
         ir,
         &model.features.feature_block_dimensions,
         annotations,
@@ -773,7 +773,6 @@ fn attach_rm_appearances(
             appearance: appearance_id,
             precedence: None,
             source_entity_id: Some(binding.source_id),
-            object_type: Some("RMFastLoad object ID".into()),
             visible: None,
             channels: BTreeMap::new(),
             native_ref: None,
@@ -844,7 +843,6 @@ fn attach_display_jt_color(
         appearance: id,
         precedence: None,
         source_entity_id: None,
-        object_type: None,
         visible: None,
         channels: BTreeMap::new(),
         native_ref: None,
@@ -5797,7 +5795,7 @@ fn text_semantic_annotation(
             id,
             cadmpeg_ir::ids::Identity::try_from(native_ref).map_err(CodecError::malformed)?,
             SemanticAnnotationKind::Text,
-            "TEXT".to_owned(),
+            Some("TEXT".to_owned()),
             Some(native_ref.to_owned()),
         )
     }))

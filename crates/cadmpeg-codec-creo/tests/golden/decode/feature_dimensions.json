@@ -97,7 +97,8 @@
                     "kind": "text",
                     "value": "d42+1[deg]"
                   }
-                ]
+                ],
+                "unplaced": []
               }
             }
           },
@@ -129,17 +130,11 @@
           "definition": {
             "kind": "expression",
             "value": {
-              "kind": "source",
+              "kind": "neutral",
               "value": {
-                "dialect": {
-                  "kind": "creo"
-                },
-                "tokens": [
-                  {
-                    "kind": "text",
-                    "value": "1"
-                  }
-                ]
+                "measures": [],
+                "refs": [],
+                "text": "1[rad]"
               }
             }
           },
@@ -172,17 +167,11 @@
           "definition": {
             "kind": "expression",
             "value": {
-              "kind": "source",
+              "kind": "neutral",
               "value": {
-                "dialect": {
-                  "kind": "creo"
-                },
-                "tokens": [
-                  {
-                    "kind": "text",
-                    "value": "1"
-                  }
-                ]
+                "measures": [],
+                "refs": [],
+                "text": "1[rad]"
               }
             }
           },
@@ -212,6 +201,8 @@
           }
         }
       ],
+      "programs": [],
+      "publications": [],
       "scopes": [
         {
           "active_arrangements": [],
@@ -463,22 +454,29 @@
         ]
       }
     },
+    "process": {
+      "features": [],
+      "groups": [],
+      "machines": [],
+      "operations": [],
+      "parameters": [],
+      "presets": [],
+      "programs": [],
+      "setups": [],
+      "states": [],
+      "toolpaths": [],
+      "tools": []
+    },
     "scope": {
       "design": true,
-      "model": true
+      "model": true,
+      "process": false
     },
     "source": {
       "attributes": {
-        "section.0.name": "FeatDefs",
         "section.0.raw_name": "FeatDefs",
-        "section.0.role": "model-data",
-        "section.1.name": "MdlStatus",
         "section.1.raw_name": "MdlStatus",
-        "section.1.role": "metadata",
-        "section.2.name": "DEPDB_DATA",
         "section.2.raw_name": "DEPDB_DATA",
-        "section.2.role": "metadata",
-        "unresolved_feature_state_selection_count": "0",
         "version_line": "#UGC:2 P c"
       },
       "identity": {
@@ -975,6 +973,18 @@
         },
         "message": "1 history feature definition(s) retain only source-native semantics.",
         "severity": "warning"
+      },
+      {
+        "code": {
+          "kind": "namespaced",
+          "value": {
+            "code": "geometry.length-unit-assumed",
+            "kind": "decode_diagnostic",
+            "namespace": "creo"
+          }
+        },
+        "message": "The model length unit is unread; length values are interpreted as millimetres",
+        "severity": "warning"
       }
     ],
     "notes": [
@@ -985,7 +995,7 @@
     ],
     "transfer": {
       "geometry_transferred": false,
-      "kind": "full"
+      "kind": "design"
     },
     "transfer_ledger": {
       "entries": []
