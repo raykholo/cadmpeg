@@ -1069,6 +1069,15 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             &body_selection_inputs,
         );
     losses.extend(selection_losses);
+    crate::history::body_tail_selections::bind(
+        &mut model.features,
+        &crate::history::body_tail_selections::Inputs {
+            scopes: &design.design_parameter_scopes,
+            groups: &design.design_construction_operand_groups,
+            tails: &design.design_body_reference_tails,
+            bindings: &prereqs.design_body_bindings,
+        },
+    );
     let (tool_losses, replaced_tools, tool_results) = crate::history::combine_history_tools::bind(
         &mut model.features,
         &design.design_parameter_scopes,

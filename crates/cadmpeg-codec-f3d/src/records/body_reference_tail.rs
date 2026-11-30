@@ -61,6 +61,13 @@ impl BodyTailReference {
         })
     }
 
+    /// The target of this reference when it is the 51-byte typed local
+    /// reference to a record of type `type_guid`.
+    pub(crate) fn typed_target(&self, type_guid: &str) -> Option<u32> {
+        let (target, guid) = crate::bytes::typed_local_reference(self.encoding.as_ref(), 0)?;
+        guid.eq_ignore_ascii_case(type_guid).then_some(target)
+    }
+
     #[cfg(test)]
     pub(crate) fn target(&self) -> Option<u64> {
         take_reference(self.encoding.as_ref(), &mut 0).and_then(|reference| reference.target())

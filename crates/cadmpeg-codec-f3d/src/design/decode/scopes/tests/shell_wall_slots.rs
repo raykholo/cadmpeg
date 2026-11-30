@@ -39,6 +39,7 @@ struct Fixture {
     scalars: Vec<(u32, f64)>,
     corrupt: Option<(usize, u8)>,
     lead: usize,
+    typed: bool,
 }
 
 impl Fixture {
@@ -60,15 +61,24 @@ impl Fixture {
             scalars: vec![(INSIDE, 0.25), (OUTSIDE, 0.5)],
             corrupt: None,
             lead: 0,
+            typed: false,
         }
     }
 
     fn bytes(&self) -> Vec<u8> {
-        fn marked(bytes: &mut Vec<u8>, record: u32) {
+        let typed = self.typed;
+        let marked = move |bytes: &mut Vec<u8>, record: u32| {
             bytes.push(1);
-            bytes.extend_from_slice(&record.to_le_bytes());
-            bytes.extend_from_slice(&[0; 6]);
-        }
+            if typed {
+                bytes.extend_from_slice(&u64::from(record).to_le_bytes());
+                bytes.extend_from_slice(&36_u32.to_le_bytes());
+                bytes.extend_from_slice(b"D91D429C-1BB5-4640-B49F-69AF14F463E9");
+                bytes.extend_from_slice(&[0, 0]);
+            } else {
+                bytes.extend_from_slice(&record.to_le_bytes());
+                bytes.extend_from_slice(&[0; 6]);
+            }
+        };
         let mut bytes = Vec::new();
         indexed_header(&mut bytes, self.class_tag, 90);
         match self.prefix {
@@ -570,4 +580,22 @@ fn the_marked_prefix_constants_admit_the_form() {
     let mut counted_separator = prefixed(Prefix::Counted(Vec::new()), Some(INSIDE), None);
     counted_separator.corrupt = Some((26, 2));
     assert_eq!(counted_separator.decode(), None);
+}
+
+/// Wall slots, the group reference and the ordered table may all store the
+/// 51-byte typed local reference in place of the eleven-byte form.
+#[test]
+fn typed_local_references_store_the_slots_and_the_group() {
+    for prefix in [Prefix::Compact, Prefix::Marked] {
+        let mut typed = prefixed(prefix.clone(), Some(INSIDE), None);
+        typed.typed = true;
+        let operation = typed.decode().expect("typed Shell frame");
+        let plain = prefixed(prefix, Some(INSIDE), None)
+            .decode()
+            .expect("plain Shell frame");
+        assert_eq!(operation.thickness.get(), 0.25);
+        assert_eq!(operation.thickness_record_index, INSIDE);
+        assert!(!operation.outward);
+        assert_eq!(operation.auxiliary_references, plain.auxiliary_references);
+    }
 }

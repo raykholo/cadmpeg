@@ -29,6 +29,7 @@ use std::collections::{HashMap, HashSet};
 pub(crate) mod binding_histories;
 pub(crate) mod body_closures;
 pub(crate) mod body_selections;
+pub(crate) mod body_tail_selections;
 pub(crate) mod edge_operand_history;
 pub(crate) mod face_boundaries;
 pub(crate) mod face_operand_history;
