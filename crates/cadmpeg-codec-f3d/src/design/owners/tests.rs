@@ -625,6 +625,7 @@ fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
         .bodies
         .remove(0);
     x.id = "test:history:body#x".try_into().unwrap();
+    x.regions.clear();
     let mut y = x.clone();
     y.id = "test:model:body#y".try_into().unwrap();
     model.product_definitions[0].bodies = vec![y.id.clone()];
@@ -661,7 +662,7 @@ fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
     ir.geometry.bodies.push(y.clone());
     let mut losses = Vec::new();
     super::attach_with_implicit_roots(&native, &mut ir, &mut losses, &BTreeSet::new()).unwrap();
-    assert_eq!(ir.model.features[0].evaluation.outputs(), &[x.id]);
+    assert_eq!(ir.model.features[0].evaluation.outputs(), &[x.id.clone()]);
     assert_eq!(
         ir.model.features[0].product_definition.as_ref(),
         Some(&owner)
@@ -669,5 +670,27 @@ fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
     assert_eq!(ir.geometry.bodies.len(), 1);
     assert_eq!(ir.geometry.bodies[0].id, y.id);
     assert_eq!(ir.model.history_bodies[0].state.identifier, 1);
+    let fidelity =
+        cadmpeg_ir::SourceFidelity::new(cadmpeg_ir::hash::digest::Sha256Digest::digest(b""));
+    for report in [
+        cadmpeg_ir::validate_neutral(&ir, Vec::new()).unwrap(),
+        cadmpeg_ir::validate_neutral_with_source_fidelity(&ir, &fidelity, Vec::new()).unwrap(),
+    ] {
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|finding| !finding.message.starts_with("unresolved typed reference")),
+            "{:?}",
+            report.findings
+        );
+    }
+
     assert!(losses.is_empty());
+    ir.model.history_bodies.clear();
+    let report = cadmpeg_ir::validate_neutral(&ir, Vec::new()).unwrap();
+    assert!(report
+        .findings
+        .iter()
+        .any(|finding| finding.message == format!("unresolved typed reference {}", x.id)));
 }

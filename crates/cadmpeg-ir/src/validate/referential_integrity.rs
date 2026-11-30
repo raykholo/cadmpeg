@@ -197,6 +197,19 @@ pub(super) fn check_typed_references_with(
             .join(", ");
         arenas
     });
+    for body in ir
+        .model
+        .history_bodies
+        .iter()
+        .filter(|body| body.state_of.is_none())
+    {
+        if let Some(producer) = &body.produced_by {
+            resolved
+                .entry(producer.as_str().to_owned())
+                .or_default()
+                .insert(body.topology.body.id.as_str().to_owned());
+        }
+    }
     let mut owned = OwnerFindings::default();
     macro_rules! check_arenas {
         ($($field:ident: $ty:ty, $home:ident, $doc:literal, [$($attribute:meta),*] $(, [$($schema_attr:meta),*])?;)*) => {
