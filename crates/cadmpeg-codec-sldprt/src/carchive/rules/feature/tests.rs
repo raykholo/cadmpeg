@@ -1610,3 +1610,117 @@ fn a_bend_whose_next_named_object_is_a_parameter_object_has_no_later_tail() {
     });
     assert!(matches!(end, Err(Stop::Bad(_))));
 }
+
+/// The body of a favourite handle up to its flag word: 206 bytes, four empty `CString`s, 92 bytes, two empty
+/// `CString`s, 12 bytes, an empty `CString`, 40 bytes and an empty `CString`; then `flag`.
+fn favourite_handle_with_flag(flag: u32) -> Vec<u8> {
+    let empty = [0xff, 0xfe, 0xff, 0x00];
+    let mut bytes = vec![0_u8; 206];
+    for _ in 0..4 {
+        bytes.extend(empty);
+    }
+    bytes.extend([0; 92]);
+    bytes.extend(empty);
+    bytes.extend(empty);
+    bytes.extend([0; 12]);
+    bytes.extend(empty);
+    bytes.extend([0; 40]);
+    bytes.extend(empty);
+    bytes.extend(flag.to_le_bytes());
+    bytes
+}
+
+/// The position after the favourite handle `bytes` that `favhandle` reads.
+fn favourite_handle_end(bytes: &[u8]) -> Result<usize, Stop> {
+    with_display_reader(bytes, |r| favhandle(r).map(|_| r.p))
+}
+
+#[test]
+fn a_favourite_handle_with_the_view_flag_and_a_display_after_30_bytes_ends_at_the_display() {
+    for flag in [0x0001_0001_u32, 0x0001_0000, 0x0001_0080] {
+        let mut bytes = favourite_handle_with_flag(flag);
+        let flag_end = bytes.len();
+        bytes.extend([0; 30]);
+        bytes.extend(flange_display());
+        assert_eq!(favourite_handle_end(&bytes), Ok(flag_end + 30), "{flag:#x}");
+    }
+}
+
+#[test]
+fn a_favourite_handle_with_the_view_flag_and_no_display_after_30_bytes_reads_its_view_fields() {
+    let mut bytes = favourite_handle_with_flag(0x0001_0001);
+    let flag_end = bytes.len();
+    bytes.extend([0; 85]);
+    bytes.extend(flange_display());
+    assert_eq!(favourite_handle_end(&bytes), Ok(flag_end + 85));
+
+    let mut broken = favourite_handle_with_flag(0x0001_0001);
+    broken.extend([0; 30]);
+    let mut display = flange_display();
+    display[20] ^= 0x01;
+    broken.extend(display);
+    broken.extend([0; 85]);
+    assert_eq!(
+        favourite_handle_end(&broken),
+        Ok(favourite_handle_with_flag(0x0001_0001).len() + 85)
+    );
+}
+
+#[test]
+fn a_favourite_handle_without_the_view_flag_keeps_its_short_form() {
+    let mut bytes = favourite_handle_with_flag(1);
+    let flag_end = bytes.len();
+    bytes.extend([0; 30]);
+    bytes.extend(flange_display());
+    assert_eq!(favourite_handle_end(&bytes), Ok(flag_end + 30));
+}
+
+/// A plane by references: its class declaration, the 145 bytes of its plane data, a null first reference and `tail`,
+/// then a `moNodeName_c` tag and zero bytes.
+fn plane_by_references(tail: &[u8]) -> Vec<u8> {
+    let mut bytes = declaration("moPerLinePtRefPlnData_c");
+    bytes.extend([0; 48]);
+    bytes.push(0);
+    bytes.extend([0; 32]);
+    bytes.push(0);
+    bytes.extend([0; 32]);
+    bytes.extend([0; 6]);
+    bytes.extend([0; 9]);
+    bytes.extend(1_u32.to_le_bytes());
+    bytes.extend([0; 12]);
+    bytes.extend([0, 0]);
+    bytes.extend(tail);
+    bytes.extend([0x04, 0x80]);
+    bytes.extend([0; 100]);
+    bytes
+}
+
+/// The position after the plane by references in `bytes`, read through its class declaration.
+fn read_plane_by_references(bytes: &[u8]) -> Result<usize, Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, node_name_known(), 0, None);
+    reader.ptr(None).map(|_| reader.p)
+}
+
+#[test]
+fn a_plane_by_references_ends_with_the_tail_of_a_reference_curve() {
+    let tail = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let bytes = plane_by_references(&tail);
+    let end = bytes.len() - 102;
+    assert_eq!(read_plane_by_references(&bytes), Ok(end));
+}
+
+#[test]
+fn a_plane_by_references_with_another_tail_is_refused() {
+    for changed in [4, 8, 13] {
+        let mut tail = [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        tail[changed] = 2;
+        let bytes = plane_by_references(&tail);
+        assert!(
+            matches!(read_plane_by_references(&bytes), Err(Stop::Bad(_))),
+            "{changed}"
+        );
+    }
+}
