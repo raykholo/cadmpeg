@@ -1274,4 +1274,128 @@ mod tests {
         );
         assert!(losses.is_empty());
     }
+    fn synthetic_profile_extrude(annulus: bool) -> Extrude {
+        use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
+        use cadmpeg_ir::math::{Point2, Point3, Vector3};
+        use cadmpeg_ir::sketches::{
+            Sketch, SketchEntity, SketchEntityId, SketchEntityUse, SketchGeometry,
+            SketchGeometryDefinition, SketchId, SketchPlacement,
+        };
+        let sketch_id = SketchId::mint("synthetic:test:sketch#section").unwrap();
+        let points = [
+            Point2::new(0.0, 0.0),
+            Point2::new(2.0, 0.0),
+            Point2::new(2.0, 2.0),
+            Point2::new(0.0, 2.0),
+        ];
+        let mut entities = Vec::new();
+        let mut rings = vec![Vec::new(); if annulus { 2 } else { 1 }];
+        for index in 0..if annulus { 2 } else { 4 } {
+            let id = SketchEntityId::mint(format!("synthetic:test:entity#{index}")).unwrap();
+            let geometry = if annulus {
+                SketchGeometryDefinition::Circle {
+                    center: Point2::new(0.0, 0.0),
+                    radius: Length::new(if index == 0 { 2.0 } else { 1.0 }).unwrap(),
+                }
+            } else {
+                SketchGeometryDefinition::Line {
+                    start: points[index],
+                    end: points[(index + 1) % 4],
+                }
+            };
+            rings[if annulus { index } else { 0 }].push(SketchEntityUse {
+                entity: id.clone(),
+                reversed: false,
+            });
+            entities.push(SketchEntity::new(
+                id,
+                sketch_id.clone(),
+                SketchGeometry::try_from(geometry).unwrap(),
+            ));
+        }
+        let sketch = Sketch {
+            id: sketch_id.clone(),
+            name: None,
+            configuration: None,
+            visible: None,
+            placement: SketchPlacement::try_resolved(
+                Point3::new(0.0, 0.0, 0.0),
+                Vector3::new(0.0, 0.0, 1.0),
+                Vector3::new(1.0, 0.0, 0.0),
+            )
+            .unwrap(),
+            profiles: rings.try_into().unwrap(),
+            native_ref: None,
+        };
+        let operation = OldOperation::Extrude {
+            profile: ProfileRef::Planar(
+                PlanarProfileRef::sketch_profiles(sketch_id, vec![0]).unwrap(),
+            ),
+            direction: OldDirection::ProfileNormal {},
+            start: ExtrudeStart::ProfilePlane {},
+            extent: ExtrudeExtent::OneSided { side: side(8.0) },
+            op: OldBoolean::NewBody,
+            solid: Some(true),
+            face_maker: None,
+            inner_wire_taper: None,
+            length_along_profile_normal: None,
+            allow_multi_profile_faces: None,
+        };
+        let mut model = cadmpeg_ir::document::Model::default();
+        model.sketches.push(sketch);
+        model.sketch_entities = entities;
+        let (value, omitted, face_losses) = extrude(
+            &operation,
+            &FeatureId::mint("synthetic:test:feature#extrude").unwrap(),
+            &model,
+            &BTreeSet::new(),
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        assert!(omitted.is_empty(), "{omitted:?}");
+        assert!(face_losses.is_empty());
+        assert_eq!(value.origin, Some(ExtrudeOrigin::ProfilePlane));
+        assert_eq!(
+            value.span,
+            Some(Span::Between {
+                start: Box::new(Limit::AtOrigin),
+                end: Box::new(Limit::Amount(Dimension::Literal(Length::new(8.0).unwrap()))),
+            })
+        );
+        value
+    }
+
+    #[test]
+    fn box_profile_extrude_keeps_four_boundary_uses() {
+        use cadmpeg_ir::design::selection::{PickTarget, Picks};
+        let value = synthetic_profile_extrude(false);
+        let Picks::Named(picks) = value.profile.picks else {
+            panic!("expected region")
+        };
+        assert_eq!(picks.as_slice().len(), 1);
+        let PickTarget::SketchRegion { region, .. } = &picks.as_slice()[0].target else {
+            panic!("expected region")
+        };
+        assert_eq!(region.outer.len(), 4);
+        assert!(region.holes.is_empty());
+    }
+
+    #[test]
+    fn annulus_profile_extrude_keeps_inner_boundary() {
+        use cadmpeg_ir::design::selection::{PickTarget, Picks};
+        let value = synthetic_profile_extrude(true);
+        let Picks::Named(picks) = value.profile.picks else {
+            panic!("expected region")
+        };
+        assert_eq!(picks.as_slice().len(), 1);
+        let PickTarget::SketchRegion { region, .. } = &picks.as_slice()[0].target else {
+            panic!("expected region")
+        };
+        assert_eq!(region.outer.len(), 1);
+        assert_eq!(region.holes.len(), 1);
+        assert_eq!(region.holes[0].len(), 1);
+        assert_ne!(region.outer[0].entity, region.holes[0][0].entity);
+    }
 }

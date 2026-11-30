@@ -789,4 +789,40 @@ mod tests {
             edges(&source, &model, &feature, &BTreeSet::new());
         assert!(lost);
     }
+    #[test]
+    fn closed_spline_inside_circle_has_one_hole_and_crossing_is_refused() {
+        for (extent, accepted) in [(0.4, true), (1.2, false), (1.0, false)] {
+            let sketch = circle_sketch(2);
+            let mut entities = circle_entities(&sketch);
+            let curve = cadmpeg_ir::geometry::pcurve::PcurveNurbs::from_lanes(
+                2,
+                vec![0.0, 0.0, 0.0, 1.0, 1.0, 2.0, 2.0, 3.0, 3.0, 4.0, 4.0, 4.0],
+                vec![
+                    cadmpeg_ir::math::Point2::new(extent, 0.0),
+                    cadmpeg_ir::math::Point2::new(extent, extent),
+                    cadmpeg_ir::math::Point2::new(0.0, extent),
+                    cadmpeg_ir::math::Point2::new(-extent, extent),
+                    cadmpeg_ir::math::Point2::new(-extent, 0.0),
+                    cadmpeg_ir::math::Point2::new(-extent, -extent),
+                    cadmpeg_ir::math::Point2::new(0.0, -extent),
+                    cadmpeg_ir::math::Point2::new(extent, -extent),
+                    cadmpeg_ir::math::Point2::new(extent, 0.0),
+                ],
+                None,
+                false,
+            )
+            .unwrap();
+            entities[1].geometry = cadmpeg_ir::sketches::SketchGeometry::try_from(
+                cadmpeg_ir::sketches::SketchGeometryDefinition::Nurbs { curve },
+            )
+            .unwrap();
+            let profile = PlanarProfileRef::sketch_profiles(sketch.id.clone(), vec![0, 1]).unwrap();
+            let result = planar(&profile, &[sketch], &entities);
+            if accepted {
+                assert_eq!(hole_counts(result.unwrap()), vec![1]);
+            } else {
+                assert_eq!(result, Err("selected loops have no region nesting"));
+            }
+        }
+    }
 }

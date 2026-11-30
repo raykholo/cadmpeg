@@ -650,6 +650,44 @@ impl Arrangement {
     }
 
     fn ring(&self, ring: &[SketchProfileBoundaryUse], hole: bool) -> Projected<Vec<BoundaryUse>> {
+        if let Some(first) = ring.first() {
+            if let Some(Slot::Curve(index)) = self.slots.get(&first.entity) {
+                let curve = self.curves[*index];
+                if curve.closed()
+                    && ring.iter().all(|usage| {
+                        usage.entity == first.entity && usage.reversed == first.reversed
+                    })
+                {
+                    let ends = |usage: &SketchProfileBoundaryUse| {
+                        let range = interval(usage);
+                        let [low, high] = [range[0].min(range[1]), range[0].max(range[1])];
+                        if usage.reversed {
+                            [high, low]
+                        } else {
+                            [low, high]
+                        }
+                    };
+                    let span: f64 = ring
+                        .iter()
+                        .map(|usage| {
+                            let [start, end] = ends(usage);
+                            (end - start).abs()
+                        })
+                        .sum();
+                    let joins = ring.iter().zip(ring.iter().cycle().skip(1)).all(|(a, b)| {
+                        distance(curve.point_at(ends(a)[1]), curve.point_at(ends(b)[0]))
+                            <= EPS_USE_END_MM
+                    });
+                    if joins && (span - TAU).abs() * curve.scale() <= EPS_USE_END_MM {
+                        self.cuts(*index)?;
+                        return Ok(vec![BoundaryUse {
+                            entity: first.entity.clone(),
+                            fragment: None,
+                        }]);
+                    }
+                }
+            }
+        }
         let mut steps = Vec::new();
         for usage in ring {
             let index = match self.slots.get(&usage.entity) {
