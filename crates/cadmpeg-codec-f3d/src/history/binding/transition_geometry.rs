@@ -174,10 +174,9 @@ pub(crate) fn same_content(before: &Record, after: &Record) -> bool {
     if before.name != after.name {
         return false;
     }
-    let (before, after) = (content_tokens(before), content_tokens(after));
-    match (before.split_first(), after.split_first()) {
+    match (before.tokens.split_first(), after.tokens.split_first()) {
         (Some((Token::Ref(_), before)), Some((Token::Ref(_), after))) => before == after,
-        _ => before == after,
+        _ => before.tokens == after.tokens,
     }
 }
 
