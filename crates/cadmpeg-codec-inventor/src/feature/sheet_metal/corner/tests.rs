@@ -206,7 +206,7 @@ fn missing_dimensions_and_ambiguous_edge_selectors_stay_native() {
 }
 
 #[test]
-fn unchanged_corner_requires_one_edge_complete_names_and_the_exact_control_branch() {
+fn unchanged_corner_requires_complete_names_and_the_exact_treatment_branch() {
     use crate::feature::edge_selection::{EdgeInventory, SourceNames};
     let (source, plate, properties) = fixture();
     let mut operands = decode(&source, &plate, &properties).expect("corner graph");
@@ -235,8 +235,11 @@ fn unchanged_corner_requires_one_edge_complete_names_and_the_exact_control_branc
         .as_mut()
         .expect("source inventory")
         .clear();
+    // A second attached edge does not invalidate a tear treatment: the form
+    // identifies the treatment, not the edge count, and the shared result and
+    // the bend reaching the same edges still prove the body is unchanged.
     operands.selection_sources.push(32);
-    assert!(!unchanged(&operands, 81, &names));
+    assert!(unchanged(&operands, 81, &names));
     operands.selection_sources.truncate(1);
     operands.corner_form = (8, 5);
     assert!(!unchanged(&operands, 81, &names));
@@ -245,6 +248,107 @@ fn unchanged_corner_requires_one_edge_complete_names_and_the_exact_control_branc
     assert!(!unchanged(&operands, 81, &names));
     operands.option = true;
     operands.raw_value = 1;
+    assert!(!unchanged(&operands, 81, &names));
+}
+
+#[test]
+fn a_perimeter_corner_uses_the_perimeter_forms_and_may_share_the_flange_names() {
+    use crate::feature::edge_selection::{EdgeInventory, SourceNames};
+    let (source, plate, properties) = fixture();
+    let mut operands = decode(&source, &plate, &properties).expect("corner graph");
+    operands.selection_sources = vec![193, 242, 244, 246];
+    operands.corner_form = (8, 3);
+    operands.control = true;
+    operands.relief_form = (501, 7);
+    operands.secondary_form = (501, 301);
+    operands.raw_value = 0;
+    let mut names = EdgeInventory {
+        generated_sources: Some(std::collections::HashMap::from([(
+            81,
+            SourceNames {
+                face_revisions: 4,
+                edge_revisions: 8,
+            },
+        )])),
+        generated_sources_complete: true,
+        ..Default::default()
+    };
+    assert!(unchanged(&operands, 81, &names));
+    // A control-on corner with the control-off tear forms is still not proved.
+    operands.relief_form = (501, 100);
+    operands.secondary_form = (501, 303);
+    assert!(!unchanged(&operands, 81, &names));
+    // ... nor does an incomplete name inventory.
+    operands.relief_form = (501, 7);
+    operands.secondary_form = (501, 301);
+    names.generated_sources_complete = false;
+    assert!(!unchanged(&operands, 81, &names));
+}
+
+#[test]
+fn a_multi_edge_corner_with_the_single_edge_tear_forms_is_unchanged() {
+    use crate::feature::edge_selection::{EdgeInventory, SourceNames};
+    let (source, plate, properties) = fixture();
+    let mut operands = decode(&source, &plate, &properties).expect("corner graph");
+    operands.selection_sources = vec![170, 219];
+    operands.corner_form = (8, 3);
+    operands.control = true;
+    operands.relief_form = (501, 103);
+    operands.secondary_form = (501, 303);
+    operands.raw_value = 0;
+    let names = EdgeInventory {
+        generated_sources: Some(std::collections::HashMap::default()),
+        generated_sources_complete: true,
+        ..Default::default()
+    };
+    assert!(unchanged(&operands, 81, &names));
+    // The tear forms stay valid when the flange owns the generated names.
+    let mut names = names;
+    names
+        .generated_sources
+        .as_mut()
+        .expect("source inventory")
+        .insert(
+            81,
+            SourceNames {
+                face_revisions: 2,
+                edge_revisions: 4,
+            },
+        );
+    assert!(unchanged(&operands, 81, &names));
+    // An unknown treatment is not.
+    operands.relief_form = (501, 101);
+    assert!(!unchanged(&operands, 81, &names));
+}
+
+#[test]
+fn the_observed_tear_forms_are_proved_on_any_flange() {
+    use crate::feature::edge_selection::EdgeInventory;
+    let (source, plate, properties) = fixture();
+    let mut operands = decode(&source, &plate, &properties).expect("corner graph");
+    operands.selection_sources = vec![170, 219];
+    operands.corner_form = (8, 3);
+    operands.raw_value = 0;
+    let names = EdgeInventory {
+        generated_sources: Some(std::collections::HashMap::default()),
+        generated_sources_complete: true,
+        ..Default::default()
+    };
+    // The control-off 501:102 relief observed on a perimeter grate corner.
+    operands.control = false;
+    operands.relief_form = (501, 102);
+    operands.secondary_form = (501, 303);
+    assert!(unchanged(&operands, 81, &names));
+    // The 501:7 relief with the 501:303 secondary form observed on a bracket
+    // corner, single-edge and perimeter alike.
+    operands.control = true;
+    operands.relief_form = (501, 7);
+    operands.secondary_form = (501, 303);
+    assert!(unchanged(&operands, 81, &names));
+    operands.selection_sources.truncate(1);
+    assert!(unchanged(&operands, 81, &names));
+    // The same relief with the control-off setting is not proved.
+    operands.control = false;
     assert!(!unchanged(&operands, 81, &names));
 }
 
