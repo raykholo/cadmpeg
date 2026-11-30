@@ -1639,8 +1639,10 @@ fn an_index_has_the_followed_and_composite_coordinates() {
 mod assembly_rules;
 mod bounds;
 mod chain_links;
+mod drivers;
 mod forms;
 mod generators;
+mod own_sketches;
 mod partly_read;
 mod pattern_coordinates;
 mod run_ranges;

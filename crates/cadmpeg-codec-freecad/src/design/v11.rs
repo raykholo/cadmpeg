@@ -58,7 +58,7 @@ use crate::product::{ProductNodes, UnresolvedLink};
 mod joints;
 mod native_values;
 mod operations;
-mod parameters;
+pub(crate) mod parameters;
 pub(crate) mod sketches;
 pub(crate) mod states;
 
@@ -76,6 +76,8 @@ pub(crate) struct Document<'a> {
     /// Parameters and sheets read from the document's properties, before
     /// dependency ordering of the parameter arena.
     pub(crate) read: &'a crate::design::FileParameters,
+    /// Pads, pockets, and part extrusions read from their properties.
+    pub(crate) extrudes: &'a BTreeMap<FeatureId, crate::design::extrude::ReadExtrude>,
 }
 
 /// Project the decoded design of `ir` into its v11 design layer, a scope of
@@ -271,22 +273,27 @@ pub(crate) fn project(
         parameters: &parameters,
         sketches: &sketches.sketches,
         source: &source,
-        objects,
         model_features: &ir.model.features,
         stated_features: &stated_features,
         part_edges: &part_edges,
+        extrudes: document.extrudes,
     };
     for feature in &mut features {
         let Some(legacy) = history.features.get(&feature.id) else {
             continue;
         };
+        let mut unstated = false;
         if let Some(operation) = operations::project(
             legacy,
             history.contained.contains(&feature.id),
             &operation_context,
             losses,
+            &mut unstated,
         ) {
             feature.definition.operation = operation;
+            if unstated {
+                feature.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+            }
         }
     }
     native_values::project(
@@ -536,6 +543,7 @@ fn places(
             },
             placement: None,
             component: None,
+            driven_by: None,
             native_ref: Some(link.object.clone()),
         });
     }
@@ -570,6 +578,7 @@ fn unresolved_places(objects: &[ObjectRecord], unresolved: &[UnresolvedLink]) ->
             },
             placement: link.placement.and_then(fixed).map(Box::new),
             component: None,
+            driven_by: None,
             native_ref: Some(link.object.clone()),
         });
     }
@@ -936,6 +945,7 @@ fn feature(
         },
         placement,
         component: None,
+        driven_by: None,
         native_ref: legacy.native_ref.clone(),
     }
 }

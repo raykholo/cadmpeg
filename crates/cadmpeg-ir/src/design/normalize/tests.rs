@@ -263,15 +263,16 @@ fn datum(key: &str, element: DatumElement) -> Feature {
         },
         placement: None,
         component: None,
+        driven_by: None,
         native_ref: None,
     }
 }
 
 fn designation(form_variance: &str, zone: FitZone, grade: &str) -> LimitsAndFits {
     LimitsAndFits {
-        form_variance: form_variance.to_owned(),
+        form_variance: cadmpeg_core::text::NonBlankString::new(form_variance).unwrap(),
         zone,
-        grade: grade.to_owned(),
+        grade: cadmpeg_core::text::NonBlankString::new(grade).unwrap(),
         source: None,
     }
 }
@@ -305,7 +306,7 @@ fn state(configuration: Option<&str>, at: Position) -> StateRef {
 /// its other form: the current state, an evaluation, and its base at
 /// `After(Container(body))`; selections as one-term explicit rules; a plane
 /// offset by a leading step; `ParameterRatio` values that are arc-length
-/// ratios; combined fit designations; and `Other` texts that name arms.
+/// ratios; and `Other` texts that name arms.
 fn document() -> CadIr {
     let mut ir = crate::examples::unit_cube().unwrap();
     ir.set_scope(ContentScope::full());
@@ -377,7 +378,8 @@ fn document() -> CadIr {
         definition: ParameterDefinition::Driven,
         value: None,
         display: None,
-        tolerance: Some(fit(designation("JS10", FitZone::Hole, ""), None)),
+        tolerance: Some(fit(designation("JS", FitZone::Hole, "10"), None)),
+        decimals: None,
         comment: None,
         native_options: BTreeMap::new(),
         source_settings: BTreeMap::new(),
@@ -385,8 +387,8 @@ fn document() -> CadIr {
     });
     let dimension = PmiDimension {
         tolerance: Some(fit(
-            designation("G6", FitZone::Hole, ""),
-            Some(designation("h7", FitZone::Shaft, "")),
+            designation("G", FitZone::Hole, "6"),
+            Some(designation("H", FitZone::Shaft, "7")),
         )),
         modifiers: [
             DimensionModifier::Other(cadmpeg_core::nonblank_literal!("Auxiliary")),
@@ -420,6 +422,7 @@ fn document() -> CadIr {
             modifiers: Vec::new(),
             displacement: None,
             maximum_upper: None,
+            composite_of: None,
             zones: vec![
                 zone(ToleranceZoneForm::Other(
                     "Cylindrical or Circular".to_owned(),
@@ -556,7 +559,7 @@ fn a_point_keeps_its_translation_and_an_interior_parameter_ratio_stays() {
 }
 
 #[test]
-fn fits_split_and_other_texts_take_their_arms() {
+fn other_texts_take_their_arms() {
     let ir = normalized();
     assert_eq!(
         ir.design.parameters[0].tolerance,
@@ -592,17 +595,6 @@ fn fits_split_and_other_texts_take_their_arms() {
             &ToleranceZoneForm::Spherical,
             &ToleranceZoneForm::Other("square".to_owned()),
         ]
-    );
-}
-
-#[test]
-fn a_designation_that_is_not_letters_then_digits_is_kept() {
-    let mut ir = document();
-    ir.design.parameters[0].tolerance = Some(fit(designation("H 7", FitZone::Hole, ""), None));
-    normalize(&mut ir).unwrap();
-    assert_eq!(
-        ir.design.parameters[0].tolerance,
-        Some(fit(designation("H 7", FitZone::Hole, ""), None))
     );
 }
 
@@ -874,7 +866,6 @@ fn a_parameter_ratio_on_an_edge_that_a_stored_state_holds_as_a_spline_stays() {
             geometry: CurveGeometry::Solved(SolvedCurveGeometry::Nurbs(spline)),
             parameter_range: None,
             source_object: None,
-            native_ref: None,
         });
     let resolved = Picked {
         resolved: Some(vec![EntityRef::Edge(edge)]),
@@ -1132,7 +1123,7 @@ fn a_target_into_the_evaluation_its_path_selects_states_none() {
 
 #[test]
 fn drawing_and_annotation_references_take_the_one_spelling() {
-    use crate::drawings::{Drawing, DrawingKind};
+    use crate::drawings::{Drawing, DrawingDefinition, View};
     use crate::references::{ReferenceEntity, ReferenceSelection, ReferenceTarget};
     use crate::semantic_annotations::{SemanticAnnotation, SemanticAnnotationKind};
     let reference = |configuration: &str| {
@@ -1145,17 +1136,18 @@ fn drawing_and_annotation_references_take_the_one_spelling() {
     };
     let role = NonBlankString::new("References").unwrap();
     let mut ir = placed();
-    let mut drawing = Drawing::new(
+    let mut view = View::default();
+    view.shows.push(InstanceTarget {
+        state: Some(state(Some("base"), after_body())),
+        ..InstanceTarget::new(PmiTarget::unresolved(
+            crate::codec_id!("test"),
+            cadmpeg_core::nonblank_literal!("part"),
+        ))
+    });
+    ir.model.drawings.push(Drawing::new(
         id("drawing", "view"),
-        crate::ids::Identity::new("test:source:object#view").unwrap(),
-        DrawingKind::View,
-        Some("View".to_owned()),
-        None,
-    );
-    drawing
-        .relationships
-        .insert(role.clone(), reference("base"));
-    ir.model.drawings.push(drawing);
+        DrawingDefinition::View(Box::new(view)),
+    ));
     let mut note = SemanticAnnotation::new(
         id("annotation", "note"),
         crate::ids::Identity::new("test:source:object#note").unwrap(),
@@ -1180,7 +1172,11 @@ fn drawing_and_annotation_references_take_the_one_spelling() {
     let annotation = &ir.model.semantic_annotations[0].references;
     assert_eq!(
         [
-            states(&ir.model.drawings[0].relationships[&role]),
+            ir.model.drawings[0]
+                .shows()
+                .iter()
+                .map(|target| target.state.clone())
+                .collect::<Vec<_>>(),
             states(&annotation[&role]),
             states(&annotation[&NonBlankString::new("Other").unwrap()]),
         ],
