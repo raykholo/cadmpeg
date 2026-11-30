@@ -16405,6 +16405,11 @@ offset = 4
 size = 14
 note = "Fourteen bytes."
 
+[[record.gap]]
+offset = 18
+size = 4
+note = "The relation code of the measure, two bytes before its place in later files."
+
 [[record.field]]
 name = "operand_count"
 offset = 22

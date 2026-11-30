@@ -4639,6 +4639,7 @@ Parsed by:
 Unstated regions:
 
 - `4..18` (14 B): Fourteen bytes.
+- `18..22` (4 B): The relation code of the measure, two bytes before its place in later files.
 - `28..32` (4 B): Four bytes.
 
 ## `sketch_external_handle_block_54`
