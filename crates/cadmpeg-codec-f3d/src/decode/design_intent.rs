@@ -1490,6 +1490,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
     design.history_body_consumers.tails = crate::history::body_history_tail::collect(
         &model.features,
         &design.asm_histories,
+        &model.feature_result_topologies,
         &bound_outputs.placements,
         geometry.primary_brep,
     );

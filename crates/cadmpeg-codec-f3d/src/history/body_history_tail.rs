@@ -29,6 +29,7 @@ pub(crate) struct BodyHistoryTail {
     state: Option<i64>,
     start: TailStart,
     bounded: bool,
+    produced: bool,
 }
 
 #[derive(Debug)]
@@ -49,6 +50,7 @@ pub(crate) struct BodyHistoryTails {
 pub(crate) fn collect(
     features: &[Feature],
     histories: &[AsmHistory],
+    results: &[cadmpeg_ir::features::evaluation::FeatureResultTopology],
     placements: &[Option<PlacedState>],
     primary_brep: Option<&str>,
 ) -> BodyHistoryTails {
@@ -95,6 +97,7 @@ pub(crate) fn collect(
             state,
             start,
             bounded,
+            produced: false,
         };
         let Some(head) = history
             .states_oldest_first()
@@ -152,15 +155,131 @@ pub(crate) fn collect(
             &work,
             &mut touch_cache,
         ) {
-            tails.push(unproved(
+            let slot_text = slot.to_string();
+            let produced_output = features.iter().enumerate().any(|(index, producer)| {
+                producer.suppressed != Some(true)
+                    && producer.evaluation.outputs().contains(body)
+                    && placements
+                        .get(index)
+                        .and_then(Option::as_ref)
+                        .is_some_and(|placed| {
+                            placed.history == history_index
+                                && states.get(&placed.state_id).copied().flatten().is_some_and(
+                                    |state| same_body(history, state, head, slot, &work),
+                                )
+                        })
+            });
+            let produced = produced_output
+                || results.iter().any(|result| {
+                    if !work.charge_by(work_units(features.len()))
+                        || !work.charge_by(work_units(history.states().len()))
+                    {
+                        return false;
+                    }
+                    let Some((index, producer)) =
+                        features.iter().enumerate().find(|(_, candidate)| {
+                            candidate.id == result.output_of && candidate.suppressed != Some(true)
+                        })
+                    else {
+                        return false;
+                    };
+                    if !placements
+                        .get(index)
+                        .and_then(Option::as_ref)
+                        .is_some_and(|placed| placed.history == history_index)
+                        || !result
+                            .bodies()
+                            .iter()
+                            .any(|member| member.as_str() == slot_text)
+                    {
+                        return false;
+                    }
+                    history.states().iter().any(|state| {
+                        result.id
+                            == crate::ids::history_result_state_id(&producer.id, state.state_id)
+                            && states.get(&state.state_id).is_some_and(Option::is_some)
+                            && (state.state_id == head.state_id
+                                || same_body(history, state, head, slot, &work)
+                                || !changed_after_with_cache(
+                                    history,
+                                    histories,
+                                    states,
+                                    (state.state_id, head.state_id),
+                                    slot,
+                                    &work,
+                                    &mut touch_cache,
+                                ))
+                    })
+                });
+            let mut tail = unproved(
                 head.id.clone(),
                 TailStart::Known(current),
                 Some(head.state_id),
                 work.exhausted(),
-            ));
+            );
+            tail.produced = produced;
+            tails.push(tail);
         }
     }
     BodyHistoryTails { tails, unread }
+}
+
+fn same_body(
+    history: &AsmHistory,
+    before: &AsmDeltaState,
+    after: &AsmDeltaState,
+    body: i64,
+    work: &WorkBudget,
+) -> bool {
+    let Some(archive) = history.cached_record_archive() else {
+        return false;
+    };
+    let Some((left, right)) = history.topology(before).zip(history.topology(after)) else {
+        return false;
+    };
+    if !work.charge_by(work_units(history.states().len()))
+        || !work.charge_by(work_units(left.slots().len()))
+        || !work.charge_by(work_units(right.slots().len()))
+    {
+        return false;
+    }
+    let closure = |topology| {
+        let mut members = BTreeSet::new();
+        super::body_closures::walk_body_closures(topology, |owner, entity| {
+            if owner == body {
+                members.insert(entity);
+            }
+        })?;
+        (!members.is_empty()).then_some(members)
+    };
+    let Some((left, right)) = closure(left).zip(closure(right)) else {
+        return false;
+    };
+    if left != right {
+        return false;
+    }
+    let versions = |state| {
+        history
+            .entity_versions(state)
+            .into_iter()
+            .map(|version| (version.entity_ref, version.record_ref))
+            .collect::<BTreeMap<_, _>>()
+    };
+    let older = versions(before);
+    let newer = versions(after);
+    left.iter().all(|slot| {
+        older
+            .get(slot)
+            .and_then(|revision| archive.archive.get(revision))
+            .zip(
+                newer
+                    .get(slot)
+                    .and_then(|revision| archive.archive.get(revision)),
+            )
+            .is_some_and(|(before, after)| {
+                super::binding::transition_geometry::same_content(before, after)
+            })
+    })
 }
 
 enum CachedStateTouch {
@@ -300,6 +419,13 @@ pub(crate) fn append(
         .max()
         .unwrap_or(0);
     for tail in tails {
+        if tail.produced {
+            losses.push(F3dLossCode::FeatureBodyHistoryIncomplete.note(format!(
+                "Body {} has a native history interval whose final state {} is already produced by a projected feature result; the interval adds no output.",
+                tail.body, tail.state.map_or_else(|| "unread".into(), |state| state.to_string()),
+            )));
+            continue;
+        }
         ordinal = ordinal
             .checked_add(1)
             .ok_or_else(|| CodecError::malformed("body history ordinal"))?;
@@ -311,16 +437,26 @@ pub(crate) fn append(
         let end = tail
             .state
             .map_or_else(|| "an unread state".into(), |state| state.to_string());
-        let mut owners = model
+        let mut candidates = model
             .product_definitions
             .iter()
-            .filter(|definition| definition.bodies.contains(&tail.body));
+            .filter(|definition| definition.bodies.contains(&tail.body))
+            .map(|definition| definition.id.clone())
+            .collect::<BTreeSet<_>>();
+        candidates.extend(
+            model
+                .features
+                .iter()
+                .filter(|feature| feature.id == tail.previous)
+                .filter_map(|feature| feature.product_definition.clone()),
+        );
+        let mut owners = candidates.iter();
         let (owner, ownership) = match (owners.next(), owners.next()) {
             (Some(definition), None) => (
-                Some(definition.id.clone()),
+                Some(definition.clone()),
                 format!(
                     " Product definition {} holds the body and owns the native history interval.",
-                    definition.id
+                    definition
                 ),
             ),
             (first, _) => {

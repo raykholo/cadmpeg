@@ -101,7 +101,7 @@ fn collect(
         primary_brep,
     )
     .unwrap();
-    super::collect(features, histories, &bound.placements, primary_brep)
+    super::collect(features, histories, &[], &bound.placements, primary_brep)
 }
 
 fn scope(current: i64) -> DesignParameterScope {
@@ -248,7 +248,7 @@ fn a_stored_result_in_another_history_retains_its_unproved_tail() {
         results.as_slice()
     );
     assert!(bound.losses.is_empty());
-    let found = super::collect(&model.features, &histories, &bound.placements, None);
+    let found = super::collect(&model.features, &histories, &[], &bound.placements, None);
     let mut losses = Vec::new();
     append(&mut model, &found, &mut losses).unwrap();
     assert_eq!(model.features.len(), 2);
@@ -618,4 +618,139 @@ fn a_body_with_an_unknown_slot_retains_the_tail_native() {
         &[history()],
         "f3d:BREP.panel.smbh:asm-delta-state#64",
     );
+}
+
+#[test]
+fn a_projected_result_omits_only_an_interval_whose_final_state_it_produces() {
+    for (result_state, feature_count) in [(59, 3), (64, 2)] {
+        use cadmpeg_ir::features::evaluation::{FeatureResultMembers, FeatureResultTopology};
+
+        let earlier = scope(64);
+        let later = scope(59);
+        let mut producer = feature(&earlier, 2);
+        producer.ordinal = 1;
+        let mut last = feature(&later, 1);
+        last.ordinal = 2;
+        let features = vec![producer.clone(), last];
+        let histories = vec![history()];
+        let placements = vec![
+            Some(PlacedState {
+                history: 0,
+                state_id: 64,
+            }),
+            Some(PlacedState {
+                history: 0,
+                state_id: 59,
+            }),
+        ];
+        let result = FeatureResultTopology::new(
+            crate::ids::history_result_state_id(&producer.id, result_state),
+            producer.id,
+            FeatureResultMembers::new(
+                vec![cadmpeg_core::text::NonBlankString::new("1").unwrap()],
+                vec![],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
+            None,
+        );
+        let found = super::collect(&features, &histories, &[result], &placements, None);
+        let mut model = Model::default();
+        model.features = features;
+        model.product_definitions.push(definition());
+        let mut losses = vec![];
+        append(&mut model, &found, &mut losses).unwrap();
+        assert_eq!(model.features.len(), feature_count);
+        assert_eq!(losses.len(), 1);
+        assert_eq!(
+            losses[0].code,
+            F3dLossCode::FeatureBodyHistoryIncomplete.kind()
+        );
+    }
+}
+#[test]
+fn the_last_projected_feature_names_the_owner_of_a_history_body() {
+    let scope = scope(59);
+    let mut before = feature(&scope, 1);
+    let mut owner = definition();
+    owner.bodies.clear();
+    before.product_definition = Some(owner.id.clone());
+    let found = collect(
+        &[before.clone()],
+        &[scope],
+        &[history()],
+        &Default::default(),
+        None,
+    );
+    let mut model = Model::default();
+    model.features.push(before);
+    model.product_definitions.push(owner.clone());
+    let mut losses = vec![];
+    append(&mut model, &found, &mut losses).unwrap();
+    assert_eq!(model.features.len(), 2);
+    assert_eq!(model.features[1].product_definition, Some(owner.id));
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        F3dLossCode::FeatureBodyHistoryIncomplete.kind()
+    );
+}
+
+#[test]
+fn body_record_equality_ignores_attribute_links_and_keeps_changed_geometry() {
+    use crate::history_records::{AsmEntityVersion, CachedRecordArchive};
+    use cadmpeg_asm::sab::{Record, Token};
+
+    for changed_geometry in [false, true] {
+        let mut history = history();
+        for index in 0..2 {
+            crate::test_support::history::edit(&mut history, index, |topology, versions| {
+                *topology = self::topology(false);
+                *versions = topology
+                    .slots()
+                    .into_iter()
+                    .map(|slot| AsmEntityVersion {
+                        entity_ref: slot,
+                        record_ref: slot + if index == 0 { 1000 } else { 0 },
+                    })
+                    .collect();
+            });
+        }
+        let mut archive = crate::history::HistoricalRecordArchive::new();
+        for slot in topology(false).slots() {
+            for revision in [slot, slot + 1000] {
+                archive.insert(
+                    revision,
+                    Record {
+                        index: usize::try_from(revision).unwrap(),
+                        name: "face".into(),
+                        tokens: vec![
+                            Token::Ref(revision),
+                            Token::Long(i64::from(
+                                changed_geometry && slot == 10 && revision > 1000,
+                            )),
+                        ]
+                        .into(),
+                        offset: 0,
+                        len: 0,
+                    },
+                );
+            }
+        }
+        history.cache_record_archive(CachedRecordArchive {
+            archive,
+            subtypes: cadmpeg_asm::nurbs::toks::SubtypeTable::from_records(&[]),
+        });
+        assert_eq!(
+            same_body(
+                &history,
+                &history.states()[1],
+                &history.states()[0],
+                1,
+                &WorkBudget::new(MAX_HISTORY_TAIL_WORK)
+            ),
+            !changed_geometry
+        );
+    }
 }
