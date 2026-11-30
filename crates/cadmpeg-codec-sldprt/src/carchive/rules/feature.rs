@@ -6,6 +6,8 @@
 use super::super::reader::{bad, MarkOwner, ParameterRecord, Ptr, Reader, Res, Stop, V};
 use super::{ctx, sketch};
 use crate::layout::axis_tail_version_15000_prefix as tail_prefix;
+use crate::layout::bend_block_trailer as bend_trailer;
+use crate::layout::bend_flange_block_lead as flange_lead;
 use crate::layout::cut_list_folder_tail as cut_tail;
 use crate::layout::cut_list_sort_head as sort_head;
 use crate::layout::detail_cabinet_link_tail as cabinet_link;
@@ -257,6 +259,13 @@ pub(crate) fn block(reader: &mut Reader<'_>, class: &str, endtag: bool) -> Res<V
         // (EV-23); the block is framed by the next named object, as the bend's first form is.
         while isclass(reader, reader.p, DISPLAY)? {
             kids.push(reader.ptr(None)?);
+        }
+        if kids
+            .last()
+            .and_then(Ptr::value)
+            .is_some_and(|value| value.get("framed").truthy())
+        {
+            return Ok(V::from(kids));
         }
         let mut cursor = reader.p;
         let end = loop {
@@ -3468,6 +3477,7 @@ pub(crate) fn cutlist(r: &mut Reader<'_>) -> Res<V> {
 }
 
 /// The most identifiers a cut-list item's lead holds.
+// resource-cap: MAX_CUT_ITEM_IDS = 1
 const MAX_CUT_ITEM_IDS: u32 = 64;
 
 /// The byte length of a u32.
@@ -3797,10 +3807,172 @@ pub(crate) fn refsurface(r: &mut Reader<'_>) -> Res<V> {
     ]))
 }
 
+/// The lengths of a bend's block, from its head to the end of its trailer.
+const BEND_BLOCK_LENGTHS: [usize; 2] = [215, 287];
+
+/// The head of a bend's block: u32 `0`, u32 `8` and u32 `0x01000000`.
+const BEND_BLOCK_HEAD: [u8; 12] = [0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 1];
+
+/// How far from the end of a bend's display objects its block trailer, or its next named object in the earlier form,
+/// can lie.
+const BEND_WINDOW: usize = 400;
+
+/// How far from the last display object of a bend's later form its next named object can lie.
+const BEND_TAIL_WINDOW: usize = 1024;
+
+/// The bytes between the end of the flange's feature-object block and the first display object that follows a bend's
+/// block in the later form.
+const BEND_FLANGE_GAP: usize = 142;
+
+/// The longest class name that a class declaration read ahead can hold.
+const LONGEST_DECLARED_NAME: usize = 64;
+
+/// The bytes between the end of a named object's name `CString` and its u32 object identifier.
+const NAME_TO_OBJECT_ID: usize = 8;
+
+/// Whether a bend's block trailer starts at `at`.
+fn bend_trailer_at(reader: &Reader<'_>, at: usize) -> bool {
+    reader.eq(
+        at + bend_trailer::SCALE,
+        &bend_trailer::SCALE_VALUE.to_le_bytes(),
+    ) && reader.eq(at + bend_trailer::FLAG, &[bend_trailer::FLAG_VALUE])
+        && reader.ffs(
+            at + bend_trailer::MINUS_ONES,
+            bend_trailer::ONE_FIRST - bend_trailer::MINUS_ONES,
+        )
+        && reader.eq(
+            at + bend_trailer::ONE_FIRST,
+            &bend_trailer::ONE_FIRST_VALUE.to_le_bytes(),
+        )
+        && reader.eq(
+            at + bend_trailer::ONE_SECOND,
+            &bend_trailer::ONE_SECOND_VALUE.to_le_bytes(),
+        )
+        && reader.zeros(
+            at + bend_trailer::ZEROS,
+            bend_trailer::END_MARKS - bend_trailer::ZEROS,
+        )
+        && reader.ffs(
+            at + bend_trailer::END_MARKS,
+            bend_trailer::LEN - bend_trailer::END_MARKS,
+        )
+}
+
+/// The end of the block trailer that starts within [`BEND_WINDOW`] bytes of `from`.
+fn bend_trailer_end(reader: &Reader<'_>, from: usize) -> Option<usize> {
+    (from..from + BEND_WINDOW)
+        .find(|&at| bend_trailer_at(reader, at))
+        .map(|at| at + bend_trailer::LEN)
+}
+
+/// Where the first display object after a bend's block begins in the later form: the block's trailer lies within the
+/// window and its head lies 215 or 287 bytes before the trailer's end; the flange's feature-object block follows (zero
+/// bytes, a fixed run and the block tail) and the first display begins [`BEND_FLANGE_GAP`] bytes after that block's
+/// end.
+fn bend_displays_at(reader: &Reader<'_>, from: usize) -> Res<Option<usize>> {
+    let Some(trailer_end) = bend_trailer_end(reader, from) else {
+        return Ok(None);
+    };
+    let headed = BEND_BLOCK_LENGTHS.iter().any(|&len| {
+        trailer_end
+            .checked_sub(len)
+            .is_some_and(|at| reader.eq(at, &BEND_BLOCK_HEAD))
+    });
+    let lead_zeros = flange_lead::BODY - flange_lead::ZEROS;
+    if !headed || !reader.zeros(trailer_end + flange_lead::ZEROS, lead_zeros) {
+        return Ok(None);
+    }
+    let Some(string_end) = tailat(reader, trailer_end + flange_lead::LEN)? else {
+        return Ok(None);
+    };
+    Ok(Some(string_end + BLOCK_END + BEND_FLANGE_GAP))
+}
+
+/// The start of the class declaration (`ff ff`, a u16, the u16 name length and the name) that ends at `end`.
+fn declared_class_start(reader: &Reader<'_>, end: usize) -> Res<Option<usize>> {
+    for len in 1..=LONGEST_DECLARED_NAME {
+        let Some(start) = end.checked_sub(len + 6) else {
+            break;
+        };
+        if reader.pu16(start)? == 0xffff
+            && usize::from(reader.pu16(start + 4)?) == len
+            && reader
+                .slice(start + 6, len)
+                .iter()
+                .all(|&byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Ok(Some(start));
+        }
+    }
+    Ok(None)
+}
+
+/// The start of the named object whose name `CString` starts at `cursor`: the object's class tag, the tag of
+/// `moNodeName_c`, then the `CString`. With `declared`, the class can also be a class declaration.
+fn named_object_start(reader: &Reader<'_>, cursor: usize, declared: bool) -> Res<Option<usize>> {
+    if !reader.eq(cursor, &FFFEFF) {
+        return Ok(None);
+    }
+    let (Some(first_at), Some(node_at)) = (cursor.checked_sub(4), cursor.checked_sub(2)) else {
+        return Ok(None);
+    };
+    let node = reader.pu16(node_at)?;
+    if node & 0x8000 == 0
+        || !reader
+            .known
+            .get(&u32::from(node & 0x7fff))
+            .is_some_and(|class| &**class == "moNodeName_c")
+    {
+        return Ok(None);
+    }
+    if reader.pu16(first_at)? & 0x8000 != 0 {
+        return Ok(Some(first_at));
+    }
+    if declared {
+        return declared_class_start(reader, node_at);
+    }
+    Ok(None)
+}
+
+/// Whether the named object whose name `CString` starts at `cursor` has an object identifier other than
+/// `0xffffffff`, the identifier of a dimension's parameter object.
+fn named_object_has_id(reader: &Reader<'_>, cursor: usize) -> bool {
+    let Ok(length) = reader.byte(cursor + 3) else {
+        return false;
+    };
+    length != 0xff
+        && reader
+            .pu32(cursor + 4 + 2 * usize::from(length) + NAME_TO_OBJECT_ID)
+            .is_ok_and(|id| id != u32::MAX)
+}
+
+/// The start of the first named object in the `window` bytes from `from`. With `declared`, a class declaration can open
+/// the object and its identifier must not be the one of a parameter object.
+fn next_named_object(
+    reader: &Reader<'_>,
+    from: usize,
+    window: usize,
+    declared: bool,
+) -> Res<Option<usize>> {
+    let mut cursor = from;
+    while cursor < from + window && cursor + 8 < reader.len() {
+        if let Some(start) = named_object_start(reader, cursor, declared)? {
+            if !declared || named_object_has_id(reader, cursor) {
+                return Ok(Some(start));
+            }
+        }
+        cursor += 1;
+    }
+    Ok(None)
+}
+
 /// `moOneBend_c`: the feature, 122 bytes, its displays, a `moCompFeature_c`, 33 bytes, its `moCompEdge_c` and its
 /// displays, then a block whose fields are open (EV-23). A block that opens `00 00 80 00 08 00 00 00` is 608 bytes
 /// and ends at the next object; any other block is framed by the next named object: a class tag, the name object's
-/// class tag and a Unicode `CString`.
+/// class tag and a Unicode `CString`. When no named object lies within 400 bytes, a later form is read: the block's
+/// trailer, the flange's feature-object block, the flange's display objects, and the next named object, which can open
+/// with a class declaration. The returned value then states `framed`, so that the flange does not look for its own
+/// next object.
 pub(crate) fn onebend(reader: &mut Reader<'_>) -> Res<V> {
     let count = feature(reader, "moOneBend_c")?;
     reader.skip(122);
@@ -3816,28 +3988,24 @@ pub(crate) fn onebend(reader: &mut Reader<'_>) -> Res<V> {
         reader.skip(608);
         return Ok(V::map([("n", count), ("cf", V::from(cf))]));
     }
-    let mut cursor = reader.p;
-    let end = loop {
-        if cursor >= reader.p + 400 || cursor + 8 >= reader.len() {
-            return Err(bad("bend tail: no next object"));
-        }
-        if reader.eq(cursor, &[0xff, 0xfe, 0xff]) {
-            let first = reader.pu16(cursor - 4)?;
-            let class = reader.pu16(cursor - 2)?;
-            if first & 0x8000 != 0
-                && class & 0x8000 != 0
-                && reader
-                    .known
-                    .get(&u32::from(class & 0x7fff))
-                    .is_some_and(|s| &**s == "moNodeName_c")
-            {
-                break cursor - 4;
-            }
-        }
-        cursor += 1;
+    if let Some(end) = next_named_object(reader, reader.p, BEND_WINDOW, false)? {
+        reader.p = end;
+        return Ok(V::map([("n", count), ("cf", V::from(cf))]));
+    }
+    let Some(displays_at) = bend_displays_at(reader, reader.p)? else {
+        return Err(bad("bend tail: no next object"));
+    };
+    reader.p = displays_at;
+    displays(reader, &mut dims)?;
+    let Some(end) = next_named_object(reader, reader.p, BEND_TAIL_WINDOW, true)? else {
+        return Err(bad("bend tail: no next object"));
     };
     reader.p = end;
-    Ok(V::map([("n", count), ("cf", V::from(cf))]))
+    Ok(V::map([
+        ("n", count),
+        ("cf", V::from(cf)),
+        ("framed", V::from(true)),
+    ]))
 }
 
 /// `moTemplateFlatPattern_c`, `moFlatPattern_c`.

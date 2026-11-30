@@ -4130,3 +4130,45 @@ pub(crate) mod sheet_metal_flag_words {
     /// Stated value of `zero` (`u32`). Spec §Extrusion feature objects.
     pub(crate) const ZERO_VALUE: u32 = 0x0000_0000;
 }
+
+/// Byte offsets for the `bend_block_trailer` record.
+///
+/// Spec §Extrusion feature objects. Record length 67 B.
+pub(crate) mod bend_block_trailer {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 67;
+    /// Offset of `scale` (`f64`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const SCALE: usize = 0;
+    /// Stated value of `scale` (`f64`). Spec §Extrusion feature objects.
+    pub(crate) const SCALE_VALUE: f64 = 1.0;
+    /// Offset of `flag` (`u8`). Spec §Extrusion feature objects.
+    pub(crate) const FLAG: usize = 8;
+    /// Stated value of `flag` (`u8`). Spec §Extrusion feature objects.
+    pub(crate) const FLAG_VALUE: u8 = 0;
+    /// Offset of `minus_ones` (`bytes[8]`). Spec §Extrusion feature objects.
+    pub(crate) const MINUS_ONES: usize = 9;
+    /// Offset of `one_first` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const ONE_FIRST: usize = 17;
+    /// Stated value of `one_first` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const ONE_FIRST_VALUE: u32 = 0x0000_0001;
+    /// Offset of `one_second` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const ONE_SECOND: usize = 21;
+    /// Stated value of `one_second` (`u32`). Spec §Extrusion feature objects.
+    pub(crate) const ONE_SECOND_VALUE: u32 = 0x0000_0001;
+    /// Offset of `zeros` (`bytes[30]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS: usize = 25;
+    /// Offset of `end_marks` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const END_MARKS: usize = 55;
+}
+
+/// Byte offsets for the `bend_flange_block_lead` record.
+///
+/// Spec §Extrusion feature objects. Record length 47 B.
+pub(crate) mod bend_flange_block_lead {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 47;
+    /// Offset of `zeros` (`bytes[12]`). Spec §Extrusion feature objects.
+    pub(crate) const ZEROS: usize = 0;
+    /// Offset of `body` (`bytes[35]`). Spec §Extrusion feature objects.
+    pub(crate) const BODY: usize = 12;
+}

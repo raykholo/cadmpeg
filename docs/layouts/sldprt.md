@@ -4652,6 +4652,35 @@ Parsed by:
 | 0 | 4 | `flag` | `u32` | little | spec | u32 `0` or `1`, u32 `0` |
 | 4 | 4 | `zero` | `u32` | little | spec | u32 `0`, four `CString` values · value `0` |
 
+## `bend_block_trailer`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 67 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `scale` | `f64` | little | spec | trailer: f64 `1` · value `1.0` |
+| 8 | 1 | `flag` | `u8` | little | spec | f64 `1`, a zero byte · value `0` |
+| 9 | 8 | `minus_ones` | `bytes[8]` | n/a | spec | a zero byte, eight `ff` bytes |
+| 17 | 4 | `one_first` | `u32` | little | spec | eight `ff` bytes, u32 `1`, u32 `1` · value `1` |
+| 21 | 4 | `one_second` | `u32` | little | spec | u32 `1`, u32 `1`, 30 zero bytes · value `1` |
+| 25 | 30 | `zeros` | `bytes[30]` | n/a | spec | u32 `1`, 30 zero bytes |
+| 55 | 12 | `end_marks` | `bytes[12]` | n/a | spec | 30 zero bytes and twelve `ff` bytes |
+
+## `bend_flange_block_lead`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 47 B
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 12 | `zeros` | `bytes[12]` | n/a | spec | block (twelve zero bytes |
+| 12 | 35 | `body` | `bytes[35]` | n/a | spec | twelve zero bytes, 35 bytes |
+
 ## Not tabulated
 
 | Area | Spec | Reason |
