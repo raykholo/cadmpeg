@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 
-use super::{core, cseh_tail, line, listed_point_follows, Rel};
+use super::{core, cseh_tail, line, listed_point_follows, planetrailer, sketchextref, Rel};
 use crate::carchive::reader::{Reader, Stop, V};
 use crate::carchive::rules::feature::M12345;
 
@@ -65,11 +65,46 @@ fn a_handle_tail_with_a_string_holds_a_version_from_4400() {
 }
 
 #[test]
+fn a_handle_tail_with_a_string_and_a_zero_version_reads() {
+    let bytes = named_handle_tail(0);
+    assert_eq!(read_tail(&bytes), Ok((Some("e".to_owned()), bytes.len())));
+}
+
+#[test]
 fn a_handle_tail_with_a_string_and_a_version_below_4400_stops() {
-    for version in [4300, 0] {
-        let bytes = named_handle_tail(version);
-        assert!(matches!(read_tail(&bytes), Err(Stop::Bad(_))), "{version}");
+    let bytes = named_handle_tail(4300);
+    assert!(matches!(read_tail(&bytes), Err(Stop::Bad(_))));
+}
+
+/// The tail of a handle with no string: the u32, u16 `0`, a null pointer, the 20 bytes before the two
+/// i32 `-12345`, a zero u32, the version, `zeros` zero bytes and an f64 that is not zero.
+fn handle_tail_before_data(version: u32, zeros: usize) -> Vec<u8> {
+    let mut bytes = vec![0; 4];
+    bytes.extend_from_slice(&[0, 0]);
+    bytes.extend_from_slice(&[0, 0]);
+    bytes.extend_from_slice(&[0; 20]);
+    bytes.extend_from_slice(&M12345[..8]);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&version.to_le_bytes());
+    bytes.resize(bytes.len() + zeros, 0);
+    bytes.extend_from_slice(&0.1_f64.to_le_bytes());
+    bytes
+}
+
+#[test]
+fn a_handle_tail_before_data_reads_for_a_zero_version_and_for_a_version_from_4400() {
+    for (version, zeros, taken) in [(0, 16, 52), (4400, 20, 56), (7000, 20, 56), (0, 20, 56)] {
+        let bytes = handle_tail_before_data(version, zeros);
+        let (name, end) = read_tail(&bytes).expect("a tail");
+        assert_eq!(name, None, "{version} {zeros}");
+        assert_eq!(end, 4 + 2 + 2 + taken, "{version} {zeros}");
     }
+}
+
+#[test]
+fn a_handle_tail_before_data_with_a_version_below_4400_stops() {
+    let bytes = handle_tail_before_data(4300, 20);
+    assert!(matches!(read_tail(&bytes), Err(Stop::Bad(_))));
 }
 
 #[test]
@@ -308,4 +343,124 @@ fn a_projected_record_with_endpoint_indices_and_f64_minus_one_is_a_curve() {
 fn a_record_with_a_null_object_pointer_is_not_probed() {
     let bytes = line_bytes(8, [0x1e, 3]);
     assert_eq!(probe_listed_point(&bytes), (Ok(false), 0));
+}
+
+/// A plane trailer for a block definition: the zero bytes, the kind byte, 12 more bytes, the u32,
+/// the two counts, a 16-byte GUID, a u32, `zeros` zero bytes and a class declaration.
+fn block_definition_trailer(zeros: usize) -> Vec<u8> {
+    let mut bytes = vec![0, 0, 0, 4, 0, 0, 0];
+    bytes.extend_from_slice(&[0; 12]);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend((1_u8..=16).map(|byte| byte.wrapping_mul(7)));
+    bytes.extend_from_slice(&0x0012_0034_u32.to_le_bytes());
+    bytes.resize(bytes.len() + zeros, 0);
+    bytes.extend_from_slice(&[0xff, 0xff, 0x01, 0x00]);
+    bytes
+}
+
+/// Reads the plane trailer at the start of `bytes`; returns the result and the read position.
+fn read_plane_trailer(bytes: &[u8]) -> (Result<(), Stop>, usize) {
+    let mut padded = bytes.to_vec();
+    padded.extend_from_slice(&[0; 64]);
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(&padded, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, &padded, 0, HashMap::new(), 0, Some(11000));
+    (planetrailer(&mut reader, false), reader.p)
+}
+
+#[test]
+fn a_plane_trailer_holds_a_block_definition_identity_before_six_or_eight_zero_bytes() {
+    for zeros in [6, 8] {
+        let bytes = block_definition_trailer(zeros);
+        assert_eq!(
+            read_plane_trailer(&bytes),
+            (Ok(()), bytes.len() - 4),
+            "{zeros}"
+        );
+    }
+}
+
+#[test]
+fn a_plane_trailer_with_a_block_definition_identity_and_another_zero_run_stops() {
+    for zeros in [4, 7] {
+        let bytes = block_definition_trailer(zeros);
+        assert!(matches!(read_plane_trailer(&bytes).0, Err(Stop::Bad(_))));
+    }
+}
+
+/// An external reference to an edge in a file of `swVersion` `file_version`: a `moCompEdge_c` holding a
+/// `moUnitComponent_c` and a null pointer, then `zeros` zero bytes, the two i32 `-12345`, four zero bytes,
+/// `version`, eighteen zero bytes and the name `e`.
+fn external_edge(file_version: u32, zeros: usize, version: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"\xff\xff\x01\x00\x0c\x00moCompEdge_c");
+    bytes.extend_from_slice(b"\xff\xff\x01\x00\x11\x00moUnitComponent_c");
+    bytes.extend_from_slice(&2_u16.to_le_bytes());
+    bytes.extend_from_slice(&[0; 2]);
+    bytes.extend_from_slice(&[0; 39]);
+    if file_version >= 11000 {
+        bytes.extend_from_slice(&[0xff; 16]);
+        bytes.extend_from_slice(&[0; 8]);
+    }
+    bytes.push(0);
+    bytes.extend_from_slice(&[0; 2]);
+    bytes.resize(bytes.len() + zeros, 0);
+    bytes.extend_from_slice(&M12345[..8]);
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&version.to_le_bytes());
+    bytes.extend_from_slice(&[0; 18]);
+    bytes.extend(cstring("e"));
+    bytes
+}
+
+/// Reads the reference at the start of `bytes` in a file of `swVersion` `version`; returns the name of
+/// the external entity and where the read ended.
+fn read_external_edge(bytes: &[u8], version: u32) -> Result<(Option<String>, usize), Stop> {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, Some(version));
+    let value = sketchextref(&mut reader)?;
+    let name = value
+        .as_list()
+        .and_then(|items| items.get(1))
+        .and_then(V::as_list)
+        .and_then(|items| items.get(1))
+        .and_then(V::as_str)
+        .map(str::to_owned);
+    Ok((name, reader.p))
+}
+
+#[test]
+fn an_external_edge_before_10000_holds_its_handle_block_82_bytes_after_the_component() {
+    for version in [4400, 7000] {
+        let bytes = external_edge(9000, 82, version);
+        assert_eq!(
+            read_external_edge(&bytes, 9000),
+            Ok((Some("e".to_owned()), bytes.len())),
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn an_external_edge_from_11000_holds_its_handle_block_86_bytes_after_the_component() {
+    for version in [4400, 6000, 9000] {
+        let bytes = external_edge(11000, 86, version);
+        assert_eq!(
+            read_external_edge(&bytes, 11000),
+            Ok((Some("e".to_owned()), bytes.len())),
+            "{version}"
+        );
+    }
+}
+
+#[test]
+fn an_external_edge_from_10000_with_the_handle_block_82_bytes_after_the_component_is_not_read() {
+    let bytes = external_edge(10000, 82, 7000);
+    let (name, end) = read_external_edge(&bytes, 10000).expect("an entry");
+    assert_eq!(name, None);
+    assert!(end < bytes.len());
 }

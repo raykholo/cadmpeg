@@ -8,6 +8,7 @@ use super::feature::{
     before_named_string, is_handle_block_version, isclass, isver, objat, refblock, ver_or, M12345,
     UCS,
 };
+use crate::layout::block_definition_identity as block_identity;
 use crate::layout::sketch_relation_head_before_10000 as relation_head;
 
 /// The rule state shared by the sketch rules.
@@ -1355,6 +1356,16 @@ fn iscomp(r: &Reader<'_>, q: usize) -> Res<bool> {
             .is_some_and(|c| &**c == "moContextChainComponent_c" || &**c == "moUnitComponent_c"))
 }
 
+/// Where the two i32 `-12345` of a handle block stand from the end of the component's reference, in a file whose
+/// `swVersion` is below 10000.
+const SHORT_BLOCK_PAIR_AT: usize = 82;
+
+/// Where the version word of such a handle block stands.
+const SHORT_BLOCK_VERSION_AT: usize = 94;
+
+/// The bytes that precede the block's leading u32, u16 and pointer in such a file.
+const SHORT_BLOCK_SKIP: usize = 54;
+
 /// `moSketchExtRef_w`, `moSingleFaceRef_w`, ... (`sketchextref`).
 pub(crate) fn sketchextref(reader: &mut Reader<'_>) -> Res<V> {
     let me = reader
@@ -1465,9 +1476,20 @@ pub(crate) fn sketchextref(reader: &mut Reader<'_>) -> Res<V> {
         && (iscomp(reader, at + 64)?
             || reader.eq(at + 66 + 20, &m3())
             || (reader.zeros(at + 66 + 32, 4) && isver(reader, at + 66 + 36))
-            || (reader.eq(at + 66 + 20, &M12345[..8]) && isver(reader, at + 66 + 32)))
+            || (reader.eq(at + 66 + 20, &M12345[..8])
+                && is_handle_block_version(reader, at + 66 + 32)))
     {
         reader.skip(58);
+        let kind = cseh_tail(reader, false)?;
+        return Ok(V::List(vec![V::from(entry), kind]));
+    }
+    // Before 10000 the handle block of a component with a name stands four bytes nearer.
+    if before_named_string(reader)
+        && reader.zeros(at, 64)
+        && reader.eq(at + SHORT_BLOCK_PAIR_AT, &M12345[..8])
+        && is_handle_block_version(reader, at + SHORT_BLOCK_VERSION_AT)
+    {
+        reader.skip(SHORT_BLOCK_SKIP);
         let kind = cseh_tail(reader, false)?;
         return Ok(V::List(vec![V::from(entry), kind]));
     }
@@ -1574,23 +1596,20 @@ fn cseh_tail(r: &mut Reader<'_>, nok: bool) -> Res<V> {
         // `blk = r.b[r.p:r.p+58]`: its offsets below are `p + i`.
         let p = r.p;
         let two = r.eq(p + 20, &M12345[..8]) && r.zeros(p + 28, 4);
-        // The version u32 of the string form: from 4400 on.
-        if two
-            && is_handle_block_version(r, p + 32)
-            && r.zeros(p + 36, 18)
-            && r.eq(p + 54, &[0xff, 0xfe, 0xff])
-        {
+        // The version u32 of the block: zero, or a multiple of 100 from 4400.
+        let version_word = r.zeros(p + 32, 4) || is_handle_block_version(r, p + 32);
+        if two && version_word && r.zeros(p + 36, 18) && r.eq(p + 54, &[0xff, 0xfe, 0xff]) {
             r.skip(54);
             return Ok(V::List(vec![V::None, V::Str(r.cstring()?)]));
         }
-        if two && (isver(r, p + 32) || r.zeros(p + 32, 4)) && r.zeros(p + 36, 20) {
+        if two && version_word && r.zeros(p + 36, 20) {
             r.skip(56);
             if r.eq(r.p, &[0, 0, 0xff, 0xfe, 0xff]) {
                 r.skip(2);
                 return Ok(V::List(vec![V::None, V::Str(r.cstring()?)]));
             }
             return Ok(V::List(vec![V::None, V::None]));
-        } else if two && isver(r, p + 32) && r.zeros(p + 36, 16) && !r.zeros(p + 52, 4) {
+        } else if two && version_word && r.zeros(p + 36, 16) && !r.zeros(p + 52, 4) {
             r.skip(52);
             return Ok(V::List(vec![V::None, V::None]));
         }
@@ -1832,6 +1851,9 @@ pub(crate) fn planeframe(r: &mut Reader<'_>, short: bool) -> Res<V> {
     Ok(V::None)
 }
 
+/// The zero-byte counts that follow a block definition's identity.
+const BLOCK_DEFINITION_ZEROS: [usize; 2] = [6, 8];
+
 /// `planetrailer`.
 fn planetrailer(reader: &mut Reader<'_>, short: bool) -> Res<()> {
     let at = reader.p;
@@ -1883,6 +1905,14 @@ fn planetrailer(reader: &mut Reader<'_>, short: bool) -> Res<()> {
         for zeros_ in [0_usize, 2, 6, 8] {
             if zeros0(reader, reader.p, zeros_) && objat(reader, reader.p + zeros_) {
                 reader.skip(zeros_);
+                return Ok(());
+            }
+        }
+        // A block definition's identity (a 16-byte GUID and a u32) stands before the zero bytes.
+        for zeros_ in BLOCK_DEFINITION_ZEROS {
+            let at = reader.p + block_identity::LEN;
+            if zeros0(reader, at, zeros_) && objat(reader, at + zeros_) {
+                reader.skip(block_identity::LEN + zeros_);
                 return Ok(());
             }
         }

@@ -2577,10 +2577,8 @@ pub(crate) mod cut_list_folder_tail {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     ];
-    /// Offset of `one_after_zeros` (`u32`, little-endian). Spec §Extrusion feature objects.
-    pub(crate) const ONE_AFTER_ZEROS: usize = 35;
-    /// Stated value of `one_after_zeros` (`u32`). Spec §Extrusion feature objects.
-    pub(crate) const ONE_AFTER_ZEROS_VALUE: u32 = 0x0000_0001;
+    /// Offset of `flag_after_zeros` (`u32`, little-endian). Spec §Extrusion feature objects.
+    pub(crate) const FLAG_AFTER_ZEROS: usize = 35;
     /// Offset of `one_last` (`u32`, little-endian). Spec §Extrusion feature objects.
     pub(crate) const ONE_LAST: usize = 39;
     /// Stated value of `one_last` (`u32`). Spec §Extrusion feature objects.
@@ -4213,4 +4211,16 @@ pub(crate) mod bend_flange_block_lead {
     pub(crate) const ZEROS: usize = 0;
     /// Offset of `body` (`bytes[35]`). Spec §Extrusion feature objects.
     pub(crate) const BODY: usize = 12;
+}
+
+/// Byte offsets for the `block_definition_identity` record.
+///
+/// Spec §Extrusion feature objects. Record length 20 B.
+///
+/// ```text
+/// The identity a sketch block definition writes after the two zero counts of its plane trailer.
+/// ```
+pub(crate) mod block_definition_identity {
+    /// Record length in bytes. Spec §Extrusion feature objects.
+    pub(crate) const LEN: usize = 20;
 }

@@ -2688,28 +2688,46 @@ pub(crate) fn fromendspec(r: &mut Reader<'_>) -> Res<V> {
     Ok(V::from(off))
 }
 
-/// The bytes a display dimension writes before its identifier count, in a file whose `swVersion` is
-/// [`NAMED_STRING_VERSION`] or above.
+/// The bytes a display dimension writes before its identifier count.
 const DISPLAY_HEAD: usize = 151;
 
-/// The bytes a display dimension writes before its identifier count, in a file whose `swVersion` is
-/// below [`NAMED_STRING_VERSION`]: its named-object header has no `CString`.
-const DISPLAY_HEAD_BEFORE_10000: usize = 147;
+/// The first `swVersion` whose display dimension writes [`DISPLAY_GAP`] bytes between its identifiers and its
+/// string.
+const DISPLAY_GAP_VERSION: u32 = 11000;
+
+/// The first `swVersion` whose display dimension writes [`DISPLAY_GAP_LATE`] bytes between its identifiers and
+/// its string.
+const DISPLAY_GAP_LATE_VERSION: u32 = 14000;
+
+/// The bytes a display dimension writes between its identifiers and its string, in a file whose `swVersion` is
+/// below [`DISPLAY_GAP_VERSION`].
+const DISPLAY_GAP_BEFORE_11000: usize = 105;
+
+/// The bytes a display dimension writes between its identifiers and its string, in a file whose `swVersion` is
+/// [`DISPLAY_GAP_VERSION`] or above and below [`DISPLAY_GAP_LATE_VERSION`].
+const DISPLAY_GAP: usize = 109;
+
+/// The bytes a display dimension writes between its identifiers and its string, in a file whose `swVersion` is
+/// [`DISPLAY_GAP_LATE_VERSION`] or above.
+const DISPLAY_GAP_LATE: usize = 261;
 
 /// The display-dimension classes (`displaydim`).
 pub(crate) fn displaydim(r: &mut Reader<'_>) -> Res<V> {
     r.favflag = None;
-    r.skip(if before_named_string(r) {
-        DISPLAY_HEAD_BEFORE_10000
-    } else {
-        DISPLAY_HEAD
-    });
+    r.skip(DISPLAY_HEAD);
     let k = r.u32()?;
     if k > 4096 {
         return Err(bad("display id count"));
     }
     let ids = u32s(r, k)?;
-    r.skip(if ver_or(r, 99999) < 14000 { 109 } else { 261 });
+    let version = ver_or(r, 99999);
+    r.skip(if version < DISPLAY_GAP_VERSION {
+        DISPLAY_GAP_BEFORE_11000
+    } else if version < DISPLAY_GAP_LATE_VERSION {
+        DISPLAY_GAP
+    } else {
+        DISPLAY_GAP_LATE
+    });
     if r.eq(r.p, &FFFEFF) {
         r.cstring()?;
     } else {
@@ -2784,21 +2802,32 @@ pub(crate) fn displaydim(r: &mut Reader<'_>) -> Res<V> {
     Ok(list(ids))
 }
 
+/// The first `swVersion` whose dimension handle writes sixteen `ff` bytes after its first 42 bytes.
+const DIM_HANDLE_FF_VERSION: u32 = 11000;
+
+/// The zero bytes that a dimension handle writes after its first 42 bytes in a file whose `swVersion` is below
+/// [`DIM_HANDLE_FF_VERSION`], in place of the sixteen `ff` bytes and the bytes that follow them.
+const DIM_HANDLE_ZEROS_BEFORE_11000: usize = 14;
+
 /// `dimhandle_prefix`.
 fn dimhandle_prefix(r: &mut Reader<'_>) -> Res<()> {
     r.skip(42);
-    r.expect_bytes(&[0xff; 16], "dim handle ff")?;
-    r.skip(20);
-    if isver(r, r.p) {
-        r.skip(4);
-    }
-    r.skip(if ver_or(r, 99999) < 12000 {
-        2
-    } else if ver_or(r, 99999) < 13000 {
-        10
+    if ver_or(r, 99999) < DIM_HANDLE_FF_VERSION {
+        r.expect_zeros(DIM_HANDLE_ZEROS_BEFORE_11000, "dim handle zero")?;
     } else {
-        14
-    });
+        r.expect_bytes(&[0xff; 16], "dim handle ff")?;
+        r.skip(20);
+        if isver(r, r.p) {
+            r.skip(4);
+        }
+        r.skip(if ver_or(r, 99999) < 12000 {
+            2
+        } else if ver_or(r, 99999) < 13000 {
+            10
+        } else {
+            14
+        });
+    }
     r.expect_bytes(&[0x00, 0xff, 0xff, 0xff, 0xff], "dim handle -1")?;
     r.expect_zeros(6, "dim handle 6 zero")?;
     Ok(())
@@ -2883,6 +2912,9 @@ fn favblock(reader: &Reader<'_>, pos: usize) -> Option<usize> {
     Some(at + 13 - pos)
 }
 
+/// The first `swVersion` whose favourite handle writes a `CString` after its last 40 bytes.
+const FAVOURITE_LAST_STRING_VERSION: u32 = 11000;
+
 /// `moFavoriteHandle_c`.
 pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
     r.skip(206);
@@ -2896,7 +2928,9 @@ pub(crate) fn favhandle(r: &mut Reader<'_>) -> Res<V> {
     r.skip(12);
     s.push(V::from(r.cstring()?));
     r.skip(40);
-    s.push(V::from(r.cstring()?));
+    if ver_or(r, 99999) >= FAVOURITE_LAST_STRING_VERSION {
+        s.push(V::from(r.cstring()?));
+    }
     if r.trace.len() > 1 && r.trace[r.trace.len() - 2].class.ends_with("PattCnt_c") {
         return Ok(list(s));
     }
@@ -3498,7 +3532,11 @@ pub(crate) fn cutlist(r: &mut Reader<'_>) -> Res<V> {
             }
         }
         let Some(k) = k else {
-            return Err(bad("cut list item"));
+            if items.len() > 64 || !cut_item_properties(r)? {
+                return Err(bad("cut list item"));
+            }
+            items.push(r.ptr(None)?);
+            continue;
         };
         if !cut_item_lead(r, k)? || items.len() > 64 {
             return Err(bad("cut list item"));
@@ -3553,6 +3591,71 @@ fn cut_item_lead(r: &Reader<'_>, end: usize) -> Res<bool> {
     Ok(after <= end && r.pu32(one)? == 1 && r.zeros(after, end - after))
 }
 
+/// The most properties a cut-list item's property list holds.
+// resource-cap: MAX_CUT_ITEM_PROPERTIES = 2
+const MAX_CUT_ITEM_PROPERTIES: u32 = 256;
+
+/// The most zero bytes between a cut-list item's lead and its property count.
+// resource-cap: MAX_CUT_ITEM_LEAD_ZEROS = 4
+const MAX_CUT_ITEM_LEAD_ZEROS: usize = 64;
+
+/// The `CString` values a cut-list property writes before its eight-byte word: name, type name and expression.
+const CUT_PROPERTY_LEADING_STRINGS: usize = 3;
+
+/// The u32 words a cut-list property writes after its value.
+const CUT_PROPERTY_TRAILING_WORDS: usize = 3;
+
+/// Reads the lead and the property list of a cut-list item that holds a property list and leaves the reader at the
+/// item's component. The lead is as [`cut_item_lead`] reads it; zero bytes follow, then a u32 property count and,
+/// for each property, three `CString` values (name, type name, expression), an eight-byte word, a `CString` value
+/// and three u32 words. `false` when the bytes are not such a lead. A component that does not follow the list is
+/// refused.
+fn cut_item_properties(r: &mut Reader<'_>) -> Res<bool> {
+    let mut at = r.p;
+    while at < r.len() && r.byte(at)? == 0 {
+        at += 1;
+    }
+    if at + U32_LEN > r.len() {
+        return Ok(false);
+    }
+    let count = r.pu32(at)?;
+    if count == 0 || count > MAX_CUT_ITEM_IDS {
+        return Ok(false);
+    }
+    let count = usize::try_from(count).map_err(|_| bad("cut list item count exceeds usize"))?;
+    let one = at + U32_LEN + count * U32_LEN + CUT_ITEM_TRIPLE_LEN;
+    if one + U32_LEN > r.len() || r.pu32(one)? != 1 {
+        return Ok(false);
+    }
+    let zeros_from = one + U32_LEN;
+    let mut words = zeros_from;
+    while words < zeros_from + MAX_CUT_ITEM_LEAD_ZEROS && words < r.len() && r.byte(words)? == 0 {
+        words += 1;
+    }
+    if words + U32_LEN + FFFEFF.len() > r.len() {
+        return Ok(false);
+    }
+    let properties = r.pu32(words)?;
+    if properties == 0 || properties > MAX_CUT_ITEM_PROPERTIES || !r.eq(words + U32_LEN, &FFFEFF) {
+        return Ok(false);
+    }
+    r.p = words + U32_LEN;
+    for _ in 0..properties {
+        for _ in 0..CUT_PROPERTY_LEADING_STRINGS {
+            r.cstring()?;
+        }
+        r.u64()?;
+        r.cstring()?;
+        for _ in 0..CUT_PROPERTY_TRAILING_WORDS {
+            r.u32()?;
+        }
+    }
+    if !isclass(r, r.p, &["moCompFeature_c", "moCompSolidBody_c"])? {
+        return Err(bad("cut list item component"));
+    }
+    Ok(true)
+}
+
 /// Whether the bytes at the reader's position are a cut-list folder's tail.
 fn at_cut_list_tail(r: &Reader<'_>) -> bool {
     let at = |offset| r.p + offset;
@@ -3563,10 +3666,7 @@ fn at_cut_list_tail(r: &Reader<'_>) -> bool {
         )
         && matches!(r.pu32(at(cut_tail::WORD)), Ok(2 | 3))
         && r.eq(at(cut_tail::ZEROS), &cut_tail::ZEROS_VALUE)
-        && r.eq(
-            at(cut_tail::ONE_AFTER_ZEROS),
-            &cut_tail::ONE_AFTER_ZEROS_VALUE.to_le_bytes(),
-        )
+        && matches!(r.pu32(at(cut_tail::FLAG_AFTER_ZEROS)), Ok(0 | 1))
         && r.eq(
             at(cut_tail::ONE_LAST),
             &cut_tail::ONE_LAST_VALUE.to_le_bytes(),

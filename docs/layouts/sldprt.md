@@ -2852,8 +2852,8 @@ Parsed by:
 | 4 | 4 | `minus_one` | `i32` | little | spec | i32 `-1`, u32 `2` or `3` · value `-1` |
 | 8 | 4 | `word` | `u32` | little | spec | u32 `2` or `3` |
 | 12 | 23 | `zeros` | `bytes[23]` | little | spec | 23 zero bytes · value `[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]` |
-| 35 | 4 | `one_after_zeros` | `u32` | little | spec | 23 zero bytes, u32 `1`, u32 `1` · value `1` |
-| 39 | 4 | `one_last` | `u32` | little | spec | 23 zero bytes, u32 `1`, u32 `1` · value `1` |
+| 35 | 4 | `flag_after_zeros` | `u32` | little | spec | 23 zero bytes, u32 `1` or `0`, u32 `1` |
+| 39 | 4 | `one_last` | `u32` | little | spec | 23 zero bytes, u32 `1` or `0`, u32 `1` · value `1` |
 
 ## `cut_list_sort_head`
 
@@ -4717,6 +4717,20 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 12 | `zeros` | `bytes[12]` | n/a | spec | block (twelve zero bytes |
 | 12 | 35 | `body` | `bytes[35]` | n/a | spec | twelve zero bytes, 35 bytes |
+
+## `block_definition_identity`
+
+Spec §Extrusion feature objects · layout: byte offsets · size: 20 B
+
+The identity a sketch block definition writes after the two zero counts of its plane trailer.
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/sketch.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 16 | `guid` | `bytes[16]` | n/a | spec | a 16-byte GUID and a u32 follow the counts |
+| 16 | 4 | `word` | `u32` | little | spec | a 16-byte GUID and a u32 follow the counts |
 
 ## Not tabulated
 

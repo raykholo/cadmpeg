@@ -11003,19 +11003,18 @@ anchor = "23 zero bytes"
 value = [0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0]
 
 [[record.field]]
-name = "one_after_zeros"
+name = "flag_after_zeros"
 offset = 35
 type = "u32"
 source = "spec"
-anchor = "23 zero bytes, u32 `1`, u32 `1`"
-value = 1
+anchor = "23 zero bytes, u32 `1` or `0`, u32 `1`"
 
 [[record.field]]
 name = "one_last"
 offset = 39
 type = "u32"
 source = "spec"
-anchor = "23 zero bytes, u32 `1`, u32 `1`"
+anchor = "23 zero bytes, u32 `1` or `0`, u32 `1`"
 value = 1
 
 [[record]]
@@ -16634,3 +16633,28 @@ type = "bytes[35]"
 source = "spec"
 anchor = "twelve zero bytes, 35 bytes"
 endianness = "n/a"
+
+[[record]]
+name = "block_definition_identity"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/sketch.rs"
+kind = "byte"
+section = "Extrusion feature objects"
+anchor = "a 16-byte GUID and a u32 follow the counts"
+size = 20
+endianness = "little"
+note = "The identity a sketch block definition writes after the two zero counts of its plane trailer."
+
+[[record.field]]
+name = "guid"
+offset = 0
+type = "bytes[16]"
+source = "spec"
+anchor = "a 16-byte GUID and a u32 follow the counts"
+endianness = "n/a"
+
+[[record.field]]
+name = "word"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "a 16-byte GUID and a u32 follow the counts"

@@ -1,9 +1,9 @@
 use super::{
     at_cut_list_tail, axistail, bend_displays_at, bend_trailer_end, cut_item_lead,
-    cut_list_sort_head, cutlist, cutlistsort, declared_class_start, detailcabinet, dimtol,
-    displaydim, feature, fromendspec, histitem, is_turn_block, named_object_has_id,
-    named_object_start, next_named_object, scaled_bodies, sheet_metal_flags, solidfolder,
-    turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
+    cut_item_properties, cut_list_sort_head, cutlist, cutlistsort, declared_class_start,
+    detailcabinet, dimtol, displaydim, feature, fromendspec, histitem, is_turn_block,
+    named_object_has_id, named_object_start, next_named_object, scaled_bodies, sheet_metal_flags,
+    solidfolder, turn_block_after_zeros, weldment, zero12, BASE_FLANGE_TAILS, M12345,
 };
 use crate::carchive::reader::Reader;
 use crate::carchive::reader::Stop;
@@ -206,13 +206,34 @@ fn a_scale_with_two_bodies_is_refused() {
 
 /// A cut-list folder tail whose word at +8 is `word`.
 fn cut_list_tail(word: u32) -> Vec<u8> {
+    cut_list_tail_with_flag(word, 1)
+}
+
+/// A cut-list folder tail whose word at +8 is `word` and whose u32 after the zero bytes is `flag`.
+fn cut_list_tail_with_flag(word: u32, flag: u32) -> Vec<u8> {
     let mut bytes = 1u32.to_le_bytes().to_vec();
     bytes.extend([0xff; 4]);
     bytes.extend(word.to_le_bytes());
     bytes.extend([0; 23]);
-    bytes.extend(1u32.to_le_bytes());
+    bytes.extend(flag.to_le_bytes());
     bytes.extend(1u32.to_le_bytes());
     bytes
+}
+
+#[test]
+fn a_cut_list_tail_holds_u32_zero_or_one_after_its_zero_bytes() {
+    for flag in [0, 1] {
+        assert!(
+            with_reader(&cut_list_tail_with_flag(2, flag), at_cut_list_tail),
+            "flag {flag}"
+        );
+    }
+    for flag in [2, u32::MAX] {
+        assert!(
+            !with_reader(&cut_list_tail_with_flag(2, flag), at_cut_list_tail),
+            "flag {flag}"
+        );
+    }
 }
 
 #[test]
@@ -622,13 +643,13 @@ fn a_cut_list_folder_from_10000_with_ten_zero_bytes_stops() {
     assert!(matches!(result, Err(Stop::Bad(_))));
 }
 
-/// A display dimension whose bytes before its identifier count are `head` long: one identifier,
-/// the 109 bytes before the string, an empty `CString`, 132 bytes and two null pointers.
-fn display_dimension(head: usize) -> Vec<u8> {
-    let mut bytes = vec![0; head];
+/// A display dimension with one identifier and `gap` bytes between the identifier and the string: 151 bytes
+/// before the count, the identifier, the gap, an empty `CString`, 132 bytes and two null pointers.
+fn display_dimension(gap: usize) -> Vec<u8> {
+    let mut bytes = vec![0; 151];
     bytes.extend(1u32.to_le_bytes());
     bytes.extend(7u32.to_le_bytes());
-    bytes.extend([0; 109]);
+    bytes.resize(bytes.len() + gap, 0);
     bytes.extend([0xff, 0xfe, 0xff, 0x00]);
     bytes.extend([0; 132]);
     bytes.extend([0; 4]);
@@ -636,26 +657,30 @@ fn display_dimension(head: usize) -> Vec<u8> {
 }
 
 #[test]
-fn a_display_dimension_before_10000_writes_147_bytes_before_its_identifier_count() {
-    let bytes = display_dimension(147);
-    let (result, end) = read_object(&bytes, Some(9000), displaydim);
-    assert!(result.is_ok());
-    assert_eq!(end, bytes.len());
+fn a_display_dimension_before_11000_writes_105_bytes_before_its_string() {
+    for version in [9000, 10000] {
+        let bytes = display_dimension(105);
+        let (result, end) = read_object(&bytes, Some(version), displaydim);
+        assert!(result.is_ok());
+        assert_eq!(end, bytes.len());
+    }
 }
 
 #[test]
-fn a_display_dimension_from_10000_writes_151_bytes_before_its_identifier_count() {
-    let bytes = display_dimension(151);
-    let (result, end) = read_object(&bytes, Some(10000), displaydim);
-    assert!(result.is_ok());
-    assert_eq!(end, bytes.len());
+fn a_display_dimension_from_11000_writes_109_bytes_before_its_string() {
+    for version in [11000, 13000] {
+        let bytes = display_dimension(109);
+        let (result, end) = read_object(&bytes, Some(version), displaydim);
+        assert!(result.is_ok());
+        assert_eq!(end, bytes.len());
+    }
 }
 
 #[test]
-fn a_display_dimension_with_the_head_of_the_other_layout_stops() {
-    let (before, _) = read_object(&display_dimension(151), Some(9000), displaydim);
+fn a_display_dimension_with_the_gap_of_the_other_layout_stops() {
+    let (before, _) = read_object(&display_dimension(109), Some(10000), displaydim);
     assert!(before.is_err());
-    let (after, _) = read_object(&display_dimension(147), Some(10000), displaydim);
+    let (after, _) = read_object(&display_dimension(105), Some(11000), displaydim);
     assert!(after.is_err());
 }
 
@@ -967,6 +992,91 @@ fn a_cut_list_item_lead_of_another_shape_is_refused() {
     assert_eq!(item_lead_is_read(&item_lead(12, &[], 0)), Ok(false));
 }
 
+/// A framed UTF-16 `CString` of `text`.
+fn cut_string(text: &str) -> Vec<u8> {
+    let mut bytes = vec![
+        0xff,
+        0xfe,
+        0xff,
+        u8::try_from(text.len()).expect("short text"),
+    ];
+    for unit in text.encode_utf16() {
+        bytes.extend(unit.to_le_bytes());
+    }
+    bytes
+}
+
+/// A cut-list item with a property list: a lead of one identifier, ten zero bytes, the property count,
+/// `properties` properties and a component declaration.
+fn cut_item_with_properties(properties: u32) -> Vec<u8> {
+    let mut bytes = item_lead(4, &[1, 0x65, u32::MAX, 0, 0, 1], 10);
+    bytes.extend(properties.to_le_bytes());
+    for index in 0..properties {
+        bytes.extend(cut_string(&format!("n{index}")));
+        bytes.extend(cut_string("t"));
+        bytes.extend(cut_string("e"));
+        bytes.extend([0; 8]);
+        bytes.extend(cut_string("v"));
+        for word in [1_u32, 1, 0] {
+            bytes.extend(word.to_le_bytes());
+        }
+    }
+    bytes.extend(b"\xff\xff\x01\x00\x0f\x00moCompFeature_c");
+    bytes
+}
+
+fn read_item_properties(bytes: &[u8]) -> (Result<bool, Stop>, usize) {
+    let mut padded = bytes.to_vec();
+    padded.extend([0; 64]);
+    read_object_bool(&padded, cut_item_properties)
+}
+
+fn read_object_bool(
+    bytes: &[u8],
+    read: impl FnOnce(&mut Reader<'_>) -> Result<bool, Stop>,
+) -> (Result<bool, Stop>, usize) {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(bytes, &arena, &DecodePolicy::desktop()).expect("context");
+    let mut reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, None);
+    let result = read(&mut reader);
+    (result, reader.p)
+}
+
+#[test]
+fn a_cut_list_item_property_list_ends_at_the_component() {
+    for properties in [1_u32, 3, 17] {
+        let bytes = cut_item_with_properties(properties);
+        let component = bytes.len() - b"\xff\xff\x01\x00\x0f\x00moCompFeature_c".len();
+        assert_eq!(
+            read_item_properties(&bytes),
+            (Ok(true), component),
+            "{properties}"
+        );
+    }
+}
+
+#[test]
+fn a_cut_list_item_property_list_without_a_component_is_refused() {
+    let mut bytes = cut_item_with_properties(2);
+    let cut = bytes.len() - b"\xff\xff\x01\x00\x0f\x00moCompFeature_c".len();
+    bytes.truncate(cut);
+    bytes.extend([0x11; 8]);
+    let (result, _) = read_item_properties(&bytes);
+    assert!(matches!(result, Err(Stop::Bad(_))));
+}
+
+#[test]
+fn a_cut_list_item_without_a_property_count_or_with_another_lead_is_not_a_property_list() {
+    let mut no_count = item_lead(4, &[1, 0x65, u32::MAX, 0, 0, 1], 10);
+    no_count.extend(cut_string("a"));
+    assert_eq!(read_item_properties(&no_count).0, Ok(false));
+    let mut other_lead = item_lead(4, &[1, 0x65, u32::MAX, 0, 0, 2], 10);
+    other_lead.extend(1_u32.to_le_bytes());
+    other_lead.extend(cut_string("a"));
+    assert_eq!(read_item_properties(&other_lead).0, Ok(false));
+}
+
 /// The flag words of a sheet-metal feature, then four bytes that the read leaves.
 fn sheet_flag_words(flag: u32, zero: u32) -> Vec<u8> {
     let mut bytes = flag.to_le_bytes().to_vec();
@@ -1253,4 +1363,95 @@ fn the_next_named_object_after_a_bend_skips_parameter_objects() {
         with_known_reader(&bytes, |r| next_named_object(r, 0, 1024, false)),
         Ok(Some(7))
     );
+}
+
+/// A `moFeatureDimHandle_c` body in a file of `swVersion` `version`: 42 bytes, the middle bytes of the version,
+/// the bytes before the i32 `-1`, six zero bytes and a null pointer.
+fn feature_dimension_handle(version: u32) -> Vec<u8> {
+    let mut bytes = vec![0x07; 42];
+    if version < 11000 {
+        bytes.extend([0; 14]);
+    } else {
+        bytes.extend([0xff; 16]);
+        bytes.extend([0; 20]);
+        bytes.extend([0; 2]);
+    }
+    bytes.extend([0x00, 0xff, 0xff, 0xff, 0xff]);
+    bytes.extend([0; 6]);
+    bytes.extend([0, 0]);
+    bytes
+}
+
+#[test]
+fn a_dimension_handle_before_11000_writes_fourteen_zero_bytes_after_its_first_42() {
+    for version in [9000, 10000] {
+        let bytes = feature_dimension_handle(version);
+        let (result, end) = read_object(&bytes, Some(version), featdimhandle);
+        assert!(result.is_ok(), "{version}");
+        assert_eq!(end, bytes.len(), "{version}");
+    }
+}
+
+#[test]
+fn a_dimension_handle_from_11000_writes_sixteen_ff_bytes_after_its_first_42() {
+    let bytes = feature_dimension_handle(11000);
+    let (result, end) = read_object(&bytes, Some(11000), featdimhandle);
+    assert!(result.is_ok());
+    assert_eq!(end, bytes.len());
+}
+
+#[test]
+fn a_dimension_handle_of_the_other_layout_stops() {
+    let (before, _) = read_object(&feature_dimension_handle(11000), Some(10000), featdimhandle);
+    assert!(matches!(before, Err(Stop::Bad(_))));
+    let (after, _) = read_object(&feature_dimension_handle(10000), Some(11000), featdimhandle);
+    assert!(matches!(after, Err(Stop::Bad(_))));
+}
+
+/// A `moFavoriteHandle_c` body up to its tail: 206 bytes, four empty `CString` values, 92 bytes, two empty
+/// values, 12 bytes, an empty value, 40 bytes, `last` as the last value when it is `Some`, and a class
+/// declaration.
+fn favourite_handle(last: Option<&[u8]>) -> Vec<u8> {
+    let empty = [0xff, 0xfe, 0xff, 0x00];
+    let mut bytes = vec![0; 206];
+    for _ in 0..4 {
+        bytes.extend(empty);
+    }
+    bytes.extend([0; 92]);
+    bytes.extend(empty);
+    bytes.extend(empty);
+    bytes.extend([0; 12]);
+    bytes.extend(empty);
+    bytes.extend([0; 40]);
+    if let Some(last) = last {
+        bytes.extend(last);
+    }
+    bytes.extend(b"\xff\xff\x01\x00\x0f\x00moCompFeature_c");
+    bytes
+}
+
+#[test]
+fn a_favourite_handle_before_11000_writes_no_string_after_its_last_40_bytes() {
+    for version in [9000, 10000] {
+        let bytes = favourite_handle(None);
+        let end = bytes.len() - b"\xff\xff\x01\x00\x0f\x00moCompFeature_c".len();
+        let (result, at) = read_object(&bytes, Some(version), favhandle);
+        assert!(result.is_ok(), "{version}");
+        assert_eq!(at, end, "{version}");
+    }
+}
+
+#[test]
+fn a_favourite_handle_from_11000_writes_a_string_after_its_last_40_bytes() {
+    let bytes = favourite_handle(Some(&[0xff, 0xfe, 0xff, 0x00]));
+    let end = bytes.len() - b"\xff\xff\x01\x00\x0f\x00moCompFeature_c".len();
+    let (result, at) = read_object(&bytes, Some(11000), favhandle);
+    assert!(result.is_ok());
+    assert_eq!(at, end);
+}
+
+#[test]
+fn a_favourite_handle_from_11000_without_a_string_after_its_last_40_bytes_stops() {
+    let (result, _) = read_object(&favourite_handle(None), Some(11000), favhandle);
+    assert!(matches!(result, Err(Stop::Bad(_))));
 }
