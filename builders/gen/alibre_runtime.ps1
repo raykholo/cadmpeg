@@ -475,6 +475,12 @@ $PlaneName = @{ XY = 'XY-Plane'; XZ = 'ZX-Plane'; YZ = 'YZ-Plane' }
 function UV($plane, $p) {
     switch ($plane) { 'XY' { return @($p[0], $p[1]) } 'XZ' { return @($p[0], - $p[2]) } 'YZ' { return @($p[1], $p[2]) } }
 }
+# a sketch on a planar face: the face's sketch axes (u, v) from world (x, y, z) mm, measured on 28.1.1 with a rectangle pushed off each face of a block.
+# The sketch origin is the part origin projected onto the face.
+function FaceUV([string]$normal, $p) {
+    switch ($normal) { '+Z' { return @($p[0], $p[1]) } '-Z' { return @(-$p[0], $p[1]) } '+X' { return @(-$p[2], $p[1]) } '-X' { return @($p[2], $p[1]) } '+Y' { return @($p[0], -$p[2]) } '-Y' { return @($p[0], $p[2]) } }
+}
+function SkUV($frame, $faceNormal, $p) { if ($faceNormal) { return (FaceUV $faceNormal $p) } else { return (UV $frame $p) } }
 function NewCollector($items) {
     $oc = New-Object com.alibre.automation.ObjectCollector
     foreach ($i in $items) { $oc.Add($i) }
@@ -559,9 +565,13 @@ function BuildDesign($d, $ses, $state) {
         $n++
         switch ($op.type) {
             'sketch' {
-                $pl = $op.plane; $planeObj = $null; $frame = 'XY'; $onFace = $false
+                $pl = $op.plane; $planeObj = $null; $frame = 'XY'; $onFace = $false; $faceN = $null
                 if (Has $op 'on_face') {
-                    $planeObj = FaceBySelector $ses.Bodies.Item(0) $op.on_face; $onFace = $true
+                    $planeObj = FaceBySelector $ses.Bodies.Item(0) $op.on_face; $onFace = $true; $faceN = [string]$op.on_face.face.normal
+                    $fg = $planeObj.Geometry; $fr = $fg.RootPoint; $fnv = $fg.Normal; $fk = if ($planeObj.IsSenseReversed) { -1.0 } else { 1.0 }
+                    [void]$state.selections.Add([ordered]@{ step = $n; feature = ('Sketch' + $n); kind = 'sketch_face'; face_normal = $faceN
+                        normal_read = @(([math]::Round($fk * $fnv.X, 6)), ([math]::Round($fk * $fnv.Y, 6)), ([math]::Round($fk * $fnv.Z, 6)))
+                        plane_point_mm = @(([math]::Round($fr.X * $MMPerUnit, 4)), ([math]::Round($fr.Y * $MMPerUnit, 4)), ([math]::Round($fr.Z * $MMPerUnit, 4))) })
                 } elseif ($pl -is [string]) {
                     $planeObj = $ses.DesignPlanes.Item($PlaneName[$pl]); $frame = $pl
                 } elseif (Has $pl 'base') {
@@ -578,16 +588,16 @@ function BuildDesign($d, $ses, $state) {
                     if ((Has $e 'construction') -and $e.construction) { throw 'construction entities are not scripted' }
                     switch ($e.type) {
                         'rect_center' {
-                            if ($onFace) { throw 'rectangles on a face are not scripted' }
+                            if ($onFace) { throw 'a centered rectangle on a face is not scripted' }
                             $c = UV $frame $e.c; $hw = $e.w / 2.0; $hh = $e.h / 2.0
                             [void]$sk.Figures.AddRectangle((MM ($c[0]-$hw)), (MM ($c[1]-$hh)), (MM ($c[0]+$hw)), (MM ($c[1]+$hh)))
                         }
                         'rect_2pt' {
-                            $a = UV $frame $e.p1; $b = UV $frame $e.p2
+                            $a = SkUV $frame $faceN $e.p1; $b = SkUV $frame $faceN $e.p2
                             [void]$sk.Figures.AddRectangle((MM ([math]::Min($a[0],$b[0]))), (MM ([math]::Min($a[1],$b[1]))), (MM ([math]::Max($a[0],$b[0]))), (MM ([math]::Max($a[1],$b[1]))))
                         }
                         'circle' {
-                            $c = if ($onFace) { @(0, 0) } else { UV $frame $e.c }
+                            $c = SkUV $frame $faceN $e.c
                             [void]$sk.Figures.AddCircle((MM $c[0]), (MM $c[1]), (MM $e.r))
                         }
                         'line' {
@@ -623,8 +633,15 @@ function BuildDesign($d, $ses, $state) {
                 if (Has $op 'name') { $named[$op.name] = $sk }
             }
             'extrude' {
-                if ($op.extent -ne 'distance' -or $op.direction -ne '+' -or $op.op -notin @('new', 'join')) { throw 'this extrude form is not scripted' }
-                $xf = $ses.Features.AddExtrudedBoss($sketch, (MM $op.distance), 0, $null, $null, 0.0, 0, $null, $null, $false, $null, $false, ('Extrude' + $n), ('Depth' + $n), ('Angle' + $n))
+                if ($op.extent -ne 'distance' -or $op.direction -notin @('+', '-') -or $op.op -notin @('new', 'join', 'cut')) { throw 'this extrude form is not scripted' }
+                # direction '-' is the API's isDirectionReversed: a part sketched on XY then runs to -Z, and a cut sketched on a face runs into the material
+                # (measured on 28.1.1: the unreversed form of a sketch on a face runs outward, so a cut needs '-')
+                $rev = ($op.direction -eq '-')
+                if ($op.op -eq 'cut') {
+                    $xf = $ses.Features.AddExtrudedCutout($sketch, (MM $op.distance), 0, $null, $null, 0.0, 0, $null, $null, $rev, $null, $false, ('Extrude' + $n), ('Depth' + $n), ('Angle' + $n))
+                } else {
+                    $xf = $ses.Features.AddExtrudedBoss($sketch, (MM $op.distance), 0, $null, $null, 0.0, 0, $null, $null, $rev, $null, $false, ('Extrude' + $n), ('Depth' + $n), ('Angle' + $n))
+                }
                 if (Has $op 'distance_expression') { SetEquation $ses $xf.DepthParameter $op.distance_expression }
             }
             'revolve' {
@@ -656,6 +673,13 @@ function BuildDesign($d, $ses, $state) {
             }
             'fillet' {
                 $es = @(); foreach ($s in $op.edges) { $es += EdgeBySelector $ses.Bodies.Item(0) $s }
+                $picked = @()
+                foreach ($pe in $es) {
+                    $v0 = $pe.StartVertex.Point; $v1 = $pe.EndVertex.Point
+                    $picked += , [ordered]@{ start_mm = @(([math]::Round($v0.X * $MMPerUnit, 4)), ([math]::Round($v0.Y * $MMPerUnit, 4)), ([math]::Round($v0.Z * $MMPerUnit, 4)))
+                                              end_mm = @(([math]::Round($v1.X * $MMPerUnit, 4)), ([math]::Round($v1.Y * $MMPerUnit, 4)), ([math]::Round($v1.Z * $MMPerUnit, 4))) }
+                }
+                [void]$state.selections.Add([ordered]@{ step = $n; feature = ('Fillet' + $n); kind = 'fillet_edges'; r = $op.r; edges_read = $picked })
                 [void]$ses.Features.AddConstantRadiusFilletFeature((NewCollector $es), (MM $op.r), $false, ('FilletR' + $n), ('Fillet' + $n))
             }
             'fillet_variable' {
@@ -942,7 +966,7 @@ function CheckStepContent($path, $sc) {
 }
 function NewState($built, $subdefs, $extra, $created, $id) {
     return @{ built = $built; subdefs = $subdefs; extra = $extra; created = $created; id = $id; exact_box = $false; color = $null; placements = $null
-              tree = (New-Object System.Collections.ArrayList); cons = @{}; step_check = $null; config_check = $null; asm = $null; reopened = $false; final = $true }
+              tree = (New-Object System.Collections.ArrayList); selections = (New-Object System.Collections.ArrayList); cons = @{}; step_check = $null; config_check = $null; asm = $null; reopened = $false; final = $true }
 }
 
 # A part file made inside an assembly recipe: the part of another design id, with named configurations that change its extrude depth.
@@ -1390,11 +1414,21 @@ foreach ($d in $DESIGNS) {
             if ($ex -and $ex.size) {
                 for ($k = 0; $k -lt 3; $k++) { if ([math]::Abs(($box[$k+3] - $box[$k]) - $ex.size[$k]) -gt 0.01) { throw ('size does not match the expected ' + ($ex.size -join 'x')) } }
             }
+            if ($ex -and $ex.selections) {
+                # the picks the recipe records (by geometry) are the picks the script made: same feature, same kind, same order
+                $want = @($ex.selections); $got = @($state.selections)
+                if ($want.Count -ne $got.Count) { throw ('the recipe records ' + $want.Count + ' selections, the script made ' + $got.Count) }
+                for ($k = 0; $k -lt $want.Count; $k++) {
+                    if ($want[$k].feature -ne $got[$k].feature -or $want[$k].kind -ne $got[$k].kind -or [int]$want[$k].step -ne [int]$got[$k].step) { throw ('selection ' + $k + ' is ' + $got[$k].feature + ' ' + $got[$k].kind + ', the recipe records ' + $want[$k].feature + ' ' + $want[$k].kind) }
+                    if ($got[$k].kind -eq 'fillet_edges' -and @($want[$k].edges).Count -ne @($got[$k].edges_read).Count) { throw ('selection ' + $got[$k].feature + ' picked ' + @($got[$k].edges_read).Count + ' edges, the recipe records ' + @($want[$k].edges).Count) }
+                }
+            }
             if ($state.color -ne $null) {
                 $fc = $ses.Features.Item(0).FaceColor
                 if (($fc -band 0xFFFFFF) -ne $state.color -or ($ses.Color -band 0xFFFFFF) -ne $state.color) { throw 'the part color read back differs from the color set' }
                 $row.color_rgb = ('{0:X6}' -f $state.color)
             }
+            if ($state.selections.Count) { $row.selections = @($state.selections) }
         } else { $row.placements = $state.placements }
         $ses.DesignProperties.Number = ''; $ses.DesignProperties.Description = ''
         $dest = $OutputFolder
