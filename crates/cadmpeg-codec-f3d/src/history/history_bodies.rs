@@ -42,6 +42,7 @@ struct Want<'a> {
     state: i64,
     slot: i64,
     capture_current: bool,
+    selectors: Vec<u64>,
     consumed: bool,
     /// A slot that the state names only by the persistent design identity of
     /// its body. `slot` is not read while this is present.
@@ -188,6 +189,7 @@ pub(crate) fn derived_base_snapshots(
                 state: current,
                 slot,
                 capture_current: true,
+                selectors: Vec::new(),
                 consumed: false,
             }],
             &mut bodies,
@@ -220,6 +222,7 @@ pub(crate) fn fill(
     inputs: Inputs<'_>,
     model_bodies: &[cadmpeg_ir::topology::Body],
     mut bodies_out: Vec<HistoryBody>,
+    historical: &[super::feature_outputs::HistoricalOutput],
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<(Vec<HistoryBody>, usize), CodecError> {
     let Inputs {
@@ -260,6 +263,7 @@ pub(crate) fn fill(
                 slot,
                 identity: None,
                 capture_current: false,
+                selectors: Vec::new(),
                 consumed: false,
             });
         }
@@ -285,6 +289,7 @@ pub(crate) fn fill(
                     slot,
                     identity: None,
                     capture_current: false,
+                    selectors: Vec::new(),
                     consumed: false,
                 }),
             }
@@ -302,8 +307,24 @@ pub(crate) fn fill(
             slot: -1,
             identity: Some(identity),
             capture_current: false,
+            selectors: Vec::new(),
             consumed: false,
         });
+    }
+    for output in historical {
+        if let Some(feature) = features.iter().find(|feature| feature.id == output.feature) {
+            wants.entry(output.history).or_default().push(Want {
+                origin: feature,
+                producer: Some(feature),
+                consumer: None,
+                state: output.state,
+                slot: output.slot,
+                identity: None,
+                capture_current: true,
+                selectors: output.selectors.clone(),
+                consumed: false,
+            });
+        }
     }
     let work = WorkBudget::new(MAX_HISTORY_BODY_WORK);
     let finals = super::stored_bodies::ActiveBodies::new(model_bodies, inputs.primary_brep);
@@ -374,6 +395,7 @@ fn result_state_wants<'a>(
                 state: current,
                 slot: super::body_closures::stable_ref(body.as_str())?,
                 capture_current,
+                selectors: Vec::new(),
                 consumed: false,
             })
         })
@@ -667,6 +689,7 @@ fn initial_cut_body<'a>(
             slot: *slot,
             consumed: true,
             capture_current: false,
+            selectors: Vec::new(),
         },
     ))
 }
@@ -1046,6 +1069,7 @@ fn fill_history(
                                     slot,
                                     identity: None,
                                     capture_current: false,
+                                    selectors: Vec::new(),
                                     consumed: false,
                                 };
                                 &resolved
@@ -1336,6 +1360,16 @@ fn build(
             else {
                 return Ok(None);
             };
+            if !want.selectors.is_empty()
+                && !want.selectors.iter().any(|selector| {
+                    crate::brep::resolve_body_selector(brep.body_native_keys.iter(), *selector)
+                        .ok()
+                        .flatten()
+                        == Some(&body)
+                })
+            {
+                return Ok(None);
+            }
             let graph = cadmpeg_asm::brep::transfer::transfer_inspection(scratch, brep)?;
             match extract(scratch, &graph.geometry, body.as_str())? {
                 Extract::Nest(topology) => Ok(Some(topology)),

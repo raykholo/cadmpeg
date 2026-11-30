@@ -73,12 +73,13 @@ pub(super) fn check_products_with(
                 .iter()
                 .find(|row| &row.id == owner)
             {
-                if feature
-                    .evaluation
-                    .outputs()
-                    .iter()
-                    .any(|body| !definition.bodies.contains(body))
-                {
+                if feature.evaluation.outputs().iter().any(|body| {
+                    !definition.bodies.contains(body)
+                        && !ir.model.history_bodies.iter().any(|nest| {
+                            nest.produced_by.as_ref() == Some(&feature.id)
+                                && &nest.topology.body.id == body
+                        })
+                }) {
                     record_finding(
                         findings,
                         Check::ReferentialIntegrity,

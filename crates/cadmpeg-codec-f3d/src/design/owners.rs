@@ -135,7 +135,13 @@ fn attach_with_implicit_roots(
             let outputs = feature.evaluation.outputs();
             let retained = outputs
                 .iter()
-                .filter(|body| owned_bodies.contains(body))
+                .filter(|body| {
+                    owned_bodies.contains(body)
+                        || ir.model.history_bodies.iter().any(|nest| {
+                            nest.produced_by.as_ref() == Some(&feature.id)
+                                && &nest.topology.body.id == *body
+                        })
+                })
                 .cloned()
                 .collect::<Vec<_>>();
             // A feature can place its result bodies in another component than
