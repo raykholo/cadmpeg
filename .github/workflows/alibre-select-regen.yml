@@ -1,0 +1,21 @@
+name: alibre-select-regen
+on:
+  push:
+    branches: [alibre-select-regen]
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/pinned-rust
+      - name: Regenerate goldens
+        run: UPDATE_GOLDEN=1 cargo test -p cadmpeg-codec-alibre golden_snapshots_hold 2>&1 | tail -60
+      - name: Alibre tests
+        continue-on-error: true
+        run: cargo test -p cadmpeg-codec-alibre 2>&1 | tail -120
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: goldens
+          path: crates/cadmpeg-codec-alibre/tests/golden
