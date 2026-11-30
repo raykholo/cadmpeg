@@ -489,8 +489,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.30.1'
-LAST_PUBLISHED = '2026.11.29.1'
+BUILDER_VERSION = '2026.11.30.2'
+LAST_PUBLISHED = '2026.11.30.1'
 
 
 def next_version(last_published=None, today=None):
@@ -1482,8 +1482,6 @@ def make_zip(app, folder, results, archive):
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
     if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
-        return True
-    if environment_value('SESSIONNAME').lower() in ('', 'services'):     # no interactive desktop (a service or a scheduled task)
         return True
     try:
         return not sys.stdout.isatty()
@@ -8838,7 +8836,9 @@ Cleanup:
 End Sub
 
 Private Function IsUnattended() As Boolean
-    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1" Or Len(Trim$(Environ$("SESSIONNAME"))) = 0 Or LCase$(Trim$(Environ$("SESSIONNAME"))) = "services")
+    ' Only FIXTURE_UNATTENDED=1 (a queued run). SESSIONNAME is empty inside SolidWorks' VBA on a normal desktop (2026.11.29.1 field run),
+    ' so it must never decide this; the name box has its own 120 s timeout to Cancel.
+    IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
 End Function
 
 Private Sub EnsureFolder(ByVal fs As Object, ByVal path As String)
