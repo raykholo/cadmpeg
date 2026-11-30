@@ -1101,3 +1101,242 @@ fn a_pattern_without_its_construction_keeps_its_seeds_under_the_mark() {
         }
     }
 }
+
+fn loft_scope(
+    operation: crate::records::feature::extrude::DesignExtrudeOperation,
+    sections: &[u32],
+    rails: &[u32],
+) -> DesignParameterScope {
+    use crate::records::feature::path_features::DesignLoftConstruction;
+    let mut scope = scope(DesignFeatureKind::Loft);
+    let DesignScopePayloadMut::Loft(slot) = scope.payload_mut() else {
+        panic!("loft scope")
+    };
+    *slot = Some(DesignLoftConstruction {
+        operation,
+        operation_offset: 0,
+        reference_target: None,
+        section_records: sections.to_vec(),
+        rail_groups: rails.to_vec(),
+    });
+    scope
+}
+
+#[test]
+fn loft_names_its_sections_its_rails_and_marks_the_unstated_settings() {
+    use crate::records::feature::extrude::DesignExtrudeOperation;
+    use cadmpeg_ir::design::ops::swept::{SectionForm, Spine};
+    // Sections at records 21 and 23, named by their lists as records 20 and 22.
+    let sections = [20, 22];
+    let document = |roles: [DesignOperandRole; 2], rail: Option<DesignOperandRole>| {
+        let rails = if rail.is_some() { vec![24] } else { Vec::new() };
+        let scope = loft_scope(DesignExtrudeOperation::Join, &sections, &rails);
+        let mut groups = vec![
+            group(0, 21, &[101], roles[0]),
+            group(1, 23, &[102], roles[1]),
+            group(2, 26, &[103], DesignOperandRole::BODIES_A),
+        ];
+        if let Some(role) = rail {
+            groups.push(group(3, 24, &[104, 105], role));
+        }
+        Document::new([scope]).groups(groups)
+    };
+    let loft = |stated: Stated| {
+        assert!(stated.marked);
+        assert!(stated.lost("the loft settings"));
+        let FeatureOperation::Loft(loft) = stated.operation else {
+            panic!("expected a loft")
+        };
+        loft
+    };
+
+    let plain = loft(
+        document(
+            [DesignOperandRole::ROLE_0X43, DesignOperandRole::ROLE_0X43],
+            None,
+        )
+        .stated(),
+    );
+    assert!(plain.start.is_none() && plain.end.is_none());
+    assert!(plain.spine.is_none() && plain.guides.is_empty());
+    let sections = plain
+        .sections
+        .iter()
+        .map(|section| {
+            let SectionForm::Profile(profile) = &section.form else {
+                panic!("expected a profile")
+            };
+            names(profile)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(sections, [[101], [102]]);
+    assert_eq!(plain.output.body, Some(BodyForm::Solid));
+    assert!(matches!(plain.output.boolean, Some(Boolean::Apply { .. })));
+
+    let centerline = loft(
+        document(
+            [DesignOperandRole::ROLE_0X43, DesignOperandRole::ROLE_0X43],
+            Some(DesignOperandRole::ROLE_0X7),
+        )
+        .stated(),
+    );
+    let Some(Spine::Centerline { path, .. }) = &centerline.spine else {
+        panic!("expected a centerline")
+    };
+    assert_eq!(names(path), [104, 105]);
+    assert!(centerline.guides.is_empty());
+
+    let guided = loft(
+        document(
+            [DesignOperandRole::PROFILE, DesignOperandRole::ROLE_0X43],
+            Some(DesignOperandRole::ROLE_0X5),
+        )
+        .stated(),
+    );
+    assert!(guided.spine.is_none());
+    assert_eq!(
+        guided
+            .guides
+            .iter()
+            .map(|guide| names(&guide.path))
+            .collect::<Vec<_>>(),
+        [[104, 105]]
+    );
+
+    let pointed = loft(
+        document(
+            [DesignOperandRole::ROLE_0X43, DesignOperandRole::ROLE_0X21],
+            None,
+        )
+        .stated(),
+    );
+    assert!(pointed.start.is_none());
+    assert_eq!(pointed.sections.len(), 1);
+    let end = pointed.end.expect("a point section at the end");
+    assert_eq!(names(reference(&end.point.inputs[0])), [102]);
+}
+
+#[test]
+fn a_new_body_loft_without_an_output_kind_marks_its_body_form() {
+    use crate::records::feature::extrude::DesignExtrudeOperation;
+    let scope = loft_scope(DesignExtrudeOperation::NewBody, &[20, 22], &[]);
+    let stated = Document::new([scope])
+        .groups([
+            group(0, 21, &[101], DesignOperandRole::ROLE_0X43),
+            group(1, 23, &[102], DesignOperandRole::ROLE_0X43),
+        ])
+        .stated();
+    assert!(stated.marked);
+    assert!(stated.lost("the body form"));
+    let FeatureOperation::Loft(loft) = stated.operation else {
+        panic!("expected a loft")
+    };
+    assert_eq!(loft.output.body, None);
+    assert_eq!(loft.output.boolean, Some(Boolean::NewBody));
+}
+
+fn patch_scope(
+    continuity: &[crate::records::feature::surface_ops::DesignPatchContinuity],
+) -> DesignParameterScope {
+    use crate::records::feature::surface_ops::{
+        DesignSurfacePatchBoundary, DesignSurfacePatchSelection,
+    };
+    let mut scope = scope(DesignFeatureKind::SurfacePatch);
+    let DesignScopePayloadMut::SurfacePatch(slot) = scope.payload_mut() else {
+        panic!("surface patch scope")
+    };
+    // Boundary `i` names the group at record `20 + 3 * i`, and its settings
+    // record follows that group's one member.
+    slot.boundaries = continuity
+        .iter()
+        .zip(0u32..)
+        .map(|(continuity, index)| DesignSurfacePatchBoundary {
+            scope_reference_ordinal: 3 * index + 2,
+            record_index: 22 + 3 * index,
+            is_seed_selection: false,
+            continuity: *continuity,
+            flip: 2,
+            scale: cadmpeg_ir::scalar::FiniteReal::new(-1.0).unwrap(),
+            model_reference: 20 + 3 * index,
+        })
+        .collect();
+    slot.selection = Some(DesignSurfacePatchSelection {
+        settings: (0u32..)
+            .take(continuity.len())
+            .map(|index| 22 + 3 * index)
+            .collect(),
+        interior_groups: Vec::new(),
+        tool_body: 99,
+    });
+    scope
+}
+
+#[test]
+fn patch_names_its_boundary_segments_with_their_conditions() {
+    use crate::records::feature::surface_ops::DesignPatchContinuity::{
+        Connected, Curvature, Tangent,
+    };
+    use cadmpeg_ir::design::ops::surface::PatchBounds;
+    use cadmpeg_ir::design::options::SectionCondition;
+    let continuity = [Connected, Tangent, Curvature];
+    let document = Document::new([patch_scope(&continuity)]).groups((0u32..).zip(continuity).map(
+        |(index, _)| {
+            group(
+                3 * index,
+                20 + 3 * index,
+                &[21 + 3 * index],
+                DesignOperandRole::BODIES_A,
+            )
+        },
+    ));
+    let stated = document.stated();
+    assert!(stated.marked);
+    assert!(stated.lost("the support faces of the boundary conditions"));
+    let FeatureOperation::Patch(patch) = stated.operation else {
+        panic!("expected a patch")
+    };
+    let PatchBounds::Loops { outer, inner } = &patch.bounds else {
+        panic!("expected loops")
+    };
+    assert!(inner.is_empty() && patch.passing.is_none());
+    assert_eq!(
+        outer
+            .iter()
+            .map(|edge| names(&edge.curve))
+            .collect::<Vec<_>>(),
+        [[21], [24], [27]]
+    );
+    assert!(matches!(
+        outer[0].condition,
+        Some(SectionCondition::Free { support: None })
+    ));
+    let weight = |condition: &Option<SectionCondition>| match condition {
+        Some(
+            SectionCondition::Tangent { weight, .. } | SectionCondition::Curvature { weight, .. },
+        ) => weight.clone(),
+        other => panic!("expected a weighted condition, found {other:?}"),
+    };
+    let default = cadmpeg_ir::scalar::PositiveReal::new(0.5).map(Dimension::Literal);
+    assert_eq!(weight(&outer[1].condition), default);
+    assert_eq!(weight(&outer[2].condition), default);
+    assert!(matches!(
+        outer[1].condition,
+        Some(SectionCondition::Tangent { .. })
+    ));
+    assert!(matches!(
+        outer[2].condition,
+        Some(SectionCondition::Curvature { .. })
+    ));
+}
+
+#[test]
+fn a_patch_whose_boundary_names_no_group_stays_unresolved() {
+    use crate::records::feature::surface_ops::DesignPatchContinuity::Connected;
+    let stated = Document::new([patch_scope(&[Connected])])
+        .groups([group(0, 50, &[51], DesignOperandRole::BODIES_A)])
+        .stated();
+    assert!(matches!(
+        stated.operation,
+        FeatureOperation::Unresolved { .. }
+    ));
+}

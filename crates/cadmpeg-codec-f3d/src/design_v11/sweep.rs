@@ -24,7 +24,7 @@ use crate::records::feature::path_features::{
 use crate::records::feature::scope::DesignSweepScope;
 use crate::records::topology::extrude_selection::DesignOperandRole;
 
-fn boolean(operation: DesignExtrudeOperation) -> BooleanOp {
+pub(super) fn boolean(operation: DesignExtrudeOperation) -> BooleanOp {
     match operation {
         DesignExtrudeOperation::Join => BooleanOp::Join,
         DesignExtrudeOperation::Cut => BooleanOp::Cut,

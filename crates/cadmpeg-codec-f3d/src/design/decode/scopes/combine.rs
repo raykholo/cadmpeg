@@ -556,7 +556,9 @@ fn stored_operand_lists<'a>(
 /// third names the consumed tool nodes of the `Combine` component in tool
 /// order. A new-component request creates at least one body. A prologue with
 /// a companion can store two empty lists between the tool list and the
-/// target list in place of three. Each companion is a distinct `RemoveBody`
+/// target list in place of three; the two lists are then the created-body list
+/// and the consumed-body list, under the rules of the three-list form, or both
+/// empty. Each companion is a distinct `RemoveBody`
 /// scope that stores the counted GUID of the `Combine` scope and three zero
 /// bytes before its reference table.
 fn operand_list_fields_hold(
@@ -586,6 +588,9 @@ fn operand_list_fields_hold(
             };
             (has_companion && first.is_empty() && second.is_empty())
                 || (first.len() == browser_nodes && second.len() == consumed_count)
+                || (created_list_read(bytes, records, first, scope_record_index)
+                    && (lists.new_component == 0 || !first.is_empty())
+                    && consumed_list_holds(second, keep_tools, has_companion, tool_nodes))
         }
         _ => false,
     };
@@ -635,6 +640,21 @@ fn created_list_holds(
         && created.iter().all(|record_index| {
             browser_node(bytes, records, *record_index)
                 .is_none_or(|node| node.creating_scope_record_index == scope_record_index)
+        })
+}
+
+/// Whether `created` names distinct browser nodes that are all readable and
+/// name the `Combine` scope as their creating scope.
+fn created_list_read(
+    bytes: &[u8],
+    records: &IndexedRecordOffsets,
+    created: &[u32],
+    scope_record_index: u32,
+) -> bool {
+    distinct(created)
+        && created.iter().all(|record_index| {
+            browser_node(bytes, records, *record_index)
+                .is_some_and(|node| node.creating_scope_record_index == scope_record_index)
         })
 }
 

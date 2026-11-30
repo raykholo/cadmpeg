@@ -1383,6 +1383,58 @@ fn operand_list_first_middle_list_is_empty_and_the_second_names_created_bodies()
 }
 
 #[test]
+fn two_middle_lists_beside_a_companion_name_a_consumed_subset_and_created_bodies() {
+    let two_lists = |tools: u32, keep: u8, companions: Vec<u32>| {
+        let mut fixture = OperandListFixture::new(0, keep);
+        if tools == 2 {
+            fixture = fixture.two_tools();
+        }
+        fixture.companions = companions;
+        fixture.omit_consumed = true;
+        fixture
+    };
+    // A companion removes the first tool; the Combine itself consumes the second.
+    let mut subset = two_lists(2, 0, vec![500]);
+    subset.middle_lists[1] = vec![194];
+    let operation = subset.decode().expect("consumed subset beside a companion");
+    assert!(operation.created_body_nodes.is_empty());
+    assert_eq!(operation.consumed_body_nodes, [194]);
+    for (name, consumed) in [
+        ("every tool", vec![192, 194]),
+        ("out of tool order", vec![194, 192]),
+        ("a repeated tool", vec![194, 194]),
+        ("a foreign node", vec![91]),
+    ] {
+        let mut fixture = two_lists(2, 0, vec![500]);
+        fixture.middle_lists[1] = consumed;
+        assert_eq!(fixture.decode(), None, "{name}");
+    }
+
+    // The first list names a body that the Combine scope creates.
+    let mut created = two_lists(1, 0, vec![500]);
+    created.created_nodes = vec![600];
+    created.middle_lists[0] = vec![600];
+    let operation = created.decode().expect("created body without a request");
+    assert_eq!(operation.created_body_nodes, [600]);
+    assert!(operation.consumed_body_nodes.is_empty());
+    assert_eq!(
+        operation.destination,
+        crate::records::feature::combine::DesignCombineDestination::default()
+    );
+    let mut kept = OperandListFixture::new(1, 1);
+    kept.omit_consumed = true;
+    kept.created_nodes = vec![600];
+    kept.middle_lists[0] = vec![600];
+    assert_eq!(
+        kept.decode().map(|operation| operation.created_body_nodes),
+        Some(vec![600])
+    );
+    let mut unreadable = two_lists(1, 0, vec![500]);
+    unreadable.middle_lists[0] = vec![91];
+    assert_eq!(unreadable.decode(), None);
+}
+
+#[test]
 fn an_intersect_names_its_extra_result_bodies_and_its_consumed_tool() {
     let fixture = OperandListFixture::new(2, 0).creating(vec![600, 601]);
     let (operation, losses) = fixture.decode_with_losses();

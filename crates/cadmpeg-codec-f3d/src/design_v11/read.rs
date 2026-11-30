@@ -258,6 +258,25 @@ impl<'a> Read<'a> {
         }
     }
 
+    /// The form of the bodies of the Loft `feature`, as the v10 projection of
+    /// the Loft reads it from the kinds of its output bodies.
+    pub(super) fn loft_form(&self, feature: &FeatureId) -> Option<BodyForm> {
+        use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
+        let held = self
+            .model
+            .features
+            .iter()
+            .find(|held| held.id == *feature)?;
+        match held.evaluation.definition() {
+            FeatureDefinition::Operation(FeatureOperation::Loft { solid, .. }) => Some(if *solid {
+                BodyForm::Solid
+            } else {
+                BodyForm::Sheet
+            }),
+            _ => None,
+        }
+    }
+
     /// The scope of the stream of `scope` at `record`.
     pub(super) fn scope(
         &self,

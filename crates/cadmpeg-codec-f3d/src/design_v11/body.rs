@@ -279,6 +279,8 @@ fn operation(
         DesignScopePayload::SurfaceDeleteFace => Some(delete_faces(Heal::Open, source)),
         DesignScopePayload::Hole(stored) => super::hole::hole(stored, source),
         DesignScopePayload::Shell(Some(stored)) => shell(stored, source),
+        DesignScopePayload::Loft(Some(stored)) => super::loft::loft(stored, source),
+        DesignScopePayload::SurfacePatch(_) => super::patch::patch(source),
         DesignScopePayload::Sweep(Some(stored)) => super::sweep::sweep(stored, source),
         DesignScopePayload::Pipe(Some(stored)) => Some(super::sweep::pipe(stored, source)),
         DesignScopePayload::RPattern(stored) | DesignScopePayload::RectangularPattern(stored) => {
