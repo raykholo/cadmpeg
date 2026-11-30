@@ -51,6 +51,10 @@ pub(crate) struct Walk {
     pub(crate) stop_site: Option<reader::StopSite>,
     /// The read position at the stop.
     pub(crate) stop_at: usize,
+    /// The walker's object counter at the stop.
+    pub(crate) stop_counter: u32,
+    /// The highest class index declared by the stop.
+    pub(crate) stop_max_class: Option<u32>,
 }
 
 impl Walk {
@@ -61,15 +65,16 @@ impl Walk {
         let Status::Stop(stop) = &self.status else {
             return None;
         };
-        let (object, at) = match &self.stop_site {
+        let (object, at, start) = match &self.stop_site {
             Some(site) => (
                 site.class.as_ref().map_or_else(
                     || format!("an object of tag {:#06x}", site.tag),
                     |class| format!("an object of class {class}"),
                 ),
                 site.at,
+                Some(site.at),
             ),
-            None => ("no object".to_owned(), self.stop_at),
+            None => ("no object".to_owned(), self.stop_at, None),
         };
         let reason = match stop {
             reader::Stop::Bad(message) => format!("a rule refused it: {message}"),
@@ -77,7 +82,25 @@ impl Walk {
             reader::Stop::End(at) => format!("a read ran past the end of the stream at +{at}"),
             reader::Stop::Refused(_) => "the decode limits refused it".to_owned(),
         };
-        Some(format!("{object} at offset {at}: {reason}"))
+        let within = start
+            .and_then(|start| self.stop_at.checked_sub(start))
+            .map_or_else(String::new, |depth| format!(", +{depth} into the object"));
+        let class_state = match stop {
+            reader::Stop::Bad(message) if message.contains("class index") => {
+                let highest = self
+                    .stop_max_class
+                    .map_or_else(|| "none".to_owned(), |index| index.to_string());
+                format!(
+                    "; object counter {}, highest declared class index {highest}",
+                    self.stop_counter
+                )
+            }
+            _ => String::new(),
+        };
+        Some(format!(
+            "{object} at offset {at}: {reason} (reader at stream offset {}{within}{class_state})",
+            self.stop_at
+        ))
     }
 }
 
@@ -197,6 +220,8 @@ pub(crate) fn walk<'b>(
     Some(Walk {
         stop_site,
         stop_at: r.p,
+        stop_counter: r.counter,
+        stop_max_class: r.known.keys().copied().max(),
         sketch_profiles: sketch_profiles(&r.profile_bodies, &r.ends),
         status,
         pattern_seeds: pattern_seeds(&r.pattern_seeds, &r.positions, &r.names),

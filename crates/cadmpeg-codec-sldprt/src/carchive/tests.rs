@@ -142,7 +142,7 @@ fn an_unknown_inline_class_stops_the_walk() {
     assert!(matches!(walk.status, Status::Stop(Stop::Unknown(ref class)) if &**class == "xyz"));
     assert_eq!(
         walk.stop_description().as_deref(),
-        Some("an object of class xyz at offset 6: no rule for class xyz")
+        Some("an object of class xyz at offset 6: no rule for class xyz (reader at stream offset 15, +9 into the object)")
     );
 }
 
@@ -163,7 +163,7 @@ fn an_unresolved_class_tag_is_named_by_its_raw_word() {
     let walk = walk_with(&bytes, &DecodePolicy::desktop());
     assert_eq!(
         walk.stop_description().as_deref(),
-        Some("an object of tag 0x8009 at offset 6: a rule refused it: unknown class index 9 at 6")
+        Some("an object of tag 0x8009 at offset 6: a rule refused it: unknown class index 9 at 6 (reader at stream offset 8, +2 into the object; object counter 2, highest declared class index 1)")
     );
 }
 
