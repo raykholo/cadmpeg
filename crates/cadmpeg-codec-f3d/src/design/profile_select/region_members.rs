@@ -386,17 +386,31 @@ pub(super) fn resolve_selected_stale(
         }
         owned.push(members);
     }
+    let trace = std::env::var_os("CADMPEG_TRACE_RINGS").is_some();
+    if trace {
+        eprintln!(
+            "TRACE stale {stale} profile_record {} owned {:?} states {states:?}",
+            profile.record_index,
+            owned.iter().map(Vec::len).collect::<Vec<_>>()
+        );
+    }
     if !stale {
         return Ok(None);
     }
     let Some(candidate) =
         super::cap_regions::compact::removed_candidate(sketch, resolution, states, sweep)?
     else {
+        if trace {
+            eprintln!("TRACE stale no removed candidate");
+        }
         return Ok(None);
     };
     let PlanarProfileRef::SketchRegions { regions, .. } = &candidate else {
         return Ok(None);
     };
+    if trace {
+        eprintln!("TRACE stale candidate regions {}", regions.len());
+    }
     if regions.len() != owned.len() {
         return Ok(None);
     }

@@ -642,7 +642,10 @@ fn extrude(
             Some(profile) => {
                 match selections::planar(profile, &model.sketches, &model.sketch_entities) {
                     Ok(selection) => selection,
-                    Err(_) => {
+                    Err(reason) => {
+                        if std::env::var_os("CADMPEG_TRACE_RINGS").is_some() {
+                            eprintln!("TRACE planar err {reason} feature {feature} {profile:?}");
+                        }
                         unread.push("the regions of the profile selection");
                         selections::native_profile(profile, scope)
                             .unwrap_or_else(|_| selections::unread_empty())
