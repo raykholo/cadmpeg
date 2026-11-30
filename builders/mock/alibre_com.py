@@ -78,6 +78,8 @@ def _assembly_calls(ops):
                 calls += two + ['AddConstraintEx']
             else:
                 calls += two + ['AddConstraint']
+        elif 'configuration' in op:
+            calls.append('AddConfiguration')
         elif 'suppress_constraint' in op:
             calls.append('SuppressConstraints')
         elif 'reopen' in op:

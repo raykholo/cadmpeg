@@ -1,0 +1,582 @@
+{
+ "schema_version": 1,
+ "app": "alibre",
+ "units": "mm",
+ "source": "builders/docs/alibre.md (constraint fixtures, builder-only: not booklet rows)",
+ "recipes": [
+  {
+   "base": null,
+   "id": "M01",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Two P01a blocks and one Mate: the cap's bottom face to the block's top face, offset 0.",
+   "source_text": "Mate constraint. P01a \"block\" at (0, 0, 0), grounded; P01a \"cap\" at (0, 0, 10), free. One Mate, face to face: the cap's bottom face (z = 0 in its own frame) to the block's top face (z = 10), offset 0. The cap stays at (0, 0, 10) and keeps 3 degrees of freedom (moves along X and Y, turns about Z). Fixture for reading a plain face-to-face coincident mate.",
+   "expect": {},
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "cap",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "cap"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0,
+        "name": "cap_mate"
+       }
+      }
+     ],
+     "source_text": "cap on the block, offset 0",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "M02",
+   "rev": 1,
+   "app": "alibre",
+   "title": "A plate with a hole and a pin, held concentric: the two Z design axes Aligned (a) or an Insert (b).",
+   "source_text": "Axis (concentric) constraint. P03a \"plate\" (the block with the O5 through hole) at (0, 0, 0), grounded; P16a \"pin\" (O5 x 20) at (0, 0, 10), free. a: the pin's Z design axis Aligned with the plate's Z design axis, nothing else: the pin stays on the hole's axis and keeps 2 degrees of freedom (slides along Z, turns about Z). b: an Insert, the pin's bottom end face Mated to the plate's top face and the pin's cylinder Aligned with the hole's cylinder.",
+   "expect": {},
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P03a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "plate",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "axis_align",
+        "a": {
+         "component": "pin",
+         "axis": "Z"
+        },
+        "b": {
+         "component": "plate",
+         "axis": "Z"
+        },
+        "name": "pin_axis"
+       }
+      }
+     ],
+     "source_text": "pin on the hole axis, design axes Aligned",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P03a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "plate",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "insert",
+        "a": {
+         "edge": {
+          "through": [
+           2.5,
+           0,
+           0
+          ],
+          "tangent": [
+           0,
+           1,
+           0
+          ]
+         },
+         "component": "pin"
+        },
+        "b": {
+         "edge": {
+          "through": [
+           2.5,
+           0,
+           10
+          ],
+          "tangent": [
+           0,
+           1,
+           0
+          ]
+         },
+         "component": "plate"
+        },
+        "offset": 0,
+        "name": "pin_insert"
+       }
+      }
+     ],
+     "source_text": "pin Inserted into the hole: end faces Mated, cylinders Aligned",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "M03",
+   "rev": 1,
+   "app": "alibre",
+   "title": "M01 with an offset on the Mate: the cap 7.5 mm (a) or 20 mm (b) above the block's top face.",
+   "source_text": "Offset Mate. As M01, but the Mate carries a distance: a: 7.5 mm, so the cap's bottom face is at z = 17.5; b: 20 mm, at z = 30. P01a \"block\" at (0, 0, 0), grounded; P01a \"cap\" at the matching height, free.",
+   "expect": {},
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         17.5
+        ],
+        "name": "cap",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "cap"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 7.5,
+        "name": "cap_mate"
+       }
+      }
+     ],
+     "source_text": "cap 7.5 mm above the block",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         30
+        ],
+        "name": "cap",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "cap"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 20,
+        "name": "cap_mate"
+       }
+      }
+     ],
+     "source_text": "cap 20 mm above the block",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "M04",
+   "rev": 1,
+   "app": "alibre",
+   "title": "Two P01a blocks and one Angle constraint between their top faces: 30 degrees (a) or 60 degrees (b).",
+   "source_text": "Angle constraint. P01a \"block\" at (0, 0, 0), grounded; P01a \"tilt\" off to the side (60, 0, 0), free. One Angle between the block's top face and the tilt block's top face: a: 30 degrees; b: 60 degrees. The solver turns the tilt block; its turn axis and position are the solver's.",
+   "expect": {},
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": "off_to_side_default",
+        "name": "tilt",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "angle",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "tilt"
+        },
+        "angle": 30,
+        "name": "tilt_angle"
+       }
+      }
+     ],
+     "source_text": "top faces 30 degrees apart",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "angle",
+         "a": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            10
+           ],
+           "normal": "+Z"
+          },
+          "component": "block"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            10
+           ],
+           "normal": "+Z"
+          },
+          "component": "tilt"
+         },
+         "angle": 60,
+         "name": "tilt_angle"
+        }
+       }
+      }
+     ],
+     "source_text": "top faces 60 degrees apart",
+     "scripted": true,
+     "why_not": ""
+    }
+   }
+  },
+  {
+   "base": null,
+   "id": "M05",
+   "rev": 1,
+   "app": "alibre",
+   "title": "M01 with a second assembly configuration that is not the active one (a), and one that suppresses the cap (b).",
+   "source_text": "Assembly configurations. M01 (block, cap, the Mate), then a second assembly configuration \"Alt\" made and the first (master) configuration left active. The assembly is saved and opened again. a: both configurations are stored in the file and master stays active. b: Alt suppresses the cap while master keeps it.",
+   "expect": {},
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "cap",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "cap"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0,
+        "name": "cap_mate"
+       }
+      },
+      {
+       "type": "assembly",
+       "configuration": {
+        "name": "Alt",
+        "active": "master"
+       }
+      },
+      {
+       "type": "assembly",
+       "reopen": true
+      }
+     ],
+     "source_text": "second configuration Alt, master active",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "configuration": {
+         "name": "Alt",
+         "active": "master",
+         "suppress": [
+          "cap"
+         ]
+        }
+       }
+      }
+     ],
+     "source_text": "Alt suppresses the cap",
+     "scripted": false,
+     "why_not": "Probed on Alibre Design 28.1.1: an assembly configuration can be added (IADConfigurations.AddConfiguration on the assembly, both configurations are stored in the saved file and survive a reopen), but IADOccurrence.IsSuppressed is one flag for the occurrence, not one per configuration. With the cap suppressed while the second configuration is active it reads suppressed in the master configuration too; suppressing first, then adding the configuration, then unsuppressing in the master clears it in both, and a configuration added without the copy flag behaves the same. So a second, non-active configuration that suppresses one occurrence cannot be made through the API."
+    }
+   }
+  }
+ ]
+}

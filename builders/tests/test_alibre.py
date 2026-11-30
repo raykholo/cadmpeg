@@ -16,6 +16,7 @@ import emit_alibre  # noqa: E402
 SPEC = core.load_spec('alibre')
 SCRIPT = (ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').read_text(encoding='utf-8')
 DESIGNS = {d['id']: d for d in emit_alibre.designs(SPEC)}
+MATES = {d['id']: d for d in emit_alibre.mate_designs()}   # the builder's own constraint fixtures (builders/spec/recipes/alibre-mates.json)
 SCRIPTED = [i for i, d in DESIGNS.items() if 'not_scripted' not in d]
 PARTS = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P04d', 'P04e', 'P05a', 'P05b', 'P05c', 'P05d', 'P05e', 'P05f',
          'P10a', 'P10b', 'P11a', 'P11b', 'P12a', 'P12b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P16a']
@@ -317,7 +318,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.26.1', '2026.11.25.1'))
+        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.30.1', '2026.11.25.1'))
 
     def test_third_real_run_fixes(self):
         # a bounded Angle between (fixed ZX, moving YZ) planes gives the turn 90 - phi: [lo, hi] is stored as [90 - hi, 90 - lo]; a wider range is not stored
@@ -555,6 +556,86 @@ class AlibreBuilderTest(unittest.TestCase):
         emit_alibre.check_version_date()
         with self.assertRaises(ValueError):
             emit_alibre.check_version_date('2999.01.01.1')
+
+
+class AlibreConstraintFixtureTest(unittest.TestCase):
+    """M01 to M05: small assemblies of one constraint each, so a reader of the saved file sees that constraint alone."""
+
+    def constraints(self, i):
+        return [op['constraint'] for op in MATES[i]['ops'] if 'constraint' in op]
+
+    def test_ids_order_and_scripting(self):
+        self.assertEqual(list(MATES), ['M01a', 'M02a', 'M02b', 'M03a', 'M03b', 'M04a', 'M04b', 'M05a', 'M05b'])
+        self.assertFalse(set(MATES) & set(DESIGNS))
+        self.assertEqual([i for i, d in MATES.items() if 'not_scripted' in d], ['M05b'])
+        # the booklet's own list is untouched: the fixtures are built after every booklet design
+        self.assertEqual(len(DESIGNS), 141)
+        self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
+        self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES))
+        self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
+
+    def test_each_recipe_carries_the_constraint_it_names(self):
+        kinds = {i: [c['type'] for c in self.constraints(i)] for i in MATES if 'not_scripted' not in MATES[i]}
+        self.assertEqual(kinds, {'M01a': ['mate'], 'M02a': ['axis_align'], 'M02b': ['insert'], 'M03a': ['mate'], 'M03b': ['mate'],
+                                 'M04a': ['angle'], 'M04b': ['angle'], 'M05a': ['mate']})
+        self.assertEqual([c['offset'] for c in (self.constraints(i)[0] for i in ('M01a', 'M03a', 'M03b'))], [0, 7.5, 20])
+        self.assertEqual([self.constraints(i)[0]['angle'] for i in ('M04a', 'M04b')], [30, 60])
+        # the face-to-face Mate is between a face turned away and a face turned toward it
+        for i in ('M01a', 'M03a', 'M03b'):
+            c = self.constraints(i)[0]
+            self.assertEqual((c['a']['face']['normal'], c['b']['face']['normal']), ('-Z', '+Z'), i)
+        c = self.constraints('M02a')[0]
+        self.assertEqual((c['a'], c['b']), ({'component': 'pin', 'axis': 'Z'}, {'component': 'plate', 'axis': 'Z'}))
+
+    def test_a_mate_start_pose_is_already_the_solved_pose(self):
+        # the cap is placed where the Mate puts it, so the solved placement is the recipe's and nothing depends on how the solver moves a part
+        for i in ('M01a', 'M03a', 'M03b'):
+            c = self.constraints(i)[0]
+            leaves = flatten(MATES[i])
+            self.assertEqual(leaves['block']['t'], [0, 0, 0])
+            self.assertAlmostEqual(leaves['cap']['t'][2], 10 + c['offset'], 9, i)
+            self.assertEqual((leaves['block']['grounded'], leaves['cap']['grounded']), (True, False))
+
+    def test_parts_are_the_booklets_own_and_parts_exist(self):
+        for i, d in MATES.items():
+            for op in d['ops']:
+                if 'insert' in op:
+                    self.assertIn(op['insert']['recipe'], DESIGNS, i)
+                    self.assertNotIn('not_scripted', DESIGNS[op['insert']['recipe']], i)
+
+    def test_m05_second_configuration_and_the_api_limit(self):
+        ops = [op for op in MATES['M05a']['ops'] if 'configuration' in op]
+        self.assertEqual([op['configuration'] for op in ops], [{'name': 'Alt', 'active': 'master'}])
+        self.assertTrue(any('reopen' in op for op in MATES['M05a']['ops']))
+        why = MATES['M05b']['not_scripted']
+        self.assertIn('one flag for the occurrence', why)
+        self.assertIn('cannot be made through the API', why)
+        for part in ('AddConfiguration', "Has $op 'configuration'", 'is suppressed in the first configuration too', 'configurations after the reopen'):
+            self.assertIn(part, SCRIPT)
+
+    def test_axis_align_reads_the_two_design_axes_back(self):
+        self.assertIn("' design axes are not one line'", SCRIPT)
+        self.assertIn('$wa = WorldM $oa; $wb = WorldM $ob', SCRIPT)
+
+    def test_mock_plan_uses_known_members_the_script_calls(self):
+        for i, d in MATES.items():
+            if 'not_scripted' in d:
+                continue
+            plan = alibre_com.plan(d)
+            for call in plan:
+                self.assertIn(call, alibre_com.SIGNATURES, i)
+                self.assertIn('.' + call + '(', SCRIPT, i)
+        self.assertEqual(alibre_com.plan(MATES['M01a']), ['CreateEmptyAssembly', 'CreateTranslationTransformByXYZ', 'Occurrences.Add',
+                         'CreateTranslationTransformByXYZ', 'Occurrences.Add', 'NewTargetProxy', 'NewTargetProxy', 'AddConstraint', 'SaveAs', 'ExportAP214', 'Close'])
+        self.assertIn('AddConfiguration', alibre_com.plan(MATES['M05a']))
+        rows = alibre_com.run([dict(d, expect={}) for d in MATES.values()], alibre_com.Application(), '.')
+        self.assertEqual([r['id'] for r in rows if r['status'] == 'ok'], [i for i in MATES if i != 'M05b'])
+        self.assertEqual([r['status'] for r in rows if r['id'] == 'M05b'], ['not_scripted'])
+
+    def test_only_builds_a_fixture_with_the_parts_it_places(self):
+        # -Only M02b needs P03a and P16a, found by the recipe names among the design's ops
+        self.assertEqual(sorted(set(re.findall(r'"recipe":"(P\d\d[a-z])"', json.dumps(MATES['M02b']['ops'], separators=(',', ':'))))), ['P03a', 'P16a'])
+        self.assertIn('(?:recipe|base)', SCRIPT)
 
 
 if __name__ == '__main__':
