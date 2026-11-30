@@ -757,6 +757,30 @@ fn bind_one_extrude_profile_selection(
                             }
                         }
                     }
+                    // A profile that names a typed group and resolves through none
+                    // of its readings still has the Sketch of its sketch-profile
+                    // operand: the stored regions of the operand resolve in it.
+                    if matches!(profile, ProfileRef::Planar(PlanarProfileRef::Native(_))) {
+                        if let Some((operand, stream)) = scope
+                            .extrude_profile()
+                            .zip(native_stream(&scope.id))
+                            .filter(|(operand, _)| operand.region_selection.is_some())
+                        {
+                            let mut placements =
+                                curve_resolution.placements.iter().filter(|placement| {
+                                    native_stream(&placement.id) == Some(stream)
+                                        && placement.entity_id.suffix()
+                                            == operand.entity_id.suffix()
+                                });
+                            if let (Some(placement), None) = (placements.next(), placements.next())
+                            {
+                                let held = crate::ids::neutral_sketch_id(placement);
+                                if sketches.iter().any(|candidate| candidate.id == held) {
+                                    *profile = ProfileRef::Planar(PlanarProfileRef::Sketch(held));
+                                }
+                            }
+                        }
+                    }
                     if let ProfileRef::Planar(PlanarProfileRef::HistoricalFaces { faces, .. }) =
                         profile
                     {

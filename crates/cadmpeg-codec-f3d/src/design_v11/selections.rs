@@ -524,11 +524,16 @@ pub(super) fn planar(
                 .iter()
                 .find(|item| &item.id == sketch)
                 .ok_or("profile sketch absent")?;
-            let ([ring], [0]) = (source.profiles.as_slice(), profiles.as_slice()) else {
+            let [index] = profiles.as_slice() else {
                 return Err("selected loops have no region nesting");
             };
-            // A further curve can bound a hole of the loop.
-            if entities.iter().any(|entity| {
+            let ring = source
+                .profiles
+                .get(usize::try_from(*index).map_err(|_| "profile index overflow")?)
+                .ok_or("profile index outside sketch")?;
+            // A further curve can bound a hole of the loop: no other curve of
+            // the sketch may lie inside it.
+            let others = entities.iter().filter(|entity| {
                 &entity.sketch == sketch
                     && !entity.construction
                     && !matches!(
@@ -536,13 +541,157 @@ pub(super) fn planar(
                         SketchGeometryDefinition::Point { .. }
                     )
                     && !ring.iter().any(|usage| &usage.entity == entity.id())
-            }) {
+            });
+            let alone = match source.profiles.as_slice() {
+                [_] => others.clone().next().is_none(),
+                _ => loop_encloses_nothing(
+                    &ring.iter().cloned().collect::<Vec<_>>(),
+                    entities,
+                    others,
+                ),
+            };
+            if !alone {
                 return Err("selected loops have no region nesting");
             }
-            selection(vec![loop_region(sketch, 0, &[])?])
+            selection(vec![loop_region(sketch, *index, &[])?])
         }
         PlanarProfileRef::Faces(_) => Err("profile faces have no persistent input-state names"),
     }
+}
+
+/// Samples of a curve in sketch millimetres, in the direction of the curve:
+/// ends and interior points of a line, points of an arc or circle, and the
+/// poles of a spline. `None` for a curve that is not read.
+fn curve_samples(
+    geometry: &SketchGeometryDefinition<
+        cadmpeg_ir::units::FinitePoint2,
+        cadmpeg_ir::scalar::PositiveLength,
+        cadmpeg_ir::scalar::FiniteReal,
+        cadmpeg_ir::scalar::PositiveReal,
+    >,
+) -> Option<Vec<cadmpeg_ir::math::Point2>> {
+    use cadmpeg_ir::math::Point2;
+    const STEPS: u32 = 64;
+    let around = |center: Point2, radius: f64, from: f64, sweep: f64| {
+        (0..=STEPS)
+            .map(|step| {
+                let angle = from + sweep * f64::from(step) / f64::from(STEPS);
+                let (sine, cosine) = angle.sin_cos();
+                Point2::new(center.u + radius * cosine, center.v + radius * sine)
+            })
+            .collect::<Vec<_>>()
+    };
+    match geometry {
+        SketchGeometryDefinition::Line { start, end } => {
+            let (start, end) = (start.get(), end.get());
+            Some(
+                (0..=8)
+                    .map(|step| {
+                        let at = f64::from(step) / 8.0;
+                        Point2::new(
+                            start.u + at * (end.u - start.u),
+                            start.v + at * (end.v - start.v),
+                        )
+                    })
+                    .collect(),
+            )
+        }
+        SketchGeometryDefinition::Circle { center, radius } => Some(around(
+            center.get(),
+            radius.get(),
+            0.0,
+            std::f64::consts::TAU,
+        )),
+        SketchGeometryDefinition::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+        } => {
+            let (from, to) = (start_angle.get(), end_angle.get());
+            let sweep = if to > from {
+                to - from
+            } else {
+                to - from + std::f64::consts::TAU
+            };
+            Some(around(center.get(), radius.get(), from, sweep))
+        }
+        SketchGeometryDefinition::Nurbs { curve } => Some(
+            curve
+                .control_points()
+                .into_iter()
+                .map(cadmpeg_ir::units::FinitePoint2::get)
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// Whether no sample of any curve of `others` lies inside `ring`, farther
+/// than a hundredth of a millimetre from its outline. `false` when a curve
+/// cannot be sampled.
+fn loop_encloses_nothing<'a>(
+    ring: &[cadmpeg_ir::sketches::SketchEntityUse],
+    entities: &[SketchEntity],
+    others: impl Iterator<Item = &'a SketchEntity>,
+) -> bool {
+    const OUTLINE_CLEARANCE_MM: f64 = 1.0e-2;
+    let mut outline = Vec::new();
+    for usage in ring {
+        let Some(entity) = entities.iter().find(|entity| entity.id() == &usage.entity) else {
+            return false;
+        };
+        if matches!(
+            entity.geometry.definition(),
+            SketchGeometryDefinition::Nurbs { .. }
+        ) {
+            return false;
+        }
+        let Some(mut points) = curve_samples(entity.geometry.definition()) else {
+            return false;
+        };
+        if usage.reversed {
+            points.reverse();
+        }
+        outline.extend(points);
+    }
+    if outline.len() < 3 {
+        return false;
+    }
+    let edges = || outline.iter().zip(outline.iter().cycle().skip(1));
+    for entity in others {
+        let Some(samples) = curve_samples(entity.geometry.definition()) else {
+            return false;
+        };
+        for point in samples {
+            let near = edges().any(|(from, to)| {
+                let (du, dv) = (to.u - from.u, to.v - from.v);
+                let length = du * du + dv * dv;
+                let along = if length == 0.0 {
+                    0.0
+                } else {
+                    (((point.u - from.u) * du + (point.v - from.v) * dv) / length).clamp(0.0, 1.0)
+                };
+                let (foot_u, foot_v) = (from.u + along * du, from.v + along * dv);
+                (point.u - foot_u).hypot(point.v - foot_v) <= OUTLINE_CLEARANCE_MM
+            });
+            if near {
+                continue;
+            }
+            let mut inside = false;
+            for (from, to) in edges() {
+                if (from.v > point.v) != (to.v > point.v)
+                    && point.u < (to.u - from.u) * (point.v - from.v) / (to.v - from.v) + from.u
+                {
+                    inside = !inside;
+                }
+            }
+            if inside {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// The profile selection by its source record, within the sketch that holds it.
@@ -624,5 +773,85 @@ mod tests {
         let (_, lost): (cadmpeg_ir::design::selection::OrderedSelection, _) =
             edges(&source, &model, &feature, &BTreeSet::new());
         assert!(lost);
+    }
+
+    fn island_sketch() -> (Sketch, Vec<SketchEntity>) {
+        use cadmpeg_ir::scalar::Length;
+        use cadmpeg_ir::sketches::{
+            SketchEntityId, SketchEntityUse, SketchGeometry, SketchId, SketchPlacement,
+            SketchProfiles,
+        };
+        let id = SketchId::mint("f3d:model:sketch#test").unwrap();
+        let entity = |key: &str, definition| {
+            SketchEntity::new(
+                SketchEntityId::mint(format!("f3d:model:sketch-entity#{key}")).unwrap(),
+                id.clone(),
+                SketchGeometry::try_from(definition).unwrap(),
+            )
+        };
+        let line = |key: &str, start: (f64, f64), end: (f64, f64)| {
+            entity(
+                key,
+                SketchGeometryDefinition::Line {
+                    start: cadmpeg_ir::math::Point2::new(start.0, start.1),
+                    end: cadmpeg_ir::math::Point2::new(end.0, end.1),
+                },
+            )
+        };
+        let entities = vec![
+            line("a", (0.0, 0.0), (20.0, 0.0)),
+            line("b", (20.0, 0.0), (20.0, 20.0)),
+            line("c", (20.0, 20.0), (0.0, 20.0)),
+            line("d", (0.0, 20.0), (0.0, 0.0)),
+            entity(
+                "island",
+                SketchGeometryDefinition::Circle {
+                    center: cadmpeg_ir::math::Point2::new(10.0, 10.0),
+                    radius: Length::new(3.0).unwrap(),
+                },
+            ),
+        ];
+        let used = |key: &str| SketchEntityUse {
+            entity: SketchEntityId::mint(format!("f3d:model:sketch-entity#{key}")).unwrap(),
+            reversed: false,
+        };
+        let sketch = Sketch {
+            id,
+            name: None,
+            configuration: None,
+            visible: None,
+            placement: SketchPlacement::Unresolved {},
+            profiles: SketchProfiles::try_from(vec![
+                vec![used("a"), used("b"), used("c"), used("d")],
+                vec![used("island")],
+            ])
+            .unwrap(),
+            native_ref: None,
+        };
+        (sketch, entities)
+    }
+
+    #[test]
+    fn one_loop_of_several_is_a_region_when_no_curve_lies_inside_it() {
+        let (sketch, mut entities) = island_sketch();
+        let value = PlanarProfileRef::sketch_profiles(sketch.id.clone(), vec![1]).unwrap();
+        assert!(planar(&value, std::slice::from_ref(&sketch), &entities).is_ok());
+        // A curve inside the circle bounds a hole of its region.
+        entities.push(SketchEntity::new(
+            cadmpeg_ir::sketches::SketchEntityId::mint("f3d:model:sketch-entity#inner").unwrap(),
+            sketch.id.clone(),
+            cadmpeg_ir::sketches::SketchGeometry::try_from(SketchGeometryDefinition::Line {
+                start: cadmpeg_ir::math::Point2::new(9.0, 10.0),
+                end: cadmpeg_ir::math::Point2::new(11.0, 10.0),
+            })
+            .unwrap(),
+        ));
+        assert_eq!(
+            planar(&value, std::slice::from_ref(&sketch), &entities).err(),
+            Some("selected loops have no region nesting")
+        );
+        // The outer loop encloses the circle, so it is not a region alone.
+        let outer = PlanarProfileRef::sketch_profiles(sketch.id.clone(), vec![0]).unwrap();
+        assert!(planar(&outer, std::slice::from_ref(&sketch), &entities).is_err());
     }
 }
