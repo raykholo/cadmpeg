@@ -1,8 +1,8 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
-export function database() {
+export function database(directory = "../migrations/") {
   const sqlite = new DatabaseSync(":memory:");
-  const migrations = new URL("../migrations/", import.meta.url);
+  const migrations = new URL(directory, import.meta.url);
   for (const file of readdirSync(migrations).filter((f) => f.endsWith(".sql")).sort())
     sqlite.exec(readFileSync(new URL(file, migrations), "utf8"));
   return {

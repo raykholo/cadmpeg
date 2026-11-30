@@ -1,3 +1,4 @@
+import { telemetry, scheduled } from "./telemetry.js";
 import { publicScoreboard, publicDesigns, fixtureCards } from "./scoreboard.js";
 import { bounded, iso, validateSnapshot, validateLinks, publicSettings } from "./validation.js";
 import { card, crossings } from "./progress.js";
@@ -105,9 +106,11 @@ const history = async (db, c) =>
     )
   ).map((r) => JSON.parse(r.json));
 export default {
+  scheduled,
   async fetch(req, env) {
     const u = new URL(req.url),
       path = u.pathname;
+    if (u.hostname === "dutchmancad.xyz") return telemetry(req, env);
     const icon = iconResponse(path, req.method);
     if (icon) return icon;
     const to = moved(u, req.method);

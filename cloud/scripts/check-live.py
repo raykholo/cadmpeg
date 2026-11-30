@@ -144,18 +144,58 @@ def compare(b, before):
     pg.close()
     return fails
 
+
+def telemetry_probes():
+    # The Worker checks the body before any budget or D1 write: these probes write nothing.
+    base = os.environ.get('TELEMETRY_BASE', 'https://dutchmancad.xyz')
+    out = []
+    statuses = []
+    for path, method, body, expected in (
+        ('/telemetry/v1/report', 'POST', b'{', 400),
+        ('/telemetry/v1/report', 'GET', None, 405),
+        ('/telemetry/v1/admin/summary', 'GET', None, 401),
+    ):
+        request = urllib.request.Request(base + path, data=body, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                actual = response.status
+        except urllib.error.HTTPError as error:
+            actual = error.code
+        except Exception:
+            actual = 'unavailable'
+        statuses.append(actual)
+        if actual != expected:
+            out.append(f'telemetry {method} {path}: expected {expected}, got {actual}')
+    if statuses == [404, 404, 404]:
+        return False, []
+    return not out, out
+
+def telemetry_transition(before_activated, after_activated):
+    if before_activated and not after_activated:
+        return ['telemetry: activated before deploy, inactive after deploy']
+    return []
+
 def main():
     if len(sys.argv) != 3 or sys.argv[1] not in ('save', 'compare'):
         sys.exit(__doc__)
     with sync_playwright() as p:
         b = p.chromium.launch(executable_path=CHROME, headless=True, args=['--no-sandbox'])
         if sys.argv[1] == 'save':
+            activated, failures = telemetry_probes()
+            if failures:
+                print('LIVE CHECK FAILED: ' + '; '.join(failures))
+                return 1
             data = snapshot(b)
+            data['telemetry_activated'] = activated
             with open(sys.argv[2], 'w') as f:
                 json.dump(data, f, indent=1)
             print(f'saved {sum(len(v) for v in data["home"].values())} measures on {len(data["home"])} cards')
             return 0
-        fails = compare(b, json.load(open(sys.argv[2])))
+        with open(sys.argv[2]) as f:
+            before = json.load(f)
+        activated, probe_failures = telemetry_probes()
+        fails = (compare(b, before) + probe_failures +
+                 telemetry_transition(before.get('telemetry_activated', False), activated))
     if fails:
         print('LIVE CHECK FAILED:\n' + '\n'.join(f'- {x}' for x in fails))
         return 1

@@ -8,6 +8,7 @@ routes = [
 ]
 
 [vars]
+TELEMETRY_DAILY_BUDGET = "16000"
 # "on": the static pages of fixtures.* (front page, booklet, drawings, scoreboard, builders) come from the GitHub Pages
 # mirror dutchman-cad/fixtures-site, and a "paused" page answers while the home origin is down.
 # "off": the old routing, every path to the home origin. Switch back with this one line and a deploy.
@@ -19,3 +20,11 @@ database_name = "dutchman-progress"
 # The dutchman-progress database (not secret).
 database_id = "7075868d-ba4b-484a-a5a1-195dc698a761"
 migrations_dir = "migrations"
+
+[triggers]
+crons = ["17 3 * * *"]
+
+[[ratelimits]]
+name = "TELEMETRY_EDGE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 60, period = 60 }

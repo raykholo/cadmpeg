@@ -2,7 +2,7 @@
 # deploy-checked: `wrangler deploy` for the progress Worker WITH the live check around it. Refuses to deploy when the check cannot run.
 #   cloud/scripts/deploy-checked [extra wrangler args]      run from cloud/ (or anywhere: it cd's there)
 # 1. check-live-run save  (exit 2 = cannot run: nothing is deployed)   2. npx wrangler@4 deploy   3. check-live-run compare
-# A failed compare prints the rollback command and exits 1. Secrets and D1 steps stay manual (README, "Deploy").
+# A failed compare prints the rollback command and exits 1. Secrets and D1 steps stay manual (README, "Activating telemetry").
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$here/.." || exit 2
 run=${CHECK_LIVE_RUN:-$here/check-live-run}; wr=${WRANGLER:-npx --yes wrangler@4}

@@ -168,7 +168,96 @@ For local host-aware preview, use `wrangler dev --local --local-upstream
 progress.dutchmancad.xyz --persist-to <private-local-dir>`. Without the upstream
 option, Wrangler infers the first configured route (fixtures.*).
 
-## Deploy
+## Activating telemetry
+
+Normal portal deploys do not activate telemetry: the checked-in configuration has
+no telemetry D1 binding or apex route, and its cron is a no-op without that binding.
+From `cloud/`, create the separate database:
+
+```sh
+npx wrangler@4 d1 create dutchman-telemetry
+```
+
+Add this entry inside the existing top-level `routes = [ ... ]` array:
+
+```toml
+  { pattern = "dutchmancad.xyz/telemetry/*", zone_name = "dutchmancad.xyz" },
+```
+
+Append this block, replacing the database ID with the ID returned by create:
+
+```toml
+[[d1_databases]]
+binding = "TELEMETRY_DB"
+database_name = "dutchman-telemetry"
+database_id = "REPLACE_WITH_CREATED_DATABASE_ID"
+migrations_dir = "migrations-telemetry"
+```
+
+Then, still from `cloud/`:
+
+```sh
+npx wrangler@4 d1 migrations apply dutchman-telemetry --remote
+npx wrangler@4 secret put TELEMETRY_ADMIN_TOKEN
+scripts/deploy-checked
+```
+
+Confirm the dutchmancad.xyz zone is proxied so its `/telemetry/*` route takes
+effect. Observability was absent from this Worker's pre-telemetry configuration
+(disabled by default), so the redundant explicit false block is removed.
+Keep Workers Logs, request tracing and separately configured account Logpush
+disabled for telemetry; this repository does not control account-level Logpush.
+
+The probes accept either all three responses being 404 (no telemetry route), or
+400/405/401 (activated). Mixed responses and network failures fail. The saved
+before-check records activation: an activated Worker must stay activated after
+deploy; an inactive Worker may remain inactive or activate. `TELEMETRY_BASE`
+can select a staged endpoint for probes.
+
+To turn telemetry off, remove the apex telemetry route and deploy. This is an
+intentional shutdown: use the ordinary deployment procedure rather than
+`deploy-checked`, whose regression check rejects losing an active route.
+Verify all three telemetry probes return 404 afterward. Stored data stays until
+deleted; with the D1 binding retained, the cron continues retention cleanup.
+Remove the telemetry D1 binding as well to stop that cleanup and preserve data.
+
+No public telemetry page is provided. Admin reads require the secret bearer token:
+`GET /telemetry/v1/admin/summary?days=7` (1–366 days), or
+`GET /telemetry/v1/admin/weekly`. Responses label these voluntary counts unverified.
+Weekly denominators include all conversions and refused/failed conversions by
+format; code counts include only refused/failed rows. Daily aggregates refresh at
+03:17 UTC, so current-day admin data can lag ingestion.
+
+One daily write budget, counted in D1 rows written, covers everything telemetry
+writes. D1's free plan allows 100,000 rows written per day for the whole account, so
+`PORTAL_HEADROOM` (30,000, in `src/telemetry.js`) is left for the portal Worker's own D1
+use, and `TELEMETRY_DAILY_BUDGET` defaults to the remaining 70,000. Setting it
+overrides that default and is the final telemetry share, so lower it if the portal
+needs more. Each report reserves 8 rows up front: budget row 2, per-ID counter 2, raw
+report 3 (table, primary-key index, `raw_day` index) and the storage trigger 1, so
+the default admits about 8,700 reports a day before the cron. The nightly cron draws
+from the same budget: before each batch it estimates the rows it will write from row
+counts (cleanup first, then the 8-day aggregate rebuild, counting every index) and
+reserves them. A batch the remaining budget cannot cover is skipped, never run over
+the budget, and the handler's result lists it under `skipped`; the next night
+catches up, since each rebuild recomputes eight days. Admin reads write nothing and
+are not counted. At exhaustion ingestion pauses until the next UTC day.
+Daily aggregates hold no install IDs and are deleted after 400 days
+(`AGGREGATE_RETENTION_DAYS`); raw reports expire after 30 days.
+Reports are checked (size cap, JSON, install ID) before any budget or D1 write, so an
+invalid body, including the live health probe's, returns 400 with zero writes. Failed
+requests with a parseable UUID that fail field validation still consume the
+six-attempt ID allowance.
+The code never reads `request.cf` or any client-address header. The native
+rate-limit binding uses one fixed key; Cloudflare counts it per location, giving
+60 requests/minute per location (approximate, not a globally synchronous quota). An
+in-memory counter also limits each isolate to 60 requests/minute. No IP or location
+key is used. Review account usage and free-tier limits before activation; other
+Worker routes' D1 use is only covered by the headroom, not measured. A transactional 3 GB
+raw payload/metrics ceiling reserves database space for indexes and aggregates; a
+storage failure pauses ingestion for the day. Cron materializes each day once
+to bound raw-table scans.
+
 
 Pictures come from two places: a model's optional `render` field in the project
 snapshot, and the publisher's picture index at `/scoreboard/designs/index.json`
