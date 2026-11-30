@@ -81,7 +81,10 @@ pub(in crate::design) fn exact_fixed_scalar(
             companion_indices.sort_unstable();
             if bytes.get(start + 11..start + 19) != Some(&[0; 8])
                 || bytes.get(start + 19..start + 24) != Some(&[1, 1, 0, 0, 0])
-                || owner.1 != "DD405BC2-D673-44F0-8833-5CB2A1C186C7"
+                || !matches!(
+                    owner.1,
+                    "DD405BC2-D673-44F0-8833-5CB2A1C186C7" | "E8063467-BC05-4688-8196-AECB90F0EFEE"
+                )
                 || repeated_owner != owner
                 || trailing_owner != owner
                 || companion_indices != [record_index.checked_add(1)?, record_index.checked_add(2)?]
@@ -175,6 +178,35 @@ pub(in crate::design) fn extrude_operation_at(
 mod tests {
     use super::exact_fixed_scalar;
     use super::typed_extrude_scalar;
+
+    #[test]
+    fn typed_fixed_scalar_admits_a_shell_owner() {
+        let shell = b"E8063467-BC05-4688-8196-AECB90F0EFEE";
+        let mut bytes = vec![0; typed_extrude_scalar::LEN];
+        bytes[0..4].copy_from_slice(&3u32.to_le_bytes());
+        bytes[4..7].copy_from_slice(b"443");
+        bytes[7..11].copy_from_slice(&30u32.to_le_bytes());
+        bytes[19..24].copy_from_slice(&[1, 1, 0, 0, 0]);
+        let mut reference = |offset: usize, target: u64, guid: &[u8; 36]| {
+            bytes[offset] = 1;
+            bytes[offset + 1..offset + 9].copy_from_slice(&target.to_le_bytes());
+            bytes[offset + 9..offset + 13].copy_from_slice(&36u32.to_le_bytes());
+            bytes[offset + 13..offset + 49].copy_from_slice(guid);
+        };
+        reference(24, 10, shell);
+        reference(88, 31, b"7A6A3D31-BE74-4E19-9115-20642944C2E4");
+        reference(147, 10, shell);
+        reference(200, 32, b"6CCF41D5-40BE-48ED-A834-18F3EAED6C57");
+        reference(252, 10, shell);
+        bytes[80..88].copy_from_slice(&0.25f64.to_le_bytes());
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(b"260");
+        bytes.extend_from_slice(&30u32.to_le_bytes());
+        let records = crate::design::test_support::indexed_record_offsets_for_test(&bytes);
+        let scalar = exact_fixed_scalar(&bytes, &records, 30).expect("Shell wall scalar");
+        assert_eq!(scalar.owner_record_index, Some(10));
+        assert_eq!(scalar.value.get(), 0.25);
+    }
 
     #[test]
     fn typed_fixed_scalar_keeps_its_owner_ordinal_and_value() {
