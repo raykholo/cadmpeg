@@ -1807,6 +1807,7 @@ pub(crate) fn parameter_scope_previous_history_offset(
         tail_length,
         rigid_group,
         second_tail_reference,
+        None,
     )
 }
 
@@ -2025,10 +2026,14 @@ fn fixed_tail_previous_history_offset(
     tail_length: usize,
     rigid_group: bool,
     second_tail_reference: bool,
+    tail: Option<&[u8]>,
 ) -> Option<usize> {
     if rigid_group && kind == "As-built" {
-        return crate::design::assembly::OrdinaryRigidGroupTail::for_length(tail_length)
-            .map(|tail| tail.previous_history);
+        return match tail {
+            Some(tail) => crate::design::assembly::OrdinaryRigidGroupTail::read(tail),
+            None => crate::design::assembly::OrdinaryRigidGroupTail::for_length(tail_length),
+        }
+        .map(|layout| layout.previous_history);
     }
     if kind == "Assemble" {
         if let Some((associated, _)) = assemble_extended_tail(tail_length) {
@@ -2401,18 +2406,12 @@ pub(in crate::design::decode) fn parse_parameter_scope_with_type_guid(
                     )?
                     .checked_add(label_bytes)
                 }
-                ScopeTailForm::Fixed
-                    if kind == scope::DesignFeatureKind::AsBuilt
-                        && reference_members.is_empty() =>
-                {
-                    crate::design::assembly::OrdinaryRigidGroupTail::read(tail)
-                        .map(|layout| layout.previous_history)
-                }
                 ScopeTailForm::Fixed => fixed_tail_previous_history_offset(
                     kind.as_str(),
                     tail_length,
                     kind == scope::DesignFeatureKind::AsBuilt && reference_members.is_empty(),
                     tail.get(FIXED_TAIL_SECOND_REFERENCE) == Some(&1),
+                    Some(tail),
                 ),
             })
             .and_then(|offset| kind_end.checked_add(offset));
