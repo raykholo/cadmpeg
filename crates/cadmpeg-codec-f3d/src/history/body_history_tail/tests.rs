@@ -801,4 +801,20 @@ fn body_record_equality_ignores_the_leading_name_of_an_archived_record() {
     };
     assert!(same_body_record(&body(true, 671, 3), &body(false, 2, 3)));
     assert!(!same_body_record(&body(true, 671, 3), &body(false, 2, 7)));
+    let other = |archived: bool, attribute: i64, carrier: i64| {
+        let mut tokens = Vec::new();
+        if archived {
+            tokens.push(Token::Ident("loop".into()));
+        }
+        tokens.extend([Token::Ref(attribute), Token::Ref(carrier)]);
+        Record {
+            index: 2,
+            name: "loop".into(),
+            tokens: tokens.into(),
+            offset: 0,
+            len: 0,
+        }
+    };
+    assert!(same_body_record(&other(true, 9, 5), &other(false, 1, 5)));
+    assert!(!same_body_record(&other(true, 9, 5), &other(false, 1, 6)));
 }

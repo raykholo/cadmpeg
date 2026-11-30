@@ -302,8 +302,21 @@ fn same_body_record(before: &cadmpeg_asm::sab::Record, after: &cadmpeg_asm::sab:
         ) if matches!(before.name.as_str(), "body" | "face") => {
             before.name == after.name && left == right
         }
-        _ => super::binding::transition_geometry::same_content(before, after),
+        _ => same_record(before, after),
     }
+}
+
+/// Equal name and payload, ignoring the attribute link and the leading name
+/// of an archived record.
+fn same_record(before: &cadmpeg_asm::sab::Record, after: &cadmpeg_asm::sab::Record) -> bool {
+    use cadmpeg_asm::sab::Token;
+
+    let tokens = super::binding::transition_geometry::content_tokens;
+    before.name == after.name
+        && match (tokens(before).split_first(), tokens(after).split_first()) {
+            (Some((Token::Ref(_), left)), Some((Token::Ref(_), right))) => left == right,
+            (left, right) => left == right,
+        }
 }
 
 enum CachedStateTouch {
