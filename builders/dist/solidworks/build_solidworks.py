@@ -6830,6 +6830,60 @@ def pdf_kind(data):
             kinds.append(kind)
     return ' / '.join(kinds)
 
+def pdf_names_normalized(dictionary):
+    """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
+
+    def fix(match):
+        name = re.sub(b'#([0-9A-Fa-f]{2})', lambda h: bytes([int(h[1], 16)]), match[0])
+        if b'#' in name:
+            raise ValueError('name')
+        return name
+    return re.sub(b'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*', fix, dictionary)
+
+def pdf_literal_end(data, start, limit):
+    """Index just past the ')' closing the literal string whose '(' is at start; -1 when it never closes."""
+    depth, i = (0, start)
+    while i < limit:
+        c = data[i]
+        if c == 92:
+            i += 2
+            continue
+        if c == 40:
+            depth += 1
+        elif c == 41:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return -1
+
+def pdf_strings(data, streams):
+    """Yield (key, start, end, value) for every literal/hex string; end is -1 for a literal that never closes outside a stream."""
+    import bisect
+    starts = [a for a, _ in streams]
+    opener = re.compile(b'(?:/([A-Za-z0-9#]+)\\s*)?(\\(|<(?!<)[0-9A-Fa-f\\s]*>)', re.S)
+    pos = 0
+    while True:
+        token = opener.search(data, pos)
+        if not token:
+            return
+        a = token.start(2)
+        if token[2] != b'(':
+            pos = token.end(2)
+            yield (token[1], a, pos, token[2])
+            continue
+        k = bisect.bisect_right(starts, a) - 1
+        in_stream = k >= 0 and a < streams[k][1]
+        end = pdf_literal_end(data, a, streams[k][1] if in_stream else len(data))
+        if end < 0:
+            if in_stream:
+                pos = streams[k][1]
+                continue
+            yield (token[1], a, -1, b'')
+            return
+        pos = end
+        yield (token[1], a, end, data[a:end])
+
 def pdf_inspect(data):
     """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
     Streams always take precedence, including uncompressed XMP streams. Never return any document value."""
@@ -6862,6 +6916,7 @@ def pdf_inspect(data):
             if depth:
                 raise ValueError('dictionary')
             dictionary = prefix[i:]
+            dictionary = pdf_names_normalized(dictionary)
             if re.search(b'/Type\\s*/Metadata\\b', dictionary):
                 where = 'in compressed metadata'
             length = re.search(b'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)', dictionary)
@@ -6891,10 +6946,10 @@ def pdf_inspect(data):
                     notes.append((where, kind))
         except Exception:
             notes.append(('a compressed part it could not read', 'an unknown name kind'))
-    tokens = re.finditer(b'(?:/([A-Za-z0-9]+)\\s*)?(\\((?:\\\\.|[^()\\\\])*\\)|<(?!<)[0-9A-Fa-f\\s]*>)', data, re.S)
-    for token in tokens:
-        value = token[2]
-        a, b = token.span(2)
+    for key, a, b, value in pdf_strings(data, streams):
+        if b < 0:
+            notes.append(('elsewhere', 'an unknown name kind'))
+            break
         try:
             if value.startswith(b'<'):
                 digits = re.sub(b'\\s', b'', value[1:-1])
@@ -6910,8 +6965,12 @@ def pdf_inspect(data):
         except (ValueError, UnicodeError):
             continue
         if kind:
-            in_dictionary = data.rfind(b'<<', 0, token.start()) > data.rfind(b'>>', 0, token.start())
-            where = 'inside a content stream' if inside(a, b) else '/' + token[1].decode('ascii') if in_dictionary and token[1] in (b'Author', b'Title', b'Creator', b'Producer', b'Subject', b'Keywords') else 'elsewhere'
+            in_dictionary = data.rfind(b'<<', 0, a) > data.rfind(b'>>', 0, a)
+            try:
+                fname = pdf_names_normalized(b'/' + key)[1:] if key else b''
+            except ValueError:
+                fname = b''
+            where = 'inside a content stream' if inside(a, b) else '/' + fname.decode('ascii') if in_dictionary and fname in (b'Author', b'Title', b'Creator', b'Producer', b'Subject', b'Keywords') else 'elsewhere'
             notes.append((where, kind))
             if where != 'elsewhere' and (not inside(a, b)):
                 changes.append((a, b, replacement))

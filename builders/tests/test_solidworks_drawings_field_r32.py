@@ -318,6 +318,79 @@ class CompressedPrivacy(PackageBase):
             self.assertFalse(unsafe)
             self.assertFalse(self.runtime['pdf_inspect'](cleaned)[1])
 
+    def test_escaped_names_in_stream_dictionaries_are_read(self):
+        for payload, dictionary, filter in [
+            (b'BT (jdoe) Tj ET', b'', b'/FlateDecode'),
+            (b'2 0 << /Author (jdoe) >>', b'/Type /Obj#53tm /N 1 /First 4', b'/FlateDecode'),
+            (b'<x:xmpmeta><dc:creator>jdoe</dc:creator></x:xmpmeta>', b'/Type /Met#61data', b'/FlateDecode')]:
+            with self.subTest(dictionary=dictionary):
+                pdf = self.pdf(payload, dictionary).replace(b'/Filter', b'/F#69lter').replace(b'/FlateDecode', b'/Fl#61teDecode')
+                self.assertIn(b'/F#69lter', pdf)
+                _, notes, unsafe = self.runtime['pdf_inspect'](pdf)
+                self.assertTrue(unsafe)
+                self.assertTrue(any('user name' in k and 'could not read' not in w for w, k in notes), notes)
+        escaped = self.pdf(b'BT (jdoe) Tj ET').replace(b'/Length', b'/Le#6Egth')
+        self.assertTrue(any('user name' in k for _, k in self.runtime['pdf_inspect'](escaped)[1]))
+
+    def test_invalid_name_escape_or_unparsable_dictionary_is_held(self):
+        for pdf in (self.pdf(b'BT (anonymous) Tj', b'/Ty#zz /ObjStm'), self.pdf(b'abc', b'/X#4'),
+                    self.pdf(b'abc').replace(b'<< ', b'', 1)):
+            with self.subTest(pdf=pdf[:40]):
+                _, notes, unsafe = self.runtime['pdf_inspect'](pdf)
+                self.assertTrue(unsafe)
+                self.assertIn('a compressed part it could not read', str(notes))
+
+    def test_escaped_info_key_is_found_and_scrubbed(self):
+        cleaned, notes, unsafe = self.runtime['pdf_inspect'](b'<< /Au#74hor (jdoe) >>')
+        self.assertEqual([w for w, _ in notes], ['/Author'])
+        self.assertIn('user name', notes[0][1])
+        self.assertFalse(unsafe)
+        self.assertEqual(cleaned, b'<< /Au#74hor (xxxx) >>')
+        self.assertFalse(self.runtime['pdf_inspect'](cleaned)[1])
+
+    def test_nested_and_escaped_parentheses_in_literals(self):
+        for info in (b'(a (b) jdoe)', b'(a \\( jdoe)', b'(a \\) (b) jdoe)', b'(((x))j\\144oe)'):
+            with self.subTest(info=info):
+                cleaned, notes, unsafe = self.runtime['pdf_inspect'](b'<< /Author ' + info + b' >>')
+                self.assertEqual([w for w, _ in notes], ['/Author'])
+                self.assertIn('user name', notes[0][1])
+                self.assertFalse(unsafe)
+                self.assertEqual(len(cleaned), len(b'<< /Author ' + info + b' >>'))
+                self.assertFalse(self.runtime['pdf_inspect'](cleaned)[1])
+        _, notes, unsafe = self.runtime['pdf_inspect'](self.pdf(b'BT (a (b) jdoe) Tj ET'))
+        self.assertTrue(unsafe)
+        self.assertTrue(any('user name' in k for _, k in notes), notes)
+        _, notes, unsafe = self.runtime['pdf_inspect'](self.pdf(b'BT (a \\( jdoe) Tj ET'))
+        self.assertTrue(unsafe)
+        self.assertTrue(any('user name' in k for _, k in notes), notes)
+
+    def test_unterminated_literal_is_held(self):
+        for pdf in (b'<< /Author (jdoe >>', b'<< /Title (a (b) c >>', self.pdf(b'BT (jdoe Tj ET')):
+            with self.subTest(pdf=pdf[:30]):
+                _, notes, unsafe = self.runtime['pdf_inspect'](pdf)
+                self.assertTrue(unsafe)
+                self.assertTrue(notes)
+
+    def test_clean_pdf_with_escaped_names_and_nested_parentheses_passes(self):
+        pdf = (b'<< /Au#74hor (anon (nested) ok) >>\n' +
+               self.pdf(b'BT (a (b (c)) d \\( e) Tj ET', b'/Ty#70e /Obj#53tm').replace(b'/Filter', b'/F#69lter'))
+        _, notes, unsafe = self.runtime['pdf_inspect'](pdf)
+        self.assertEqual(notes, [])
+        self.assertFalse(unsafe)
+
+    def test_vba_and_powershell_twins_normalize_names_and_scan_literals(self):
+        ps = emitter.PDF_SCAN_PS
+        self.assertIn("[Convert]::ToInt32", ps)
+        self.assertIn("throw 'name'", ps)
+        self.assertLess(ps.index("throw 'name'"), ps.index("/Length"))
+        self.assertLess(ps.index("throw 'name'"), ps.index("/Filter"))
+        for text in (Path(BAS).read_text(encoding='utf-8'),):
+            self.assertIn('Function PdfNameDecoded', text)
+            self.assertIn('Function PdfLiteralEnd', text)
+            self.assertIn('([A-Za-z0-9#]+)', text)
+            self.assertNotIn('(\\\\[\\s\\S]|[^()\\\\])*\\)', text)
+            self.assertNotIn('DeleteFolder', text)
+
     def test_cancel_move_failures_keep_all_originals(self):
         for failure in ('mkdir', 'first', 'later'):
             folder = Path(self.temp.name)/failure

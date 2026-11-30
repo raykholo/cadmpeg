@@ -7077,6 +7077,56 @@ def pdf_kind(data):
     return ' / '.join(kinds)
 
 
+def pdf_names_normalized(dictionary):
+    """Decode #xx escapes in every PDF name of a dictionary; a name still holding '#' (invalid hex) cannot be read."""
+    def fix(match):
+        name = re.sub(rb'#([0-9A-Fa-f]{2})', lambda h: bytes([int(h[1], 16)]), match[0])
+        if b'#' in name: raise ValueError('name')
+        return name
+    return re.sub(rb'/[^\x00\t\n\f\r ()<>\[\]{}/%]*', fix, dictionary)
+
+
+def pdf_literal_end(data, start, limit):
+    """Index just past the ')' closing the literal string whose '(' is at start; -1 when it never closes."""
+    depth, i = 0, start
+    while i < limit:
+        c = data[i]
+        if c == 0x5c: i += 2; continue
+        if c == 0x28: depth += 1
+        elif c == 0x29:
+            depth -= 1
+            if depth == 0: return i + 1
+        i += 1
+    return -1
+
+
+def pdf_strings(data, streams):
+    """Yield (key, start, end, value) for every literal/hex string; end is -1 for a literal that never closes outside a stream."""
+    import bisect
+    starts = [a for a, _ in streams]
+    opener = re.compile(rb'(?:/([A-Za-z0-9#]+)\s*)?(\(|<(?!<)[0-9A-Fa-f\s]*>)', re.S)
+    pos = 0
+    while True:
+        token = opener.search(data, pos)
+        if not token: return
+        a = token.start(2)
+        if token[2] != b'(':
+            pos = token.end(2)
+            yield token[1], a, pos, token[2]
+            continue
+        k = bisect.bisect_right(starts, a) - 1
+        in_stream = k >= 0 and a < streams[k][1]
+        end = pdf_literal_end(data, a, streams[k][1] if in_stream else len(data))
+        if end < 0:
+            if in_stream:
+                pos = streams[k][1]   # binary noise: the raw stream is checked separately
+                continue
+            yield token[1], a, -1, b''
+            return
+        pos = end
+        yield token[1], a, end, data[a:end]
+
+
 def pdf_inspect(data):
     """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
     Streams always take precedence, including uncompressed XMP streams. Never return any document value."""
@@ -7102,6 +7152,7 @@ def pdf_inspect(data):
                 elif prefix[max(0,i-1):i+1] == b'<<': depth -= 1; i -= 1
             if depth: raise ValueError('dictionary')
             dictionary = prefix[i:]
+            dictionary = pdf_names_normalized(dictionary)
             if re.search(rb'/Type\s*/Metadata\b', dictionary): where = 'in compressed metadata'
             length = re.search(rb'/Length\s+(\d+)\b(?!\s+\d+\s+R)', dictionary)
             if not length or finish < 0: raise ValueError('length')
@@ -7126,10 +7177,10 @@ def pdf_inspect(data):
         except Exception:
             notes.append(('a compressed part it could not read', 'an unknown name kind'))
     # Literal escapes and hex strings are decoded before checking (FEFF strings are big endian).
-    tokens = re.finditer(rb'(?:/([A-Za-z0-9]+)\s*)?(\((?:\\.|[^()\\])*\)|<(?!<)[0-9A-Fa-f\s]*>)', data, re.S)
-    for token in tokens:
-        value = token[2]
-        a, b = token.span(2)
+    for key, a, b, value in pdf_strings(data, streams):
+        if b < 0:
+            notes.append(('elsewhere', 'an unknown name kind'))
+            break
         try:
             if value.startswith(b'<'):
                 digits = re.sub(rb'\s', b'', value[1:-1])
@@ -7146,8 +7197,10 @@ def pdf_inspect(data):
         except (ValueError, UnicodeError):
             continue
         if kind:
-            in_dictionary = data.rfind(b'<<', 0, token.start()) > data.rfind(b'>>', 0, token.start())
-            where = 'inside a content stream' if inside(a,b) else ('/' + token[1].decode('ascii') if in_dictionary and token[1] in (b'Author',b'Title',b'Creator',b'Producer',b'Subject',b'Keywords') else 'elsewhere')
+            in_dictionary = data.rfind(b'<<', 0, a) > data.rfind(b'>>', 0, a)
+            try: fname = pdf_names_normalized(b'/' + key)[1:] if key else b''
+            except ValueError: fname = b''
+            where = 'inside a content stream' if inside(a,b) else ('/' + fname.decode('ascii') if in_dictionary and fname in (b'Author',b'Title',b'Creator',b'Producer',b'Subject',b'Keywords') else 'elsewhere')
             notes.append((where, kind))
             if where != 'elsewhere' and not inside(a,b):
                 changes.append((a,b,replacement))
@@ -10022,23 +10075,89 @@ Private Function PdfInStream(ByVal data As String, ByVal pos As Long) As Boolean
     End If
 End Function
 
+Private Function PdfNameDecoded(ByVal name As String) As String
+    ' Decodes #xx escapes in a PDF name; the invalid-hex form keeps its # so it never matches a known key.
+    Dim i As Long, result As String, code As String
+    i = 1
+    Do While i <= Len(name)
+        code = Mid$(name, i + 1, 2)
+        If Mid$(name, i, 1) = "#" And code Like "[0-9A-Fa-f][0-9A-Fa-f]" Then
+            result = result & ChrW(CLng("&H" & code))
+            i = i + 3
+        Else
+            result = result & Mid$(name, i, 1)
+            i = i + 1
+        End If
+    Loop
+    PdfNameDecoded = result
+End Function
+
+Private Function PdfLiteralEnd(ByVal data As String, ByVal start As Long, ByVal limit As Long) As Long
+    ' 1-based position of the ")" that closes the literal string opened at start (nested parentheses counted, backslash escapes skipped); 0 when it never closes.
+    Dim depth As Long, i As Long, c As String
+    i = start
+    Do While i <= limit
+        c = Mid$(data, i, 1)
+        If c = "\" Then
+            i = i + 1
+        ElseIf c = "(" Then
+            depth = depth + 1
+        ElseIf c = ")" Then
+            depth = depth - 1
+            If depth = 0 Then PdfLiteralEnd = i: Exit Function
+        End If
+        i = i + 1
+    Loop
+End Function
+
 Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef unsafe As Boolean) As String
     Dim outside As String
+    Dim streamSpans As Object, streamAt As Long, skipTo As Long, literalEnd As Long, literalLimit As Long, inRaw As Boolean, keyName As String
     Dim regex As Object, found As Object, item As Object, value As String, kind As String, where As String, notes As String, pos As Long, replacement As String, field As String, node As Object, nodes As Object, packet As Object, packets As Object
     cleaned = data
     unsafe = False
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
-    regex.Pattern = "(/([A-Za-z0-9]+)\s*)?(\((\\[\s\S]|[^()\\])*\)|<([0-9a-fA-F\s]*)>)"
+    regex.Pattern = "\bstream[\r\n][\s\S]*?(endstream\b|$)"
+    Set streamSpans = regex.Execute(data)
+    regex.Pattern = "(/([A-Za-z0-9#]+)\s*)?(\(|<([0-9a-fA-F\s]*)>)"
     Set found = regex.Execute(data)
+    skipTo = 0
     For Each item In found
+        If item.FirstIndex < skipTo Then GoTo StringDone
         value = CStr(item.SubMatches(2))
+        pos = item.FirstIndex + Len(item.Value) - Len(value) + 1
+        If value = "(" Then
+            ' A real scanner: nested parentheses and backslash escapes. Inside a raw stream it stops at the stream's end.
+            literalLimit = Len(data)
+            inRaw = False
+            Do While streamAt < streamSpans.Count
+                If streamSpans.Item(streamAt).FirstIndex + streamSpans.Item(streamAt).Length >= pos Then Exit Do
+                streamAt = streamAt + 1
+            Loop
+            If streamAt < streamSpans.Count Then
+                If streamSpans.Item(streamAt).FirstIndex < pos Then inRaw = True: literalLimit = streamSpans.Item(streamAt).FirstIndex + streamSpans.Item(streamAt).Length
+            End If
+            literalEnd = PdfLiteralEnd(data, pos, literalLimit)
+            If literalEnd = 0 Then
+                If inRaw Then
+                    skipTo = literalLimit
+                    GoTo StringDone
+                End If
+                If Len(notes) > 0 Then notes = notes & "; "
+                notes = notes & "elsewhere held an unknown name kind"
+                unsafe = True
+                Exit For
+            End If
+            value = Mid$(data, pos, literalEnd - pos + 1)
+            skipTo = literalEnd
+        End If
         kind = PdfKind(PdfDecoded(value))
         If Len(kind) > 0 Then
-            where = "/" & CStr(item.SubMatches(1))
-            If InStr("|Author|Title|Creator|Producer|Subject|Keywords|", "|" & CStr(item.SubMatches(1)) & "|") = 0 Or Len(CStr(item.SubMatches(1))) = 0 Then where = "elsewhere": unsafe = True
+            keyName = PdfNameDecoded(CStr(item.SubMatches(1)))
+            where = "/" & keyName
+            If InStr("|Author|Title|Creator|Producer|Subject|Keywords|", "|" & keyName & "|") = 0 Or Len(keyName) = 0 Then where = "elsewhere": unsafe = True
             If InStrRev(Left$(data, item.FirstIndex), "<<") <= InStrRev(Left$(data, item.FirstIndex), ">>") Then where = "elsewhere": unsafe = True
-            pos = item.FirstIndex + Len(item.Value) - Len(value) + 1
             If PdfInStream(data, pos) Then where = "inside a content stream": unsafe = True
             If Len(notes) > 0 Then notes = notes & "; "
             notes = notes & where & " held " & kind
@@ -10048,6 +10167,7 @@ Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef un
                 Mid$(cleaned, pos, Len(value)) = replacement
             End If
         End If
+StringDone:
     Next item
     regex.Pattern = "<(x:xmpmeta|xmpmeta)\b[\s\S]*?</(x:xmpmeta|xmpmeta)>"
     Set packets = regex.Execute(data)
@@ -17670,7 +17790,7 @@ End Sub
 # The VBA editor takes at most 1023 characters on one line (2026.11.27.1, field: two not-scripted reasons of 1040 characters broke the import).
 # A string literal longer than VB_STRING_PIECE is written as pieces joined with " & _" line continuations, well under the limit and under
 # VBA's 24 continuations per statement.
-PDF_SCAN_PS = "param([string]$pdf,[string]$output)\n$ErrorActionPreference='Stop'\ntry {\n $bytes=[IO.File]::ReadAllBytes($pdf); $enc=[Text.Encoding]::GetEncoding(28591); $text=$enc.GetString($bytes)\n $sink=New-Object IO.MemoryStream; $metadataSink=New-Object IO.MemoryStream\n foreach($m in [regex]::Matches($text,'\\bstream(?:\\r\\n|\\r|\\n)')) {\n  $prefix=$text.Substring(0,$m.Index).TrimEnd(); if(!$prefix.EndsWith('>>')) { throw 'dictionary' }\n  $depth=1; $i=$prefix.Length-2\n  while($i -gt 0 -and $depth -gt 0) { $i--; $pair=$prefix.Substring([Math]::Max(0,$i-1),2); if($pair -eq '>>'){$depth++;$i--} elseif($pair -eq '<<'){$depth--;$i--} }\n  if($depth -ne 0){throw 'dictionary'}; $dict=$prefix.Substring($i)\n  $len=[regex]::Match($dict,'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)'); if(!$len.Success){throw 'length'}\n  $start=$m.Index+$m.Length; $size=[int]$len.Groups[1].Value; $end=$text.IndexOf('endstream',$start)\n  if($end -lt ($start+$size)){throw 'length'}; if($text.Substring($start+$size,$end-$start-$size) -notmatch '^(\\r\\n|\\r|\\n)?$'){throw 'length'}\n  if($dict -notmatch '/Filter\\b'){continue}\n  if($dict -notmatch '/Filter\\s*/FlateDecode\\b'){throw 'filter'}\n  $pred=[regex]::Match($dict,'/Predictor\\s+(\\d+)'); if($pred.Success -and [int]$pred.Groups[1].Value -ge 2){throw 'predictor'}\n  if($size -lt 8){throw 'inflate'}\n  $cmf=[int]$bytes[$start]; $flg=[int]$bytes[$start+1]\n  if(($cmf -band 15) -ne 8 -or ($cmf -shr 4) -gt 7 -or (($cmf*256+$flg)%31) -ne 0 -or ($flg -band 32) -ne 0){throw 'zlib'}\n  $input=New-Object IO.MemoryStream(,$bytes[($start+2)..($start+$size-5)])\n  $deflate=New-Object IO.Compression.DeflateStream($input,[IO.Compression.CompressionMode]::Decompress)\n  $decoded=New-Object IO.MemoryStream; $buffer=New-Object byte[] 8192\n  try { while(($n=$deflate.Read($buffer,0,$buffer.Length)) -gt 0){$decoded.Write($buffer,0,$n); if($decoded.Length -gt 4194304){throw 'size'}} } finally {$deflate.Dispose();$input.Dispose()}\n  $raw=$decoded.ToArray(); $decoded.Dispose()\n  [long]$a=1; [long]$b=0; foreach($v in $raw){$a=($a+$v)%65521;$b=($b+$a)%65521}\n  [long]$check=($b*65536+$a); [long]$expected=0; for($j=$start+$size-4;$j -lt $start+$size;$j++){$expected=$expected*256+$bytes[$j]}\n  if($check -ne $expected){throw 'checksum'}\n  $destination=$sink; if($dict -match '/Type\\s*/Metadata\\b'){$destination=$metadataSink}; $destination.Write($raw,0,$raw.Length); $destination.WriteByte(10); if(($sink.Length+$metadataSink.Length) -gt 4194304){throw 'size'}\n }\n [IO.File]::WriteAllBytes($output,$sink.ToArray()); $sink.Dispose(); [IO.File]::WriteAllBytes($output+'.metadata',$metadataSink.ToArray()); $metadataSink.Dispose()\n [IO.File]::WriteAllText($output+'.status','ok'); exit 0\n} catch { [IO.File]::WriteAllText($output+'.status','held:unreadable'); exit 1 }\n"
+PDF_SCAN_PS = "param([string]$pdf,[string]$output)\n$ErrorActionPreference='Stop'\ntry {\n $bytes=[IO.File]::ReadAllBytes($pdf); $enc=[Text.Encoding]::GetEncoding(28591); $text=$enc.GetString($bytes)\n $sink=New-Object IO.MemoryStream; $metadataSink=New-Object IO.MemoryStream\n foreach($m in [regex]::Matches($text,'\\bstream(?:\\r\\n|\\r|\\n)')) {\n  $prefix=$text.Substring(0,$m.Index).TrimEnd(); if(!$prefix.EndsWith('>>')) { throw 'dictionary' }\n  $depth=1; $i=$prefix.Length-2\n  while($i -gt 0 -and $depth -gt 0) { $i--; $pair=$prefix.Substring([Math]::Max(0,$i-1),2); if($pair -eq '>>'){$depth++;$i--} elseif($pair -eq '<<'){$depth--;$i--} }\n  if($depth -ne 0){throw 'dictionary'}; $dict=$prefix.Substring($i)\n  $dict=[regex]::Replace($dict,'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*',{param($m) [regex]::Replace($m.Value,'#([0-9A-Fa-f]{2})',{param($h) [string][char][Convert]::ToInt32($h.Groups[1].Value,16)})})\n  if([regex]::IsMatch($dict,'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*#')){throw 'name'}\n  $len=[regex]::Match($dict,'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)'); if(!$len.Success){throw 'length'}\n  $start=$m.Index+$m.Length; $size=[int]$len.Groups[1].Value; $end=$text.IndexOf('endstream',$start)\n  if($end -lt ($start+$size)){throw 'length'}; if($text.Substring($start+$size,$end-$start-$size) -notmatch '^(\\r\\n|\\r|\\n)?$'){throw 'length'}\n  if($dict -notmatch '/Filter\\b'){continue}\n  if($dict -notmatch '/Filter\\s*/FlateDecode\\b'){throw 'filter'}\n  $pred=[regex]::Match($dict,'/Predictor\\s+(\\d+)'); if($pred.Success -and [int]$pred.Groups[1].Value -ge 2){throw 'predictor'}\n  if($size -lt 8){throw 'inflate'}\n  $cmf=[int]$bytes[$start]; $flg=[int]$bytes[$start+1]\n  if(($cmf -band 15) -ne 8 -or ($cmf -shr 4) -gt 7 -or (($cmf*256+$flg)%31) -ne 0 -or ($flg -band 32) -ne 0){throw 'zlib'}\n  $input=New-Object IO.MemoryStream(,$bytes[($start+2)..($start+$size-5)])\n  $deflate=New-Object IO.Compression.DeflateStream($input,[IO.Compression.CompressionMode]::Decompress)\n  $decoded=New-Object IO.MemoryStream; $buffer=New-Object byte[] 8192\n  try { while(($n=$deflate.Read($buffer,0,$buffer.Length)) -gt 0){$decoded.Write($buffer,0,$n); if($decoded.Length -gt 4194304){throw 'size'}} } finally {$deflate.Dispose();$input.Dispose()}\n  $raw=$decoded.ToArray(); $decoded.Dispose()\n  [long]$a=1; [long]$b=0; foreach($v in $raw){$a=($a+$v)%65521;$b=($b+$a)%65521}\n  [long]$check=($b*65536+$a); [long]$expected=0; for($j=$start+$size-4;$j -lt $start+$size;$j++){$expected=$expected*256+$bytes[$j]}\n  if($check -ne $expected){throw 'checksum'}\n  $destination=$sink; if($dict -match '/Type\\s*/Metadata\\b'){$destination=$metadataSink}; $destination.Write($raw,0,$raw.Length); $destination.WriteByte(10); if(($sink.Length+$metadataSink.Length) -gt 4194304){throw 'size'}\n }\n [IO.File]::WriteAllBytes($output,$sink.ToArray()); $sink.Dispose(); [IO.File]::WriteAllBytes($output+'.metadata',$metadataSink.ToArray()); $metadataSink.Dispose()\n [IO.File]::WriteAllText($output+'.status','ok'); exit 0\n} catch { [IO.File]::WriteAllText($output+'.status','held:unreadable'); exit 1 }\n"
 
 VB_STRING_PIECE = 400
 VBA_MAX_LINE = 1023
