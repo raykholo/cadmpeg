@@ -37,9 +37,12 @@ sheet metal, drawings, CAM and true edge fillets are individually accounted for 
 `NOT-EXPRESSIBLE.md`. Its 290 exclusions describe the native requirement or missing
 kernel definition, not a claim that a similar silhouette cannot be approximated.
 
-Regenerate with `python builders/openscad/generate.py`. The generator checks its
-independent analytic volumes and bounding boxes against every fully specified
-reference in `expect.json` before publishing an entry. N33b follows the booklet's
+Regenerate with `python builders/openscad/exact_values.py` (or `generate.py`). Base
+volumes and bounding boxes are exact closed-form values from `analytic.py` and
+`additions.py` (`volume_source` `exact`; `derived` where `expect.json` has none;
+`expect.json-rounded` is reserved for a fixture with no closed form and currently
+unused). The generator checks each against the rounded `expect.json` reference (0.005
+mm3 volume, 0.0005 mm bbox) and refuses to publish on any disagreement. N33b follows the booklet's
 right center at x = -8: the left center is -16, giving x bounds -18 to -6; the older
 machine-readable N spec's mirrored placement is not used.
 
@@ -52,9 +55,10 @@ OpenSCAD machine.
 
 ## Derived references
 
-Base volumes derived from recipe dimensions because expect.json has no volume:
+Base volumes derived from recipe dimensions because expect.json has no volume (the
+other 176 are exact analytic values checked against expect.json's rounding):
 F32a, F33a, F33b, F34a, F35a, F35b, F35c, O03a, X11a, X11b, X12a, X12b, X12c,
-X13a, X13b. All other base volumes are copied from expect.json. Every edit volume
+X13a, X13b. Every edit volume
 and bbox is derived analytically.
 
 Base bounds derived where expect.json has no complete bbox:
