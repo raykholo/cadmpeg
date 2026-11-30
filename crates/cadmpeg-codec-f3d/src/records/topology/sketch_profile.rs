@@ -405,6 +405,17 @@ impl DesignSketchProfileRegionSelection {
         Some(rings)
     }
 
+    /// The rings of each region that the selection names, as
+    /// [`DesignSelectedRegion::resolution`] states: every inner list is the
+    /// outer ring and the hole rings of one region.
+    pub(crate) fn resolution_groups(&self) -> Option<Vec<Vec<&DesignSketchProfileRegion>>> {
+        let mut groups = Vec::new();
+        for selected in self.selected_regions() {
+            groups.extend(selected.resolution()?);
+        }
+        Some(groups)
+    }
+
     /// Whether a member names a curve with a nonzero secondary identity.
     pub(crate) fn has_secondary_identity(&self) -> bool {
         self.regions

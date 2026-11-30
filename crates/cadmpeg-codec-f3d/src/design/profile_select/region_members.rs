@@ -7,6 +7,7 @@ use crate::records::topology::sketch_profile::{
     DesignSketchProfileOperand, DesignSketchProfileRegionSelection,
 };
 use cadmpeg_core::CodecError;
+use cadmpeg_ir::features::operation_settings::BooleanOp;
 use cadmpeg_ir::features::profiles::PlanarProfileRef;
 use cadmpeg_ir::sketches::{Sketch, SketchEntity, SketchEntityUse};
 
@@ -356,13 +357,13 @@ pub(super) fn resolve_selected_stale(
         return Ok(None);
     };
     let mut stale = false;
-    let Some(regions) = selection.resolution_regions() else {
+    let Some(groups) = selection.resolution_groups() else {
         return Ok(None);
     };
     let mut owned = Vec::new();
-    for region in regions {
+    for group in groups {
         let mut members = Vec::new();
-        for member in &region.members {
+        for member in group.iter().flat_map(|ring| &ring.members) {
             let has_identity = curves.iter().any(|curve| {
                 crate::ids::native_stream(&curve.id) == Some(stream)
                     && curve.owner_reference == Some(owner)
@@ -389,9 +390,12 @@ pub(super) fn resolve_selected_stale(
     if !stale {
         return Ok(None);
     }
-    let Some(candidate) =
+    let candidate = if matches!(sweep.operation, BooleanOp::Join | BooleanOp::NewBody) {
+        super::cap_regions::compact::added_candidate(sketch, resolution, states, sweep)?
+    } else {
         super::cap_regions::compact::removed_candidate(sketch, resolution, states, sweep)?
-    else {
+    };
+    let Some(candidate) = candidate else {
         return Ok(None);
     };
     let PlanarProfileRef::SketchRegions { regions, .. } = &candidate else {

@@ -1014,7 +1014,7 @@ fn bind_one_extrude_profile_selection(
                                 )? {
                                     *profile = ProfileRef::Planar(selected);
                                     losses.push(crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(format!(
-                                        "Feature {} uses the atomic regions certified by its stored Cut transition because its region selection contains stale curve identities.", feature.id
+                                        "Feature {} uses the atomic regions certified by its stored transition because its region selection contains stale curve identities.", feature.id
                                     )));
                                     break 'feature_edit;
                                 }
@@ -1055,7 +1055,7 @@ fn bind_one_extrude_profile_selection(
                                 )? {
                                     *profile = ProfileRef::Planar(selected);
                                     losses.push(crate::loss::F3dLossCode::FeatureProfileRegionIdentitiesStale.note(format!(
-                                        "Feature {} uses the atomic regions certified by its stored Cut transition because its region selection contains stale curve identities.", feature.id
+                                        "Feature {} uses the atomic regions certified by its stored transition because its region selection contains stale curve identities.", feature.id
                                     )));
                                     break 'feature_edit;
                                 }

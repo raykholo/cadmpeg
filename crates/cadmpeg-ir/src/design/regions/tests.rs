@@ -416,6 +416,50 @@ fn a_whole_closed_curve_carries_no_fragment() {
 }
 
 #[test]
+fn pieces_of_a_circle_that_span_a_turn_are_one_whole_circle() {
+    let entities = vec![
+        circle("split", (0.0, 0.0), 10.0),
+        circle("other", (50.0, 0.0), 10.0),
+    ];
+    let arrangement = Arrangement::new(&entities, &sketch()).expect("arrangement");
+    for pieces in [
+        vec![
+            stored("split", [0.0, PI], false),
+            stored("split", [PI, TAU], false),
+        ],
+        // The walk starts in the second piece.
+        vec![
+            stored("split", [PI, TAU], false),
+            stored("split", [0.0, PI], false),
+        ],
+    ] {
+        let ring = arrangement.ring(&pieces, false).expect("circle");
+        assert_eq!(shape(&ring), expected(&[("split", None)]));
+    }
+    let ring = arrangement
+        .ring(
+            &[
+                stored("split", [PI, TAU], true),
+                stored("split", [0.0, PI], true),
+            ],
+            true,
+        )
+        .expect("reversed circle");
+    assert_eq!(shape(&ring), expected(&[("split", None)]));
+    // Two pieces of two circles are not joined, and a half circle stays a
+    // piece that no cut point bounds.
+    assert!(arrangement
+        .ring(
+            &[
+                stored("split", [0.0, PI], false),
+                stored("other", [PI, TAU], false),
+            ],
+            false,
+        )
+        .is_err());
+}
+
+#[test]
 fn a_curve_of_unknown_extent_refuses_every_used_curve() {
     let mut entities = square_and_cut();
     entities.push(SketchEntity::new(

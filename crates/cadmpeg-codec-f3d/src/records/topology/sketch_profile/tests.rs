@@ -186,3 +186,14 @@ fn selection_with_two_selected_regions_is_beyond_one_face_rings() {
     selection.regions[1].region_ordinal = 1;
     assert!(selection.is_beyond_one_face_rings());
 }
+
+#[test]
+fn resolution_groups_keep_the_rings_of_one_region_together() {
+    // An outer ring with a hole ring is one region; a ring of the next
+    // selected region is another.
+    let mut selection = selection_with_loops(&[false, true, false]);
+    selection.regions[2].region_ordinal = 1;
+    let groups = selection.resolution_groups().expect("groups");
+    assert_eq!(groups.iter().map(Vec::len).collect::<Vec<_>>(), vec![2, 1]);
+    assert_eq!(selection.resolution_regions().expect("rings").len(), 3);
+}

@@ -649,10 +649,65 @@ impl Arrangement {
             .collect()
     }
 
+    /// The uses of a ring as `(entity, interval, reversed)`, where
+    /// consecutive uses of one circle in one direction that together span a
+    /// full turn are one whole-circle use.
+    ///
+    /// A source that splits a circle at nodes of its own, where no other
+    /// curve of the sketch meets it, stores the pieces as separate uses.
+    fn whole_circles(
+        &self,
+        ring: &[SketchProfileBoundaryUse],
+    ) -> Vec<(SketchEntityId, [f64; 2], bool)> {
+        let mut uses = ring
+            .iter()
+            .map(|usage| (usage.entity.clone(), interval(usage), usage.reversed))
+            .collect::<Vec<_>>();
+        let count = uses.len();
+        if count < 2 {
+            return uses;
+        }
+        // Start where a run begins, so that a run is never split by the end
+        // of the list.
+        let start = (0..count)
+            .find(|&at| {
+                let (previous, current) = (&uses[(at + count - 1) % count], &uses[at]);
+                previous.0 != current.0 || previous.2 != current.2
+            })
+            .unwrap_or(0);
+        uses.rotate_left(start);
+        let mut joined = Vec::with_capacity(count);
+        let mut from = 0;
+        while from < count {
+            let mut to = from + 1;
+            while to < count && uses[to].0 == uses[from].0 && uses[to].2 == uses[from].2 {
+                to += 1;
+            }
+            let whole = match self.slots.get(&uses[from].0) {
+                Some(Slot::Curve(index)) if to - from > 1 && self.curves[*index].closed() => {
+                    let span = uses[from..to]
+                        .iter()
+                        .map(|(_, range, _)| (range[1] - range[0]).abs())
+                        .sum::<f64>();
+                    span * self.curves[*index].scale()
+                        >= TAU * self.curves[*index].scale() - EPS_USE_END_MM
+                }
+                _ => false,
+            };
+            if whole {
+                joined.push((uses[from].0.clone(), [0.0, TAU], uses[from].2));
+            } else {
+                joined.extend_from_slice(&uses[from..to]);
+            }
+            from = to;
+        }
+        joined
+    }
+
     fn ring(&self, ring: &[SketchProfileBoundaryUse], hole: bool) -> Projected<Vec<BoundaryUse>> {
         let mut steps = Vec::new();
-        for usage in ring {
-            let index = match self.slots.get(&usage.entity) {
+        for (entity, range, reversed) in self.whole_circles(ring) {
+            let index = match self.slots.get(&entity) {
                 Some(Slot::Curve(index)) => *index,
                 Some(Slot::Construction) => {
                     return Err("a trimmed boundary use names a construction entity")
@@ -661,18 +716,18 @@ impl Arrangement {
                 Some(Slot::Unread) => return Err(UNREAD_CURVE),
                 None => return Err("a trimmed boundary use names an entity outside its sketch"),
             };
-            let mut covered = self.cover(index, interval(usage))?;
-            if usage.reversed {
+            let mut covered = self.cover(index, range)?;
+            if reversed {
                 covered.reverse();
             }
             for piece in covered {
-                let (from, to) = if usage.reversed {
+                let (from, to) = if reversed {
                     (piece.to, piece.from)
                 } else {
                     (piece.from, piece.to)
                 };
                 steps.push(Step {
-                    entity: usage.entity.clone(),
+                    entity: entity.clone(),
                     curve: index,
                     fragment: piece.fragment,
                     from,
