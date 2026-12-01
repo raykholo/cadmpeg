@@ -1,0 +1,30 @@
+name: toob-bisect
+# Fork-only: build cadmpeg (f3d) at each listed commit and upload the binary.
+on:
+  push:
+    branches: ['bisect/toob*']
+jobs:
+  point:
+    if: github.repository == 'raykholo/cadmpeg'
+    name: point ${{ matrix.sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        sha: ["73f623c712b64dfaeff849e9753005b9726135e3","7793d21d1a1e02b9a8c7376378bcac594158b24b","b6c10678131dcaac24ceda39df2d81556f3ae0cd","0f218b2df0a4ee11db44eacd91b5fd5fea2d5feb","f558cc0a2b0a26e3312efa21e6c7aa5dabff1093","ab6c78c342b155aef7555d36833575fac4583612","9f4719914eedbaca3174ef8d45531f575ed66107","6195ec42c3fd24e43d78f9ef3a8e8bf058182254","60baeda771551984bfa4cbe68649be78aeb579ec","2f9f8198efde169d8bbc10ddd0ee6940f03c48aa","ed98b47a9d0b6edb6bb610510310d103a1e68a06","b9025eecdda6c2848a68c614fc4ae0a661f7d878","014e2ff0f3ee59cd71d45ef7e2afc1b84de5e8d7","afad1dfce5ef600c0e87db43fb7222227e481bc2","c5f1f1502deada11283bbfeeb0c051bdb8bcc9ef","e90d4c15258277a8567e70974f77d07372125f96"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: cadmpeg/cadmpeg
+          ref: ${{ matrix.sha }}
+      - name: Toolchain
+        run: rustup show
+      - name: Build
+        run: cargo build --release --locked -p cadmpeg --no-default-features --features f3d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.sha }}
+          path: target/release/cadmpeg
+          retention-days: 3
