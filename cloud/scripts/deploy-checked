@@ -1,17 +1,43 @@
 #!/usr/bin/env bash
-# deploy-checked: `wrangler deploy` for the progress Worker WITH the live check around it. Refuses to deploy when the check cannot run.
-#   cloud/scripts/deploy-checked [extra wrangler args]      run from cloud/ (or anywhere: it cd's there)
-# 1. check-live-run save  (exit 2 = cannot run: nothing is deployed)   2. npx wrangler@4 deploy   3. check-live-run compare
-# A failed compare prints the rollback command and exits 1. Secrets and D1 steps stay manual (README, "Activating telemetry").
+# deploy-checked: `wrangler deploy` for the progress Worker WITH a plan gate and the live check around it.
+#   cloud/scripts/deploy-checked                              prints the plan and its token; deploys NOTHING (exit 3)
+#   cloud/scripts/deploy-checked --go TOKEN [wrangler args]   deploys only if the plan still hashes to TOKEN
+# 0. deploy-plan.py: what goes live compared with the live Worker (commits, routes, crons, bindings, secrets, D1
+#    migrations). The operator checks EVERY line against the OWNER go. Anything the go did not name (for example a
+#    route or binding merged earlier without its own go) must not go live: stop, and keep it on a branch until it has one.
+# 1. check-live-run save (exit 2 = cannot run: nothing is deployed)   2. wrangler deploy --message "deploy-checked <sha>"
+# 3. check-live-run compare. A failed compare prints the rollback command and exits 1.
+# Secrets and D1 migrations stay manual (README, "Activating telemetry"); the plan only shows them.
+# Uncommitted changes under cloud/ are refused: the deployment message must name what actually went live.
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$here/.." || exit 2
 run=${CHECK_LIVE_RUN:-$here/check-live-run}; wr=${WRANGLER:-npx --yes wrangler@4}
+planner=${DEPLOY_PLAN:-$here/deploy-plan.py}
+go=
+if [ "${1:-}" = --go ]; then go=${2:-}; shift; [ $# -gt 0 ] && shift; fi
+if [ -n "$(git status --porcelain --untracked-files=no -- . 2>/dev/null)" ]; then
+  echo "deploy-checked: NOT deploying: uncommitted changes under cloud/ (commit them, or deploy a clean checkout)." >&2; exit 2
+fi
+plan=$("$planner"); prc=$?
+[ $prc = 0 ] || { echo "deploy-checked: NOT deploying: the plan could not be made (exit $prc)." >&2; exit 2; }
+token=$(printf '%s' "$plan" | sha256sum | cut -c1-12)
+printf '%s\n' "$plan"
+if [ -z "$go" ]; then
+  printf '\ndeploy-checked: NOT deploying yet. Check every line above against the OWNER go.\n'
+  printf 'If it matches the go exactly:  cloud/scripts/deploy-checked --go %s\n' "$token"
+  printf 'If anything goes live that the go did not name: stop; that change needs its own go first.\n'
+  exit 3
+fi
+if [ "$go" != "$token" ]; then
+  echo "deploy-checked: NOT deploying: the plan changed since token $go (now $token). Re-read it and confirm again." >&2; exit 3
+fi
+sha=$(git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 b=$(mktemp "${TMPDIR:-/tmp}/check-live-before.XXXXXX.json"); trap 'rm -f "$b"' EXIT
 "$run" save "$b" || { rc=$?; echo "deploy-checked: NOT deploying: the before-check did not complete (exit $rc)." >&2; exit 2; }
-$wr deploy "$@" || { echo "deploy-checked: wrangler deploy failed; nothing to compare." >&2; exit 1; }
+$wr deploy --message "deploy-checked $sha" "$@" || { echo "deploy-checked: wrangler deploy failed; nothing to compare." >&2; exit 1; }
 "$run" compare "$b"; rc=$?
 if [ $rc != 0 ]; then
   printf '\n*** LIVE CHECK AFTER THE DEPLOY %s (exit %s). Roll back now: npx wrangler@4 rollback, then fix.\n\n' "$([ $rc = 2 ] && echo 'COULD NOT RUN' || echo FAILED)" "$rc" >&2
   exit 1
 fi
-echo "deploy-checked: deployed and the live check passed."
+echo "deploy-checked: deployed $sha and the live check passed."
