@@ -2,13 +2,13 @@ Attribute VB_Name = "CamApiProbe"
 ' CamApiProbe: lists the SOLIDWORKS CAM programming interface installed on this computer, from inside SolidWorks.
 ' No PowerShell, no terminal, no admin rights. It reads names only and changes nothing.
 ' Run: Tools > Macro > New, save as CamApiProbe.swp, File > Import File > this .bas, then run CamApiProbe.main (F5 with the cursor in main).
-' It writes C:\Users\Public\Documents\FixtureBuilder\SolidWorksCAM-API.txt and says when it is done.
+' It writes SolidWorksCAM-API.txt to your Desktop (Public Documents\FixtureBuilder if the Desktop cannot be written), selects it in Explorer and says when it is done.
 ' How: Windows' own type-library reader (oleaut32 ITypeLib/ITypeInfo, called through DispCallFunc) on every registered type library
 ' whose name or file mentions CAM, plus the type library behind each SolidWorks CAM add-in object (ISldWorks.GetAddInObject).
 ' User and computer names are stripped from the text before it is written.
 Option Explicit
 
-Private Const PROBE_VERSION As String = "2026.12.01.2-macro"
+Private Const PROBE_VERSION As String = "2026.12.01.3-macro"
 Private Const MATCH_WORDS As String = "CAM|CAMWorks|TechDB|CWApp|CWAddin"
 ' Library names that contain the match words by chance (case-sensitive match already skips "Camera").
 Private Const SKIP_WORDS As String = "CAMERA|WEBCAM"
@@ -81,8 +81,13 @@ Public Sub ProbeWith(ByVal words As String, ByVal outFile As String)
     RunProbe words, outFile
 End Sub
 
+' Test entry: where main would write the listing.
+Public Function ProbeOutputPath() As String
+    ProbeOutputPath = OutputPath()
+End Function
+
 Private Sub RunProbe(ByVal words As String, ByVal outFile As String)
-    Dim swApp As Object, folder As String, path As String, msg As String
+    Dim swApp As Object, path As String, msg As String
     Set outLines = New Collection
     Set doneLibs = CreateObject("Scripting.Dictionary")
     libCount = 0: typeCount = 0
@@ -110,22 +115,23 @@ Private Sub RunProbe(ByVal words As String, ByVal outFile As String)
     Emit ""
     Emit "end of listing: " & CStr(libCount) & " type libraries, " & CStr(typeCount) & " types"
 
-    folder = Environ$("PUBLIC")
-    If Len(folder) = 0 Then folder = "C:\Users\Public"
-    folder = folder & "\Documents\FixtureBuilder"
     path = outFile
-    If Len(path) = 0 Then
-        MakeFolder folder
-        path = folder & "\SolidWorksCAM-API.txt"
-    End If
+    If Len(path) = 0 Then path = OutputPath()
     WriteLines path
     If libCount = 0 Then
         msg = "Done, but no SOLIDWORKS CAM type library was found (is the SOLIDWORKS CAM add-in installed and ticked under Tools > Add-Ins?)." & vbLf & _
-            "Please send the file anyway; it says what was checked:" & vbLf & path
+            "Attach this file in the DM anyway; it says what was checked:" & vbLf & vbLf & path
     Else
-        msg = "Done. " & CStr(libCount) & " type libraries, " & CStr(typeCount) & " types listed." & vbLf & "Please send this file:" & vbLf & path
+        msg = "Done. " & CStr(libCount) & " type libraries, " & CStr(typeCount) & " types listed." & vbLf & "Attach this file in the DM:" & vbLf & vbLf & path
     End If
-    If Len(outFile) = 0 Then MsgBox msg, vbInformation, "CamApiProbe" Else Debug.Print msg
+    If Len(outFile) = 0 Then
+        On Error Resume Next
+        CreateObject("WScript.Shell").Run "explorer.exe /select,""" & path & """", 1, False
+        On Error GoTo 0
+        MsgBox msg, vbInformation, "CamApiProbe"
+    Else
+        Debug.Print msg
+    End If
 End Sub
 
 Private Function MatchList() As String
@@ -184,12 +190,39 @@ Private Sub WriteLines(ByVal path As String)
     ts.Close
 End Sub
 
-Private Sub MakeFolder(ByVal folder As String)
-    Dim fs As Object
+' The Desktop as Windows resolves it (it follows OneDrive or a moved Desktop); the shared Public Documents\FixtureBuilder
+' folder only when the Desktop cannot be written.
+Private Function OutputPath() As String
+    Dim fs As Object, desk As String, folder As String
     Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")
+    If Len(desk) = 0 Then desk = CreateObject("Shell.Application").Namespace(0).Self.Path
+    On Error GoTo 0
+    If Len(desk) > 0 Then
+        If CanWrite(desk & "\SolidWorksCAM-API.txt") Then OutputPath = desk & "\SolidWorksCAM-API.txt": Exit Function
+    End If
+    folder = Environ$("PUBLIC")
+    If Len(folder) = 0 Then folder = "C:\Users\Public"
+    folder = folder & "\Documents\FixtureBuilder"
+    On Error Resume Next
     If Not fs.FolderExists(fs.GetParentFolderName(folder)) Then fs.CreateFolder fs.GetParentFolderName(folder)
     If Not fs.FolderExists(folder) Then fs.CreateFolder folder
-End Sub
+    On Error GoTo 0
+    OutputPath = folder & "\SolidWorksCAM-API.txt"
+End Function
+
+Private Function CanWrite(ByVal path As String) As Boolean
+    Dim fs As Object, ts As Object
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    Set ts = fs.CreateTextFile(path, True, True)
+    If Err.Number = 0 And Not ts Is Nothing Then
+        ts.Close
+        CanWrite = True
+    End If
+    Err.Clear
+End Function
 
 ' ---------- registry ----------
 

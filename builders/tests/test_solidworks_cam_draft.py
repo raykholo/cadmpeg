@@ -65,8 +65,14 @@ class CamDraftTests(unittest.TestCase):
         drives = re.findall(r'"([A-Za-z]:\\[^"]*)"', src)
         self.assertEqual(sorted(set(drives)), ['C:\\FixtureBuilder'])
         self.assertIn('\\Documents\\FixtureBuilder', src)
-        for forbidden in ('CurDir', 'ChDir', 'MyDocuments', '%TEMP%', 'Environ$("TEMP")', 'Environ$("USERPROFILE")', 'SpecialFolders'):
+        for forbidden in ('CurDir', 'ChDir', 'MyDocuments', '%TEMP%', 'Environ$("TEMP")', 'Environ$("USERPROFILE")'):
             self.assertNotIn(forbidden, src)
+        # The Desktop is used only to copy the finished zip to (DesktopCopy); nothing is built or saved there.
+        desktop = [l for l in src.splitlines() if 'SpecialFolders' in l or 'Namespace(0)' in l]
+        self.assertEqual(desktop, ['    desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")',
+                                   '    If Len(desk) = 0 Then desk = CreateObject("Shell.Application").Namespace(0).Self.Path'])
+        self.assertEqual(len(re.findall(r'\.CopyFile\b', src)), 1)
+        self.assertIn('fs.CopyFile zipFile, fs.BuildPath(desk, fs.GetFileName(zipFile)), True', src)
         for number, line in enumerate(src.splitlines(), 1):
             code = line.split("'")[0] if '"' not in line.split("'")[0][-1:] else line
             if re.search(r'\bWriteText\b', code) and not code.strip().startswith(('Private', 'Print')):
@@ -88,7 +94,7 @@ class CamDraftTests(unittest.TestCase):
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
         self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.1-cam-draft"', src)
-        self.assertIn('Succeeded. Next: send this zip', src)
+        self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
 
@@ -131,10 +137,15 @@ class CamProbeTests(unittest.TestCase):
 
     def test_writes_only_the_listing_in_the_neutral_folder(self):
         src = PROBE.read_text(encoding='utf-8')
+        # The Desktop as Windows resolves it; Public Documents\FixtureBuilder only when the Desktop cannot be written.
+        self.assertIn('SpecialFolders("Desktop")', src)
+        self.assertIn('desk & "\\SolidWorksCAM-API.txt"', src)
         self.assertIn('folder & "\\SolidWorksCAM-API.txt"', src)
         self.assertIn('Environ$("PUBLIC")', src)
         self.assertIn('& "\\Documents\\FixtureBuilder"', src)
-        self.assertEqual(src.count('CreateTextFile('), 1)
+        self.assertEqual(src.count('CreateTextFile('), 2)
+        self.assertIn('explorer.exe /select,', src)
+        self.assertIn('Attach this file in the DM', src)
         code = '\n'.join(l.split("'")[0] for l in src.splitlines())
         self.assertNotRegex(code, r'\bOpen .* For (Output|Append|Binary)\b')
         for forbidden in ('DeleteFile', 'RegSetValue', 'RegCreateKey', 'RegDeleteKey', 'SaveAs'):

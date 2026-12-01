@@ -9,6 +9,8 @@ Option Explicit
 ' written in this file. Every CAM step goes through CamTry, which looks the member up in CAM_MEMBERS_FILE (a plain
 ' text file that someone who has read SolidWorks' own CAM API help fills in). A step with no entry is logged,
 ' recorded as "by_hand" and the recipe becomes "partly": the part and the STEP are still saved, BY-HAND.md finishes it.
+' The file the volunteer attaches: the zip copied to their Desktop, or the zip in the output folder when the Desktop cannot be written.
+Private sendPath As String
 Private Const BUILDER_VERSION As String = "2026.12.01.1-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
@@ -92,6 +94,8 @@ Public Sub main()
     stepLabel = "main Sweep"
     ScrubFolder fs, folder
     zipMade = MakeZip(folder)
+    sendPath = folder & ".zip"
+    If zipMade Then sendPath = DesktopCopy(sendPath)
     finishText = FinishMessage(folder, zipMade)
     AppendLog "setup", "finish", finishText
     GoTo Cleanup
@@ -106,8 +110,9 @@ Cleanup:
     If Len(finalMessage) > 0 Then
         If Not IsUnattended() Then MsgBox Scrub(finalMessage), vbExclamation, "SolidWorks CAM fixtures"
     ElseIf Len(finishText) > 0 And Not IsUnattended() Then
-        If zipMade Then CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
-        MsgBox Scrub(finishText), vbInformation, "SolidWorks CAM fixtures"
+        If zipMade Then CreateObject("WScript.Shell").Run "explorer.exe /select,""" & sendPath & """", 1, False
+        ' The box shows the real path of the file to attach (only this computer sees it); the rest of the text stays scrubbed.
+        MsgBox Replace(Scrub(finishText), Scrub(sendPath), sendPath), vbInformation, "SolidWorks CAM fixtures"
     End If
 End Sub
 
@@ -1022,6 +1027,28 @@ Private Function DosDate(ByVal d As Date) As Integer
     DosDate = CInt(v)
 End Function
 
+' The parts are built and zipped in the neutral output folder (SolidWorks stamps the save path, so never under the user's folder);
+' only the finished zip is copied to the Desktop as Windows resolves it, so it is easy to find and attach.
+Private Function DesktopCopy(ByVal zipFile As String) As String
+    Dim fs As Object, desk As String
+    DesktopCopy = zipFile
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")
+    If Len(desk) = 0 Then desk = CreateObject("Shell.Application").Namespace(0).Self.Path
+    If Len(desk) = 0 Then Exit Function
+    If Not fs.FolderExists(desk) Then Exit Function
+    Err.Clear
+    fs.CopyFile zipFile, fs.BuildPath(desk, fs.GetFileName(zipFile)), True
+    If Err.Number = 0 And fs.FileExists(fs.BuildPath(desk, fs.GetFileName(zipFile))) Then
+        DesktopCopy = fs.BuildPath(desk, fs.GetFileName(zipFile))
+        AppendLog "setup", "zip", "copied to the Desktop"
+    Else
+        AppendLog "setup", "zip", "the Desktop could not be written; the zip stays in the output folder"
+    End If
+    Err.Clear
+End Function
+
 Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean) As String
     Dim total As Long, counts As String
     total = CountStatus("ok") + CountStatus("partly") + CountStatus("failed") + CountStatus("not_scripted")
@@ -1029,7 +1056,7 @@ Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean)
         CStr(CountStatus("failed")) & " failed, " & CStr(CountStatus("not_scripted")) & " not scripted (details in FixtureBuilder-CAM.log)."
     If CountStatus("partly") > 0 Then counts = counts & vbLf & "Open each partly file in the folder, follow BY-HAND.md for its recipe id, save it (Ctrl+S) and make the STEP again before you zip it."
     If zipMade Then
-        FinishMessage = counts & vbLf & "Succeeded. Next: send this zip in a Discord direct message:" & vbLf & folder & ".zip"
+        FinishMessage = counts & vbLf & "Succeeded. Attach this file in the DM:" & vbLf & vbLf & sendPath
     Else
         FinishMessage = counts & vbLf & "The zip could not be made (see " & folder & "-zip-error.txt)." & vbLf & "Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip:" & vbLf & folder
     End If
