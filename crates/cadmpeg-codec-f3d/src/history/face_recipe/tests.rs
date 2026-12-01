@@ -770,6 +770,31 @@ fn a_one_clause_node_leaves_the_bounded_face_member_unresolved() {
     assert_eq!(FaceRecipeIndex::new(&topology).resolve(&operand), None);
 }
 
+#[test]
+fn an_unresolved_recipe_keeps_the_offset_face_a_candidate_proof_selected() {
+    use crate::records::feature::scope::DesignFeatureKind;
+    let topology = topology();
+    let mut operand = operand();
+    let structure = operand.recipe_nodes[0].recipe_structure.as_mut().unwrap();
+    structure.prelude[1] = 1;
+    structure.sides.truncate(1);
+    assert_eq!(FaceRecipeIndex::new(&topology).resolve(&operand), None);
+    for (kind, kept) in [
+        (DesignFeatureKind::OffsetFaces, vec![7]),
+        (DesignFeatureKind::MoveFace, Vec::new()),
+    ] {
+        operand.resolved_face_slots = vec![7];
+        assert!(super::bind_operation_operand(
+            &mut operand,
+            &kind,
+            &topology,
+            &mut super::SnapshotCache::default(),
+        )
+        .is_none());
+        assert_eq!(operand.resolved_face_slots, kept);
+    }
+}
+
 /// Face 100 owns both coedges of closed edge 20 in a one-edge loop.
 #[test]
 fn counted_shell_program_binds_a_one_clause_closed_edge_loop() {

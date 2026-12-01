@@ -43,7 +43,11 @@ pub(super) fn bind_operation_operand<'a>(
     } else {
         index.resolve(operand)
     };
-    operand.resolved_face_slots = face.into_iter().collect();
+    // An `OffsetFaces` operand whose recipe selects no face keeps the face the
+    // unique preceding or transition-changed candidate proof selected.
+    if face.is_some() || !matches!(kind, DesignFeatureKind::OffsetFaces) {
+        operand.resolved_face_slots = face.into_iter().collect();
+    }
     None
 }
 
