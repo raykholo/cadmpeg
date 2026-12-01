@@ -71,6 +71,8 @@ def picture_boxes(pg, path):
     empty = pg.evaluate("""() => [...document.querySelectorAll('article')].flatMap(a => {
         const name = (a.querySelector('h3')?.innerText || '?').trim();
         const boxes = [...a.querySelectorAll('.pic, .shots figure')];
+        // A shared volunteer pair is text-only by design (its pictures are never published).
+        if (!boxes.length && a.classList.contains('nopic')) return [];
         if (!boxes.length) return [`${name}: no picture box`];
         return boxes.flatMap(box => {
           const img = box.querySelector('img');
