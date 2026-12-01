@@ -124,8 +124,11 @@ bin=$cache/target-portal/release/fixture-portal
 
 echo "deploy: installing release $rev"
 ssh "$host" "install -d /opt/fixture-portal/releases/$rev"
-scp -q "$bin" "$host:/opt/fixture-portal/releases/$rev/fixture-portal"
-scp -q "$checker" "$host:/opt/fixture-portal/releases/$rev/fixture-check"
+# Upload under a temporary name and rename into place: redeploying the live revision would otherwise
+# overwrite a running binary in place, which scp refuses ("Text file busy").
+scp -q "$bin" "$host:/opt/fixture-portal/releases/$rev/fixture-portal.new"
+scp -q "$checker" "$host:/opt/fixture-portal/releases/$rev/fixture-check.new"
+ssh "$host" "cd /opt/fixture-portal/releases/$rev && mv -f fixture-portal.new fixture-portal && mv -f fixture-check.new fixture-check"
 install_content "/opt/fixture-portal/releases/$rev"
 ssh "$host" "ln -sfn /opt/fixture-portal/releases/$rev /opt/fixture-portal/current.new && mv -T /opt/fixture-portal/current.new /opt/fixture-portal/current"
 
