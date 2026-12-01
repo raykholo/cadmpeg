@@ -3832,6 +3832,7 @@ def view_columns(app, orientation):
     return VIEW_COLUMNS[orientation]
 
 
+VIEW_ENTITY_SILHOUETTE = 4   # swViewEntityType_SilhouetteEdge, as the enum table above has it
 VIEW_ORIGIN_OFFSET = (0.05, 0.07, 0.0)  # where a view's origin sits, when entities are reported in view space
 
 
@@ -3855,7 +3856,8 @@ def _move_wire(wire, shift):
         return (point(c[0]), c[1], c[2])
     return dict(segments=[(point(a), point(b)) for a, b in wire['segments']], circles=[circle(c) for c in wire['circles']],
                 rims=[circle(c) for c in wire['rims']], inner=[(point(a), point(b)) for a, b in wire['inner']],
-                openings=[(point(a), point(b)) for a, b in wire['openings']], top_only=[circle(c) for c in wire['top_only']])
+                openings=[(point(a), point(b)) for a, b in wire['openings']], top_only=[circle(c) for c in wire['top_only']],
+                cylinders=[(point(a), point(b), r) for a, b, r in wire.get('cylinders', ())])
 
 
 def assembly_wire(design):
@@ -3864,7 +3866,7 @@ def assembly_wire(design):
     origin in metres)}; the assembly's own lists are the components' together. wire['bom'] = [(part name, quantity)] as the parts list must show them."""
     poses = {i['path']: i['t'] for i in design['placements']['instances']}
     parts = {o['build_part']['file']: o['build_part']['ops'] for o in design['ops'] if o['kind'] == 'assembly' and 'build_part' in o}
-    wire = dict(segments=[], circles=[], rims=[], inner=[], openings=[], top_only=[], components={}, bom=[])
+    wire = dict(segments=[], circles=[], rims=[], inner=[], openings=[], top_only=[], cylinders=[], components={}, bom=[])
     counts = {}
     for op in design['ops']:
         insertion = op.get('insert') if op['kind'] == 'assembly' else None
@@ -3872,7 +3874,7 @@ def assembly_wire(design):
             continue
         shift = tuple(float(v) * 0.001 for v in poses[insertion['name']])
         moved = _move_wire(part_wire(dict(id=insertion['file'], ops=parts[insertion['file']])), shift)
-        for key in ('segments', 'circles', 'rims', 'inner', 'openings', 'top_only'):
+        for key in ('segments', 'circles', 'rims', 'inner', 'openings', 'top_only', 'cylinders'):
             wire[key] += moved[key]
         wire['components'][insertion['name']] = (moved, shift)
         counts[insertion['file']] = counts.get(insertion['file'], 0) + 1
@@ -3899,7 +3901,7 @@ def part_wire(design):
     extrude = next(o for o in design['ops'] if o['kind'] == 'extrude')
     vector = [0.0, 0.0, 0.0]
     vector[plane_axis[sketch['plane']]] = extrude['distance'] * 0.001
-    segments, circles, rims, inner, openings, top_only = [], [], [], [], [], []
+    segments, circles, rims, inner, openings, top_only, cylinders = [], [], [], [], [], [], []
     def metres(p):
         return tuple(float(c) * 0.001 for c in p)
     far = lambda p: tuple(p[i] + vector[i] for i in range(3))
@@ -3929,6 +3931,7 @@ def part_wire(design):
             for c in (centre, far(centre)):
                 circles.append((c, (0.0, 0.0, 1.0), radius))
                 rims.append(circles[-1])
+            cylinders.append((centre, far(centre), radius))   # its side is no model edge: seen across its axis it is two silhouette lines
             corners.append(centre)
         else:
             raise ValueError('the mock does not model a %s sketch entity' % kind)
@@ -3968,7 +3971,7 @@ def part_wire(design):
         ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         inner += [((x, y, floor), (x, y, high_z)) for x, y in ring]
     segments += openings + inner
-    return dict(segments=segments, circles=circles, rims=rims, inner=inner, openings=openings, top_only=top_only)
+    return dict(segments=segments, circles=circles, rims=rims, inner=inner, openings=openings, top_only=top_only, cylinders=cylinders)
 
 
 class ViewCurve(Curve):
@@ -3981,6 +3984,28 @@ class ViewCurve(Curve):
 
     def IsCircle(self):
         return self.kind == 'circle'
+
+
+class SilhouetteEdge:
+    """ISilhouetteEdge, as IView.GetVisibleEntities2(component, swViewEntityType_SilhouetteEdge) answers it. Its members are GetCurve, GetStartPoint and
+    GetEndPoint (each end an IMathPoint: read ArrayData), GetFace, GetView, Select and Select2: NO GetStartVertex, GetEndVertex or Select4, so code that
+    reads it as an IEdge fails here as it does on SolidWorks."""
+    def __init__(self, app, view, points, flat, depth):
+        self.app, self.view, self._points = app, view, points
+        self.kind_of_edge, self.flat_points, self.depth, self.circle = 'line', flat, depth, None
+        self.selected_in = None
+
+    def GetCurve(self):
+        self.app.record('GetCurve')
+        return ViewCurve(self.app, 'line', self._points[0], (1, 0, 0), None)
+
+    def GetStartPoint(self):
+        self.app.record('GetStartPoint')
+        return MathPoint(self.app, tuple(self._points[0]))
+
+    def GetEndPoint(self):
+        self.app.record('GetEndPoint')
+        return MathPoint(self.app, tuple(self._points[1]))
 
 
 class DrawingEdge(Edge):
@@ -4093,13 +4118,26 @@ class SectionData:
 
 
 class VisibleComponent:
-    """IComponent2 as IView.GetVisibleComponents answers it: only a name here (Name2 is <part>-<instance>)."""
-    def __init__(self, name, form=''):
-        self.name = name
+    """IComponent2 as IView.GetVisibleComponents answers it: the name (Name2 is <part>-<instance>) and the transform of the component in the assembly
+    (Transform2, GetTotalTransform: its rotation is the identity, its translation the place of its origin; app.assembly_component_transform_unreadable
+    makes both raise, as a drawing view's component may)."""
+    def __init__(self, name, form='', app=None, shift=(0.0, 0.0, 0.0)):
+        self.name, self.app, self.shift = name, app, shift
         # form (app.assembly_view_name_form): how SolidWorks may write the name: 'upper' (BLOCK-1), 'prefix' (F10a/block-1), 'suffix' (block-1@F10a),
         # 'renamed' (a name that is none of the recipe's, ghost-<name>-1), 'subassembly' (inside another subassembly: sub-1/block-1, not top-level).
         self.Name2 = {'': name + '-1', 'upper': name.upper() + '-1', 'prefix': 'F10a/' + name + '-1', 'instance': 'F10a-1/' + name + '-1', 'suffix': name + '-1@F10a',
                       'renamed': 'ghost-' + name + '-1', 'subassembly': 'sub-1/' + name + '-1'}[form]
+
+    @property
+    def Transform2(self):
+        if self.app is not None and self.app.assembly_component_transform_unreadable:
+            raise AttributeError('Transform2')
+        return MathTransform(self.app, IDENTITY16[:9] + tuple(self.shift) + (1.0, 0.0, 0.0, 0.0))
+
+    def GetTotalTransform(self, use_parent):
+        if self.app is not None and self.app.assembly_component_transform_unreadable:
+            raise AttributeError('GetTotalTransform')
+        return self.Transform2
 
 
 class BomTableAnnotation:
@@ -4224,6 +4262,8 @@ class DrawingView:
 
     def SetDisplayMode3(self, use_parent, mode, facetted, edges):
         self.app.record('SetDisplayMode3', use_parent, mode, facetted, edges)
+        if self.app.assembly_hidden_mode_refused:
+            return False
         self.hidden_edges_shown = mode == 1
         self.component_edges = {}
         return True
@@ -4232,23 +4272,33 @@ class DrawingView:
         self.app.record('GetVisibleEntities2', getattr(component, 'name', component), kind)
         if self.app.no_visible_entities or self.orientation is None:
             return None
+        outlines = kind == VIEW_ENTITY_SILHOUETTE
+        if outlines and self.app.assembly_no_silhouette_edges:
+            return None
         if 'components' in self.wire:
             # An assembly's view: the edges of the component asked for; Nothing answers nothing (the call is made once per component).
             if component is None:
                 return None
             if component.name not in self.wire['components']:
                 return None
+            wire, shift = self.wire['components'][component.name]
+            reported_shift = shift if self.app.assembly_edges_part_space else (0.0, 0.0, 0.0)
+            if outlines:
+                return tuple(self.visible_edges(wire, reported_shift, True))
             if getattr(self, 'component_edges', None) is None:
                 self.component_edges = {}
             if component.name not in self.component_edges:
-                wire, shift = self.wire['components'][component.name]
                 # app.assembly_edges_part_space: the points of a component's edges are in the part's own coordinates (the origin of the part at its origin).
-                self.component_edges[component.name] = self.visible_edges(wire, shift if self.app.assembly_edges_part_space else (0.0, 0.0, 0.0))
+                self.component_edges[component.name] = self.visible_edges(wire, reported_shift)
             result = self.component_edges[component.name]
             if self.app.assembly_seating_rim_hidden and component.name == 'pin' and not getattr(self, 'hidden_edges_shown', False):
                 # The pin's lower rim seats against the block and is occluded in a hidden-lines-removed view.
                 result = [edge for edge in result if edge.kind_of_edge != 'circle' or edge.circle[2] > (0.0 if self.app.assembly_edges_part_space else 0.01) + 1e-8]
+            if self.app.assembly_edge_filter:
+                result = [edge for edge in result if self.app.assembly_edge_filter(component.name, edge)]
             return tuple(result)
+        if outlines:
+            return tuple(self.visible_edges(None, (0.0, 0.0, 0.0), True))
         if getattr(self, 'edges', None) is None:
             self.edges = self.visible_edges()
         return tuple(self.edges)
@@ -4257,7 +4307,7 @@ class DrawingView:
         self.app.record('GetVisibleComponents')
         if self.wire is None or 'components' not in self.wire or self.app.assembly_view_no_components:
             return None
-        return tuple(VisibleComponent(name, self.app.assembly_view_name_form) for name in self.wire['components'])
+        return tuple(VisibleComponent(name, self.app.assembly_view_name_form, self.app, self.wire['components'][name][1]) for name in self.wire['components'])
 
     def InsertBomTable4(self, use_anchor_point, x, y, anchor_type, bom_type, configuration, template, hidden, numbering_type, detailed_cut_list):
         """IView.InsertBomTable4 (the parts list of a drawing view of an assembly). The table lists the assembly's components, top level only. Knobs:
@@ -4271,7 +4321,7 @@ class DrawingView:
         self.doc.bom_tables.append(table)
         return table
 
-    def visible_edges(self, wire=None, report_shift=(0.0, 0.0, 0.0)):
+    def visible_edges(self, wire=None, report_shift=(0.0, 0.0, 0.0), silhouettes=False):
         columns = self.columns
         toward = columns[2]
         def dot(p, axis):
@@ -4286,6 +4336,23 @@ class DrawingView:
         def direction(v):
             return tuple(sum(v[i] * columns[j][i] for i in range(3)) for j in range(3)) if self.app.view_space_entities else tuple(v)
         wire = wire or self.wire
+        if silhouettes:
+            # The side outline of each cylinder seen across its axis: two straight lines through the ends of its axis, offset by the radius across the
+            # axis and the viewing direction. SolidWorks reports them as silhouette edges, not model edges.
+            lines = []
+            for a, b, radius in wire.get('cylinders', ()):
+                axis = tuple(b[i] - a[i] for i in range(3))
+                size = math.sqrt(sum(c * c for c in axis))
+                axis = tuple(c / size for c in axis)
+                if abs(abs(dot(axis, toward)) - 1) <= 1e-9:
+                    continue          # seen end-on: its outline is the rim circle
+                across = (axis[1] * toward[2] - axis[2] * toward[1], axis[2] * toward[0] - axis[0] * toward[2], axis[0] * toward[1] - axis[1] * toward[0])
+                norm = math.sqrt(sum(c * c for c in across))
+                for sign in (-1, 1):
+                    ends = [tuple(p[i] + sign * radius * across[i] / norm for i in range(3)) for p in (a, b)]
+                    lines.append(SilhouetteEdge(self.app, self, [reported(ends[0]), reported(ends[1])], [flat(ends[0]), flat(ends[1])],
+                                                (dot(ends[0], toward) + dot(ends[1], toward)) / 2))
+            return lines
         inner = set(wire.get('inner', ())) | set(wire.get('openings', ()))
         openings = set(wire.get('openings', ()))
         # The side of the part a shell is open on is +Z: from there (toward +Z) its inside is seen; from the sides only its rim at the opening is.
@@ -4463,7 +4530,7 @@ class DrawingDocument(Document):
     def AddDimension2(self, x, y, z):
         self.app.record('AddDimension2', x, y, z)
         entities = [e for e, _ in getattr(self.app, 'selections', [])]
-        if not entities or any(not isinstance(e, DrawingEdge) for e in entities):
+        if not entities or any(not isinstance(e, (DrawingEdge, SilhouetteEdge)) for e in entities):
             return None
         view = entities[0].selected_in
         if view is None or view.name != getattr(self.app, 'active_view_name', None):
@@ -4559,6 +4626,11 @@ class Application:
         # assembly_view_no_components: IView.GetVisibleComponents answers nothing.
         self.assembly_edges_part_space = self.assembly_view_no_components = False
         self.assembly_seating_rim_hidden = False
+        # Round 36 (field, D19a): assembly_hidden_mode_refused (IView.SetDisplayMode3 answers False: the hidden seating rim stays hidden),
+        # assembly_no_silhouette_edges (GetVisibleEntities2 answers Nothing for swViewEntityType_SilhouetteEdge), assembly_component_transform_unreadable
+        # (IComponent2.Transform2 and GetTotalTransform raise), assembly_edge_filter (callable(component name, edge) -> keep it) to hide model edges.
+        self.assembly_hidden_mode_refused = self.assembly_no_silhouette_edges = self.assembly_component_transform_unreadable = False
+        self.assembly_edge_filter = None
         self.pdf_extra = ''        # text the PDF carries besides its own (a personal name, to test the privacy scan)
         self.name_opt_in = False        # final, per-run consent; unattended/default is Cancel
         self.assembly_view_name_form = ''        # how GetVisibleComponents writes Name2: see VisibleComponent

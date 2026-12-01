@@ -28,7 +28,7 @@ RECEIVERS = {
     'segment': ('ISketchSegment',), 'display': ('IDisplayDimension',),
     'value': ('IDimension',), 'data': ('ISelectData',),
     'manager': ('ICustomPropertyManager',), 'body': ('IBody2',), 'massProperty': ('IMassProperty2',),
-    'entity': ('IFace2', 'IEdge', 'IEntity'), 'curve': ('ICurve',),
+    'entity': ('IFace2', 'IEdge', 'IEntity', 'ISilhouetteEdge'), 'curve': ('ICurve',),
     'vertex': ('IVertex', 'IEntity'), 'edge': ('IEdge', 'IEntity'), 'face': ('IFace2', 'IEntity'),
     'component': ('IComponent2',), 'model': ('IModelDoc2',), 'dragOperator': ('IDragOperator',),
     'support': ('IPartDoc', 'IFace2', 'IComponent2'), 'point': ('IMathPoint',),

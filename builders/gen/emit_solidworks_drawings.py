@@ -775,9 +775,29 @@ class PackageBuilder:
                     record_mitigation('drawing-assembly-hidden-edges', primary_failed=True, always=True)
                     self.log('drawing: hidden edges shown for the assembly dimension %g' % value)
                     break
+        outlined, outline_used = {}, False
+        if chosen is None:
+            # The side outline of a cylinder seen across its axis (the 20 mm height of a pin) is a silhouette edge, not a model edge, so no edge list holds it.
+            # It is accepted only as ONE straight silhouette edge SolidWorks reports for the view (swViewEntityType_SilhouetteEdge) whose two ends are exactly the
+            # dimension's two points (never as one reference of a pair, so a circle whose axis is unknown still gets no new form); the dimension is then still
+            # read back at its value. A dimension that no edge or silhouette shows stays a miss.
+            for label in self.search:
+                view = self.views[label]
+                records, drop, space = drawing_edges(view, self.box, self.components, pathlib.PureWindowsPath(self.part).stem, True)
+                outlined[label] = records
+                outlines = [r for r in records if r.get('silhouette')]
+                self.log('drawing: view %s: %d silhouette line%s read (swViewEntityType_SilhouetteEdge)' % (view.GetName2(), len(outlines), '' if len(outlines) == 1 else 's'))
+                if not outlines or near(flat(first, drop), flat(second, drop)):
+                    continue
+                plan = dimension_plan(outlines, flat(first, drop), flat(second, drop))
+                if plan and len(plan) == 1 and plan[0].get('silhouette'):
+                    chosen, outline_used = (label, view, plan, space), True
+                    record_mitigation('drawing-dimension-silhouette-edge', primary_failed=True, always=True)
+                    self.log('drawing: the silhouette edge of view %s is the reference for the dimension %g' % (view.GetName2(), value))
+                    break
         if chosen is None:
             for label in self.search:
-                self.log(drawing_miss(self.views[label], self.cache[label][0], value))
+                self.log(drawing_miss(self.views[label], outlined.get(label, self.cache[label][0]), value))
             raise RuntimeError('no view shows the edges for the %g dimension between %s and %s' % (value, first_mm, second_mm))
         label, view, plan, space = chosen
         outline = view.GetOutline()
@@ -794,6 +814,8 @@ class PackageBuilder:
             raise
         if rung:
             mitigations[rung]['fallback_ok'] += 1
+        if outline_used:
+            mitigations['drawing-dimension-silhouette-edge']['fallback_ok'] += 1
         if rung == 'drawing-dimension-edge-on-circles':
             # What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (center, axis, radius), how many
             # edges were selected and the type of the dimension SolidWorks made.
@@ -2323,6 +2345,7 @@ End Function
 Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, ByVal secondMm As Variant)
     Dim first As Variant, second As Variant, labels As Variant, k As Long, key As String, plan As Collection, chosen As String
     Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long, rung As String, failure As String, failureNumber As Long, found As Long, stopAt As Long
+    Dim outlined As Object, onlyOutlines As Collection, record As Object, silhouetteUsed As Boolean
     index = packageDimCount
     packageDimCount = packageDimCount + 1
     If index = 0 Then
@@ -2367,10 +2390,49 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
             End If
         Next k
     End If
+    Set outlined = CreateObject("Scripting.Dictionary")
+    If Len(chosen) = 0 Then
+        ' The side outline of a cylinder seen across its axis (the height of a pin) is a silhouette edge, not a model edge, so no edge list holds it. It is accepted
+        ' only as ONE straight silhouette edge SolidWorks reports for the view (swViewEntityType_SilhouetteEdge) whose two ends are exactly the dimension's two
+        ' points (never as one reference of a pair); the dimension is still read back at its value. A dimension that no edge or silhouette shows stays a miss.
+        For k = 0 To UBound(labels)
+            key = CStr(labels(k))
+            Set activeView = packageViews(key)
+            Set outlined(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName, packageComponents, PackageModelName(), True)
+            found = 0
+            For Each record In outlined(key)
+                If record.Exists("silhouette") Then found = found + 1
+            Next record
+            AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & activeView.GetName2() & ": " & CStr(found) & " silhouette line" & IIf(found = 1, "", "s") & " read (swViewEntityType_SilhouetteEdge)"
+            If found > 0 Then
+                Set onlyOutlines = New Collection
+                For Each record In outlined(key)
+                    If record.Exists("silhouette") Then onlyOutlines.Add record
+                Next record
+                Set plan = PackageTryPlan(onlyOutlines, FlatPoint(first, drop), FlatPoint(second, drop))
+                If Not plan Is Nothing Then
+                    If plan.Count = 1 Then
+                        If plan(1).Exists("silhouette") Then
+                            chosen = key
+                            silhouetteUsed = True
+                            packageSpaces(key) = spaceName
+                            RecordMitigation "drawing-dimension-silhouette-edge", True, True
+                            AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the silhouette edge of view " & activeView.GetName2() & " is the reference for the dimension " & CStr(valueMm)
+                            Exit For
+                        End If
+                    End If
+                End If
+            End If
+        Next k
+    End If
     If Len(chosen) = 0 Then
         For k = 0 To UBound(labels)
             key = CStr(labels(k))
-            AppendLog currentFolder, currentIdentity, "option", 0, 0, DrawingMiss(packageViews(key), packageRecords(key), valueMm)
+            If outlined.Exists(key) Then
+                AppendLog currentFolder, currentIdentity, "option", 0, 0, DrawingMiss(packageViews(key), outlined(key), valueMm)
+            Else
+                AppendLog currentFolder, currentIdentity, "option", 0, 0, DrawingMiss(packageViews(key), packageRecords(key), valueMm)
+            End If
         Next k
     End If
     If Len(chosen) = 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(valueMm)) & " dimension between " & NumberList(firstMm) & " and " & NumberList(secondMm) & " (mm)"
@@ -2395,6 +2457,7 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
         Err.Raise failureNumber, , failure
     End If
     If Len(rung) > 0 Then fallbackSuccesses(rung) = fallbackSuccesses(rung) + 1
+    If silhouetteUsed Then fallbackSuccesses("drawing-dimension-silhouette-edge") = fallbackSuccesses("drawing-dimension-silhouette-edge") + 1
     If rung = "drawing-dimension-edge-on-circles" Then
         ' What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (center, axis, radius), how many edges were
         ' selected and the type of the dimension SolidWorks made.
