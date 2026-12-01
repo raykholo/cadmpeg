@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# linked-roles-register-metadata: register the Contributor role-connection field with Discord. Idempotent (PUT replaces
+# the application's whole field list). Prints only the HTTP status and the field keys.
+#   cloud/scripts/linked-roles-register-metadata
+# Bot token: ~/.secrets/dutchman-discord-bot-token (override: DISCORD_BOT_TOKEN_FILE). App id: DISCORD_CLIENT_ID in wrangler.toml.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tok=${DISCORD_BOT_TOKEN_FILE:-$HOME/.secrets/dutchman-discord-bot-token}
+[ -s "$tok" ] || { echo "missing or empty: $tok" >&2; exit 2; }
+app=$(sed -n 's/^DISCORD_CLIENT_ID *= *"\([0-9]*\)".*/\1/p' "$here/../wrangler.toml" | head -n1)
+[ -n "$app" ] || { echo "DISCORD_CLIENT_ID not found in wrangler.toml" >&2; exit 2; }
+body='[{"key":"merged_prs","name":"Merged PRs","description":"Merged pull requests in dutchman-cad","type":2}]'
+out=$(mktemp); trap 'rm -f "$out"' EXIT
+# The token goes through a curl config on stdin, never the command line.
+status=$(printf 'header = "Authorization: Bot %s"\n' "$(cat "$tok")" | curl -sS -o "$out" -w '%{http_code}' -K - \
+  -X PUT -H 'Content-Type: application/json' --data "$body" "https://discord.com/api/v10/applications/$app/role-connections/metadata")
+echo "HTTP $status"
+[ "$status" = 200 ] || exit 1
+python3 -c 'import json,sys; print("fields:", ", ".join(f["key"] for f in json.load(open(sys.argv[1]))))' "$out"

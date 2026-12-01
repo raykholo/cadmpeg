@@ -89,6 +89,39 @@ Migration `0002_public_tracker.sql` adds `public`, `public_title`, `show_name`,
 zero. Apply migrations before deploying the updated Worker, using the command
 in the deploy section below.
 
+## Contributor Linked Roles
+
+The Discord role "Contributor" is granted through Discord Linked Roles, proven by a verified GitHub connection
+(`src/linked-roles.js`, ported from Dutchy PR #249). It runs on the portal Worker, so it does not depend on any
+local machine.
+
+- `GET https://portal.dutchmancad.xyz/linked-role` redirects to Discord's authorize page (scope `identify connections
+  role_connections.write`, `prompt=consent`) and sets a state cookie (HttpOnly, Secure, SameSite=Lax, Path
+  `/linked-role`, 10 minutes). `GET /linked-role/callback` checks the state against the cookie (constant time, once),
+  exchanges the code, accepts only a **verified** `github` connection, counts merged PRs
+  (`is:pr is:merged author:<login> org:dutchman-cad`) and PUTs the role connection `{merged_prs: <count>}`.
+  Any other host answers 404 for these two paths; every other `portal.*` path still redirects to `fixtures.*`.
+- Storage: migration `0003_linked_roles.sql`, table `linked_roles` (`discord_id` primary key, `github_login`,
+  `refresh_token_enc`, `updated_at`). The refresh token is AES-GCM encrypted (random IV per write, Discord id as
+  associated data) under `LINKED_ROLES_KEY`. Apply the migration before deploying. Logs hold outcome counts only.
+- Daily refresh: the existing cron (`17 3 * * *`) refreshes each record's token, re-reads connections, recounts and
+  PUTs the metadata. A Discord 4xx (not 429) or a lost/unverified GitHub connection drops the record; network errors,
+  5xx, 429 and any GitHub error keep it. At most `LINKED_ROLES_BATCH` records (default 10, max 200) run per night,
+  oldest first, because the free plan allows 50 subrequests per run (4 per record); raise it only on a paid plan.
+- Config: `DISCORD_CLIENT_ID` is a plain var in `wrangler.toml`. Secrets `DISCORD_CLIENT_SECRET`, `GITHUB_TOKEN`
+  (read-only, can search PRs in dutchman-cad) and `LINKED_ROLES_KEY` (base64, 32 bytes). If any is missing,
+  `/linked-role` answers 503 "not set up yet" and the cron skips.
+- Scripts, run on aurora, never by tests: `scripts/linked-roles-secrets <github-token-file> [--rotate]` puts the three
+  secrets without printing them and refuses to replace an existing `LINKED_ROLES_KEY` unless `--rotate` (which drops
+  every stored record: people link again). `scripts/linked-roles-register-metadata` registers the `merged_prs`
+  field ("Merged PRs", type 2, integer greater-than-or-equal) with the bot token and prints only the status and keys.
+- Developer Portal values (application Dutchman): Linked Roles Verification URL
+  `https://portal.dutchmancad.xyz/linked-role`; OAuth2 Redirect
+  `https://portal.dutchmancad.xyz/linked-role/callback`. In the server, the Contributor role's Links requirement is
+  "Merged PRs is greater than 0".
+- Order: apply the migration, run both scripts, `scripts/deploy-checked`, set the two Developer Portal URLs. Tests:
+  `test/linked-roles.test.mjs`.
+
 ## Static pages from GitHub Pages
 
 With `STATIC_PAGES = "on"` (wrangler `[vars]`), the static pages of
