@@ -65,6 +65,7 @@ fn final_body_of(history: &AsmHistory) -> Option<cadmpeg_ir::ids::BodyId> {
         state: 77,
         slot: 1,
         capture_current: false,
+        selectors: Vec::new(),
         consumed: false,
         identity: None,
     };

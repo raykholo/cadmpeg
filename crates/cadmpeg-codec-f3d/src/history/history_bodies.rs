@@ -328,16 +328,44 @@ pub(crate) fn fill(
     }
     let work = WorkBudget::new(MAX_HISTORY_BODY_WORK);
     let finals = super::stored_bodies::ActiveBodies::new(model_bodies, inputs.primary_brep);
-    fill_requests(
-        ctx,
-        scan,
-        (histories, Some(&finals)),
-        &wants,
-        &mut bodies_out,
-        &work,
-        losses,
-    )?;
+    // The bodies that stored geometry and Splits need come first: a captured
+    // output body shares the budget and must not take it from them.
+    let (wants, captured) = split_captures(wants);
+    for requests in [&wants, &captured] {
+        fill_requests(
+            ctx,
+            scan,
+            (histories, Some(&finals)),
+            requests,
+            &mut bodies_out,
+            &work,
+            losses,
+        )?;
+    }
     Ok((bodies_out, work.remaining()))
+}
+
+/// The wants that capture the current body of a feature output, apart from
+/// the others.
+fn split_captures<'a>(
+    wants: BTreeMap<usize, Vec<Want<'a>>>,
+) -> (
+    BTreeMap<usize, Vec<Want<'a>>>,
+    BTreeMap<usize, Vec<Want<'a>>>,
+) {
+    let mut others = BTreeMap::new();
+    let mut captured = BTreeMap::new();
+    for (history, wants) in wants {
+        let (capture, other): (Vec<_>, Vec<_>) =
+            wants.into_iter().partition(|want| want.capture_current);
+        if !other.is_empty() {
+            others.insert(history, other);
+        }
+        if !capture.is_empty() {
+            captured.insert(history, capture);
+        }
+    }
+    (others, captured)
 }
 
 /// Wants for the output bodies of `feature` at its own result state.

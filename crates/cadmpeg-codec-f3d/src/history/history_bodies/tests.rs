@@ -307,6 +307,7 @@ fn fill_roles(
             slot,
             identity: None,
             capture_current: false,
+            selectors: Vec::new(),
             consumed: false,
         })
         .collect::<Vec<_>>();
@@ -654,6 +655,7 @@ fn a_consumed_snapshot_keeps_the_input_geometry_and_consumer() {
                     slot: 1,
                     consumed: true,
                     capture_current: false,
+                    selectors: Vec::new(),
                 }],
                 &mut bodies,
                 &WorkBudget::new(MAX_HISTORY_BODY_WORK),
@@ -1020,6 +1022,7 @@ fn a_captured_derived_result_preserves_the_current_body() {
             state: 13,
             slot: 1,
             capture_current: true,
+            selectors: Vec::new(),
             consumed: false,
         }],
         &mut bodies,
@@ -1648,6 +1651,7 @@ fn a_split_identity_that_matches_two_bodies_reports_the_undecoded_input() {
             slot: -1,
             identity: Some(identity),
             capture_current: false,
+            selectors: Vec::new(),
             consumed: true,
         }],
         &mut bodies,
