@@ -94,6 +94,7 @@ pub(crate) mod pipe_section;
 mod recipe_index;
 mod reference_edge;
 mod reference_face;
+pub(crate) mod revolve_profile;
 pub(crate) mod selection;
 mod shell_walls;
 pub(crate) mod stored_bodies;
