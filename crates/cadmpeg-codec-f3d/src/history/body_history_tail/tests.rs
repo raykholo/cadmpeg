@@ -85,6 +85,49 @@ fn history_at(source: &str, previous: Option<i64>) -> AsmHistory {
     crate::test_support::history::history(history_id, 0, None, false, states)
 }
 
+/// A two-state chain whose every slot carries a record revision: the older
+/// state revises slot `s` as `s`, the newer as `s + 1000`.
+fn versioned_history() -> AsmHistory {
+    use crate::history_records::AsmEntityVersion;
+
+    let history_id = "f3d:BREP.panel.smbh:asm-history#0".to_owned();
+    let states = [(64, 1, Some(0), 1000), (59, 0, None, 0)]
+        .into_iter()
+        .map(|(state_id, node_index, next_ref, offset)| {
+            let topology = topology(false);
+            let versions = topology
+                .slots()
+                .into_iter()
+                .map(|slot| AsmEntityVersion {
+                    entity_ref: slot,
+                    record_ref: slot + offset,
+                })
+                .collect();
+            (
+                AsmDeltaState {
+                    id: format!("f3d:BREP.panel.smbh:asm-delta-state#{state_id}"),
+                    parent: history_id.clone(),
+                    byte_offset: 0,
+                    state_id,
+                    node_index,
+                    next_ref,
+                    previous_ref: None,
+                    version_flag: 1,
+                    state_flag: 0,
+                    partner_ref: None,
+                    owner_ref: 0,
+                    bulletin_boards: Vec::new(),
+                    records: Vec::new(),
+                    transition: None,
+                },
+                Some(topology),
+                versions,
+            )
+        })
+        .collect();
+    crate::test_support::history::history(history_id, 0, None, false, states)
+}
+
 fn collect(
     features: &[Feature],
     scopes: &[DesignParameterScope],
@@ -699,24 +742,11 @@ fn the_last_projected_feature_names_the_owner_of_a_history_body() {
 
 #[test]
 fn body_record_equality_ignores_attribute_links_and_native_keys_and_keeps_changed_geometry() {
-    use crate::history_records::{AsmEntityVersion, CachedRecordArchive};
+    use crate::history_records::CachedRecordArchive;
     use cadmpeg_asm::sab::{Record, Token};
 
     for changed_geometry in [false, true] {
-        let mut history = history();
-        for index in 0..2 {
-            crate::test_support::history::edit(&mut history, index, |topology, versions| {
-                *topology = self::topology(false);
-                *versions = topology
-                    .slots()
-                    .into_iter()
-                    .map(|slot| AsmEntityVersion {
-                        entity_ref: slot,
-                        record_ref: slot + if index == 0 { 1000 } else { 0 },
-                    })
-                    .collect();
-            });
-        }
+        let history = versioned_history();
         let mut archive = crate::history::HistoricalRecordArchive::new();
         for slot in topology(false).slots() {
             for revision in [slot, slot + 1000] {

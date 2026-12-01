@@ -183,10 +183,10 @@ pub(crate) fn collect(
                     else {
                         return false;
                     };
-                    if !placements
+                    if placements
                         .get(index)
                         .and_then(Option::as_ref)
-                        .is_some_and(|placed| placed.history == history_index)
+                        .is_none_or(|placed| placed.history != history_index)
                         || !result
                             .bodies()
                             .iter()
@@ -492,8 +492,7 @@ pub(crate) fn append(
             (Some(definition), None) => (
                 Some(definition.clone()),
                 format!(
-                    " Product definition {} holds the body and owns the native history interval.",
-                    definition
+                    " Product definition {definition} holds the body and owns the native history interval."
                 ),
             ),
             (first, _) => {
