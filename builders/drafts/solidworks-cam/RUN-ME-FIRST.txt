@@ -1,0 +1,34 @@
+SOLIDWORKS CAM fixture pack (draft 2026.12.01.1-cam-draft)
+For a fresh SolidWorks 2026 install with SOLIDWORKS CAM. About 15 minutes of your time; the rest runs by itself.
+
+There are two rounds. Round 1 is a 1-minute probe. From its output we send you back a filled-in builder macro. Round 2 is the CAM build itself.
+
+A. Fresh-install checklist (once)
+ 1. Start SolidWorks 2026. If it asks for units on first start, choose MMGS (millimeter, gram, second).
+ 2. Tools > Add-Ins. Find SOLIDWORKS CAM and tick BOTH boxes (left = on now, right = on at every start). OK.
+    A CAM tab now shows beside the FeatureManager tab. No CAM tab = the CAM add-in is not installed or not licensed; tell us and stop here.
+ 3. Tools > Options > System Options > File Locations > Document Templates: leave the SolidWorks default
+    (C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates). Do not point it at a folder under C:\Users\<your name>:
+    SolidWorks writes that path into every file, and the builder refuses it.
+ 4. Tools > Options > System Options > Default Templates: Parts must name a part template (the default Part template is fine).
+ 5. Machine and post processor: nothing to choose by hand. The builder sets a metric 3-axis mill and, for SW-M11, the Fanuc and Haas posts.
+ 6. Output goes to C:\Users\Public\Documents\FixtureBuilder (a shared folder with no user name in its path). Nothing else on your PC is changed.
+
+B. Round 1: the API probe (1 minute, reads names only, changes nothing)
+ 1. Unzip this pack somewhere, for example your Downloads folder.
+ 2. Right-click the Start button > Terminal (or Windows PowerShell). Type this, then press Enter
+    (replace the folder if you unzipped elsewhere):
+      powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\Downloads\SolidWorksCAM-pack\1-CamApiProbe.ps1"
+ 3. It prints "Done. Please send this file: ...". The file is SolidWorksCAM-API.txt on your Desktop.
+    It lists the SOLIDWORKS CAM programming names installed on this PC. Your user folder is stripped from it.
+ 4. Send SolidWorksCAM-API.txt to Dutchy in your DM. We answer with the filled-in FixtureBuilder-CAM.bas.
+
+C. Round 2: the CAM build (unattended, about 30-60 minutes)
+ 1. Save the FixtureBuilder-CAM.bas we send you (it replaces 2-FixtureBuilder-CAM.bas from this pack).
+ 2. In SolidWorks: Tools > Macro > Run, pick that FixtureBuilder-CAM.bas. Answer the first notice; then leave it alone.
+    It builds SW-M01a ... SW-M13a: each part, its stock, setup, tools, operations and toolpaths, saved as .sldprt and .step.
+ 3. At the end a message says how many succeeded and which zip to send:
+    C:\Users\Public\Documents\FixtureBuilder\FixtureBuilder-SolidWorksCAM-<version>.zip
+ 4. Send that zip to Dutchy in your DM. If something looks stuck, send the folder's FixtureBuilder-CAM.log instead.
+
+Please run round 2 only with the builder we send back. The 2-FixtureBuilder-CAM.bas in this pack is a draft: it makes the plain parts and logs every CAM step as "member not confirmed".
