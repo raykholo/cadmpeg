@@ -1593,6 +1593,85 @@ fn a_named_coincident_curve_that_a_list_omits_still_blocks_the_match() {
     assert!(member_selection_without(&sketch, &entities, &ring, &[long]).is_none());
 }
 
+/// The atomic regions of the arrangement of every curve of `entities`.
+fn atomic_regions_of(
+    sketch: &Sketch,
+    entities: &[SketchEntity],
+) -> Option<Vec<super::super::AtomicSketchRegion>> {
+    crate::test_support::with_decode_context(|ctx| {
+        super::super::atomic_sketch_regions(
+            sketch,
+            entities,
+            PROFILE_PROGRAM_TOLERANCE,
+            &ProfileGeometryWork::new(),
+            ctx,
+        )
+    })
+    .unwrap()
+}
+
+#[test]
+fn a_partly_overlapping_collinear_line_leaves_the_arrangement_defined() {
+    // A 10 x 5 rectangle whose bottom side shares its right half with a line
+    // that runs on beyond the corner. The shared span is one boundary run and
+    // the overhang bounds no face.
+    let id = SketchId::mint("synthetic:test:id#partial-overlap").unwrap();
+    let mut entities = rectangle(&id, "side", (0.0, 0.0), (10.0, 5.0));
+    let sketch = sketch_with_loops(id.clone(), &[&entities]);
+    entities.push(line_entity(&id, "overlap", (5.0, 0.0), (15.0, 0.0)));
+    let regions = atomic_regions_of(&sketch, &entities).expect("a defined arrangement");
+    assert_eq!(regions.len(), 1);
+    let area = cadmpeg_ir::math::planar::polygon_area_twice(&regions[0].polyline)
+        .unwrap()
+        .get()
+        .abs()
+        / 2.0;
+    assert!((area - 50.0).abs() < 1.0e-9, "{area}");
+}
+
+#[test]
+fn a_secant_within_the_tolerance_of_a_tangent_bounds_a_lens_with_the_circle() {
+    // A circle of radius 3 and a line 2e-6 inside its top point, under a
+    // tolerance of 1e-5. The line meets the circle at two nodes about 7e-3
+    // apart, and the sliver between the chord and the small arc is a face
+    // beside the rest of the disk.
+    let id = SketchId::mint("synthetic:test:id#near-tangent").unwrap();
+    let circle = SketchEntity::new(
+        SketchEntityId::mint("synthetic:test:id#circle").unwrap(),
+        id.clone(),
+        SketchGeometry::try_from(SketchGeometryDefinition::Circle {
+            center: Point2::new(0.0, 0.0),
+            radius: Length::new(3.0).unwrap(),
+        })
+        .unwrap(),
+    );
+    let secant = line_entity(&id, "secant", (-5.0, 3.0 - 2.0e-6), (5.0, 3.0 - 2.0e-6));
+    let entities = vec![circle, secant];
+    let sketch = sketch_with_loops(id, &[]);
+    let regions = crate::test_support::with_decode_context(|ctx| {
+        super::super::atomic_sketch_regions(
+            &sketch,
+            &entities,
+            1.0e-5,
+            &ProfileGeometryWork::new(),
+            ctx,
+        )
+    })
+    .unwrap()
+    .expect("a defined arrangement");
+    assert_eq!(regions.len(), 2);
+}
+
+#[test]
+fn an_identical_duplicate_line_leaves_the_arrangement_defined() {
+    let id = SketchId::mint("synthetic:test:id#identical-duplicate").unwrap();
+    let mut entities = rectangle(&id, "side", (0.0, 0.0), (10.0, 5.0));
+    let sketch = sketch_with_loops(id.clone(), &[&entities]);
+    entities.push(line_entity(&id, "twin", (10.0, 0.0), (0.0, 0.0)));
+    let regions = atomic_regions_of(&sketch, &entities).expect("a defined arrangement");
+    assert_eq!(regions.len(), 1);
+}
+
 #[test]
 fn a_pruned_interior_crossing_can_name_the_crossed_curve_once() {
     let id = SketchId::mint("synthetic:test:id#crossed-bottom").unwrap();

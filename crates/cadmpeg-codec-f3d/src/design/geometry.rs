@@ -3281,6 +3281,24 @@ fn arrangement_edges_meet_only_at_nodes(
                 && !strictly_inside(*right_end, *left_start, *left_end);
         }
     }
+    // Two edges of different carriers that share both end nodes bound a lens.
+    // A line and a circle, or two circles of different centers or radii, have
+    // at most two common points, and the two nodes already hold them. The
+    // intersection of the edge segments is ill conditioned there: a secant
+    // that lies within the tolerance of the circle's tangent meets the circle
+    // along a run far longer than the tolerance, so the recomputed points
+    // leave the nodes although the edges meet nowhere else.
+    if shared_nodes.len() == 2
+        && !matches!(
+            (&left_segment, &right_segment),
+            (
+                ProfileBoundarySegment::Line { .. },
+                ProfileBoundarySegment::Line { .. }
+            )
+        )
+    {
+        return true;
+    }
     if let Some(touch) = collinear_lines_touch_only(left, right, tolerance) {
         return touch;
     }
