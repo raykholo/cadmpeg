@@ -232,8 +232,10 @@ impl SolvedRelation {
         let single = |kind: &str, of| json!({"kind": kind, "entity": of});
         let definition = match &self.relation {
             Relation::Fixed { of } => single("fixed", of),
-            Relation::Horizontal { of } => single("horizontal", of),
-            Relation::Vertical { of } => single("vertical", of),
+            Relation::Horizontal { of, with: None } => single("horizontal", &of.entity),
+            Relation::Vertical { of, with: None } => single("vertical", &of.entity),
+            // The arena has no two-point form.
+            Relation::Horizontal { .. } | Relation::Vertical { .. } => return Ok(None),
             Relation::Parallel { first, second } => pair("parallel", first, second),
             Relation::Perpendicular { first, second } => pair("perpendicular", first, second),
             Relation::Tangent { first, second } => pair("tangent", first, second),
