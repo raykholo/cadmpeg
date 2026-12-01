@@ -14,6 +14,8 @@ TELEMETRY_DAILY_BUDGET = "16000"
 # mirror dutchman-cad/fixtures-site, and a "paused" page answers while the home origin is down.
 # "off": the old routing, every path to the home origin. Switch back with this one line and a deploy.
 STATIC_PAGES = "on"
+# The Discord application id of Dutchy (public, not secret). Contributor Linked Roles; secrets: see README.
+DISCORD_CLIENT_ID = "1563591265810129088"
 
 [[d1_databases]]
 binding = "DB"
