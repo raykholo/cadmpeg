@@ -232,7 +232,8 @@ Then, still from `cloud/`:
 ```sh
 npx wrangler@4 d1 migrations apply dutchman-telemetry --remote
 npx wrangler@4 secret put TELEMETRY_ADMIN_TOKEN
-scripts/deploy-checked
+scripts/deploy-checked             # the plan must show the telemetry route and TELEMETRY_DB, and the go must name them
+scripts/deploy-checked --go <token>
 ```
 
 Confirm the dutchmancad.xyz zone is proxied so its `/telemetry/*` route takes
@@ -315,8 +316,20 @@ paths, not asset availability.
 
 ### Live check around every deploy
 
-Deploy code changes with `cloud/scripts/deploy-checked` (from anywhere; it works in `cloud/`). It records the live page,
-runs `npx wrangler@4 deploy`, then compares, and it **refuses to deploy (exit 2) when the before-check cannot run**.
+Deploy code changes with `cloud/scripts/deploy-checked` (from anywhere; it works in `cloud/`). It runs in two steps:
+
+1. `cloud/scripts/deploy-checked` prints **the plan** and deploys nothing (exit 3). The plan (`scripts/deploy-plan.py`)
+   compares this checkout with the live Worker: the deployed commit and every commit under `cloud/` since then, routes and
+   custom domains, crons, bindings and vars added, removed or changed, the secrets the live Worker holds and the ones the
+   new code reads that are not set, and D1 migrations not yet applied remotely. It ends with a token.
+2. Check **every line** against the OWNER go. If the plan matches the go exactly, run
+   `cloud/scripts/deploy-checked --go <token>`. The token is a hash of the plan, so a plan that changed in between is
+   refused (exit 3). If anything would go live that the go did not name (a route, binding, cron, migration or feature merged
+   earlier without a go of its own), do not deploy: that change goes back to a branch until it has its own go.
+
+With the token it records the live page, runs `npx wrangler@4 deploy --message "deploy-checked <commit>"` (so the next plan
+knows the live commit), then compares, and it **refuses to deploy (exit 2) when the before-check cannot run**, when the plan
+cannot be made (the live side unreadable: `CLOUDFLARE_API_TOKEN` as for wrangler), or with uncommitted changes under `cloud/`.
 A failed or impossible after-check prints the rollback command and exits 1; roll back with `npx wrangler@4 rollback` and fix first.
 
 The pieces, to run by hand:
@@ -353,7 +366,7 @@ ${EDITOR:-vi} wrangler.toml
 npx --yes wrangler@4 d1 migrations apply dutchman-progress --remote
 npx --yes wrangler@4 secret put PUSH_SECRET < ~/.secrets/dutchman-progress-push
 npx --yes wrangler@4 secret put READ_SECRET < ~/.secrets/dutchman-progress-read
-cloud/scripts/deploy-checked   # wrangler deploy with the live check around it; never a bare `wrangler deploy` for a code change
+cloud/scripts/deploy-checked   # prints the plan; then --go <token>: wrangler deploy with the live check around it; never a bare `wrangler deploy`
 unset CLOUDFLARE_API_TOKEN
 ```
 
