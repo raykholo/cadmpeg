@@ -78,7 +78,10 @@ def main(started):
             print('PASS LibreOffice Basic compile (Option VBASupport 1):', source)
         finally:
             if doc is not None:
-                doc.close(True)
+                try:
+                    doc.close(True)
+                except Exception:
+                    pass  # never let teardown mask (or invent) the real result
             process.terminate()
             try:
                 process.communicate(timeout=5)
@@ -88,21 +91,30 @@ def main(started):
 
 
 ATTEMPTS = 3
+# The exact text of the LibreOffice 7.4 UNO-bridge reflection race (stoc corereflection
+# "illegal object given!"), raised while wiring or invoking the script on a just-started office.
+# It is an infrastructure error, never a Basic diagnostic (those name a Basic error and line).
+INFRA_ERROR = 'illegal object given'
+
+
+def infrastructure_failure(error, started):
+    return INFRA_ERROR in str(error) or not started
 
 
 if __name__ == '__main__':
-    # A headless soffice sometimes fails while starting or wiring UNO (for example "illegal object given!
-    # at stoc/source/corereflection/crefl.cxx", 11-25 on PR #417) before our module is ever compiled.
-    # Only such start-up failures are retried, in a fresh profile; a failure once the probe is invoked
-    # (a compile error or a wrong sentinel) fails at once, so the negative controls still fail.
+    # A headless soffice sometimes fails while starting or wiring UNO, or with "illegal object given!
+    # at stoc/source/corereflection/crefl.cxx:363" even once the probe is invoked (seen 2 in 10 CI runs),
+    # before any verdict on our module. Only those are retried, each in a fresh profile and office. A
+    # compile error or wrong sentinel after the probe started fails at once, so the negative controls
+    # (Dim close, malformed procedure) still fail.
     for attempt in range(1, ATTEMPTS + 1):
         started = [False]
         try:
             main(started)
             break
         except Exception as error:
-            if started[0] or attempt == ATTEMPTS:
+            if attempt == ATTEMPTS or not infrastructure_failure(error, started[0]):
                 print('FAIL LibreOffice Basic compile:', error, file=sys.stderr)
                 sys.exit(1)
-            print(f'retry LibreOffice start-up ({attempt}/{ATTEMPTS}): {error}', file=sys.stderr)
+            print(f'retry LibreOffice ({attempt}/{ATTEMPTS}): {error}', file=sys.stderr)
             time.sleep(2)
