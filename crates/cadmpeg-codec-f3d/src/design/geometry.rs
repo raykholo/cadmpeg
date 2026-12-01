@@ -1508,6 +1508,7 @@ fn member_ring_regions(
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<MemberRingRegions>, CodecError> {
     if rings.is_empty() {
+        crate::rctrace(format_args!("mrr empty-rings"));
         return Ok(None);
     }
     let focus = rings
@@ -1521,14 +1522,28 @@ fn member_ring_regions(
         Some((sketch, entities)) => (sketch, entities.as_slice()),
         None => (sketch, entities),
     };
-    let faces = geometric!(curve_arrangement_faces_with_mode(
+    let Some(faces) = curve_arrangement_faces_with_mode(
         sketch,
         entities,
         tolerance,
         work,
         ctx,
-        ArrangementMode::CrossingRuns
-    )?);
+        ArrangementMode::CrossingRuns,
+    )?
+    else {
+        crate::rctrace(format_args!(
+            "mrr arrangement-undefined skipped={}",
+            work.arrangement_skipped.get()
+        ));
+        return Ok(None);
+    };
+    crate::rctrace(format_args!(
+        "mrr faces={} rings={} sizes={:?} counted={}",
+        faces.len(),
+        rings.len(),
+        rings.iter().map(Vec::len).collect::<Vec<_>>(),
+        counted.is_some()
+    ));
     let rings = MemberRings {
         uses: rings,
         counted,
@@ -1545,6 +1560,10 @@ fn member_ring_regions(
                 .any(|ring| ring.fragments.iter().any(|fragment| fragment.crossing_join))
         })
     {
+        crate::rctrace(format_args!(
+            "mrr first-pass-none exhausted={}",
+            work.arrangement.exhausted()
+        ));
         return Ok(None);
     }
     match_member_rings(&faces, rings, unnamed, entities, tolerance, work, true)
@@ -1694,6 +1713,7 @@ fn match_member_rings(
                         }
                     });
                 if !charged {
+                    crate::rctrace(format_args!("mrr budget fallback={fallback}"));
                     if fallback {
                         work.crossing_run_skipped.set(true);
                     } else {
@@ -1714,6 +1734,7 @@ fn match_member_rings(
                     }
                 }
                 if found.is_some() {
+                    crate::rctrace(format_args!("mrr ring {ring_index} ambiguous"));
                     return Ok(None);
                 }
                 found = Some((*index, *hole, *joined));
@@ -1724,15 +1745,76 @@ fn match_member_rings(
                 break;
             }
         }
-        let (face, hole, joined) = geometric!(found);
+        let Some((face, hole, joined)) = found else {
+            if crate::rctrace_on() {
+                let short = |id: &cadmpeg_ir::sketches::SketchEntityId| {
+                    format!("{id:?}")
+                        .rsplit(|c: char| !c.is_ascii_alphanumeric())
+                        .find(|part| !part.is_empty())
+                        .unwrap_or("")
+                        .to_owned()
+                };
+                crate::rctrace(format_args!(
+                    "mrr stored ring {ring_index}: {:?}",
+                    members
+                        .iter()
+                        .map(|use_| format!("{}{}", short(&use_.entity), if use_.reversed { "r" } else { "f" }))
+                        .collect::<Vec<_>>()
+                ));
+                for candidate in candidates.iter().take(60) {
+                    let overlap = candidate
+                        .ring
+                        .curves()
+                        .filter(|curve| members.iter().any(|use_| use_.entity == **curve))
+                        .count();
+                    if overlap == 0 {
+                        continue;
+                    }
+                    crate::rctrace(format_args!(
+                        "mrr cand face={} hole={:?} curves={} joined={} overlap={overlap} frags={:?}",
+                        candidate.face,
+                        candidate.hole,
+                        candidate.curves,
+                        candidate.joined,
+                        candidate
+                            .ring
+                            .fragments
+                            .iter()
+                            .map(|fragment| format!(
+                                "{}{}{}{}",
+                                short(&fragment.curve.entity),
+                                if fragment.curve.reversed { "r" } else { "f" },
+                                if fragment.coincident.is_empty() { "" } else { "+co" },
+                                if fragment.crossing_join { "x" } else { "" }
+                            ))
+                            .collect::<Vec<_>>()
+                    ));
+                }
+            }
+            crate::rctrace(format_args!(
+                "mrr ring {ring_index} len={} unmatched fallback={fallback} cands={} samelen={} counted={}",
+                members.len(),
+                candidates.len(),
+                candidates
+                    .iter()
+                    .filter(|candidate| candidate.curves == members.len())
+                    .count(),
+                counted.is_some()
+            ));
+            return Ok(None);
+        };
         joined_rings += usize::from(joined);
         match hole {
             None if !outers.contains(&face) => outers.push(face),
             Some(hole) if !holes.contains(&(face, hole)) => holes.push((face, hole)),
-            _ => return Ok(None),
+            _ => {
+                crate::rctrace(format_args!("mrr ring {ring_index} repeats a face ring"));
+                return Ok(None);
+            }
         }
     }
     if holes.iter().any(|(face, _)| !outers.contains(face)) {
+        crate::rctrace(format_args!("mrr hole ring without outer ring"));
         return Ok(None);
     }
     let mut regions = Vec::new();
@@ -1740,7 +1822,10 @@ fn match_member_rings(
     for face_index in outers {
         let face = &faces[face_index];
         match face.excluded_island {
-            ExcludedIsland::Present => return Ok(None),
+            ExcludedIsland::Present => {
+                crate::rctrace(format_args!("mrr excluded island present"));
+                return Ok(None);
+            }
             ExcludedIsland::Possible => island_absence = true,
             ExcludedIsland::Absent => {}
         }
@@ -1751,6 +1836,11 @@ fn match_member_rings(
             .map(|(_, hole)| islands[*hole].boundary.clone())
             .collect::<Vec<_>>();
         if named.len() != islands.len() {
+            crate::rctrace(format_args!(
+                "mrr islands named={} islands={}",
+                named.len(),
+                islands.len()
+            ));
             return Ok(None);
         }
         regions.push(geometric!(
@@ -2367,7 +2457,10 @@ fn sketch_arrangement_faces_with_nodes(
     let mut synthetic_nodes = Vec::new();
     for (use_, center, radius) in circles {
         if radius.get() <= tolerance {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("afn none #1"));
+                return Ok(None);
+            }
         }
         let mut angles = arrangement_circle_angles(&nodes, center, radius, tolerance);
         if angles.len() < 2 {
@@ -2393,7 +2486,10 @@ fn sketch_arrangement_faces_with_nodes(
             angles = arrangement_circle_angles(&nodes, center, radius, tolerance);
         }
         if angles.len() < 2 {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("afn none #2"));
+                return Ok(None);
+            }
         }
         for index in 0..angles.len() {
             let start = angles[index];
@@ -2459,7 +2555,10 @@ fn sketch_arrangement_faces_with_nodes(
             coincident: Vec::new(),
         };
         if edge.nodes[0] == edge.nodes[1] {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("afn none #3"));
+                return Ok(None);
+            }
         }
         let mut coincident = false;
         for candidate in &mut edges {
@@ -2472,7 +2571,10 @@ fn sketch_arrangement_faces_with_nodes(
                         .iter()
                         .any(|use_| use_.entity == edge.boundary.entity)
                 {
-                    return Ok(None);
+                    {
+                        crate::rctrace(format_args!("afn none #4"));
+                        return Ok(None);
+                    }
                 }
                 candidate
                     .coincident
@@ -2509,16 +2611,25 @@ fn sketch_arrangement_faces_with_nodes(
     }
     if work.arrangement.exhausted() {
         work.arrangement_skipped.set(true);
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("afn none #5"));
+            return Ok(None);
+        }
     }
     // Two edges close a face: a circle split at two nodes, or a lens.
     if edges.len() < 2 {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("afn none #6"));
+            return Ok(None);
+        }
     }
     let mut edge_pieces = Vec::new();
     for edge in &edges {
         let Some(pieces) = arrangement_edge_pieces(edge, entities, tolerance, work, ctx)? else {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("afn none #7"));
+                return Ok(None);
+            }
         };
         edge_pieces.push(pieces);
     }
@@ -2548,7 +2659,44 @@ fn sketch_arrangement_faces_with_nodes(
                     &shared_nodes[..shared_count],
                     tolerance,
                 ) {
-                    return Ok(None);
+                    {
+                        crate::rctrace(format_args!("afn none #8"));
+                        if crate::rctrace_on() {
+                            let kind = |edge: &SketchArrangementEdge| {
+                                entities
+                                    .iter()
+                                    .find(|entity| entity.id() == &edge.boundary.entity)
+                                    .map_or("?", |entity| match entity.geometry.definition() {
+                                        cadmpeg_ir::sketches::SketchGeometryDefinition::Line { .. } => "line",
+                                        cadmpeg_ir::sketches::SketchGeometryDefinition::Circle { .. } => "circle",
+                                        cadmpeg_ir::sketches::SketchGeometryDefinition::Arc { .. } => "arc",
+                                        _ => "other",
+                                    })
+                            };
+                            let overlap = match (
+                                arrangement_analytic_segment(left, entities),
+                                arrangement_analytic_segment(right, entities),
+                            ) {
+                                (Some(l), Some(r)) => collinear_line_segments(&l, &r, tolerance),
+                                _ => None,
+                            };
+                            crate::rctrace(format_args!(
+                                "afn8 segs={:?} left={} right={} same_entity={} shared={shared_count} left_nodes={:?} right_nodes={:?} collinear_overlap={overlap:?} left_range={:?} right_range={:?}",
+                                (
+                                    arrangement_analytic_segment(left, entities).is_some(),
+                                    arrangement_analytic_segment(right, entities).is_some()
+                                ),
+                                kind(left),
+                                kind(right),
+                                left.boundary.entity == right.boundary.entity,
+                                left.nodes,
+                                right.nodes,
+                                left.boundary.parameter_range.endpoints(),
+                                right.boundary.parameter_range.endpoints()
+                            ));
+                        }
+                        return Ok(None);
+                    }
                 }
                 continue;
             }
@@ -2562,7 +2710,10 @@ fn sketch_arrangement_faces_with_nodes(
                 continue;
             }
             if !certified_pieces_separated(&edge_pieces[left_index], &edge_pieces[right_index]) {
-                return Ok(None);
+                {
+                    crate::rctrace(format_args!("afn none #9"));
+                    return Ok(None);
+                }
             }
         }
     }
@@ -2588,12 +2739,18 @@ fn sketch_arrangement_faces_with_nodes(
         .iter()
         .any(|edge| edge.nodes.iter().any(|node| outgoing[*node].len() < 2))
     {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("afn none #10"));
+            return Ok(None);
+        }
     }
     for (uses, departures) in outgoing.iter_mut().zip(departures.iter()) {
         let mut order = (0..uses.len()).collect::<Vec<_>>();
         if !order_departures(&mut order, departures, tolerance) {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("afn none #11"));
+                return Ok(None);
+            }
         }
         let sorted = order.iter().map(|index| uses[*index]).collect::<Vec<_>>();
         *uses = sorted;
@@ -2641,7 +2798,10 @@ fn sketch_arrangement_faces_with_nodes(
                 let (index, reverse) = current;
                 if visited[index][usize::from(reverse)] {
                     if current != start {
-                        return Ok(None);
+                        {
+                            crate::rctrace(format_args!("afn none #12"));
+                            return Ok(None);
+                        }
                     }
                     break;
                 }
@@ -2673,7 +2833,10 @@ fn sketch_arrangement_faces_with_nodes(
                     {
                         for other in coincident {
                             if !merge_coincident(&mut run.coincident, other) {
-                                return Ok(None);
+                                {
+                                    crate::rctrace(format_args!("afn none #13"));
+                                    return Ok(None);
+                                }
                             }
                         }
                         run.range =
@@ -2732,7 +2895,10 @@ fn sketch_arrangement_faces_with_nodes(
                     runs[0].crossing_join = last.crossing_join;
                     for other in last.coincident {
                         if !merge_coincident(&mut runs[0].coincident, other) {
-                            return Ok(None);
+                            {
+                                crate::rctrace(format_args!("afn none #14"));
+                                return Ok(None);
+                            }
                         }
                     }
                     runs[0].range = ArrangementFragment::joined_range(
