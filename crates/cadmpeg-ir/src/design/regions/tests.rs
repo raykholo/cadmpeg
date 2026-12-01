@@ -511,7 +511,7 @@ fn parabola(key: &str) -> SketchEntity<Planar> {
 fn a_spline_is_cut_where_a_line_crosses_it_and_cuts_the_line() {
     // The line `v = 2.5` meets the parabola where `t (1 - t) = 1/8`.
     let low = (1.0 - 0.5_f64.sqrt()) / 2.0;
-    let high = (1.0 + 0.5_f64.sqrt()) / 2.0;
+    let high = f64::midpoint(1.0, 0.5_f64.sqrt());
     let entities = vec![line("across", (-5.0, 2.5), (15.0, 2.5)), parabola("arch")];
     let arrangement = Arrangement::new(&entities, &sketch()).expect("arrangement");
     assert_cuts(

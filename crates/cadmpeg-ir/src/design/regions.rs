@@ -483,8 +483,10 @@ impl Spline {
         if degree == 0
             || knots.len() != count + degree + 1
             || weights.len() != count
-            || weights.iter().any(|weight| !(*weight > 0.0))
-            || !(knots[degree] < knots[count])
+            || weights
+                .iter()
+                .any(|weight| weight.is_nan() || *weight <= 0.0)
+            || knots[degree].partial_cmp(&knots[count]) != Some(std::cmp::Ordering::Less)
         {
             return None;
         }
@@ -536,9 +538,9 @@ impl Spline {
                 } else {
                     (parameter - self.knots[at]) / gap
                 };
-                for lane in 0..3 {
-                    work[offset][lane] =
-                        (1.0 - alpha) * work[offset - 1][lane] + alpha * work[offset][lane];
+                let before = work[offset - 1];
+                for (value, earlier) in work[offset].iter_mut().zip(before) {
+                    *value = (1.0 - alpha) * earlier + alpha * *value;
                 }
             }
         }

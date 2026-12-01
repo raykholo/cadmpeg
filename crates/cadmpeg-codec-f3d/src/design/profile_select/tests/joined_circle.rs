@@ -3,7 +3,7 @@
 //! nodes of the circle split into two fragments.
 
 use super::*;
-use crate::design::profile_select::{region_members, ScopedExtrudeProfileResolution};
+use crate::design::profile_select::region_members;
 
 const STREAM: &str = "stream";
 
