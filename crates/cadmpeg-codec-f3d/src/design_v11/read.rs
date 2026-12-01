@@ -79,6 +79,22 @@ fn unique<K: Eq + std::hash::Hash, V>(
     map
 }
 
+/// The feature that the scope `scope` projects to. A scope read from an archive
+/// member projects to the id that the member states alone, qualified by the
+/// member's definition key.
+pub(super) fn member_feature_id(scope: &DesignParameterScope) -> FeatureId {
+    let (key, alone) = super::timeline::member_scope(&scope.id);
+    let id = crate::ids::neutral_feature_id_parts(
+        native_stream(&alone).unwrap_or(crate::ids::DEFAULT_STREAM),
+        scope.source_kind_name(),
+        scope.feature_ordinal.get(),
+        scope.record_index,
+    );
+    key.and_then(|key| crate::ids::qualify(id.as_str(), key))
+        .and_then(|qualified| FeatureId::mint(qualified).ok())
+        .unwrap_or(id)
+}
+
 impl<'a> Read<'a> {
     pub(super) fn new(
         records: &'a Records,
@@ -398,7 +414,7 @@ impl<'a> Read<'a> {
 
     /// The pick of the construction plane whose scope is `plane`.
     pub(super) fn datum(&self, plane: &DesignParameterScope) -> Option<Picked> {
-        let feature = crate::ids::neutral_feature_id(plane);
+        let feature = member_feature_id(plane);
         self.features.contains(&feature).then(|| {
             named(
                 PickTarget::Datum {
@@ -412,7 +428,7 @@ impl<'a> Read<'a> {
 
     /// The pick of the feature whose scope is `feature`.
     pub(super) fn feature(&self, feature: &DesignParameterScope) -> Option<Picked> {
-        let id = crate::ids::neutral_feature_id(feature);
+        let id = member_feature_id(feature);
         self.features
             .contains(&id)
             .then(|| named(PickTarget::FeatureResult(id), feature.record_index))

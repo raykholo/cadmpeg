@@ -1331,6 +1331,78 @@ fn typed_mirror_withdraws_a_plane_that_reproduces_no_inserted_face() {
     assert!(scopes[0].mirror_construction().is_none());
 }
 
+/// A `WorkPlane` scope whose frame has identity axes and the translation
+/// `translation` in centimetres.
+fn translated_work_plane_scope(
+    translation: [f64; 3],
+) -> crate::records::feature::scope::DesignParameterScope {
+    use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+    let mut scope = DesignParameterScope::empty(
+        "f3d:Design/BulkStream.dat:scope#41",
+        DesignFeatureKind::WorkPlane,
+        41,
+    );
+    scope.with_work_plane_transform(
+        [
+            [1.0, 0.0, 0.0, translation[0]],
+            [0.0, 1.0, 0.0, translation[1]],
+            [0.0, 0.0, 1.0, translation[2]],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+        .try_into()
+        .unwrap(),
+    );
+    scope
+}
+
+/// A typed Mirror scope that names the `WorkPlane` scope at record 41 through
+/// its plane selection identity and stores no plane of its own.
+fn typed_mirror_scope_on_work_plane() -> crate::records::feature::scope::DesignParameterScope {
+    let mut scope = typed_mirror_scope([0.0, 0.0, 0.0], None);
+    if let crate::records::feature::scope::DesignScopePayloadMut::Mirror(slot) = scope.payload_mut()
+    {
+        *slot = Some(
+            json::from_value(cadmpeg_core::json!({
+                "count": 2, "count_record_index": 11, "count_offset": 0,
+                "seed_group_record_index": 20, "plane_group_record_index": 30,
+                "plane_selection_record_index": 40,
+                "construction_plane_scope": {
+                    "scope_record_index": 41, "identity_offset": 0
+                }
+            }))
+            .expect("mirror construction"),
+        );
+    }
+    scope
+}
+
+#[test]
+fn typed_mirror_on_a_work_plane_reads_the_frame_translation_in_millimetres() {
+    let history = mirrored_plane_history();
+    // The frame of the plane `z = 0` in centimetres; its x and y translation
+    // lies in the plane.
+    let mut kept = [
+        typed_mirror_scope_on_work_plane(),
+        translated_work_plane_scope([3.0, 4.0, 0.0]),
+    ];
+    crate::history::selection::withdraw_unreproduced_mirror_planes(
+        &mut kept,
+        std::slice::from_ref(&history),
+    );
+    assert!(kept[0].mirror_construction().is_some());
+    // A translation of half a centimetre along the normal states `z = 5` mm,
+    // which reproduces no inserted face.
+    let mut withdrawn = [
+        typed_mirror_scope_on_work_plane(),
+        translated_work_plane_scope([3.0, 4.0, 0.5]),
+    ];
+    crate::history::selection::withdraw_unreproduced_mirror_planes(
+        &mut withdrawn,
+        std::slice::from_ref(&history),
+    );
+    assert!(withdrawn[0].mirror_construction().is_none());
+}
+
 #[test]
 fn mirror_with_a_stated_tolerance_keeps_its_plane_without_the_reproduction_check() {
     let history = mirrored_plane_history();

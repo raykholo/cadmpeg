@@ -4331,14 +4331,14 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
 
-### DR-1174. Frame of a WorkPlane placement with a nonzero opaque word
+### DR-1174. Frame of a WorkPlane placement with a nonzero inferred-axis byte
 
-**Question.** In which frame does the matrix of a `WorkPlane` placement state its plane when bytes 45 and 46 of the placement frame store a nonzero opaque u16?
+**Question.** In which frame does the matrix of a `WorkPlane` placement state its plane when its `isInferredXAxis` or `isInferredZAxis` byte is nonzero?
 
-**Known.** "WorkPlane placement" defines the matrix of a frame whose bytes 45 and 46 are zero as the constructed plane. For a nonzero word the decoder reads the matrix as the plane and charges `work-plane.inferred-axis-assumed`. A Mirror whose plane operand names such a `WorkPlane` reflects the planar faces of its preceding state across a plane that is not the plane of the stored matrix: the matrix states a different normal, and its translation along its normal equals the distance between the mirror plane and a face plane that another Mirror of the same document reflects across.
+**Known.** "WorkPlane placement" defines the matrix of a frame whose two bytes are zero as the constructed plane; that holds for `refType` 2, 3, 5, and 12. For a nonzero byte the decoder reads the matrix as the plane and charges `work-plane.inferred-axis-assumed`. A typed Mirror without a stitch tolerance whose plane operand names such a `WorkPlane` of `refType` 5 keeps its construction: the planar faces that its transition inserts are the reflections of faces of its preceding state across the plane of the matrix.
 
-**Need.** `WorkPlane` items that offset a plane from a body face, with the face and the offset distance in the source, and the Design plane entity of each.
+**Need.** A `WorkPlane` with a nonzero byte whose plane in model space is known from the source, such as a plane built from a face or edge reference, with its Design plane entity and the stored placement.
 
-**Conflict.** The reading of the stored matrix as the model-space plane of the frame conflicts with the reflected faces of the Mirror.
+**Conflict.** None.
 
-**Note.** The decoder keeps the construction of a Mirror without a stitch tolerance only when the plane reproduces the faces its transition inserts, so such a Mirror stays native.
+**Note.** No save with a nonzero byte states its plane in the source.
