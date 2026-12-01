@@ -574,6 +574,7 @@ pub(super) fn bind_historical_edge_operand<'a>(
         if let Some(axis) = resolved_axis {
             operand.resolved_axis = Some(axis);
         }
+        rcmini_edge_probe(operand, scope, topology, topology_queries);
         return Ok(false);
     }
     let edge_contexts = topology_queries
@@ -684,10 +685,217 @@ pub(super) fn bind_historical_edge_operand<'a>(
             topology_queries,
         ) {
             operand.resolved_edge_slot = Some(edge.slot);
+            rcmini_edge_probe(operand, scope, topology, topology_queries);
             return Ok(edge.inferred);
         }
     }
+    rcmini_edge_probe(operand, scope, topology, topology_queries);
     Ok(false)
+}
+
+/// TEMPORARY rcmini probe: remove before commit. Prints counts for each
+/// Fillet or Chamfer edge operand when `CADMPEG_RCMINI_TRACE` is set.
+fn rcmini_edge_probe<'a>(
+    operand: &crate::records::topology::edge_identity::DesignEdgeOperand,
+    scope: &crate::records::feature::scope::DesignParameterScope,
+    topology: &'a AsmHistoricalTopology,
+    topology_queries: &mut TopologyQueryCache<'a>,
+) {
+    if std::env::var_os("CADMPEG_RCMINI_TRACE").is_none()
+        || !matches!(
+            crate::design::design_feature_family(&scope.kind()),
+            Some(
+                crate::design::DesignFeatureFamily::Fillet
+                    | crate::design::DesignFeatureFamily::Chamfer
+            )
+        )
+    {
+        return;
+    }
+    let sides = operand
+        .recipe_structure
+        .as_ref()
+        .map(|structure| {
+            structure
+                .sides
+                .iter()
+                .map(|side| {
+                    format!(
+                        "h{}:scalars{:?}:prefix{}:entries{}",
+                        side.header_value,
+                        side.scalars,
+                        side.payload_prefix.len(),
+                        side.entries.len()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .unwrap_or_else(|| "none".to_owned());
+    let references = operand
+        .recipe_references
+        .iter()
+        .map(|reference| {
+            format!(
+                "sel{}:d{}:c{}:alt{}",
+                reference.selector,
+                reference.design_reference,
+                reference.candidate_faces.len(),
+                reference.alternate_selector_faces.len()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let contexts = operand
+        .recipe_reference_contexts
+        .iter()
+        .map(|context| {
+            format!(
+                "o{}:pf{}:rf{}:sh{}:chsh{}:chref{}:sup{}",
+                context.reference_ordinal,
+                context.preceding_faces.len(),
+                context.result_faces.len(),
+                context.shared_edge_slots.len(),
+                context.changed_shared_edge_slots.len(),
+                context.changed_reference_edge_slots.len(),
+                context.preceding_support_face_slots.len()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    // The edges that the faces of the first side's references share in the
+    // preceding state, and how many of them the transition deletes.
+    let mut shared: Option<Vec<i64>> = None;
+    let mut lane_edges = Vec::new();
+    if let Some(side) = operand
+        .recipe_structure
+        .as_ref()
+        .and_then(|structure| structure.sides.first())
+    {
+        let mut ordinals = Vec::new();
+        for &scalar in &side.scalars {
+            if scalar > 0 && !ordinals.contains(&scalar) {
+                ordinals.push(scalar);
+            }
+        }
+        for ordinal in ordinals {
+            let Some(context) = usize::try_from(ordinal - 1)
+                .ok()
+                .and_then(|index| operand.recipe_reference_contexts.get(index))
+            else {
+                lane_edges.push(format!("o{ordinal}:nocontext"));
+                continue;
+            };
+            let edges = face_boundary_edges(&context.preceding_faces, topology, topology_queries);
+            lane_edges.push(format!(
+                "o{ordinal}:faces{}:edges{}",
+                context.preceding_faces.len(),
+                edges.len()
+            ));
+            shared = Some(match shared {
+                None => edges,
+                Some(previous) => previous
+                    .into_iter()
+                    .filter(|edge| edges.contains(edge))
+                    .collect(),
+            });
+        }
+    }
+    // Each side's own intersection of its references' face boundaries, and the
+    // edges the two sides share.
+    if let Some(structure) = operand.recipe_structure.as_ref() {
+        let mut side_sets: Vec<Option<Vec<i64>>> = Vec::new();
+        for side in &structure.sides {
+            let mut set: Option<Vec<i64>> = None;
+            let mut seen = Vec::new();
+            for &scalar in &side.scalars {
+                if scalar <= 0 || seen.contains(&scalar) {
+                    continue;
+                }
+                seen.push(scalar);
+                let Some(context) = usize::try_from(scalar - 1)
+                    .ok()
+                    .and_then(|index| operand.recipe_reference_contexts.get(index))
+                else {
+                    set = Some(Vec::new());
+                    continue;
+                };
+                let edges =
+                    face_boundary_edges(&context.preceding_faces, topology, topology_queries);
+                set = Some(match set {
+                    None => edges,
+                    Some(previous) => previous
+                        .into_iter()
+                        .filter(|edge| edges.contains(edge))
+                        .collect(),
+                });
+            }
+            side_sets.push(set);
+        }
+        if let [Some(first), Some(second)] = side_sets.as_slice() {
+            let pair: Vec<i64> = first
+                .iter()
+                .copied()
+                .filter(|edge| second.contains(edge))
+                .collect();
+            let in_candidates = pair
+                .iter()
+                .filter(|edge| operand.preceding_boundary_edge_slots.contains(edge))
+                .count();
+            let deleted = pair
+                .iter()
+                .filter(|edge| operand.transition_deleted_edge_slots.contains(edge))
+                .count();
+            let both = pair
+                .iter()
+                .filter(|edge| {
+                    operand.preceding_boundary_edge_slots.contains(edge)
+                        && operand.transition_deleted_edge_slots.contains(edge)
+                })
+                .count();
+            let agrees = operand.resolved_edge_slot.map(|slot| pair.contains(&slot));
+            eprintln!(
+                "RCMINI pair scope={} record={} resolved={} side0={} side1={} pair={} pair_in_candidate_boundary={in_candidates} pair_deleted={deleted} pair_both={both} resolved_in_pair={agrees:?}",
+                scope.id,
+                operand.record_index(),
+                operand.resolved_edge_slot.is_some(),
+                first.len(),
+                second.len(),
+                pair.len()
+            );
+        }
+    }
+    let shared_len = shared.as_ref().map(Vec::len);
+    let shared_in_candidates = shared.as_ref().map(|edges| {
+        edges
+            .iter()
+            .filter(|edge| operand.preceding_boundary_edge_slots.contains(edge))
+            .count()
+    });
+    let shared_deleted = shared.as_ref().map(|edges| {
+        edges
+            .iter()
+            .filter(|edge| operand.transition_deleted_edge_slots.contains(edge))
+            .count()
+    });
+    eprintln!(
+        "RCMINI edge scope={} record={} ordinal={} resolved={} sides=[{sides}] refs=[{references}] ctx=[{contexts}] lanes=[{}] side_one_shared={shared_len:?} shared_in_candidate_boundary={shared_in_candidates:?} shared_deleted={shared_deleted:?} candidates={} preceding={} changed={} prec_boundary={} chg_boundary={} del_boundary={} transition_deleted={} selectors={} treatment_radius={} lost={}",
+        scope.id,
+        operand.record_index(),
+        operand.scope_reference_ordinal,
+        operand.resolved_edge_slot.is_some(),
+        lane_edges.join(","),
+        operand.candidate_faces.len(),
+        operand.preceding_candidate_faces.len(),
+        operand.changed_candidate_faces.len(),
+        operand.preceding_boundary_edge_slots.len(),
+        operand.changed_boundary_edge_slots.len(),
+        operand.deleted_boundary_edge_slots.len(),
+        operand.transition_deleted_edge_slots.len(),
+        operand.recipe_selectors.len(),
+        operand.treatment_radius_candidates.len(),
+        0
+    );
 }
 
 /// The note for an edge operand whose edge the faces its recipe's first
