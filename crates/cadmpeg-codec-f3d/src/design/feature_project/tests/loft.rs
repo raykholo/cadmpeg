@@ -666,6 +666,30 @@ fn the_offset_33_reference_names_a_rail() {
 }
 
 #[test]
+fn a_rail_list_with_one_role_0x5_group_projects_one_guide() {
+    use cadmpeg_ir::features::profiles::PathRef;
+    use cadmpeg_ir::features::LoftGuidance;
+    let (definition, losses) = listed_loft(
+        DesignExtrudeOperation::NewBody,
+        &[
+            (410, DesignOperandRole::PROFILE),
+            (412, DesignOperandRole::PROFILE),
+            (413, DesignOperandRole::ROLE_0X5),
+        ],
+        (vec![409, 411], vec![413], None),
+        &[],
+    );
+    assert!(matches!(
+        definition,
+        Some(FeatureDefinition::Operation(FeatureOperation::Loft {
+            guidance: LoftGuidance::Guides(ref guides),
+            ..
+        })) if *guides == [PathRef::Native(native_group(413))]
+    ));
+    assert!(losses.is_empty(), "{losses:?}");
+}
+
+#[test]
 fn a_one_member_role_0x5_end_section_is_a_profile() {
     use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
     let groups = [

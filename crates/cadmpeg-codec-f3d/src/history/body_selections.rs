@@ -349,6 +349,26 @@ pub(crate) fn bind_feature_body_selections_with_refusals(
                     }
                     break 'feature_edit;
                 }
+                if let FeatureDefinition::Operation(FeatureOperation::SplitBody {
+                    targets, ..
+                }) = definition
+                {
+                    // A target recipe that resolves its body in the preceding state names
+                    // the body directly, whatever the number of result bodies.
+                    if let Some(previous_state_id) = scope.previous_history_state_id() {
+                        bind_body_recipe_body_selection(
+                            targets,
+                            feature_id,
+                            previous_state_id,
+                            scope,
+                            groups,
+                            body_recipe_operands,
+                        );
+                    }
+                    if !matches!(targets, BodySelection::Native(_)) {
+                        break 'feature_edit;
+                    }
+                }
                 let (bodies, proof) = match definition {
                     FeatureDefinition::Operation(FeatureOperation::MoveBody { bodies, .. }) => {
                         (bodies, BodySelectionProof::TopologyStableRevision)

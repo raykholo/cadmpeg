@@ -1590,3 +1590,100 @@ fn seed_generators(pattern: &cadmpeg_ir::features::Feature) -> Vec<(&str, &str)>
         .map(|body| (body.feature.as_str(), body.local_id.as_str()))
         .collect()
 }
+
+#[test]
+fn a_split_body_target_binds_through_its_recipe_body_slot() {
+    use cadmpeg_ir::features::direct_edit::SplitBodyTool;
+    use cadmpeg_ir::features::selections::BodySelection;
+    use cadmpeg_ir::features::{Feature, FeatureDefinition, FeatureId, FeatureOperation};
+
+    let mut scope = crate::records::feature::scope::DesignParameterScope::empty(
+        "f3d:Design/BulkStream.dat:design-parameter-scope#10",
+        crate::records::feature::scope::DesignFeatureKind::Split,
+        10,
+    );
+    scope
+        .try_edit(|draft| {
+            draft.history_state_id = Some(42);
+            draft.previous_history_state_id = Some(41);
+            draft.layout_fixture_tail();
+        })
+        .unwrap();
+    let group_id = "f3d:Design/BulkStream.dat:design-construction-operand-group#20";
+    let mut group = body_operand_group(group_id, 10);
+    group.operand_role =
+        crate::records::topology::construction::DesignConstructionOperandRole::Other(
+            DesignOperandRole::BODIES_A,
+        );
+    let operand = body_recipe_operand(10);
+    let mut feature = Feature {
+        product_definition: None,
+        id: FeatureId::mint("f3d:test:feature#split").expect("identity grammar"),
+        ordinal: 0,
+        name: None,
+        suppressed: None,
+        dependencies: Default::default(),
+        source_properties: Default::default(),
+        source_tag: None,
+        source_text: None,
+        source_content: Default::default(),
+        evaluation: cadmpeg_ir::features::evaluation::FeatureEvaluation::from_definition(
+            FeatureDefinition::Operation(FeatureOperation::SplitBody {
+                targets: BodySelection::Native(group_id.into()),
+                tool: SplitBodyTool::Faces(
+                    cadmpeg_ir::features::selections::FaceSelection::Unresolved,
+                ),
+                extend_tool: None,
+            }),
+        ),
+        native_ref: None,
+    };
+    feature.native_ref = Some(scope.id.clone());
+    let no_operands = FeatureBodySelectionInputs {
+        scopes: std::slice::from_ref(&scope),
+        groups: std::slice::from_ref(&group),
+        body_recipe_operands: &[],
+        construction_recipes: &[],
+        persistent_design_links: &[],
+        histories: &[],
+        scope_histories: &std::collections::HashMap::new(),
+        bodies: &[],
+        regions: &[],
+        shells: &[],
+        faces: &[],
+    };
+    let mut unbound = feature.clone();
+    bind_feature_body_selections(std::slice::from_mut(&mut unbound), &no_operands);
+    assert!(matches!(
+        unbound.evaluation.definition(),
+        FeatureDefinition::Operation(FeatureOperation::SplitBody {
+            targets: BodySelection::Native(ref native),
+            ..
+        }) if native == group_id
+    ));
+
+    let operands = [operand];
+    let inputs = FeatureBodySelectionInputs {
+        scopes: std::slice::from_ref(&scope),
+        groups: std::slice::from_ref(&group),
+        body_recipe_operands: &operands,
+        construction_recipes: &[],
+        persistent_design_links: &[],
+        histories: &[],
+        scope_histories: &std::collections::HashMap::new(),
+        bodies: &[],
+        regions: &[],
+        shells: &[],
+        faces: &[],
+    };
+    bind_feature_body_selections(std::slice::from_mut(&mut feature), &inputs);
+    let prefix = crate::ids::feature_input_prefix(&feature.id, 41);
+    assert!(matches!(
+        feature.evaluation.definition(),
+        FeatureDefinition::Operation(FeatureOperation::SplitBody {
+            targets: BodySelection::Historical { ref bodies, ref native, .. },
+            ..
+        }) if bodies.as_slice() == [crate::ids::history_input_body_id(&prefix, 1)]
+            && native.as_str() == group_id
+    ));
+}
