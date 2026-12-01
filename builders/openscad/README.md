@@ -8,7 +8,9 @@ volumes cubic millimeters, and angles degrees. Each standalone source exposes it
 recipe dimensions and a named `$fn` parameter.
 
 ```sh
-OPENSCAD='flatpak run org.openscad.OpenSCAD' python builders/openscad/verify.py
+# The flatpak has its own private /tmp, so point TMPDIR at a folder it can see.
+mkdir -p "$HOME/tmp-openscad"
+OPENSCAD='flatpak run org.openscad.OpenSCAD' TMPDIR="$HOME/tmp-openscad" python builders/openscad/verify.py
 python -m unittest builders.tests.test_openscad
 ```
 
