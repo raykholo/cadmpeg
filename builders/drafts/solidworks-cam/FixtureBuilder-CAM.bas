@@ -57,7 +57,7 @@ Public Sub main()
     finalMessage = PersonalReason(target)
     If Len(finalMessage) > 0 Then GoTo Cleanup
     stepLabel = "main SldWorks"
-    Set app = Application.SldWorks
+    Set app = CallByName(Application, "SldWorks", VbGet)
     Set fs = CreateObject("Scripting.FileSystemObject")
     EnsureFolder fs, target
     ' First of all: is SOLIDWORKS CAM on? Nothing is built if it is not.
@@ -887,20 +887,139 @@ End Sub
 
 ' ---------------------------------------------------------------- zip, finish message
 Private Function MakeZip(ByVal folder As String) As Boolean
-    Dim command As String, code As Long, fs As Object, errorFile As String
+    ' The zip is written by this macro itself (stored entries, no compression): no PowerShell, no shell, no other program.
+    Dim path As String, channel As Integer
+    path = folder & "-zip-error.txt"
     On Error GoTo Failed
-    errorFile = folder & "-zip-error.txt"
-    command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
-        "try { Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force -ErrorAction Stop } " & _
-        "catch { $_ | Out-File -LiteralPath '" & Replace(errorFile, "'", "''") & "' -Encoding ASCII; exit 1 }" & Chr$(34)
-    stepLabel = "MakeZip Run"
-    code = CreateObject("WScript.Shell").Run(command, 0, True)
-    Set fs = CreateObject("Scripting.FileSystemObject")
-    MakeZip = (code = 0) And fs.FileExists(folder & ".zip") And Not fs.FileExists(errorFile)
+    stepLabel = "MakeZip write"
+    MakeZip = WriteZip(folder, folder & ".zip")
     Exit Function
 Failed:
     AppendLog "setup", "zip", "failed " & Err.Description
+    On Error Resume Next
+    channel = FreeFile
+    Open path For Output As #channel
+    Print #channel, Scrub(stepLabel & ": " & Err.Description)
+    Close #channel
     MakeZip = False
+End Function
+
+' Test entry (outside SolidWorks): zip one folder with the same code.
+Public Function ZipSelfTest(ByVal folder As String, ByVal targetZip As String) As Boolean
+    ZipSelfTest = WriteZip(folder, targetZip)
+End Function
+
+' Zip signatures in decimal: 67324752 = PK\3\4 local header, 33639248 = PK\1\2 central entry, 101010256 = PK\5\6 end record.
+' CRC-32 polynomial -306674912 = EDB88320 hex.
+Private Function WriteZip(ByVal folder As String, ByVal targetZip As String) As Boolean
+    Dim fs As Object, file As Object, zf As Integer, src As Integer, data() As Byte, nameBytes() As Byte
+    Dim names() As String, crcs() As Long, sizes() As Long, offsets() As Long, times() As Integer, dates() As Integer
+    Dim n As Long, i As Long, size As Long, crc As Long, cdStart As Long, cdSize As Long, leaf As String, stamp As Date
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    leaf = fs.GetFileName(folder)
+    If fs.FileExists(targetZip) Then fs.DeleteFile targetZip, True
+    n = fs.GetFolder(folder).Files.Count
+    If n = 0 Then Exit Function
+    ReDim names(0 To n - 1): ReDim crcs(0 To n - 1): ReDim sizes(0 To n - 1): ReDim offsets(0 To n - 1)
+    ReDim times(0 To n - 1): ReDim dates(0 To n - 1)
+    zf = FreeFile
+    Open targetZip For Binary Access Write As #zf
+    i = 0
+    For Each file In fs.GetFolder(folder).Files
+        names(i) = leaf & "/" & file.Name
+        size = file.Size
+        src = FreeFile
+        Open file.Path For Binary Access Read As #src
+        If size > 0 Then
+            ReDim data(0 To size - 1)
+            Get #src, 1, data
+        End If
+        Close #src
+        crc = Crc32(data, size)
+        stamp = file.DateLastModified
+        times(i) = DosTime(stamp): dates(i) = DosDate(stamp)
+        crcs(i) = crc: sizes(i) = size
+        offsets(i) = Seek(zf) - 1
+        nameBytes = StrConv(names(i), vbFromUnicode)
+        PutL zf, 67324752
+        PutI zf, 20: PutI zf, 0: PutI zf, 0
+        PutI zf, times(i): PutI zf, dates(i)
+        PutL zf, crc: PutL zf, size: PutL zf, size
+        PutI zf, UBound(nameBytes) + 1: PutI zf, 0
+        Put #zf, , nameBytes
+        If size > 0 Then Put #zf, , data
+        Erase data
+        i = i + 1
+        If i >= n Then Exit For
+    Next file
+    n = i
+    cdStart = Seek(zf) - 1
+    For i = 0 To n - 1
+        nameBytes = StrConv(names(i), vbFromUnicode)
+        PutL zf, 33639248
+        PutI zf, 20: PutI zf, 20: PutI zf, 0: PutI zf, 0
+        PutI zf, times(i): PutI zf, dates(i)
+        PutL zf, crcs(i): PutL zf, sizes(i): PutL zf, sizes(i)
+        PutI zf, UBound(nameBytes) + 1: PutI zf, 0: PutI zf, 0
+        PutI zf, 0: PutI zf, 0: PutL zf, 0
+        PutL zf, offsets(i)
+        Put #zf, , nameBytes
+    Next i
+    cdSize = Seek(zf) - 1 - cdStart
+    PutL zf, 101010256
+    PutI zf, 0: PutI zf, 0: PutI zf, n: PutI zf, n
+    PutL zf, cdSize: PutL zf, cdStart: PutI zf, 0
+    Close #zf
+    WriteZip = fs.FileExists(targetZip)
+End Function
+
+Private Sub PutL(ByVal channel As Integer, ByVal value As Long)
+    Put #channel, , value
+End Sub
+
+Private Sub PutI(ByVal channel As Integer, ByVal value As Long)
+    Dim v As Integer
+    If value > 32767 Then value = value - 65536
+    v = CInt(value)
+    Put #channel, , v
+End Sub
+
+Private Function Crc32(ByRef data() As Byte, ByVal size As Long) As Long
+    Static table(0 To 255) As Long, ready As Boolean
+    Dim i As Long, j As Long, c As Long
+    If Not ready Then
+        For i = 0 To 255
+            c = i
+            For j = 0 To 7
+                If (c And 1) <> 0 Then
+                    c = (((c And -2) \ 2) And 2147483647) Xor -306674912
+                Else
+                    c = ((c And -2) \ 2) And 2147483647
+                End If
+            Next j
+            table(i) = c
+        Next i
+        ready = True
+    End If
+    c = -1
+    For i = 0 To size - 1
+        c = table((c Xor data(i)) And 255) Xor (((c And -256) \ 256) And 16777215)
+    Next i
+    Crc32 = Not c
+End Function
+
+Private Function DosTime(ByVal d As Date) As Integer
+    Dim v As Long
+    v = Hour(d) * 2048& + Minute(d) * 32& + Second(d) \ 2
+    If v > 32767 Then v = v - 65536
+    DosTime = CInt(v)
+End Function
+
+Private Function DosDate(ByVal d As Date) As Integer
+    Dim v As Long
+    v = (Year(d) - 1980) * 512& + Month(d) * 32& + Day(d)
+    If v > 32767 Then v = v - 65536
+    DosDate = CInt(v)
 End Function
 
 Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean) As String

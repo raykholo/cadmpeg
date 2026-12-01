@@ -7,7 +7,7 @@ import test_solidworks_vba_lint as lint
 
 DRAFT = Path(__file__).resolve().parents[1] / 'drafts' / 'solidworks-cam'
 MACRO = DRAFT / 'FixtureBuilder-CAM.bas'
-EXTRA_BUILTINS = set('vbmethod vbget vblet callbyname vbexclamation isobject typename ascw freefile vbcalltype'.split())
+EXTRA_BUILTINS = set('vbmethod vbget vblet callbyname vbexclamation isobject typename ascw freefile vbcalltype seek vbfromunicode'.split())
 
 
 def macro_text():
@@ -79,8 +79,9 @@ class CamDraftTests(unittest.TestCase):
 
     def test_no_cam_member_name_is_written_in_the_macro(self):
         # clean room: CAM members come from cam-members.ini only; CallByName never gets a literal member name
+        # The one literal is SolidWorks' own Application.SldWorks, read late-bound so the module also compiles outside SolidWorks.
         for line in macro_text().splitlines():
-            if 'CallByName' in line:
+            if 'CallByName' in line and 'CallByName(Application, "SldWorks", VbGet)' not in line:
                 self.assertNotRegex(line, r'CallByName\([^,]+,\s*"')
         self.assertNotRegex(macro_text(), r'\bCW[A-Z][A-Za-z]+\b')
 
@@ -99,6 +100,59 @@ class CamDraftTests(unittest.TestCase):
             self.assertIn('| %s |' % step, coverage)
             headings = [l for l in (DRAFT / 'BY-HAND.md').read_text(encoding='utf-8').splitlines() if l.startswith('**C')]
             self.assertTrue(any(step in h for h in headings), step)
+
+
+PROBE = DRAFT / 'CamApiProbe.bas'
+# Names the shared lint does not know: Windows API Declares, VBA pointer built-ins, #If constants and hex literals (&H10 reads as H10).
+PROBE_KNOWN = set('''CLngPtr CopyMemory Debug DispCallFunc H10 H40 HFFFF LoadTypeLibEx ObjPtr RegCloseKey RegEnumKeyExW
+    RegOpenKeyExW RegQueryValueExW StrPtr VarPtr VariantCopy Win64 vbLong vbNullChar'''.split())
+
+
+class CamProbeTests(unittest.TestCase):
+    """The CAM API probe runs inside SolidWorks as a macro: no PowerShell, no terminal, no admin rights."""
+
+    def test_option_explicit_and_every_name_is_declared(self):
+        src = PROBE.read_text(encoding='utf-8')
+        self.assertEqual(src.splitlines()[0], 'Attribute VB_Name = "CamApiProbe"')
+        self.assertIn('\nOption Explicit\n', src)
+        self.assertEqual(lint.undeclared(src), [])
+        saved = set(lint.VBA_BUILTINS)
+        lint.VBA_BUILTINS |= EXTRA_BUILTINS
+        try:
+            self.assertEqual(sorted(set(lint.undeclared_reads(src)) - PROBE_KNOWN), [])
+        finally:
+            lint.VBA_BUILTINS.clear()
+            lint.VBA_BUILTINS.update(saved)
+        self.assertEqual(lint.bare_references(src), [])
+
+    def test_no_line_over_1023_characters(self):
+        for number, line in enumerate(PROBE.read_text(encoding='utf-8').splitlines(), 1):
+            self.assertLessEqual(len(line), 1023, 'line %d' % number)
+
+    def test_writes_only_the_listing_in_the_neutral_folder(self):
+        src = PROBE.read_text(encoding='utf-8')
+        self.assertIn('folder & "\\SolidWorksCAM-API.txt"', src)
+        self.assertIn('Environ$("PUBLIC")', src)
+        self.assertIn('& "\\Documents\\FixtureBuilder"', src)
+        self.assertEqual(src.count('CreateTextFile('), 1)
+        code = '\n'.join(l.split("'")[0] for l in src.splitlines())
+        self.assertNotRegex(code, r'\bOpen .* For (Output|Append|Binary)\b')
+        for forbidden in ('DeleteFile', 'RegSetValue', 'RegCreateKey', 'RegDeleteKey', 'SaveAs'):
+            self.assertNotIn(forbidden, code)
+
+    def test_strips_user_and_computer_names_before_writing(self):
+        src = PROBE.read_text(encoding='utf-8')
+        for name in ('USERPROFILE', 'USERNAME', 'COMPUTERNAME'):
+            self.assertIn('Environ$("%s")' % name, src)
+        self.assertIn('ts.WriteLine Scrub(CStr(s))', src)
+
+    def test_both_macros_run_no_other_program(self):
+        for path in (PROBE, MACRO):
+            src = path.read_text(encoding='utf-8').lower()
+            code = '\n'.join(l.split("'")[0] for l in src.splitlines())
+            for forbidden in ('powershell', 'cmd.exe', 'cmd /c', 'wscript.shell").run "power', 'shell(', 'compress-archive'):
+                with self.subTest(path=path.name, forbidden=forbidden):
+                    self.assertNotIn(forbidden, code)
 
 
 if __name__ == '__main__':
