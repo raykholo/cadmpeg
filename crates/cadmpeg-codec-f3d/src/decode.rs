@@ -1769,8 +1769,16 @@ fn design_projection_gaps(
         }
         EdgeSelection::All | EdgeSelection::Edges(_) => {}
     };
+    let rc_feature = std::cell::RefCell::new(String::new());
     let mut face_selection = |selection: &FaceSelection| match selection {
-        FaceSelection::Native(_) | FaceSelection::Unresolved => gaps.face_selections += 1,
+        FaceSelection::Native(_) | FaceSelection::Unresolved => {
+            let native = match selection {
+                FaceSelection::Native(native) => native.rsplit(':').next().unwrap_or("").to_owned(),
+                _ => "unresolved".to_owned(),
+            };
+            crate::rctrace(format_args!("FACE-NATIVE {} native={native}", rc_feature.borrow()));
+            gaps.face_selections += 1
+        }
         FaceSelection::HistoricalPartial { unresolved, .. } => {
             gaps.partially_resolved_face_members += unresolved.len();
         }
@@ -1793,6 +1801,16 @@ fn design_projection_gaps(
         | BodySelection::Local { .. } => 0,
     };
     for feature in &ir.model.features {
+        if crate::rctrace_on() {
+            *rc_feature.borrow_mut() = format!(
+                "feature={:?} def={}",
+                feature.name,
+                format!("{:?}", feature.evaluation.definition())
+                    .chars()
+                    .take(48)
+                    .collect::<String>()
+            );
+        }
         gaps.incomplete_features += usize::from(feature_is_incomplete(feature));
         gaps.surface_extend_edges_as_faces += usize::from(matches!(
             feature.evaluation.definition(),

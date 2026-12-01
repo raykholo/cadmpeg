@@ -980,7 +980,10 @@ pub(crate) fn resolved_historical_face_group(
     operands: &[DesignFaceOperand],
 ) -> Option<cadmpeg_ir::features::selections::FaceSelection> {
     let faces = historical_face_group_slots(group, operands, FaceGroupMembers::Resolved)?;
-    let previous_state_id = previous_state_id?;
+    let Some(previous_state_id) = previous_state_id else {
+        crate::rctrace(format_args!("FGS group={} no-previous-state", group.id.rsplit(':').next().unwrap_or("")));
+        return None;
+    };
     historical_face_selection_in_state(scope, group, previous_state_id, faces)
 }
 
@@ -1189,12 +1192,34 @@ fn historical_face_group_slots(
                 && operand.group_member_ordinal() == Some(ordinal)
                 && operand.record_index() == *record_index
         });
-        let operand = matches.next()?;
+        let Some(operand) = matches.next() else {
+            crate::rctrace(format_args!(
+                "FGS group={} member={ordinal}/{} no-operand",
+                group.id.rsplit(':').next().unwrap_or(""),
+                group.members().len()
+            ));
+            return None;
+        };
         if matches.next().is_some() {
+            crate::rctrace(format_args!("FGS group={} duplicate-operand", group.id.rsplit(':').next().unwrap_or("")));
             return None;
         }
         let mut candidate_slots = None;
         if operand.resolved_face_slots.is_empty() {
+            crate::rctrace(format_args!(
+                "FGS group={} member={ordinal}/{} no-resolved-slots recipe={:?} candidates={} preceding={} changed={} alternate={} unreferenced={} active={} nodes={} refs={}",
+                group.id.rsplit(':').next().unwrap_or(""),
+                group.members().len(),
+                operand.recipe_kind,
+                face_operand_candidates(operand).len(),
+                operand.preceding_candidate_faces.len(),
+                operand.changed_candidate_faces.len(),
+                operand.alternate_selector_candidate_faces.len(),
+                operand.unreferenced_candidate_faces.len(),
+                operand.resolved_active_face.is_some(),
+                operand.recipe_nodes.len(),
+                operand.recipe_references.len()
+            ));
             if matches!(members, FaceGroupMembers::SplitFaceContext) {
                 if let Some(slots) = split_face_complete_candidate_slots(operand) {
                     candidate_slots = Some(slots);
