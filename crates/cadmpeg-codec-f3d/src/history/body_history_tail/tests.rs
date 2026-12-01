@@ -669,6 +669,95 @@ fn a_projected_result_omits_only_an_interval_whose_final_state_it_produces() {
         );
     }
 }
+/// A history of one body whose states 59, 61 and 64 follow in that order;
+/// state 61 adds a face to the body when `middle_changes` is set.
+fn three_state_history(middle_changes: bool) -> AsmHistory {
+    let history_id = "f3d:BREP.panel.smbh:asm-history#0".to_owned();
+    let states = [
+        (64, 2, Some(1), true),
+        (61, 1, Some(0), middle_changes),
+        (59, 0, None, false),
+    ]
+    .into_iter()
+    .map(|(state_id, node_index, next_ref, extra)| {
+        (
+            AsmDeltaState {
+                id: format!("f3d:BREP.panel.smbh:asm-delta-state#{state_id}"),
+                parent: history_id.clone(),
+                byte_offset: 0,
+                state_id,
+                node_index,
+                next_ref,
+                previous_ref: None,
+                version_flag: 1,
+                state_flag: 0,
+                partner_ref: None,
+                owner_ref: 0,
+                bulletin_boards: Vec::new(),
+                records: Vec::new(),
+                transition: None,
+            },
+            Some(topology(extra)),
+            Vec::new(),
+        )
+    })
+    .collect();
+    crate::test_support::history::history(history_id, 0, None, false, states)
+}
+
+#[test]
+fn a_change_between_two_features_of_a_body_is_retained_though_the_final_state_is_produced() {
+    use cadmpeg_ir::features::evaluation::{FeatureResultMembers, FeatureResultTopology};
+
+    for (middle_changes, feature_count) in [(true, 3), (false, 2)] {
+        let mut first = feature(&scope(59), 1);
+        first.ordinal = 2;
+        let mut producer = feature(&scope(64), 1);
+        producer.id = FeatureId::mint("test:model:feature#producer").unwrap();
+        producer.ordinal = 1;
+        let features = vec![producer.clone(), first.clone()];
+        let histories = vec![three_state_history(middle_changes)];
+        let placements = vec![
+            Some(PlacedState {
+                history: 0,
+                state_id: 64,
+            }),
+            Some(PlacedState {
+                history: 0,
+                state_id: 59,
+            }),
+        ];
+        let result = FeatureResultTopology::new(
+            crate::ids::history_result_state_id(&producer.id, 64),
+            producer.id,
+            FeatureResultMembers::new(
+                vec![cadmpeg_core::text::NonBlankString::new("1").unwrap()],
+                vec![],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
+            None,
+        );
+        let found = super::collect(&features, &histories, &[result], &placements, None);
+        let mut model = Model::default();
+        model.features = features;
+        model.product_definitions.push(definition());
+        let mut losses = vec![];
+        append(&mut model, &found, &mut losses).unwrap();
+        assert_eq!(model.features.len(), feature_count);
+        assert_eq!(losses.len(), 1);
+        assert_eq!(
+            losses[0].code,
+            F3dLossCode::FeatureBodyHistoryIncomplete.kind()
+        );
+        if middle_changes {
+            assert!(losses[0].message.contains("from state 59 to 61"));
+            assert!(losses[0].message.contains(first.id.as_str()));
+        }
+    }
+}
+
 #[test]
 fn the_last_projected_feature_names_the_owner_of_a_history_body() {
     let scope = scope(59);

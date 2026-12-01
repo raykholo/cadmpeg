@@ -218,10 +218,88 @@ pub(crate) fn collect(
                 work.exhausted(),
             );
             tail.produced = produced;
+            // A final state that a projected feature produces proves nothing
+            // about the states before it: another body's feature can change
+            // this body between two of its own features.
+            if produced {
+                if let Some((start, end, previous)) = interior_gap(
+                    (features, placements),
+                    (history_index, history, histories),
+                    states,
+                    (body, slot, &work),
+                    &mut touch_cache,
+                ) {
+                    tail.produced = false;
+                    tail.start = TailStart::Known(start);
+                    tail.state = Some(end);
+                    tail.previous = previous;
+                }
+            }
             tails.push(tail);
         }
     }
     BodyHistoryTails { tails, unread }
+}
+
+/// The first interval between two states of `body`, each placed by a
+/// projected feature that outputs the body, that changes the body and that no
+/// such feature places. Returns the start state, the last state of the
+/// interval, and the feature that places the start state.
+fn interior_gap(
+    (features, placements): (&[Feature], &[Option<PlacedState>]),
+    (history_index, history, histories): (usize, &AsmHistory, &[AsmHistory]),
+    states: &HashMap<i64, Option<&AsmDeltaState>>,
+    (body, slot, work): (&BodyId, i64, &WorkBudget),
+    touch_cache: &mut HashMap<(*const AsmDeltaState, bool), CachedStateTouch>,
+) -> Option<(i64, i64, FeatureId)> {
+    let placed = features
+        .iter()
+        .enumerate()
+        .filter(|(_, feature)| {
+            feature.suppressed != Some(true) && feature.evaluation.outputs().contains(body)
+        })
+        .filter_map(|(index, feature)| {
+            let placement = placements.get(index)?.as_ref()?;
+            (placement.history == history_index).then_some((placement.state_id, &feature.id))
+        })
+        .collect::<BTreeMap<_, _>>();
+    let previous_of = |state: i64| {
+        states
+            .get(&state)
+            .copied()
+            .flatten()
+            .and_then(|state| state.transition.as_ref())
+            .and_then(|transition| transition.previous_state_id)
+    };
+    for &state in placed.keys() {
+        let Some(previous) = previous_of(state) else {
+            continue;
+        };
+        let mut anchor = previous;
+        let mut hops = 0;
+        while !placed.contains_key(&anchor) {
+            hops += 1;
+            match previous_of(anchor) {
+                Some(older) if hops <= states.len() => anchor = older,
+                _ => break,
+            }
+        }
+        if anchor == previous || !placed.contains_key(&anchor) {
+            continue;
+        }
+        if changed_after_with_cache(
+            history,
+            histories,
+            states,
+            (anchor, previous),
+            slot,
+            work,
+            touch_cache,
+        ) {
+            return Some((anchor, previous, (*placed.get(&anchor)?).clone()));
+        }
+    }
+    None
 }
 
 fn same_body(
