@@ -107,12 +107,15 @@ function title(item) {
   return `<h3>${item.url ? `<a href="${esc(item.url)}">${esc(item.title)}</a>` : esc(item.title)}</h3>`;
 }
 // One picture on the Designs page: the SolidCraft result, else the original, else a plain tile.
+// A shared volunteer pair has no picture by design (pictures of volunteer files are never published), so its
+// card is text-only instead of promising a picture that will not come.
 function picture(item, alt) {
   const src = item.sc || item.original || item.picture;
+  if (!src && item.kind === "pair") return "";
   return src ? `<div class="pic"><img src="${esc(src)}" alt="${esc(alt)}" loading="lazy"></div>` : `<div class="pic none"><span>Picture coming</span></div>`;
 }
 function showcaseCard(item) {
-  return `<article class="card">${picture(item, item.title)}<div class="body"><p class="program">${esc(item.program)}</p>${title(item)}${pill(item.status)}${item.what ? `<p class="what">${esc(item.what)}</p>` : ""}<ul class="measures">${item.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${item.checked ? `<p class="checked">${esc(item.checked)}</p>` : ""}${extras(item)}${creditLine(item.credit)}${item.notice ? `<p class="credit">${esc(item.notice)}</p>` : ""}${links(item)}</div></article>`;
+  return `<article class="card${!(item.sc || item.original || item.picture) && item.kind === "pair" ? " nopic" : ""}">${picture(item, item.title)}<div class="body"><p class="program">${esc(item.program)}</p>${title(item)}${pill(item.status)}${item.what ? `<p class="what">${esc(item.what)}</p>` : ""}<ul class="measures">${item.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${item.checked ? `<p class="checked">${esc(item.checked)}</p>` : ""}${extras(item)}${creditLine(item.credit)}${item.notice ? `<p class="credit">${esc(item.notice)}</p>` : ""}${links(item)}</div></article>`;
 }
 function recipeCard(r) {
   const checked = [when(r.checkedAt) && `Checked ${when(r.checkedAt)}`, version(r.dutchman)].filter(Boolean).join(" · ");

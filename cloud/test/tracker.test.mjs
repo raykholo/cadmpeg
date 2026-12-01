@@ -321,3 +321,10 @@ test("program tabs follow source formats and private input is excluded before fi
   }
   assert.ok(!renderHome(cards).includes("PRIVATE"));
 });
+test("a shared volunteer pair without a picture is a text-only card, never a 'Picture coming' promise", () => {
+  const shared = { reg: { kind: "pair", key: "7", public: 1, public_title: "Shared clock", file_name: "hidden.f3d" }, history: [pair()] };
+  const html = renderHome([shared]);
+  assert.match(html, /<article class="card nopic">/);
+  assert.match(html, /Shared clock/);
+  assert.doesNotMatch(html, /Picture coming|class="pic none"/);
+});
