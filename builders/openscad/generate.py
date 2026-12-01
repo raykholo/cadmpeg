@@ -20,7 +20,10 @@ BBOX_ROUNDING = 0.0005    # expect.json bbox coordinates are rounded to 0.001 mm
 ROUNDED = {}
 
 def clean(v):
-    """Strip float noise (15 significant digits); integral values become ints."""
+    """Strip float noise: round to 1e-9 mm (so libm differences near zero, e.g. 3e-11
+    from a cosine, can't change expected.json between machines), then 15 significant
+    digits; integral values become ints."""
+    v = round(float(v), 9) + 0.0
     v = float('%.15g' % v)
     return int(v) if v == int(v) else v
 
