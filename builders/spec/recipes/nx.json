@@ -1,0 +1,7176 @@
+{
+ "schema_version": 1,
+ "app": "nx",
+ "units": "mm",
+ "source": "recipes.html",
+ "recipes": [
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "distance": 12
+       }
+      }
+     ],
+     "source_text": "extrude 12",
+     "scripted": true,
+     "why_not": ""
+    }
+   },
+   "id": "P01",
+   "rev": 2,
+   "app": "nx",
+   "title": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
+   "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+   "expect": {
+    "a": {
+     "volume": 6000,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 7200,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       12
+      ]
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": ""
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XZ",
+       "entities": [
+        {
+         "type": "rect_2pt",
+         "p1": [
+          20,
+          0,
+          0
+         ],
+         "p2": [
+          30,
+          0,
+          40
+         ]
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "revolve",
+       "profile": "last",
+       "axis": "Z",
+       "angle": 360,
+       "op": "new"
+      }
+     ],
+     "source_text": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2 Reference drawing (PNG)How: Start 2D Sketch on XZ. Two Point Rectangle, then dimension the corners to x 20/30, z 0/40. XZ: z up? Revolve about the Z axis.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "angle": 270
+       }
+      }
+     ],
+     "source_text": "angle 270\u00b0",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P02",
+   "rev": 5,
+   "app": "nx",
+   "title": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2",
+   "source_text": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360\u00b0 about Z. Fig. 2 Reference drawing (PNG)How: Start 2D Sketch on XZ. Two Point Rectangle, then dimension the corners to x 20/30, z 0/40. XZ: z up? Revolve about the Z axis.",
+   "expect": {
+    "a": {
+     "volume": 62831.85,
+     "bbox": [
+      [
+       -30,
+       -30,
+       0
+      ],
+      [
+       30,
+       30,
+       40
+      ]
+     ]
+    },
+    "b": {
+     "volume": 47123.89,
+     "bbox": [
+      [
+       null,
+       null,
+       0
+      ],
+      [
+       null,
+       null,
+       40
+      ]
+     ],
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         -40
+        ],
+        [
+         null,
+         null,
+         0
+        ]
+       ],
+       "text": "It sits below the XY plane (upside down). Fig. 2 shows how to keep it above."
+      }
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "P01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "hole",
+       "at": [
+        0,
+        0,
+        10
+       ],
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          0,
+          10
+         ],
+         "normal": "+Z"
+        }
+       },
+       "hole_type": "simple",
+       "dia": 5,
+       "through_all": true
+      }
+     ],
+     "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "hole_type": "counterbore",
+        "cb_dia": 9,
+        "cb_depth": 3
+       }
+      }
+     ],
+     "source_text": "counterbore \u00d89, depth 3",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P03",
+   "rev": 4,
+   "app": "nx",
+   "title": "Copy of P01a. Simple hole \u00d85 through all, at the center of the top face (0, 0, 10).",
+   "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All.",
+   "expect": {
+    "a": {
+     "volume": 5803.65,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 5671.7,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "P01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "fillet",
+       "edges": [
+        {
+         "edge": {
+          "through": [
+           10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        }
+       ],
+       "r": 2
+      }
+     ],
+     "source_text": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "r": 3
+       }
+      }
+     ],
+     "source_text": "R3",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "edges": [
+         {
+          "edge": {
+           "through": [
+            10,
+            15,
+            5
+           ],
+           "dir": "Z"
+          }
+         },
+         {
+          "edge": {
+           "through": [
+            -10,
+            15,
+            5
+           ],
+           "dir": "Z"
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "source_text": "add the vertical edge at x = \u221210, y = +15 to the same fillet",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "replace": {
+        "type": "fillet_variable",
+        "edge": {
+         "edge": {
+          "through": [
+           10,
+           15,
+           5
+          ],
+          "dir": "Z"
+         }
+        },
+        "r_start": {
+         "at": [
+          10,
+          15,
+          0
+         ],
+         "r": 1
+        },
+        "r_end": {
+         "at": [
+          10,
+          15,
+          10
+         ],
+         "r": 3
+        },
+        "intermediate_points": [],
+        "transition": "default"
+       }
+      }
+     ],
+     "source_text": "edit a's fillet to a variable radius (Variable tab) on the same vertical edge (x = +10, y = +15): R1 at its bottom end (z = 0, on the XY plane) and R3 at its top end (z = 10). Add no radius points between them and change nothing else. Leave Smooth radius transition, or any setting for how the radius changes between the ends, as it comes, and write what it shows on the card",
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal.",
+     "scripted": false
+    },
+    "e": {
+     "from": "d",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "r_start": {
+         "at": [
+          10,
+          15,
+          0
+         ],
+         "r": 3
+        },
+        "r_end": {
+         "at": [
+          10,
+          15,
+          10
+         ],
+         "r": 1
+        }
+       }
+      }
+     ],
+     "source_text": "from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on the XY plane) and R1 at its top end (z = 10). Add no radius points between them and change nothing else. Save As P04e",
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal.",
+     "scripted": false
+    }
+   },
+   "id": "P04",
+   "rev": 5,
+   "app": "nx",
+   "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
+   "source_text": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
+   "expect": {
+    "a": {
+     "volume": 5991.42,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 5980.69,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "c": {
+     "volume": 5982.83,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "hints": [
+      {
+       "volume": 5961.36,
+       "text": "Both edges look like R3, so it was probably made from P04b. Open P04a (R2), add the second edge to the same fillet, and Save As P04c."
+      }
+     ]
+    },
+    "d": {
+     "volume": null,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "manual": "How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm\u00b3 if the radius grows evenly from R1 at the bottom to R3 at the top)."
+    },
+    "e": {
+     "volume": null,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "manual": "By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm\u00b3), so we compare the volume by hand."
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "P01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "chamfer",
+       "edge": {
+        "edge": {
+         "through": [
+          0,
+          15,
+          10
+         ],
+         "dir": "X"
+        }
+       },
+       "mode": "distance",
+       "d1": 1,
+       "flip": false
+      }
+     ],
+     "source_text": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1 Reference drawing (PNG)How: Chamfer command, Distance mode, select one edge.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "d1": 1.5
+       }
+      }
+     ],
+     "source_text": "1.5",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "mode": "two_distances",
+        "d2": 2
+       }
+      }
+     ],
+     "source_text": "edit a's chamfer to two unequal distances on the same edge (the top edge along X at y = +15, z = 10): Distance 1 = 1, Distance 2 = 2. Leave the sides as your app puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "c",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "flip": true
+       }
+      }
+     ],
+     "source_text": "from c: edit the chamfer, press Flip once, so the 1 and the 2 swap faces, OK. Change nothing else, and write on the card which face got the 2",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "e": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "mode": "distance_angle",
+        "d1": 2,
+        "angle": 30,
+        "ref_face": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         }
+        }
+       }
+      }
+     ],
+     "source_text": "edit a's chamfer to Distance and Angle on the same edge: Distance 2, Angle 30\u00b0. If your app asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "f": {
+     "from": "e",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "flip": true
+       }
+      }
+     ],
+     "source_text": "from e: edit the chamfer, press Flip once (or, if there is no Flip, pick the +Y end face instead of the top face), OK, so the 2 runs along the other face. Change nothing else, and write on the card which face the 2 runs along",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P05",
+   "rev": 5,
+   "app": "nx",
+   "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
+   "source_text": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1 Reference drawing (PNG)How: Chamfer command, Distance mode, select one edge.",
+   "expect": {
+    "a": {
+     "volume": 5990,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 5977.5,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "c": {
+     "volume": 5980,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "hints": [
+      {
+       "volume": 5960,
+       "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+      }
+     ]
+    },
+    "d": {
+     "volume": 5980,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "manual": "Flip swaps the 1 and the 2 between the faces, so its numbers match your P05c on purpose; we check by hand that the 2 is on the other face. P05d must not be the same as P05c.",
+     "hints": [
+      {
+       "volume": 5960,
+       "text": "Both distances look like 2. Distance 1 is 1, Distance 2 is 2."
+      }
+     ]
+    },
+    "e": {
+     "volume": 5976.91,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "hints": [
+      {
+       "volume": 5930.72,
+       "text": "The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+      },
+      {
+       "volume": 5960,
+       "text": "Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."
+      }
+     ]
+    },
+    "f": {
+     "volume": 5976.91,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ],
+     "manual": "Flip moves the 2 to the other face, so its numbers match your P05e on purpose; we check by hand that the 2 runs along the other face. P05f must not be the same as P05e.",
+     "hints": [
+      {
+       "volume": 5930.72,
+       "text": "The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."
+      },
+      {
+       "volume": 5960,
+       "text": "Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."
+      }
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "P01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "shell",
+       "remove_faces": [
+        {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         }
+        }
+       ],
+       "thickness": 1.5,
+       "direction": "inside"
+      }
+     ],
+     "source_text": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside. Reference drawing (PNG)How: Shell command, select the top face to remove.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "thickness": 2
+       }
+      }
+     ],
+     "source_text": "2",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P06",
+   "rev": 1,
+   "app": "nx",
+   "title": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside.",
+   "source_text": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside. Reference drawing (PNG)How: Shell command, select the top face to remove.",
+   "expect": {
+    "a": {
+     "volume": 2098.5,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 2672,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_2pt",
+         "p1": [
+          0,
+          0,
+          0
+         ],
+         "p2": [
+          60,
+          40,
+          0
+         ]
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "hole",
+       "at": [
+        5,
+        5,
+        5
+       ],
+       "on_face": {
+        "face": {
+         "contains": [
+          5,
+          5,
+          5
+         ],
+         "normal": "+Z"
+        }
+       },
+       "hole_type": "simple",
+       "dia": 4,
+       "through_all": true,
+       "name": "hole"
+      },
+      {
+       "type": "pattern_rect",
+       "feature": "hole",
+       "dir1": {
+        "axis": "X",
+        "count": 3,
+        "spacing": 10
+       },
+       "dir2": {
+        "axis": "Y",
+        "count": 2,
+        "spacing": 10
+       }
+      }
+     ],
+     "source_text": "Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole command for the first hole, then Rectangular Pattern (Pattern Features) of that hole.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "dir1": {
+         "axis": "X",
+         "count": 4,
+         "spacing": 10
+        }
+       }
+      }
+     ],
+     "source_text": "4 \u00d7 2",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P07",
+   "rev": 1,
+   "app": "nx",
+   "title": "Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10.",
+   "source_text": "Plate x 0\u202660, y 0\u202640, z 0\u20265. One \u00d84 hole at (5, 5). Rectangular pattern 3 along +X \u00d7 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole command for the first hole, then Rectangular Pattern (Pattern Features) of that hole.",
+   "expect": {
+    "a": {
+     "volume": 11623.01,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       60,
+       40,
+       5
+      ]
+     ]
+    },
+    "b": {
+     "volume": 11497.35,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       60,
+       40,
+       5
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "r": 30
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      },
+      {
+       "type": "hole",
+       "at": [
+        20,
+        0,
+        5
+       ],
+       "on_face": {
+        "face": {
+         "contains": [
+          20,
+          0,
+          5
+         ],
+         "normal": "+Z"
+        }
+       },
+       "hole_type": "simple",
+       "dia": 6,
+       "through_all": true,
+       "name": "hole"
+      },
+      {
+       "type": "pattern_circ",
+       "feature": "hole",
+       "axis": "Z",
+       "count": 6,
+       "angle": 360
+      }
+     ],
+     "source_text": "Disc \u00d860 \u00d7 5 centered on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "count": 8
+       }
+      }
+     ],
+     "source_text": "8",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P08",
+   "rev": 1,
+   "app": "nx",
+   "title": "Disc \u00d860 \u00d7 5 centered on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z.",
+   "source_text": "Disc \u00d860 \u00d7 5 centered on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+   "expect": {
+    "a": {
+     "volume": 13288.94,
+     "bbox": [
+      [
+       -30,
+       -30,
+       0
+      ],
+      [
+       30,
+       30,
+       5
+      ]
+     ]
+    },
+    "b": {
+     "volume": 13006.19,
+     "bbox": [
+      [
+       -30,
+       -30,
+       0
+      ],
+      [
+       30,
+       30,
+       5
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "P01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          15,
+          5
+         ],
+         "w": 5,
+         "h": 5
+        }
+       ],
+       "dims": true,
+       "name": "boss_profile",
+       "on_face": {
+        "face": {
+         "contains": [
+          0,
+          15,
+          5
+         ],
+         "normal": "+Y"
+        }
+       }
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "join",
+       "extent": "distance",
+       "axis": "Y",
+       "name": "boss"
+      },
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "mirror",
+       "params": {
+        "features": [
+         "boss"
+        ],
+        "plane": "XZ"
+       }
+      }
+     ],
+     "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "entities": [
+         {
+          "type": "rect_center",
+          "c": [
+           0,
+           15,
+           5
+          ],
+          "w": 6,
+          "h": 5
+         }
+        ]
+       }
+      }
+     ],
+     "source_text": "boss 6 (along X) \u00d7 5 \u00d7 5",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P09",
+   "rev": 3,
+   "app": "nx",
+   "title": "Copy of P01a. Boss 5\u00d75\u00d75 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
+   "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+   "expect": {
+    "a": {
+     "volume": 6250,
+     "bbox": [
+      [
+       -10,
+       -20,
+       0
+      ],
+      [
+       10,
+       20,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 6300,
+     "bbox": [
+      [
+       -10,
+       -20,
+       0
+      ],
+      [
+       10,
+       20,
+       10
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "line",
+         "a": [
+          0,
+          0,
+          0
+         ],
+         "b": [
+          30,
+          0,
+          0
+         ]
+        },
+        {
+         "type": "arc",
+         "a": [
+          30,
+          0,
+          0
+         ],
+         "b": [
+          40,
+          10,
+          0
+         ],
+         "c": [
+          30,
+          10,
+          0
+         ],
+         "r": 10
+        },
+        {
+         "type": "line",
+         "a": [
+          40,
+          10,
+          0
+         ],
+         "b": [
+          40,
+          30,
+          0
+         ]
+        }
+       ],
+       "dims": true,
+       "name": "path"
+      },
+      {
+       "type": "sketch",
+       "plane": {
+        "normal": "X",
+        "origin": [
+         0,
+         0,
+         0
+        ]
+       },
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "r": 2
+        }
+       ],
+       "dims": true,
+       "name": "profile"
+      },
+      {
+       "type": "sweep",
+       "profile": "profile",
+       "path": "path"
+      }
+     ],
+     "source_text": "Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep. Reference drawing (PNG)How: 2D sketch path with Line + Fillet in the sketch. Work plane Normal to Curve at Point for the circle sketch. Sweep, Path mode.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "entities": [
+         {
+          "type": "circle",
+          "c": [
+           0,
+           0,
+           0
+          ],
+          "r": 2.5
+         }
+        ]
+       }
+      }
+     ],
+     "source_text": "circle \u00d85",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P10",
+   "rev": 1,
+   "app": "nx",
+   "title": "Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep.",
+   "source_text": "Path on XY: line (0,0) \u2192 (40,0) \u2192 (40,30), R10 sketch fillet at (40,0). Circle \u00d84 on a plane normal to its start. Sweep. Reference drawing (PNG)How: 2D sketch path with Line + Fillet in the sketch. Work plane Normal to Curve at Point for the circle sketch. Sweep, Path mode.",
+   "expect": {
+    "a": {
+     "volume": 825.71
+    },
+    "b": {
+     "volume": 1290.17
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 20
+        }
+       ],
+       "dims": true,
+       "name": "bottom"
+      },
+      {
+       "type": "sketch",
+       "plane": {
+        "base": "XY",
+        "offset": 30
+       },
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          30
+         ],
+         "r": 5
+        }
+       ],
+       "dims": true,
+       "name": "top"
+      },
+      {
+       "type": "loft",
+       "profiles": [
+        "bottom",
+        "top"
+       ]
+      }
+     ],
+     "source_text": "Square 20 \u00d7 20 centered on the origin on XY. Circle \u00d810 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "plane": {
+         "base": "XY",
+         "offset": 40
+        },
+        "entities": [
+         {
+          "type": "circle",
+          "c": [
+           0,
+           0,
+           40
+          ],
+          "r": 5
+         }
+        ]
+       }
+      }
+     ],
+     "source_text": "offset 40",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P11",
+   "rev": 1,
+   "app": "nx",
+   "title": "Square 20 \u00d7 20 centered on the origin on XY. Circle \u00d810 centered on the Z axis on a work plane offset +30. Loft.",
+   "source_text": "Square 20 \u00d7 20 centered on the origin on XY. Circle \u00d810 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+   "expect": {
+    "a": {
+     "bbox": [
+      [
+       -10,
+       -10,
+       0
+      ],
+      [
+       10,
+       10,
+       30
+      ]
+     ]
+    },
+    "b": {
+     "bbox": [
+      [
+       -10,
+       -10,
+       0
+      ],
+      [
+       10,
+       10,
+       40
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "parameter",
+       "params": {
+        "name": "plate_w",
+        "value": 20,
+        "units": "mm"
+       }
+      },
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_center",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "w": 20,
+         "h": 30
+        }
+       ],
+       "dims": true,
+       "width_expression": "plate_w"
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 10,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance",
+       "distance_expression": "plate_w/2"
+      }
+     ],
+     "source_text": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2. Reference drawing (PNG)How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 0,
+       "set": {
+        "params": {
+         "name": "plate_w",
+         "value": 25,
+         "units": "mm"
+        }
+       }
+      },
+      {
+       "index": 1,
+       "set": {
+        "entities": [
+         {
+          "type": "rect_center",
+          "c": [
+           0,
+           0,
+           0
+          ],
+          "w": 25,
+          "h": 30
+         }
+        ]
+       }
+      },
+      {
+       "index": 2,
+       "set": {
+        "distance": 12.5
+       }
+      }
+     ],
+     "source_text": "plate_w = 25",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P12",
+   "rev": 2,
+   "app": "nx",
+   "title": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2.",
+   "source_text": "User parameter plate_w = 20 mm. Rectangle plate_w \u00d7 30, extrude plate_w/2. Reference drawing (PNG)How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.",
+   "expect": {
+    "a": {
+     "volume": 6000,
+     "size": [
+      20,
+      30,
+      10
+     ]
+    },
+    "b": {
+     "volume": 9375,
+     "size": [
+      25,
+      30,
+      12.5
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": {
+        "base": "XY",
+        "offset": 15
+       },
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          15
+         ],
+         "r": 5
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 5,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "Work plane offset +15 from XY. Circle \u00d810 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+     "scripted": true,
+     "why_not": ""
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 0,
+       "set": {
+        "plane": {
+         "base": "XY",
+         "offset": 20
+        },
+        "entities": [
+         {
+          "type": "circle",
+          "c": [
+           0,
+           0,
+           20
+          ],
+          "r": 5
+         }
+        ]
+       }
+      }
+     ],
+     "source_text": "offset 20",
+     "scripted": true,
+     "why_not": ""
+    }
+   },
+   "id": "P13",
+   "rev": 1,
+   "app": "nx",
+   "title": "Work plane offset +15 from XY. Circle \u00d810 centered on the Z axis, extrude 5 upward.",
+   "source_text": "Work plane offset +15 from XY. Circle \u00d810 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+   "expect": {
+    "a": {
+     "volume": 392.7,
+     "bbox": [
+      [
+       -5,
+       -5,
+       15
+      ],
+      [
+       5,
+       5,
+       20
+      ]
+     ]
+    },
+    "b": {
+     "volume": 392.7,
+     "bbox": [
+      [
+       -5,
+       -5,
+       20
+      ],
+      [
+       5,
+       5,
+       25
+      ]
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": ""
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "sketch3d",
+       "params": {
+        "name": "path",
+        "entities": [
+         {
+          "type": "line",
+          "a": [
+           0,
+           0,
+           0
+          ],
+          "b": [
+           20,
+           0,
+           0
+          ]
+         },
+         {
+          "type": "line",
+          "a": [
+           20,
+           0,
+           0
+          ],
+          "b": [
+           20,
+           20,
+           10
+          ]
+         }
+        ],
+        "dims": true
+       }
+      },
+      {
+       "type": "sketch",
+       "plane": {
+        "normal": "X",
+        "origin": [
+         0,
+         0,
+         0
+        ]
+       },
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "r": 1.5
+        }
+       ],
+       "dims": true,
+       "name": "profile"
+      },
+      {
+       "type": "sweep",
+       "profile": "profile",
+       "path": "path"
+      }
+     ],
+     "source_text": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 0,
+       "set": {
+        "params": {
+         "name": "path",
+         "entities": [
+          {
+           "type": "line",
+           "a": [
+            0,
+            0,
+            0
+           ],
+           "b": [
+            20,
+            0,
+            0
+           ]
+          },
+          {
+           "type": "line",
+           "a": [
+            20,
+            0,
+            0
+           ],
+           "b": [
+            20,
+            20,
+            15
+           ]
+          }
+         ],
+         "dims": true
+        }
+       }
+      }
+     ],
+     "source_text": "last point z = 15",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P14",
+   "rev": 2,
+   "app": "nx",
+   "title": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.",
+   "source_text": "3D sketch: polyline (0,0,0) \u2192 (20,0,0) \u2192 (20,20,10). Sweep a \u00d83 circle along it.How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.",
+   "expect": {
+    "a": {
+     "volume": 299.43
+    },
+    "b": {
+     "volume": 318.09
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "P01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "appearance",
+       "params": {
+        "target": "part",
+        "color": "red"
+       }
+      }
+     ],
+     "source_text": "Copy of P01a. Set the part appearance to the built-in red. Reference drawing (PNG)How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "appearance",
+       "params": {
+        "target": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         }
+        },
+        "color": "blue"
+       }
+      }
+     ],
+     "source_text": "also make the top face blue",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "P15",
+   "rev": 1,
+   "app": "nx",
+   "title": "Copy of P01a. Set the part appearance to the built-in red.",
+   "source_text": "Copy of P01a. Set the part appearance to the built-in red. Reference drawing (PNG)How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.",
+   "expect": {
+    "a": {
+     "volume": 6000,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    },
+    "b": {
+     "volume": 6000,
+     "bbox": [
+      [
+       -10,
+       -15,
+       0
+      ],
+      [
+       10,
+       15,
+       10
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "circle",
+         "c": [
+          0,
+          0,
+          0
+         ],
+         "r": 2.5
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "extrude",
+       "profile": "last",
+       "distance": 20,
+       "direction": "+",
+       "op": "new",
+       "extent": "distance"
+      }
+     ],
+     "source_text": "Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes). Reference drawing (PNG)How: Sketch on XY, circle, Extrude.",
+     "scripted": true,
+     "why_not": ""
+    }
+   },
+   "id": "P16",
+   "rev": 1,
+   "app": "nx",
+   "title": "Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes).",
+   "source_text": "Pin: cylinder \u00d85 \u00d7 20 (for the assembly recipes). Reference drawing (PNG)How: Sketch on XY, circle, Extrude.",
+   "expect": {
+    "a": {
+     "volume": 392.7,
+     "size": [
+      5,
+      5,
+      20
+     ]
+    }
+   },
+   "scripted": true,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": ""
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sketch",
+       "plane": "XY",
+       "entities": [
+        {
+         "type": "rect_2pt",
+         "p1": [
+          0,
+          0,
+          0
+         ],
+         "p2": [
+          100,
+          60,
+          0
+         ]
+        }
+       ],
+       "dims": true
+      },
+      {
+       "type": "sheetmetal",
+       "action": "base_flange",
+       "app": {
+        "thickness": 2,
+        "bend_radius": 1,
+        "k_factor": 0.44,
+        "corner_relief": "round",
+        "corner_relief_size": 4,
+        "corner_gap": 0.5,
+        "bend_relief": "default",
+        "direction": "+Z",
+        "profile": "last"
+       }
+      }
+     ],
+     "source_text": "Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template. Sheet Metal Defaults \u2192 edit the rule to the values above. Sketch the rectangle, Face command.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "app": {
+         "thickness": 2.5,
+         "bend_radius": 1,
+         "k_factor": 0.44,
+         "corner_relief": "round",
+         "corner_relief_size": 4,
+         "corner_gap": 0.5,
+         "bend_relief": "default",
+         "direction": "+Z",
+         "profile": "last"
+        }
+       }
+      }
+     ],
+     "source_text": "thickness 2.5 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S01",
+   "rev": 2,
+   "app": "nx",
+   "title": "Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward.",
+   "source_text": "Face from the rectangle x 0\u2026100, y 0\u202660 on XY, thickness upward. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template. Sheet Metal Defaults \u2192 edit the rule to the values above. Sketch the rectangle, Face command.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 12000,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2.5,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15000,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2.5
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sheetmetal",
+       "action": "flange",
+       "app": {
+        "edges": [
+         {
+          "edge": {
+           "through": [
+            50,
+            60,
+            2
+           ],
+           "dir": "X"
+          }
+         }
+        ],
+        "height": 20,
+        "angle": 90,
+        "direction": "+Z",
+        "height_datum": "default",
+        "bend_position": "default"
+       }
+      }
+     ],
+     "source_text": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 25,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "height 25 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 60,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "angle 60\u00b0 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "alternative_default_record_option",
+         "bend_position": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "change only the height datum, i.e. which face the 20 is measured from (Height Extents \u2192 Measurement; Fig. 3), keep 20 and 90\u00b0; note which option Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "e": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "alternative_default_record_option"
+        }
+       }
+      }
+     ],
+     "source_text": "change only the bend position (Fig. 4); note which option Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "f": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "width_type": "width",
+         "offset": 20,
+         "width": 50,
+         "from_corner": [
+          0,
+          60,
+          2
+         ]
+        }
+       }
+      }
+     ],
+     "source_text": "change only the flange's width: Width Extents type Width, Offset 20 from the corner at x = 0, Width 50, so the flange spans x 20\u202670 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "g": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "width_type": "offset",
+         "offset1": 10,
+         "offset2": 30
+        }
+       }
+      }
+     ],
+     "source_text": "change only the flange's width: Width Extents type Offset, Offset 1 is 10 from x = 0 and Offset 2 is 30 from x = 100, so the flange spans x 10\u202670 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "h": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_relief_depth": 1
+        }
+       }
+      }
+     ],
+     "source_text": "change only the bend relief depth to 1 (Bend tab, Relief Depth), shape and width left as they come",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "i": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_transition": "arc_unless_default_then_straight_line"
+        }
+       }
+      }
+     ],
+     "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S02",
+   "rev": 7,
+   "app": "nx",
+   "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4",
+   "source_text": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90\u00b0, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15428.32,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       null,
+       20
+      ]
+     ]
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 16428.32,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       null,
+       25
+      ]
+     ]
+    },
+    "c": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "The volume depends on the option you picked; we compare it by hand."
+    },
+    "d": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "The volume depends on the option you picked; we compare it by hand."
+    },
+    "e": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "The volume depends on the option you picked; we compare it by hand."
+    },
+    "f": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       null,
+       20
+      ]
+     ],
+     "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
+    },
+    "g": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       null,
+       20
+      ]
+     ],
+     "manual": "A part-width flange adds bend reliefs at its ends; we compare it by hand."
+    },
+    "h": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15428.32,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       null,
+       20
+      ]
+     ],
+     "manual": "The relief depth doesn't change this part's shape, so we check the setting in the file by hand."
+    },
+    "i": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "We check the bend transition by hand."
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sheetmetal",
+       "action": "flange",
+       "app": {
+        "edges": [
+         {
+          "edge": {
+           "through": [
+            50,
+            60,
+            2
+           ],
+           "dir": "X"
+          }
+         },
+         {
+          "edge": {
+           "through": [
+            100,
+            30,
+            2
+           ],
+           "dir": "Y"
+          }
+         }
+        ],
+        "height": 20,
+        "angle": 90,
+        "direction": "+Z",
+        "height_datum": "default",
+        "bend_position": "default",
+        "bend_radius": 1,
+        "corner_relief": "round",
+        "corner_relief_size": 4,
+        "corner_gap": 0.5
+       }
+      }
+     ],
+     "source_text": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          },
+          {
+           "edge": {
+            "through": [
+             100,
+             30,
+             2
+            ],
+            "dir": "Y"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_radius": 1,
+         "corner_relief": "square",
+         "corner_relief_size": 4,
+         "corner_gap": 0.5
+        }
+       }
+      }
+     ],
+     "source_text": "relief shape square Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          },
+          {
+           "edge": {
+            "through": [
+             100,
+             30,
+             2
+            ],
+            "dir": "Y"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_radius": 1,
+         "corner_relief": "tear",
+         "corner_relief_size": 4,
+         "corner_gap": 0.5
+        }
+       }
+      }
+     ],
+     "source_text": "tear",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          },
+          {
+           "edge": {
+            "through": [
+             100,
+             30,
+             2
+            ],
+            "dir": "Y"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_radius": 1,
+         "corner_relief": "round",
+         "corner_relief_size": 5,
+         "corner_gap": 0.5
+        }
+       }
+      }
+     ],
+     "source_text": "relief size 5 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "e": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          },
+          {
+           "edge": {
+            "through": [
+             100,
+             30,
+             2
+            ],
+            "dir": "Y"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_radius": 1,
+         "corner_relief": "round",
+         "corner_relief_size": 4,
+         "corner_gap": 0.8
+        }
+       }
+      }
+     ],
+     "source_text": "corner gap 0.8 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "f": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          },
+          {
+           "edge": {
+            "through": [
+             100,
+             30,
+             2
+            ],
+            "dir": "Y"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_radius": 1,
+         "corner_relief": "round",
+         "corner_relief_size": 4,
+         "corner_gap": 0.5,
+         "bend_relief": "round",
+         "bend_relief_width": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S03",
+   "rev": 7,
+   "app": "nx",
+   "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
+   "source_text": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ]
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "differs_from": "a",
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ]
+    },
+    "c": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "differs_from": "a",
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ]
+    },
+    "d": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "differs_from": "a",
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ]
+    },
+    "e": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "differs_from": "a",
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ]
+    },
+    "f": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "differs_from": "a",
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S02a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sheetmetal",
+       "action": "hem",
+       "app": {
+        "edge": {
+         "edge": {
+          "through": [
+           50,
+           60,
+           22
+          ],
+          "dir": "X"
+         },
+         "feature": "flange_free_edge"
+        },
+        "hem_type": "single",
+        "direction": "-Y",
+        "gap": 1,
+        "length": 8
+       }
+      }
+     ],
+     "source_text": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.How: Hem command, Single type, on the flange top edge.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "app": {
+         "edge": {
+          "edge": {
+           "through": [
+            50,
+            60,
+            22
+           ],
+           "dir": "X"
+          },
+          "feature": "flange_free_edge"
+         },
+         "hem_type": "single",
+         "direction": "-Y",
+         "gap": 1.5,
+         "length": 8
+        }
+       }
+      }
+     ],
+     "source_text": "gap 1.5",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "app": {
+         "edge": {
+          "edge": {
+           "through": [
+            50,
+            60,
+            22
+           ],
+           "dir": "X"
+          },
+          "feature": "flange_free_edge"
+         },
+         "hem_type": "double",
+         "direction": "-Y",
+         "gap": "default",
+         "length": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "type Double, its other values as they come",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "app": {
+         "edge": {
+          "edge": {
+           "through": [
+            50,
+            60,
+            22
+           ],
+           "dir": "X"
+          },
+          "feature": "flange_free_edge"
+         },
+         "hem_type": "teardrop",
+         "direction": "-Y",
+         "gap": "default",
+         "length": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "type Teardrop, its other values as they come",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "e": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "app": {
+         "edge": {
+          "edge": {
+           "through": [
+            50,
+            60,
+            22
+           ],
+           "dir": "X"
+          },
+          "feature": "flange_free_edge"
+         },
+         "hem_type": "rolled",
+         "direction": "-Y",
+         "gap": "default",
+         "length": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "type Rolled, its other values as they come",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "f": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "app": {
+         "edge": {
+          "edge": {
+           "through": [
+            50,
+            60,
+            22
+           ],
+           "dir": "X"
+          },
+          "feature": "flange_free_edge"
+         },
+         "hem_type": "single",
+         "direction": "+Y",
+         "gap": 1,
+         "length": 8
+        }
+       }
+      }
+     ],
+     "source_text": "the same single hem folded toward +Y (flip its direction)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "g": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 3,
+       "set": {
+        "app": {
+         "edge": {
+          "edge": {
+           "through": [
+            50,
+            60,
+            22
+           ],
+           "dir": "X"
+          },
+          "feature": "flange_free_edge"
+         },
+         "hem_type": "single",
+         "direction": "-Y",
+         "gap": 1,
+         "length": 12
+        }
+       }
+      }
+     ],
+     "source_text": "the single hem with Length 12",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S04",
+   "rev": 3,
+   "app": "nx",
+   "title": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.",
+   "source_text": "S02a + single Hem on the flange's free (top) edge, folded toward \u2212Y, gap 1, Length 8.How: Hem command, Single type, on the flange top edge.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 16970.8
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 17027.88
+    },
+    "c": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "A double hem has values the recipe leaves as they come; we check it by hand.",
+     "differs_from": "a"
+    },
+    "d": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "A teardrop hem has values the recipe leaves as they come; we check it by hand.",
+     "differs_from": "a"
+    },
+    "e": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "A rolled hem has values the recipe leaves as they come; we check it by hand.",
+     "differs_from": "a"
+    },
+    "f": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 16970.8,
+     "manual": "Folding the hem the other way keeps the same size and volume, so we check the direction in the file by hand."
+    },
+    "g": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "manual": "A longer hem has values the recipe leaves as they come; we check it by hand.",
+     "differs_from": "a"
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S03a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sheetmetal",
+       "action": "flat_pattern",
+       "app": {
+        "save_state": "folded"
+       }
+      }
+     ],
+     "source_text": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S05",
+   "rev": 1,
+   "app": "nx",
+   "title": "S03a + Create Flat Pattern, then Go To Folded Part, save.",
+   "source_text": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       null,
+       null,
+       20
+      ]
+     ],
+     "hints": [
+      {
+       "bbox": [
+        [
+         null,
+         null,
+         null
+        ],
+        [
+         null,
+         null,
+         25
+        ]
+       ],
+       "text": "The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."
+      }
+     ],
+     "flat": [
+      116.95,
+      76.95
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S02a",
+   "variants": {
+    "a": {
+     "from_base": true,
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_relief": "round",
+         "bend_relief_width": 3
+        }
+       }
+      }
+     ],
+     "ops": [],
+     "source_text": "S02a with bend relief shape round, relief width 3. Reference drawing (PNG)How: Flange command, Bend tab: relief shape and width.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_relief": "straight",
+         "bend_relief_width": 3
+        }
+       }
+      }
+     ],
+     "source_text": "straight Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_relief": "default",
+         "bend_relief_width": 3
+        }
+       }
+      }
+     ],
+     "source_text": "relief shape back to the default (as S02a has it), width 3 kept",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "edges": [
+          {
+           "edge": {
+            "through": [
+             50,
+             60,
+             2
+            ],
+            "dir": "X"
+           }
+          }
+         ],
+         "height": 20,
+         "angle": 90,
+         "direction": "+Z",
+         "height_datum": "default",
+         "bend_position": "default",
+         "bend_relief": "round",
+         "bend_relief_width": "default"
+        }
+       }
+      }
+     ],
+     "source_text": "relief width back to the default (as S02a has it), shape round kept",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S06",
+   "rev": 2,
+   "app": "nx",
+   "title": "S02a with bend relief shape round, relief width 3.",
+   "source_text": "S02a with bend relief shape round, relief width 3. Reference drawing (PNG)How: Flange command, Bend tab: relief shape and width.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15428.32
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15428.32
+    },
+    "c": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15428.32,
+     "manual": "The relief width doesn't change this part's size or volume, so we check the setting in the file by hand."
+    },
+    "d": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 15428.32,
+     "manual": "The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "sheetmetal",
+       "action": "corner_round",
+       "app": {
+        "corners": [
+         [
+          100,
+          60,
+          2
+         ]
+        ],
+        "r": 3
+       }
+      }
+     ],
+     "source_text": "S01a + Corner Round R3 on the corner at (100, 60). Reference drawing (PNG)How: Corner Round command (sheet metal), pick one corner of the face.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "corners": [
+          [
+           100,
+           60,
+           2
+          ]
+         ],
+         "r": 5
+        }
+       }
+      }
+     ],
+     "source_text": "R5 Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "app": {
+         "corners": [
+          [
+           0,
+           0,
+           2
+          ],
+          [
+           100,
+           0,
+           2
+          ],
+          [
+           100,
+           60,
+           2
+          ],
+          [
+           0,
+           60,
+           2
+          ]
+         ],
+         "r": 3
+        }
+       }
+      }
+     ],
+     "source_text": "R3 on all four corners of the face, in one Corner Round Reference drawing (PNG)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "S07",
+   "rev": 2,
+   "app": "nx",
+   "title": "S01a + Corner Round R3 on the corner at (100, 60).",
+   "source_text": "S01a + Corner Round R3 on the corner at (100, 60). Reference drawing (PNG)How: Corner Round command (sheet metal), pick one corner of the face.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11996.14,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11989.27,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    },
+    "c": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11984.55,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "S01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "hole",
+       "at": [
+        10,
+        10,
+        2
+       ],
+       "on_face": {
+        "face": {
+         "contains": [
+          10,
+          10,
+          2
+         ],
+         "normal": "+Z"
+        }
+       },
+       "hole_type": "simple",
+       "dia": 6,
+       "through_all": true,
+       "name": "hole"
+      }
+     ],
+     "source_text": "High priorityS01a + a Hole \u00d86 through at (10, 10). Reference drawing (PNG)How: Sketch on the top face, Point at (10, 10), dimensioned from the origin. Finish Sketch. Hole: Simple Hole, Drilled, Through All, diameter 6, on that point.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "pattern_rect",
+       "feature": "hole",
+       "dir1": {
+        "axis": "X",
+        "count": 3,
+        "spacing": 15
+       },
+       "dir2": {
+        "axis": "Y",
+        "count": 1,
+        "spacing": 15
+       },
+       "name": "pattern"
+      }
+     ],
+     "source_text": "add a Rectangular Pattern of the hole: 3 along +X, spacing 15, so holes at x 10, 25, and 40 Reference drawing (PNG)",
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal.",
+     "scripted": false
+    },
+    "c": {
+     "from": "b",
+     "edit": [],
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "work_plane",
+       "params": {
+        "plane": "YZ",
+        "offset": 50
+       }
+      },
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "mirror",
+       "params": {
+        "features": [
+         "hole",
+         "pattern"
+        ],
+        "plane": {
+         "base": "YZ",
+         "offset": 50
+        }
+       }
+      }
+     ],
+     "source_text": "from b: add a Work Plane offset 50 from the YZ plane, then Mirror the hole and the pattern about it, so there are six holes (x 60, 75, and 90 too) Reference drawing (PNG)",
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal.",
+     "scripted": false
+    },
+    "d": {
+     "from": "c",
+     "edit": [],
+     "ops": [
+      {
+       "type": "sheetmetal",
+       "action": "flat_pattern",
+       "app": {
+        "save_state": "folded"
+       }
+      }
+     ],
+     "source_text": "from c: Create Flat Pattern, then Go To Folded Part, save Reference drawing (PNG)",
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal.",
+     "scripted": false
+    }
+   },
+   "id": "S13",
+   "rev": 1,
+   "app": "nx",
+   "title": "High priorityS01a + a Hole \u00d86 through at (10, 10).",
+   "source_text": "High priorityS01a + a Hole \u00d86 through at (10, 10). Reference drawing (PNG)How: Sketch on the top face, Point at (10, 10), dimensioned from the origin. Finish Sketch. Hole: Simple Hole, Drilled, Through All, diameter 6, on that point.",
+   "expect": {
+    "a": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11943.45,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    },
+    "b": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11830.35,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    },
+    "c": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11660.71,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ]
+    },
+    "d": {
+     "solidworks_sheet": {
+      "thickness": 2,
+      "bend_radius": 1,
+      "k_factor": 0.44
+     },
+     "volume": 11660.71,
+     "bbox": [
+      [
+       0,
+       0,
+       0
+      ],
+      [
+       100,
+       60,
+       2
+      ]
+     ],
+     "flat": [
+      100,
+      60
+     ]
+    }
+   },
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "grounded": true,
+        "name": "block"
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P02a",
+        "at": "off_to_side_default",
+        "grounded": false,
+        "name": "ring"
+       }
+      }
+     ],
+     "source_text": "Place P01a and P02a, no constraints. Reference drawing (PNG)How: New assembly from the standard (mm) template. Place Component P01a (it is grounded automatically), then place P02a off to the side.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "block",
+       "grounded": false
+      }
+     ],
+     "source_text": "unground P01a",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "ring",
+       "grounded": true
+      }
+     ],
+     "source_text": "ground both",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "ring",
+       "visible": false
+      }
+     ],
+     "source_text": "hide P02a (visibility off)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "e": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "ring",
+       "suppressed": true
+      }
+     ],
+     "source_text": "suppress P02a",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A01",
+   "rev": 2,
+   "app": "nx",
+   "title": "Place P01a and P02a, no constraints.",
+   "source_text": "Place P01a and P02a, no constraints. Reference drawing (PNG)How: New assembly from the standard (mm) template. Place Component P01a (it is grounded automatically), then place P02a off to the side.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           25,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "ring"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      }
+     ],
+     "source_text": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0. Reference drawing (PNG)How: Constrain command, Mate type, face to face.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "mate",
+         "a": {
+          "face": {
+           "contains": [
+            25,
+            0,
+            0
+           ],
+           "normal": "-Z"
+          },
+          "component": "ring"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            10
+           ],
+           "normal": "+Z"
+          },
+          "component": "block"
+         },
+         "offset": 5
+        }
+       }
+      }
+     ],
+     "source_text": "offset 5",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A02",
+   "rev": 1,
+   "app": "nx",
+   "title": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0.",
+   "source_text": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0. Reference drawing (PNG)How: Constrain command, Mate type, face to face.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           25,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "ring"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      }
+     ],
+     "source_text": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0. Reference drawing (PNG)How: Constrain command, Mate type with Flush solution.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "flush",
+         "a": {
+          "face": {
+           "contains": [
+            25,
+            0,
+            0
+           ],
+           "normal": "-Z"
+          },
+          "component": "ring"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            0
+           ],
+           "normal": "-Z"
+          },
+          "component": "block"
+         },
+         "offset": 5
+        }
+       }
+      }
+     ],
+     "source_text": "offset 5",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A03",
+   "rev": 1,
+   "app": "nx",
+   "title": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0.",
+   "source_text": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0. Reference drawing (PNG)How: Constrain command, Mate type with Flush solution.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "angle",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           25,
+           0,
+           40
+          ],
+          "normal": "+Z"
+         },
+         "component": "ring"
+        },
+        "angle": 30
+       }
+      }
+     ],
+     "source_text": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0. Reference drawing (PNG)How: Constrain command, Angle type, Directed Angle, two faces.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "angle",
+         "a": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            10
+           ],
+           "normal": "+Z"
+          },
+          "component": "block"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            25,
+            0,
+            40
+           ],
+           "normal": "+Z"
+          },
+          "component": "ring"
+         },
+         "angle": 45
+        }
+       }
+      }
+     ],
+     "source_text": "45\u00b0",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A04",
+   "rev": 1,
+   "app": "nx",
+   "title": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0.",
+   "source_text": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0. Reference drawing (PNG)How: Constrain command, Angle type, Directed Angle, two faces.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P03a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": "default"
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "insert",
+        "a": {
+         "edge": {
+          "through": [
+           2.5,
+           0,
+           0
+          ],
+          "tangent": [
+           0,
+           1,
+           0
+          ]
+         },
+         "component": "P16a"
+        },
+        "b": {
+         "edge": {
+          "through": [
+           2.5,
+           0,
+           10
+          ],
+          "tangent": [
+           0,
+           1,
+           0
+          ]
+         },
+         "component": "P03a"
+        },
+        "offset": 0
+       }
+      }
+     ],
+     "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "insert",
+         "a": {
+          "edge": {
+           "through": [
+            2.5,
+            0,
+            0
+           ],
+           "tangent": [
+            0,
+            1,
+            0
+           ]
+          },
+          "component": "P16a"
+         },
+         "b": {
+          "edge": {
+           "through": [
+            2.5,
+            0,
+            10
+           ],
+           "tangent": [
+            0,
+            1,
+            0
+           ]
+          },
+          "component": "P03a"
+         },
+         "offset": 2
+        }
+       }
+      }
+     ],
+     "source_text": "offset 2",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A05",
+   "rev": 1,
+   "app": "nx",
+   "title": "P03a + P16. Insert: pin bottom circular edge into the hole top edge.",
+   "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": "default"
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "tangent",
+        "a": {
+         "face": {
+          "contains": [
+           2.5,
+           0,
+           10
+          ],
+          "normal": "+X"
+         },
+         "component": "P16a"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "P01a"
+        },
+        "solution": "outside"
+       }
+      }
+     ],
+     "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "tangent",
+         "a": {
+          "face": {
+           "contains": [
+            2.5,
+            0,
+            10
+           ],
+           "normal": "+X"
+          },
+          "component": "P16a"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            10
+           ],
+           "normal": "+Z"
+          },
+          "component": "P01a"
+         },
+         "solution": "inside"
+        }
+       }
+      }
+     ],
+     "source_text": "outside \u2194 inside",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A06",
+   "rev": 2,
+   "app": "nx",
+   "title": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10).",
+   "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "pattern": {
+        "component": "ring",
+        "dir1": {
+         "axis": "X",
+         "count": 3,
+         "spacing": 70
+        },
+        "dir2": {
+         "axis": "Y",
+         "count": 1,
+         "spacing": 70
+        }
+       }
+      }
+     ],
+     "source_text": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.How: Pattern Component, Rectangular tab.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "pattern": {
+         "component": "ring",
+         "dir1": {
+          "axis": "X",
+          "count": 4,
+          "spacing": 70
+         },
+         "dir2": {
+          "axis": "Y",
+          "count": 1,
+          "spacing": 70
+         }
+        }
+       }
+      }
+     ],
+     "source_text": "4 \u00d7 1",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A07",
+   "rev": 2,
+   "app": "nx",
+   "title": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.",
+   "source_text": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.How: Pattern Component, Rectangular tab.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "model_state",
+       "params": {
+        "name": "second",
+        "suppress": [
+         "ring"
+        ],
+        "active": "master"
+       }
+      }
+     ],
+     "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "params": {
+         "name": "second",
+         "suppress": [
+          "ring"
+         ],
+         "active": "second"
+        }
+       }
+      }
+     ],
+     "source_text": "save with the second state active",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A08",
+   "rev": 3,
+   "app": "nx",
+   "title": "A01a + a second model state where P02a is suppressed. Save with the master active.",
+   "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "view_representation",
+       "params": {
+        "name": "View1",
+        "hide": [
+         "ring"
+        ],
+        "active": "Default"
+       }
+      }
+     ],
+     "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "params": {
+         "name": "View1",
+         "hide": [
+          "ring"
+         ],
+         "active": "View1"
+        }
+       }
+      }
+     ],
+     "source_text": "save with View1 active",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A09",
+   "rev": 2,
+   "app": "nx",
+   "title": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.",
+   "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
+       "op": "appearance",
+       "params": {
+        "target": {
+         "component": "block"
+        },
+        "color": "blue"
+       }
+      }
+     ],
+     "source_text": "A01a + color override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "params": {
+         "target": {
+          "component": "block"
+         },
+         "color": "green"
+        }
+       }
+      }
+     ],
+     "source_text": "green",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A10",
+   "rev": 1,
+   "app": "nx",
+   "title": "A01a + color override in the assembly: P01a blue.",
+   "source_text": "A01a + color override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         40,
+         0,
+         0
+        ],
+        "name": "block2",
+        "rotate": {
+         "axis": [
+          0,
+          0,
+          1
+         ],
+         "deg": 90
+        },
+        "grounded": false
+       }
+      }
+     ],
+     "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90\u00b0 about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90\u00b0 about Z by typing the numbers (Move/Rotate component, Component Placement, Transform).",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          40,
+          0,
+          20
+         ],
+         "name": "block2",
+         "rotate": {
+          "axis": [
+           1,
+           0,
+           0
+          ],
+          "deg": 180
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "block2 at (40, 0, 20) turned 180\u00b0 about X (upside down, still z 10\u202620)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          40,
+          0,
+          0
+         ],
+         "name": "block2",
+         "rotate": {
+          "axis": [
+           0,
+           1,
+           0
+          ],
+          "deg": 90
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "block2 at (40, 0, 0) turned 90\u00b0 about Y (lying on its side, z \u221210\u202610)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A11",
+   "rev": 1,
+   "app": "nx",
+   "title": "P01a placed twice, same part, different placements.",
+   "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90\u00b0 about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90\u00b0 about Z by typing the numbers (Move/Rotate component, Component Placement, Transform).",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "subassembly": {
+        "file": "A12-sub",
+        "ops": [
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P01a",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "block",
+           "grounded": true
+          }
+         },
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P16a",
+           "at": [
+            0,
+            0,
+            10
+           ],
+           "name": "pin",
+           "grounded": true,
+           "R_scored": false
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P02a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "ring",
+        "grounded": true,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A12-sub",
+        "at": [
+         60,
+         0,
+         0
+        ],
+        "name": "sub",
+        "grounded": false
+       }
+      }
+     ],
+     "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "sub",
+       "grounded": true
+      }
+     ],
+     "source_text": "ground the sub in the top too",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "insert": {
+         "recipe": "A12-sub",
+         "at": [
+          60,
+          0,
+          0
+         ],
+         "name": "sub",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 90
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "the sub placed at (60, 0, 0) turned 90\u00b0 about Z",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A12",
+   "rev": 1,
+   "app": "nx",
+   "title": "A nested subassembly, 2 levels.",
+   "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "subassembly": {
+        "file": "A13-pair",
+        "ops": [
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P01a",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "block",
+           "grounded": true
+          }
+         },
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P16a",
+           "at": [
+            0,
+            0,
+            10
+           ],
+           "name": "pin",
+           "grounded": true,
+           "R_scored": false
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "assembly",
+       "subassembly": {
+        "file": "A13-mid",
+        "ops": [
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P02a",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "ring",
+           "grounded": true,
+           "R_scored": false
+          }
+         },
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "A13-pair",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "pair",
+           "grounded": true
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A13-mid",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "mid",
+        "grounded": true
+       }
+      }
+     ],
+     "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A13-mid",
+        "at": [
+         80,
+         0,
+         0
+        ],
+        "name": "mid2",
+        "rotate": {
+         "axis": [
+          0,
+          0,
+          1
+         ],
+         "deg": 90
+        },
+        "grounded": false
+       }
+      }
+     ],
+     "source_text": "add a second A13-mid instance \"mid2\" at (80, 0, 0) turned 90\u00b0 about Z, not grounded",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A13",
+   "rev": 1,
+   "app": "nx",
+   "title": "A nested subassembly, 3 levels.",
+   "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "block2",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           10,
+           0,
+           5
+          ],
+          "normal": "+X"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           10,
+           0,
+           5
+          ],
+          "normal": "+X"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           15,
+           5
+          ],
+          "normal": "+Y"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           15,
+           5
+          ],
+          "normal": "+Y"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      }
+     ],
+     "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = \u00b110, y = \u00b115). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          5,
+          0,
+          10
+         ],
+         "name": "block2",
+         "grounded": false
+        }
+       }
+      },
+      {
+       "index": 3,
+       "set": {
+        "constraint": {
+         "type": "flush",
+         "a": {
+          "face": {
+           "contains": [
+            10,
+            0,
+            5
+           ],
+           "normal": "+X"
+          },
+          "component": "block2"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            10,
+            0,
+            5
+           ],
+           "normal": "+X"
+          },
+          "component": "block"
+         },
+         "offset": 5
+        }
+       }
+      }
+     ],
+     "source_text": "block2 shifted 5 along +X inside the joint (offset), so at (5, 0, 10)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          0,
+          0,
+          10
+         ],
+         "name": "block2",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 180
+         },
+         "grounded": false
+        }
+       }
+      },
+      {
+       "index": 3,
+       "set": {
+        "constraint": {
+         "type": "flush",
+         "a": {
+          "face": {
+           "contains": [
+            -10,
+            0,
+            5
+           ],
+           "normal": "-X"
+          },
+          "component": "block2"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            10,
+            0,
+            5
+           ],
+           "normal": "+X"
+          },
+          "component": "block"
+         },
+         "offset": 0
+        }
+       }
+      },
+      {
+       "index": 4,
+       "set": {
+        "constraint": {
+         "type": "flush",
+         "a": {
+          "face": {
+           "contains": [
+            0,
+            -15,
+            5
+           ],
+           "normal": "-Y"
+          },
+          "component": "block2"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            0,
+            15,
+            5
+           ],
+           "normal": "+Y"
+          },
+          "component": "block"
+         },
+         "offset": 0
+        }
+       }
+      }
+     ],
+     "source_text": "block2 turned 180\u00b0 about Z at (0, 0, 10): the shape looks the same, the matrix is kept",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A14",
+   "rev": 1,
+   "app": "nx",
+   "title": "High priorityRigid joint (no motion).",
+   "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = \u00b110, y = \u00b115). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P02a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "ring",
+        "grounded": true,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "block"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           25,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "ring"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "axis_align",
+        "a": {
+         "component": "block",
+         "axis": "Z"
+        },
+        "b": {
+         "component": "ring",
+         "axis": "Z"
+        }
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "angle_limit",
+        "a": {
+         "component": "block",
+         "plane": "YZ"
+        },
+        "b": {
+         "component": "ring",
+         "plane": "YZ"
+        },
+        "limit": {
+         "axis": "Z",
+         "min": -45,
+         "max": 90
+        }
+       }
+      }
+     ],
+     "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's center and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          0,
+          0,
+          0
+         ],
+         "name": "block",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 30
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "same, saved at +30\u00b0 (block turned 30\u00b0 counter-clockwise)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          0,
+          0,
+          0
+         ],
+         "name": "block",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 90
+         },
+         "grounded": false
+        }
+       }
+      },
+      {
+       "index": 4,
+       "set": {
+        "constraint": {
+         "type": "angle_limit",
+         "a": {
+          "component": "block",
+          "plane": "YZ"
+         },
+         "b": {
+          "component": "ring",
+          "plane": "YZ"
+         },
+         "limit": {
+          "axis": "Z",
+          "min": 0,
+          "max": 180
+         }
+        }
+       }
+      }
+     ],
+     "source_text": "limits 0\u00b0 \u2026 180\u00b0, saved at +90\u00b0",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A15",
+   "rev": 1,
+   "app": "nx",
+   "title": "High priorityA turning motion with rotation limits.",
+   "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's center and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "block2",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           15,
+           5
+          ],
+          "normal": "+Y"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           15,
+           5
+          ],
+          "normal": "+Y"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           10,
+           0,
+           5
+          ],
+          "normal": "+X"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           10,
+           0,
+           5
+          ],
+          "normal": "+X"
+         },
+         "component": "block"
+        },
+        "limit": {
+         "axis": "X",
+         "min": -20,
+         "max": 20
+        }
+       }
+      }
+     ],
+     "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits \u221220 \u2026 +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits \u221220 and 20 where the program can.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          20,
+          0,
+          10
+         ],
+         "name": "block2",
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "saved at +20 (block2 at (20, 0, 10), the limit)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          40,
+          0,
+          10
+         ],
+         "name": "block2",
+         "grounded": false
+        }
+       }
+      },
+      {
+       "index": 4,
+       "set": {
+        "constraint": {
+         "type": "flush",
+         "a": {
+          "face": {
+           "contains": [
+            10,
+            0,
+            5
+           ],
+           "normal": "+X"
+          },
+          "component": "block2"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            10,
+            0,
+            5
+           ],
+           "normal": "+X"
+          },
+          "component": "block"
+         },
+         "limit": {
+          "axis": "X",
+          "min": 0,
+          "max": 40
+         }
+        }
+       }
+      }
+     ],
+     "source_text": "limits 0 \u2026 40, saved at +40",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A16",
+   "rev": 1,
+   "app": "nx",
+   "title": "High priorityA sliding motion with travel limits.",
+   "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits \u221220 \u2026 +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits \u221220 and 20 where the program can.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P02a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "ring",
+        "grounded": true,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "axis_align",
+        "a": {
+         "component": "block",
+         "axis": "Z"
+        },
+        "b": {
+         "component": "ring",
+         "axis": "Z"
+        }
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "flush",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           25,
+           0,
+           40
+          ],
+          "normal": "+Z"
+         },
+         "component": "ring"
+        },
+        "limit": {
+         "axis": "Z",
+         "min": 0,
+         "max": 40
+        }
+       }
+      }
+     ],
+     "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 \u2026 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          0,
+          0,
+          35
+         ],
+         "name": "block",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 45
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "saved at travel 35 and turned 45\u00b0 (block at (0, 0, 35) turned 45\u00b0 about Z)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A17",
+   "rev": 1,
+   "app": "nx",
+   "title": "A slide-and-turn motion about one axis.",
+   "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 \u2026 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "block2",
+        "grounded": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "block2"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "axis_offset",
+        "a": {
+         "component": "block2",
+         "axis": "Z"
+        },
+        "b": {
+         "component": "block",
+         "plane": "YZ"
+        },
+        "limit": {
+         "axis": "X",
+         "min": -20,
+         "max": 20
+        }
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "axis_offset",
+        "a": {
+         "component": "block2",
+         "axis": "Z"
+        },
+        "b": {
+         "component": "block",
+         "plane": "XZ"
+        },
+        "limit": {
+         "axis": "Y",
+         "min": -20,
+         "max": 20
+        }
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "angle_limit",
+        "a": {
+         "component": "block2",
+         "plane": "YZ"
+        },
+        "b": {
+         "component": "block",
+         "plane": "YZ"
+        },
+        "limit": {
+         "axis": "Z",
+         "min": -90,
+         "max": 90
+        }
+       }
+      }
+     ],
+     "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X \u221220 \u2026 20, Y \u221220 \u2026 20, turn \u221290\u00b0 \u2026 +90\u00b0. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip).",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          15,
+          5,
+          10
+         ],
+         "name": "block2",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 30
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "saved at (15, 5, 10) turned 30\u00b0 about Z",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P01a",
+         "at": [
+          20,
+          -20,
+          10
+         ],
+         "name": "block2",
+         "rotate": {
+          "axis": [
+           0,
+           0,
+           1
+          ],
+          "deg": 90
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "saved at (20, \u221220, 10) turned 90\u00b0 about Z (the limits at their ends)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A18",
+   "rev": 1,
+   "app": "nx",
+   "title": "A motion on a plane (slides on it and turns about its normal).",
+   "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X \u221220 \u2026 20, Y \u221220 \u2026 20, turn \u221290\u00b0 \u2026 +90\u00b0. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip).",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         -10
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "point_mate",
+        "a": {
+         "component": "pin",
+         "point": "origin"
+        },
+        "b": {
+         "assembly": true,
+         "point": "origin"
+        }
+       }
+      }
+     ],
+     "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle center held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P16a",
+         "at": [
+          0,
+          0,
+          0
+         ],
+         "name": "pin",
+         "rotate": {
+          "axis": [
+           1,
+           0,
+           0
+          ],
+          "deg": 30
+         },
+         "grounded": false,
+         "R_scored": false
+        }
+       }
+      }
+     ],
+     "source_text": "pin turned 30\u00b0 about X (tilted toward \u2212Y)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P16a",
+         "at": [
+          0,
+          0,
+          0
+         ],
+         "name": "pin",
+         "rotate": {
+          "axis": [
+           0,
+           1,
+           0
+          ],
+          "deg": 45
+         },
+         "grounded": false,
+         "R_scored": false
+        }
+       }
+      },
+      {
+       "index": 2,
+       "set": {
+        "constraint": {
+         "type": "point_mate",
+         "a": {
+          "component": "pin",
+          "point": "origin"
+         },
+         "b": {
+          "assembly": true,
+          "point": "origin"
+         },
+         "cone_limit": 45
+        }
+       }
+      }
+     ],
+     "source_text": "pin turned 45\u00b0 about Y, with a cone limit of 45\u00b0 from Z set where the program can",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A19",
+   "rev": 1,
+   "app": "nx",
+   "title": "A turning motion about a point (any direction, no slide).",
+   "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle center held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P04a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "fillet",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P04a",
+        "at": [
+         40,
+         0,
+         10
+        ],
+        "name": "fillet_m",
+        "rotate": {
+         "axis": [
+          0,
+          1,
+          0
+         ],
+         "deg": 180
+        },
+        "grounded": false
+       }
+      }
+     ],
+     "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "P04a",
+         "at": [
+          0,
+          80,
+          10
+         ],
+         "name": "fillet_m",
+         "rotate": {
+          "axis": [
+           1,
+           0,
+           0
+          ],
+          "deg": 180
+         },
+         "grounded": false
+        }
+       }
+      }
+     ],
+     "source_text": "mirror plane y = 40 instead (mirror at y = 80, rounded corner at y = 65)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "ops": [
+      {
+       "type": "assembly",
+       "part_file": {
+        "file": "P04a-mirrored",
+        "base": "P04a",
+        "mirror": "X",
+        "configurations": []
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P04a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "fillet",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P04a-mirrored",
+        "at": [
+         40,
+         0,
+         0
+        ],
+        "name": "fillet_m",
+        "grounded": false,
+        "R_scored": false
+       }
+      }
+     ],
+     "source_text": "as a, but make the mirror as a new mirrored part file named P04a-mirrored (a new file is required here; its matrix is scored)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A20",
+   "rev": 1,
+   "app": "nx",
+   "title": "A mirrored component.",
+   "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "subassembly": {
+        "file": "A21-pair",
+        "ops": [
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P01a",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "block"
+          }
+         },
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P16a",
+           "at": [
+            0,
+            0,
+            10
+           ],
+           "name": "pin",
+           "R_scored": false
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A21-pair",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "pair",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "pattern": {
+        "component": "pair",
+        "kind": "linear",
+        "count": 3,
+        "spacing": 40,
+        "direction": [
+         1,
+         0,
+         0
+        ]
+       }
+      }
+     ],
+     "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "pattern": {
+         "component": "pair",
+         "kind": "linear",
+         "count": 2,
+         "spacing": 25,
+         "direction": [
+          1,
+          0,
+          0
+         ]
+        }
+       }
+      }
+     ],
+     "source_text": "2 instances, spacing 25",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "pattern": {
+         "component": "pair",
+         "kind": "linear",
+         "count": 3,
+         "spacing": 40,
+         "direction": [
+          0,
+          1,
+          0
+         ]
+        }
+       }
+      }
+     ],
+     "source_text": "3 instances along +Y, spacing 40",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A21",
+   "rev": 1,
+   "app": "nx",
+   "title": "A linear pattern of a subassembly.",
+   "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "subassembly": {
+        "file": "A21-pair",
+        "ops": [
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P01a",
+           "at": [
+            0,
+            0,
+            0
+           ],
+           "name": "block"
+          }
+         },
+         {
+          "type": "assembly",
+          "insert": {
+           "recipe": "P16a",
+           "at": [
+            0,
+            0,
+            10
+           ],
+           "name": "pin",
+           "R_scored": false
+          }
+         }
+        ]
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A21-pair",
+        "at": [
+         40,
+         0,
+         0
+        ],
+        "name": "pair",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "pattern": {
+        "component": "pair",
+        "kind": "circular",
+        "count": 3,
+        "step_deg": 120,
+        "axis": [
+         0,
+         0,
+         1
+        ],
+        "center": [
+         0,
+         0,
+         0
+        ],
+        "orientation": "rotate"
+       }
+      }
+     ],
+     "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbors (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "pattern": {
+         "component": "pair",
+         "kind": "circular",
+         "count": 2,
+         "step_deg": 180,
+         "axis": [
+          0,
+          0,
+          1
+         ],
+         "center": [
+          0,
+          0,
+          0
+         ],
+         "orientation": "rotate"
+        }
+       }
+      }
+     ],
+     "source_text": "2 instances, 180\u00b0 between them (at (40, 0, 0) and (\u221240, 0, 0))",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A22",
+   "rev": 1,
+   "app": "nx",
+   "title": "A circular pattern of a subassembly.",
+   "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbors (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         40,
+         0,
+         0
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      }
+     ],
+     "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "break_link": {
+        "component": "pin"
+       }
+      }
+     ],
+     "source_text": "break the link on the pin (it becomes a local copy; the block stays linked)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "ops": [
+      {
+       "type": "assembly",
+       "part_file": {
+        "file": "A23c-block",
+        "base": "P01a",
+        "configurations": []
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A23c-block",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         40,
+         0,
+         0
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "source_edit": {
+        "component": "block",
+        "extrude_depth": 12
+       }
+      },
+      {
+       "type": "assembly",
+       "step_check": {
+        "has_z": [
+         12
+        ],
+        "no_z": [
+         10
+        ]
+       }
+      }
+     ],
+     "source_text": "edit the source P01a to 12 high (= P01b) and update the reference; the block in the assembly is now 12 high",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A23",
+   "rev": 1,
+   "app": "nx",
+   "title": "A linked (external) part.",
+   "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P01a",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         0,
+         0,
+         10
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P02a",
+        "at": [
+         60,
+         0,
+         0
+        ],
+        "name": "ring",
+        "grounded": true,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "pin"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           10
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0,
+        "name": "pin_mate"
+       }
+      }
+     ],
+     "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "pin",
+       "suppressed": true
+      }
+     ],
+     "source_text": "suppress the pin",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "c": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "component": "ring",
+       "suppressed": true
+      }
+     ],
+     "source_text": "suppress the ring",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "d": {
+     "from": "a",
+     "edit": [],
+     "ops": [
+      {
+       "type": "assembly",
+       "suppress_constraint": "pin_mate"
+      }
+     ],
+     "source_text": "suppress the pin's Mate only (the pin stays where it is, free)",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A25",
+   "rev": 1,
+   "app": "nx",
+   "title": "Suppressed components and an unsuppressed twin.",
+   "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  },
+  {
+   "base": null,
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "assembly",
+       "part_file": {
+        "file": "A26a-block",
+        "base": "P01a",
+        "configurations": [
+         {
+          "name": "Tall",
+          "extrude_depth": 12
+         }
+        ],
+        "active": "Tall"
+       }
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "A26a-block",
+        "at": [
+         0,
+         0,
+         0
+        ],
+        "name": "block",
+        "grounded": true,
+        "config": "Tall"
+       }
+      },
+      {
+       "type": "assembly",
+       "reopen": true
+      },
+      {
+       "type": "assembly",
+       "insert": {
+        "recipe": "P16a",
+        "at": [
+         0,
+         0,
+         12
+        ],
+        "name": "pin",
+        "grounded": false,
+        "R_scored": false
+       }
+      },
+      {
+       "type": "assembly",
+       "constraint": {
+        "type": "mate",
+        "a": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           0
+          ],
+          "normal": "-Z"
+         },
+         "component": "pin"
+        },
+        "b": {
+         "face": {
+          "contains": [
+           0,
+           0,
+           12
+          ],
+          "normal": "+Z"
+         },
+         "component": "block"
+        },
+        "offset": 0
+       }
+      },
+      {
+       "type": "assembly",
+       "step_check": {
+        "has_z": [
+         12
+        ],
+        "no_z": [
+         10
+        ]
+       }
+      }
+     ],
+     "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 0,
+       "set": {
+        "part_file": {
+         "file": "A26b-block",
+         "base": "P01a",
+         "configurations": [
+          {
+           "name": "Tall",
+           "extrude_depth": 12
+          }
+         ],
+         "active": "Default"
+        }
+       }
+      },
+      {
+       "index": 1,
+       "set": {
+        "insert": {
+         "recipe": "A26b-block",
+         "at": [
+          0,
+          0,
+          0
+         ],
+         "name": "block",
+         "grounded": true,
+         "config": "Default"
+        }
+       }
+      },
+      {
+       "index": 3,
+       "set": {
+        "insert": {
+         "recipe": "P16a",
+         "at": [
+          0,
+          0,
+          10
+         ],
+         "name": "pin",
+         "grounded": false,
+         "R_scored": false
+        }
+       }
+      },
+      {
+       "index": 4,
+       "set": {
+        "constraint": {
+         "type": "mate",
+         "a": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            0
+           ],
+           "normal": "-Z"
+          },
+          "component": "pin"
+         },
+         "b": {
+          "face": {
+           "contains": [
+            0,
+            0,
+            10
+           ],
+           "normal": "+Z"
+          },
+          "component": "block"
+         },
+         "offset": 0
+        }
+       }
+      },
+      {
+       "index": 5,
+       "set": {
+        "step_check": {
+         "has_z": [
+          10
+         ],
+         "no_z": [
+          12
+         ]
+        }
+       }
+      }
+     ],
+     "source_text": "save with Default active (block 10 high, pin at (0, 0, 10))",
+     "scripted": false,
+     "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+    }
+   },
+   "id": "A26",
+   "rev": 1,
+   "app": "nx",
+   "title": "A part configuration switched in the assembly.",
+   "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
+   "why_not": "NX feature, selection, assembly or sheet-metal APIs for this recipe are not yet verified in this journal."
+  }
+ ]
+}

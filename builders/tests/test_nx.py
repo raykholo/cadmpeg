@@ -1,0 +1,239 @@
+"""NX journal: every scripted design against the recording NX Open double, the declined designs, the privacy rules."""
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'gen'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'mock'))
+import core
+import emit_nx
+import nx_api
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTED = ('P01a P01b P02a P02b P04a P04b P04c P05a P05b P05c P06a P06b P10a P10b P11a P11b P13a P13b P16a '
+            'A01a A11a A11b A11c A12a A12c A13a A13b A20a A20b A23a').split()
+TMP = os.environ.get('TMPDIR')
+
+
+def source():
+    return emit_nx.emit(core.load_spec('nx'))['builders/dist/nx/FixtureBuilderNX.py']
+
+
+def load():
+    scope = {'__name__': 'nx_test', '__file__': 'FixtureBuilderNX.py'}
+    exec(compile(source(), scope['__file__'], 'exec'), scope)
+    return scope
+
+
+def close(a, b, tol=1e-4):
+    return abs(a - b) <= tol * max(1, abs(b))
+
+
+class NXTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = core.load_spec('nx')
+        cls.designs = {d['id']: d for d in emit_nx.designs(cls.spec)}
+        cls.expect = json.loads((ROOT/'expect.json').read_text())
+        cls.folder = tempfile.TemporaryDirectory(dir=TMP)
+        nx_api.ACCESSED.clear()
+        modules, cls.session = nx_api.install()
+        scope = load()
+        with patch.dict(sys.modules, modules), patch.dict(os.environ, {'FIXTURE_UNATTENDED': '1', 'FIXTURE_OUTPUT': cls.folder.name}):
+            cls.out, cls.rows = scope['main']()
+            cls.second, _ = scope['main']()
+        cls.by_id = {r['id']: r for r in cls.rows}
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.folder.cleanup()
+
+    def test_generated_file_is_current(self):
+        self.assertEqual((core.BUILDERS/'dist/nx/FixtureBuilderNX.py').read_text(), source())
+
+    def test_builder_version_follows_the_shared_rule(self):
+        emit_nx.check_version_date()
+        self.assertRegex(emit_nx.BUILDER_VERSION, r'^\d{4}\.\d{2}\.\d{2}\.\d+$')
+        self.assertIn('BUILDER_VERSION = %r' % emit_nx.BUILDER_VERSION, source())
+        self.assertTrue(self.out.name.startswith('FixtureBuilderNX-NX-' + emit_nx.BUILDER_VERSION))
+
+    def test_scripted_and_declined_designs(self):
+        ok = [r['id'] for r in self.rows if r['status'] == 'ok']
+        self.assertEqual(sorted(ok), sorted(SCRIPTED))
+        self.assertEqual(len(self.rows), 139)
+        for row in self.rows:
+            if row['status'] == 'not_scripted':
+                self.assertTrue(row['error'].strip(), row['id'])
+                self.assertIsNone(row['volume'])
+        self.assertEqual(sum(r['status'] == 'failed' for r in self.rows), 0)
+        capability = json.loads((core.BUILDERS/'dist/nx/capability.json').read_text())
+        self.assertEqual(sorted(i for i, c in capability.items() if c['scripted']), sorted(SCRIPTED))
+
+    def test_row_shape_and_folder_rules(self):
+        self.assertEqual(self.second.name, self.out.name + '-2')
+        self.assertEqual(json.loads((self.out/'results.json').read_text()), self.rows)
+        self.assertTrue(all(set(r) == {'id', 'status', 'volume', 'bbox', 'error'} for r in self.rows))
+        archive = next(Path(self.folder.name).glob('*-NX-2412.zip'))
+        with zipfile.ZipFile(archive) as z:
+            names = z.namelist()
+        for ident in SCRIPTED:
+            self.assertIn(ident + '.prt', names)
+            self.assertIn(ident + '.stp', names)
+        self.assertIn('results.json', names)
+        self.assertIn('FixtureBuilder.log', names)
+
+    def test_each_part_measures_what_the_booklet_says(self):
+        for ident in SCRIPTED:
+            if ident[0] != 'P':
+                continue
+            want, got = self.designs[ident]['expect'], self.by_id[ident]
+            if want.get('volume') is not None:
+                self.assertTrue(close(got['volume'], want['volume'], 1e-4), (ident, got['volume'], want['volume']))
+            if want.get('bbox'):
+                box = want['bbox']
+                for i in range(3):
+                    if box[0][i] is not None:
+                        self.assertAlmostEqual(got['bbox'][i], box[0][i], 6, ident)
+                        self.assertAlmostEqual(got['bbox'][i+3], box[1][i], 6, ident)
+            if want.get('size'):
+                self.assertEqual([round(got['bbox'][i+3] - got['bbox'][i], 6) for i in range(3)], want['size'], ident)
+
+    def test_parameters_reach_nx(self):
+        """Two twins of one recipe differ in the measured result by exactly the changed parameter."""
+        v = {i: self.by_id[i]['volume'] for i in SCRIPTED}
+        self.assertAlmostEqual(v['P01b'] / v['P01a'], 1.2)
+        self.assertLess(v['P04b'], v['P04a'])
+        self.assertLess(v['P04c'], v['P04a'])
+        self.assertAlmostEqual(v['P05a'] - v['P05b'], 12.5)
+        self.assertGreater(v['P06b'], v['P06a'])
+        self.assertAlmostEqual(v['P02b'] / v['P02a'], 0.75)
+        self.assertGreater(v['P10b'], v['P10a'])
+        self.assertEqual(self.by_id['P13b']['bbox'][2], 20)
+
+    def test_assemblies_measure_the_placements(self):
+        for ident in [i for i in SCRIPTED if i[0] == 'A']:
+            want = self.expect['assemblies'].get(ident)
+            if not want:
+                continue
+            box = self.by_id[ident]['bbox']
+            for i in range(3):
+                self.assertAlmostEqual(box[i], want['bbox'][0][i], 6, ident)
+                self.assertAlmostEqual(box[i+3], want['bbox'][1][i], 6, ident)
+
+    def test_assembly_components_are_placed_with_the_right_turn(self):
+        saved = self.session.saved
+        placements = {p[0]: p for p in saved['A11b'][1]}
+        self.assertEqual(len(saved['A11b'][1]), 2)
+        second = saved['A11b'][1][1]
+        self.assertEqual(second[0], 'P01a')
+        self.assertEqual(second[1], (40, 0, 20))
+        m = second[2]
+        # a half turn about X: the component's Y and Z axes point the other way
+        self.assertEqual((m.Xx, m.Yy, m.Zz), (1, -1, -1))
+        third = saved['A11c'][1][1][2]
+        self.assertEqual((third.Xz, third.Zx), (-1, 1))    # a quarter turn about Y
+        self.assertEqual([p[0] for p in saved['A13a-A13-mid'][1]], ['P02a', 'A13a-A13-pair'])
+        self.assertEqual(saved['A01a'][1][1][1], (70, 0, 0))
+
+    def test_every_nx_open_member_in_the_journal_is_exercised_by_the_double(self):
+        text = source().split('# NX runtime')[1]
+        names = set(re.findall(r'\b(?:part|session|nx|uf|builder|sb|sketch|step|collector|section|measure|options|base|component)'
+                               r'(?:\.[A-Za-z0-9_]+)+', text))
+        members = {n for chain in names for n in chain.split('.')[1:] if n[0].isupper()}
+        self.assertTrue(members)
+        missing = sorted(m for m in members if m not in nx_api.ACCESSED)
+        self.assertEqual(missing, [])
+
+    def test_declined_designs_have_one_line_reasons_and_the_doc_lists_them(self):
+        doc = (core.BUILDERS/'docs/nx.md').read_text()
+        self.assertIn('NOT EXPRESSIBLE', doc)
+        reasons = {d['not_scripted'] for d in self.designs.values() if 'not_scripted' in d}
+        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 139 - len(SCRIPTED))
+        for why in reasons:
+            self.assertNotIn('\n', why)
+            self.assertIn(why, doc)
+        for ident, d in self.designs.items():
+            if 'not_scripted' in d:
+                self.assertRegex(doc, r'\b%s\b' % ident)
+        self.assertIn('%d scripted' % len(SCRIPTED), doc)
+        self.assertIn('%d not expressible' % (139 - len(SCRIPTED)), doc)
+
+    def test_no_stand_in_features(self):
+        """A design with a hole, pattern, thread or sheet-metal step is declined, never built from other features."""
+        for d in core.iter_recipes(self.spec):
+            kinds = core.operation_types(d['ops'])
+            if kinds & {'hole', 'pattern_rect', 'pattern_circ', 'thread', 'sheetmetal', 'fillet_variable'}:
+                self.assertIn('not_scripted', self.designs[d['id']], d['id'])
+
+
+class PrivacyTests(unittest.TestCase):
+    def test_default_output_parent_is_the_public_folder_on_windows(self):
+        scope = load()
+        ident = dict(home='C:\\Users\\VolunteerPrivateName', roots=[], user='VolunteerPrivateName', names=['VolunteerPrivateName'], host='PrivateMachine', windows=True)
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('PUBLIC', None)
+            self.assertEqual(str(scope['privacy_default_parent'](ident, Path('/var/tmp/FixtureOut'))).replace('/', '\\'),
+                             'C:\\Users\\Public\\FixtureOut')
+        self.assertIn("Path('/var/tmp/FixtureOut')", source())
+
+    def test_output_path_with_the_user_name_is_refused_and_not_repeated(self):
+        scope = load()
+        secret = 'VolunteerPrivateName'
+        ident = dict(home='/home/' + secret, roots=[], user=secret, names=[secret], host='PrivateMachine', windows=False)
+        modules, session = nx_api.install()
+        for parent in ('/srv/' + secret + '/out', '/home/' + secret + '/out', '/srv/OneDrive/out'):
+            with self.subTest(parent=parent), patch.dict(sys.modules, modules):
+                with self.assertRaises(scope['PrivacyRefusal']) as caught:
+                    scope['run'](session, parent, ident)
+                self.assertNotIn(secret, str(caught.exception))
+                self.assertNotIn('/srv', str(caught.exception))
+
+    def test_leak_is_held_and_never_logged(self):
+        scope = load()
+        modules, session = nx_api.install()
+        secret = 'VolunteerPrivateName'
+        ident = dict(home='/home/' + secret, roots=[], user=secret, names=[secret], host='PrivateMachine', windows=False)
+        session.planted = secret.encode()
+        with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
+            folder = Path(folder)
+            out, rows = scope['run'](session, folder, ident)
+            self.assertTrue((out.with_name(out.name + '-private')/'P01a.prt').exists())
+            self.assertFalse(list(out.glob('*.prt')))
+            self.assertTrue(all(r['status'] == 'failed' and r['error'] == 'privacy hold' for r in rows if r['id'] in SCRIPTED))
+            self.assertNotIn(secret, (out/'FixtureBuilder.log').read_text())
+            self.assertNotIn(secret, (out/'results.json').read_text())
+            with zipfile.ZipFile(next(folder.glob('*.zip'))) as z:
+                self.assertFalse(any(n.endswith('.prt') for n in z.namelist()))
+
+    def test_unexpected_failures_carry_no_detail(self):
+        scope = load()
+        modules, session = nx_api.install()
+        session.Parts.NewDisplay = lambda *a: (_ for _ in ()).throw(RuntimeError('/home/PrivateName/secret.prt'))
+        ident = dict(home='/home/PrivateName', roots=[], user='PrivateName', names=['PrivateName'], host='M', windows=False)
+        with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
+            out, rows = scope['run'](session, Path(folder), ident)
+            self.assertEqual({r['error'] for r in rows if r['status'] == 'failed'}, {'NX operation failed'})
+            self.assertNotIn('PrivateName', (out/'results.json').read_text())
+
+    def test_unreadable_is_held(self):
+        scope = load()
+        with tempfile.TemporaryDirectory(dir=TMP) as folder:
+            out = Path(folder)/'run'
+            out.mkdir()
+            (out/'unexpected.stp').write_text('private original')
+            scope['privacy_scan_file'] = lambda *a: (_ for _ in ()).throw(OSError('private detail'))
+            held = set()
+            self.assertEqual(scope['sweep'](out, {}, held), {'unread'})
+            self.assertEqual(held, {'unexpected.stp'})
+            self.assertEqual((Path(folder)/'run-private/unexpected.stp').read_text(), 'private original')
+
+
+if __name__ == '__main__':
+    unittest.main()
