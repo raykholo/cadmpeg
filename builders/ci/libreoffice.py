@@ -78,7 +78,10 @@ def main(started):
             print('PASS LibreOffice Basic compile (Option VBASupport 1):', source)
         finally:
             if doc is not None:
-                doc.close(True)
+                try:
+                    doc.close(True)
+                except Exception:
+                    pass  # never let teardown mask (or invent) the real result
             process.terminate()
             try:
                 process.communicate(timeout=5)
@@ -88,21 +91,35 @@ def main(started):
 
 
 ATTEMPTS = 3
+# UNO-bridge failures of a just-started LibreOffice 7.4, raised while wiring or invoking the script:
+# the corereflection race ("illegal object given!", stoc crefl.cxx) and the office process going away
+# mid-call ("Binary URP bridge disposed during call", binaryurp bridge.cxx; a DisposedException).
+# They are infrastructure errors, never Basic diagnostics (those name a Basic error and line). A real
+# crash on one input still fails after ATTEMPTS tries.
+INFRA_ERRORS = ('illegal object given', 'Binary URP bridge disposed')
+
+
+def infrastructure_failure(error, started):
+    text = str(error)
+    return (not started or type(error).__name__ == 'DisposedException'
+            or any(marker in text for marker in INFRA_ERRORS))
 
 
 if __name__ == '__main__':
-    # A headless soffice sometimes fails while starting or wiring UNO (for example "illegal object given!
-    # at stoc/source/corereflection/crefl.cxx", 11-25 on PR #417) before our module is ever compiled.
-    # Only such start-up failures are retried, in a fresh profile; a failure once the probe is invoked
-    # (a compile error or a wrong sentinel) fails at once, so the negative controls still fail.
+    # A headless soffice sometimes fails while starting or wiring UNO, or with "illegal object given!
+    # at stoc/source/corereflection/crefl.cxx:363" or "Binary URP bridge disposed during call" even once the
+    # probe is invoked (seen 3 times in 12 CI runs),
+    # before any verdict on our module. Only those are retried, each in a fresh profile and office. A
+    # compile error or wrong sentinel after the probe started fails at once, so the negative controls
+    # (Dim close, malformed procedure) still fail.
     for attempt in range(1, ATTEMPTS + 1):
         started = [False]
         try:
             main(started)
             break
         except Exception as error:
-            if started[0] or attempt == ATTEMPTS:
+            if attempt == ATTEMPTS or not infrastructure_failure(error, started[0]):
                 print('FAIL LibreOffice Basic compile:', error, file=sys.stderr)
                 sys.exit(1)
-            print(f'retry LibreOffice start-up ({attempt}/{ATTEMPTS}): {error}', file=sys.stderr)
+            print(f'retry LibreOffice ({attempt}/{ATTEMPTS}): {error}', file=sys.stderr)
             time.sleep(2)
