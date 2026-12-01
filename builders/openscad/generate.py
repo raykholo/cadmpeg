@@ -27,6 +27,14 @@ def clean(v):
     v = float('%.15g' % v)
     return int(v) if v == int(v) else v
 
+def clean_deep(v):
+    """clean() every float inside parameter values (lists of points, numbers); others unchanged."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, list, tuple)):
+        return v
+    if isinstance(v, (list, tuple)):
+        return [clean_deep(x) for x in v]
+    return clean(v) if isinstance(v, float) else v
+
 def parameter_values(params):
     values={}
     pending=dict(params)
@@ -220,6 +228,7 @@ def main():
                         disagreements.append(f'{did} bbox: exact {bbox!r} vs expect.json {reference_bbox!r}')
                     if did in ROUNDED:bbox=reference_bbox
                 header=f'// recipe {did} r{rev}, CAD Fixture Recipes, CC0 1.0, purpose-made\n'
+                params={k:clean_deep(v) for k,v in params.items()}
                 definitions=''.join(f'{k} = {json.dumps(v) if isinstance(v,(list,bool)) else v};\n' for k,v in ((k,params[k]) for k in parameter_values(params)))
                 (OUT/(did+'.scad')).write_text(header+definitions+'\n'+code+'\n')
                 made[did]={'recipe':rid,'twin':letter,'rev':rev,'scad':did+'.scad',
