@@ -1,0 +1,336 @@
+"""Recording NX Open contract double, not evidence of a licensed NX run.
+
+Every object records the names of the NX Open members the journal touches (ACCESSED), reading or writing; a member the
+double does not define raises AttributeError. Geometry is analytic (boxes, cylinders, simple revolves) so that the
+parameters the journal sends (radius, distances, thickness, angle, placement) show in the measured volume and box."""
+import math
+import types
+from pathlib import Path
+from unittest.mock import patch
+
+ACCESSED = set()
+
+
+class Ready(type):
+    def __call__(cls, *a, **k):
+        obj = super().__call__(*a, **k)
+        object.__setattr__(obj, '_ready', True)
+        return obj
+
+
+class Rec(metaclass=Ready):
+    """Records every public member name used. After construction only FIELDS (the CapitalCase members NX Open lets a journal set) may be assigned; lowercase names are the double's own state."""
+    FIELDS = ()
+    def __getattribute__(self, name):
+        if not name.startswith('_'):
+            ACCESSED.add(name)
+        return object.__getattribute__(self, name)
+    def __setattr__(self, name, value):
+        if self.__dict__.get('_ready') and name not in type(self).FIELDS and name[0].isupper():
+            raise AttributeError('unknown NX Open member: ' + name)
+        ACCESSED.add(name)
+        object.__setattr__(self, name, value)
+
+
+class NS(Rec):
+    """A namespace of NX Open members (collections, enums); every member read is recorded."""
+    def __init__(self, **kw): self.__dict__.update(kw)
+    def __setattr__(self, name, value): object.__setattr__(self, name, value)
+
+
+def ns(**kw):
+    return NS(**kw)
+
+
+class Point3d:
+    def __init__(self, x=0, y=0, z=0): self.X, self.Y, self.Z = x, y, z
+    def __iter__(self): return iter((self.X, self.Y, self.Z))
+
+
+class Vector3d(Point3d):
+    pass
+
+
+class Matrix3x3:
+    def __init__(self):
+        for n in ('Xx Xy Xz Yx Yy Yz Zx Zy Zz').split():
+            setattr(self, n, 0.0)
+
+
+class Disposable(Rec):
+    FIELDS = ('Volume',)
+    def Dispose(self): pass
+    def Destroy(self): pass
+
+
+class Expr(Rec):
+    FIELDS = ('RightHandSide',)
+    def __init__(self): self.RightHandSide = '0'
+
+
+class Limit(Rec):
+    def __init__(self): self.Value = Expr()
+
+
+class Limits(Rec):
+    def __init__(self): self.StartExtend, self.EndExtend = Limit(), Limit()
+
+
+class Section(Rec):
+    def __init__(self): self.curves = []
+    def AddToSection(self, rules, seed, a, b, point, mode, flag):
+        assert mode == 0 and a is None and b is None
+        for kind, items in rules:
+            assert kind == 'curves'
+            self.curves += items
+
+
+class Collector(Rec):
+    def __init__(self): self.items = []
+    def ReplaceRules(self, rules, flag):
+        assert flag is False
+        self.items = [i for kind, items in rules for i in items]
+
+
+class Edge(Rec):
+    def __init__(self, a, b): self.a, self.b = a, b
+    def GetVertices(self): return Point3d(*self.a), Point3d(*self.b)
+
+
+class Face(Rec):
+    def __init__(self, tag): self.Tag = tag
+
+
+class Body(Rec):
+    def __init__(self, box, volume, lo=None, hi=None, uf_faces=None):
+        self.Tag, self.volume, self.lo, self.hi = list(box), volume, lo, hi
+        self.faces = []
+        if lo is not None:
+            x0, y0, z0 = lo; x1, y1, z1 = hi
+            self.edges = [Edge((x0, y0, z0), (x0, y0, z1)), Edge((x1, y0, z0), (x1, y0, z1)), Edge((x1, y1, z0), (x1, y1, z1)), Edge((x0, y1, z0), (x0, y1, z1)),
+                          Edge((x0, y0, z1), (x1, y0, z1)), Edge((x1, y0, z1), (x1, y1, z1)), Edge((x1, y1, z1), (x0, y1, z1)), Edge((x0, y1, z1), (x0, y0, z1)),
+                          Edge((x0, y0, z0), (x1, y0, z0)), Edge((x1, y0, z0), (x1, y1, z0)), Edge((x1, y1, z0), (x0, y1, z0)), Edge((x0, y1, z0), (x0, y0, z0))]
+            for axis in range(3):
+                for side, value in ((-1, lo[axis]), (1, hi[axis])):
+                    face = Face(len(FACES))
+                    point = [0, 0, 0]; point[axis] = value
+                    normal = [0, 0, 0]; normal[axis] = side
+                    # A planar face as UF reports it: a plane normal that may be opposite the outward face normal (flag -1).
+                    FACES[face.Tag] = (22, point, [-n for n in normal], [0] * 6, 0, 0, -1)
+                    self.faces.append(face)
+        else:
+            self.edges = []
+    def GetEdges(self): return list(self.edges)
+    def GetFaces(self): return list(self.faces)
+
+
+FACES = {}
+
+
+def edge_length(edge):
+    return math.dist(edge.a, edge.b)
+
+
+def curve_bounds(curves):
+    pts = []
+    for c in curves:
+        if c[0] == 'line':
+            pts += [c[1], c[2]]
+        else:
+            _, centre, u, v, r, s, e = c
+            pts += [[centre[i] + r * (u[i] * math.cos(t) + v[i] * math.sin(t)) for i in range(3)]
+                    for t in [s + (e - s) * k / 360 for k in range(361)]]
+    return [min(p[i] for p in pts) for i in range(3)], [max(p[i] for p in pts) for i in range(3)]
+
+
+def curve_area(curves):
+    lo, hi = curve_bounds(curves)
+    if curves[0][0] == 'arc':
+        return math.pi * curves[0][4] ** 2
+    spans = sorted(hi[i] - lo[i] for i in range(3))
+    return spans[1] * spans[2]
+
+
+class Extrude(Disposable):
+    FIELDS = ('Section', 'Direction', 'Limits')
+    def __init__(self, part): self._part, self.Limits = part, Limits()
+    def CommitFeature(self):
+        sec, d = self.Section, self.Direction
+        assert float(self.Limits.StartExtend.Value.RightHandSide) == 0
+        dist = float(self.Limits.EndExtend.Value.RightHandSide)
+        lo, hi = curve_bounds(sec.curves)
+        axis = next(i for i in range(3) if d[i])
+        assert d[axis] == 1 and abs(lo[axis] - hi[axis]) < 1e-9
+        top = list(hi); top[axis] += dist
+        volume = curve_area(sec.curves) * dist
+        self._part.Bodies = [Body(lo + top, volume, *((lo, top) if sec.curves[0][0] == 'line' else (None, None)))]
+
+
+class Revolve(Disposable):
+    FIELDS = ('Section', 'Axis', 'Limits')
+    def __init__(self, part): self._part, self.Limits = part, Limits()
+    def CommitFeature(self):
+        lo, hi = curve_bounds(self.Section.curves)
+        assert self.Axis == ('axis', (0, 0, 0), (0, 0, 1)) and float(self.Limits.StartExtend.Value.RightHandSide) == 0
+        angle = float(self.Limits.EndExtend.Value.RightHandSide)
+        r1, r2, h = lo[0], hi[0], hi[2] - lo[2]
+        pts = [(r * math.cos(math.radians(t * angle / 360)), r * math.sin(math.radians(t * angle / 360))) for t in range(361) for r in (r1, r2)]
+        box = [min(p[0] for p in pts), min(p[1] for p in pts), lo[2], max(p[0] for p in pts), max(p[1] for p in pts), hi[2]]
+        self._part.Bodies = [Body(box, math.pi * (r2 ** 2 - r1 ** 2) * h * angle / 360)]
+
+
+class Sweep(Disposable):
+    FIELDS = ('Section', 'Guide')
+    def CommitFeature(self):
+        path, profile = self.Guide.curves, self.Section.curves
+        length = sum(math.dist(c[1], c[2]) if c[0] == 'line' else c[4] * (c[6] - c[5]) for c in path)
+        lo, hi = curve_bounds(path)
+        r = profile[0][4]
+        self._part.Bodies = [Body([lo[i] - r for i in range(3)] + [hi[i] + r for i in range(3)], math.pi * r * r * length)]
+    def __init__(self, part): self._part = part
+
+
+class Loft(Disposable):
+    def __init__(self, part): self._part, self.SectionsList = part, ns(Append=self._append); self._sections = []
+    def _append(self, section): self._sections.append(section)
+    def CommitFeature(self):
+        boxes = [curve_bounds(s.curves) for s in self._sections]
+        assert len(boxes) == 2
+        lo = [min(b[0][i] for b in boxes) for i in range(3)]; hi = [max(b[1][i] for b in boxes) for i in range(3)]
+        height = hi[2] - lo[2]
+        areas = [curve_area(s.curves) for s in self._sections]
+        self._part.Bodies = [Body(lo + hi, sum(areas) / 2 * height)]
+
+
+class Blend(Disposable):
+    def __init__(self, part): self._part, self._chains = part, []
+    def AddChainset(self, collector, radius): self._chains.append((collector, radius))
+    def CommitFeature(self):
+        body = self._part.Bodies[0]
+        for collector, radius in self._chains:
+            r = float(radius)
+            for edge in collector.items:
+                body.volume -= (1 - math.pi / 4) * r * r * edge_length(edge)
+
+
+class Chamfer(Disposable):
+    FIELDS = ('Option', 'FirstOffset', 'SecondOffset', 'SmartCollector')
+    def __init__(self, part): self._part = part
+    def CommitFeature(self):
+        body = self._part.Bodies[0]
+        d1 = float(self.FirstOffset)
+        d2 = d1 if self.Option == 'sym' else float(self.SecondOffset)
+        for edge in self.SmartCollector.items:
+            body.volume -= d1 * d2 / 2 * edge_length(edge)
+
+
+class Shell(Disposable):
+    FIELDS = ('RemovedFacesCollector', 'DefaultThickness')
+    def __init__(self, part): self._part, self.DefaultThickness = part, Expr()
+    def CommitFeature(self):
+        body = self._part.Bodies[0]
+        t = float(self.DefaultThickness.RightHandSide)
+        faces = self.RemovedFacesCollector.items
+        assert len(faces) == 1 and FACES[faces[0].Tag][1][2] == body.hi[2]
+        w, d, h = (body.hi[i] - body.lo[i] for i in range(3))
+        body.volume = w * d * h - (w - 2 * t) * (d - 2 * t) * (h - t)
+
+
+class SketchBuilder(Disposable):
+    FIELDS = ('PlaneReference',)
+    def Commit(self): return Sketch()
+
+
+class Sketch(Rec):
+    def AddGeometry(self, curve, inference): assert inference == 0
+    def CreateFixedConstraint(self, curve): pass
+    def Update(self): pass
+
+
+class Step(Disposable):
+    FIELDS = ('ExportAs', 'InputFile', 'OutputFile', 'FileSaveFlag')
+    def Commit(self):
+        assert self.ExportAs == 214 and Path(self.InputFile).exists()
+        Path(self.OutputFile).write_text('ISO-10303-21;\nEND-ISO-10303-21;\n')
+
+
+class ComponentAssembly(Rec):
+    def __init__(self, part): self._part = part
+    def AddComponent(self, base, ref_set, name, origin, matrix, layer):
+        assert isinstance(base, Base) and ref_set == 'Entire Part' and layer == -1 and isinstance(matrix, Matrix3x3)
+        self._part.placements.append((base.stem, tuple(origin), matrix))
+        return ns(Name=name), Disposable()
+
+
+class Base(Rec):
+    def __init__(self, stem): self.stem = stem
+    def Close(self, *a): pass
+
+
+class Part(Rec):
+    FIELDS = ('Bodies',)
+    def __init__(self, session, name):
+        self._session, self.name, self.Bodies, self.attributes, self.placements = session, name, [], {}, []
+        self.Planes = ns(CreatePlane=lambda o, n, u: ('plane', tuple(o), tuple(n)))
+        self.Sketches = ns(CreateSketchInPlaceBuilder2=lambda a: SketchBuilder())
+        self.Curves = ns(CreateLine=lambda a, b: ('line', tuple(a), tuple(b)), CreateArc=self.arc)
+        self.Sections = ns(CreateSection=lambda *a: Section())
+        self.ScRuleFactory = ns(CreateRuleCurveDumb=lambda c: ('curves', list(c)), CreateRuleEdgeDumb=lambda e: ('edges', list(e)),
+                                CreateRuleFaceDumb=lambda f: ('faces', list(f)))
+        self.ScCollectors = ns(CreateCollector=lambda: Collector())
+        self.Directions = ns(CreateDirection=lambda o, v, u: tuple(v))
+        self.Points = ns(CreatePoint=lambda p: tuple(p))
+        self.Axes = ns(CreateAxis=lambda point, direction, u: ('axis', point, direction))
+        self.Features = ns(CreateExtrudeBuilder=lambda a: Extrude(self), CreateRevolveBuilder=lambda a: Revolve(self),
+                           CreateSweepAlongGuideBuilder=lambda a: Sweep(self), CreateThroughCurvesBuilder=lambda a: Loft(self),
+                           CreateEdgeBlendBuilder=lambda a: Blend(self), CreateChamferBuilder=lambda a: Chamfer(self),
+                           CreateShellBuilder=lambda a: Shell(self))
+        self.UnitCollection = ns(FindObject=lambda n: n)
+        self.MeasureManager = ns(NewMassProperties=self.measure)
+        self.ComponentAssembly = ComponentAssembly(self)
+    def arc(self, c, u, v, r, s, e): return ('arc', tuple(c), tuple(u), tuple(v), r, s, e)
+    def measure(self, units, accuracy, bodies):
+        m = Disposable(); m.Volume = sum(b.volume for b in bodies); return m
+    def SetUserAttribute(self, key, index, value, option): self.attributes[key] = value
+    def SaveAs(self, name):
+        Path(name).write_bytes(b'NX mock part\n' + self._session.planted)
+        self._session.saved[self.name] = (list(self.Bodies), list(self.placements))
+        return Disposable()
+    def Close(self, *a): self._session.closed += 1
+
+
+class Session(Rec):
+    def __init__(self):
+        self.planted, self.closed, self.saved = b'', 0, {}
+        self.Parts = ns(NewDisplay=lambda name, units: Part(self, name), OpenBase=self.open_base)
+        self.DexManager = ns(CreateStepCreator=lambda: Step())
+    def open_base(self, path):
+        assert Path(path).exists()
+        return Base(Path(path).stem), Disposable()
+    def GetEnvironmentVariableValue(self, key): return '2412'
+
+
+def install():
+    nx, uf = NS(), NS()
+    nx.Point3d, nx.Vector3d, nx.Matrix3x3 = Point3d, Vector3d, Matrix3x3
+    nx.Part = ns(Units=ns(Millimeters='mm'))
+    nx.SmartObject = ns(UpdateOption=ns(WithinModeling=0))
+    nx.Update = ns(Option=ns(Now=0))
+    nx.Sketch = ns(InferConstraintsOption=ns(InferNoConstraints=0))
+    nx.Section = ns(Mode=ns(Create=0))
+    nx.StepCreator = ns(ExportAsOption=ns(Ap214=214))
+    nx.BasePart = ns(CloseWholeTree=ns(FalseValue=0), CloseModified=ns(CloseModified=0, UseResponses=1))
+    nx.Features = ns(ChamferBuilder=ns(ChamferOption=ns(SymmetricOffsets='sym', AsymmetricOffsets='asym')))
+    session = Session()
+    nx.Session = ns(GetSession=lambda: session)
+    uf.UFSession = ns(GetUFSession=lambda: ns(Modl=ns(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: FACES[tag])))
+    nx.UF = uf
+    return {'NXOpen': nx, 'NXOpen.UF': uf}, session
+
+
+def run_source(source, folder):
+    modules, session = install()
+    scope = {'__name__': 'nx_mock', '__file__': 'FixtureBuilderNX.py'}
+    with patch.dict('sys.modules', modules):
+        exec(compile(source, scope['__file__'], 'exec'), scope)
+        return scope['run'](session, folder)[1]

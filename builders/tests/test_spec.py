@@ -57,7 +57,7 @@ def marked_programs(text):
     return re.split(r', | and ', found[1]) if found else []
 
 
-PROGRAM_NAMES = {'solidworks': 'SolidWorks', 'solidedge': 'Solid Edge', 'onshape': 'Onshape', 'alibre': 'Alibre Design'}
+PROGRAM_NAMES = {'solidworks': 'SolidWorks', 'solidedge': 'Solid Edge', 'onshape': 'Onshape', 'alibre': 'Alibre Design', 'nx': 'NX'}
 
 
 SOLIDWORKS_EXTRA = {('fusion', 'F04'), ('fusion', 'F10'), ('drawings', 'D06'), ('drawings', 'D10'), ('drawings', 'D12'), ('drawings', 'D19')}
@@ -72,7 +72,7 @@ def booklet_rows(app):
         # the marked sheet-metal rows (S08 to S15) are common recipes, built from the Inventor spec.
         marked = marked_programs(text)
         named = not marked or (rid[0] == 'A' and PROGRAM_NAMES.get(app) in marked)
-        if app in ('solidworks', 'solidedge', 'onshape', 'alibre') and section == 'inventor':
+        if app in ('solidworks', 'solidedge', 'onshape', 'alibre', 'nx') and section == 'inventor':
             include = rid[0] in 'PSA' and named
         if app == 'onshape' and section == 'inventor':
             include = rid[0] in 'PSAXE' and named
@@ -196,7 +196,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual((core.BUILDERS/'COVERAGE.md').read_text(),core.coverage_table(self.specs))
         with patch.object(core,'load_emitter',return_value=None):
             table = core.coverage_table(self.specs)
-        self.assertIn('| P01a | not yet: emitter pending | not yet: emitter pending |', table)
+        self.assertIn('| P01a | not yet: emitter pending |', table)
         self.assertEqual(len([line for line in table.splitlines() if re.match(r'\| [A-Z]\d',line)]),
                          len(set(d['id'] for s in self.specs.values() for d in core.iter_recipes(s))))
 
@@ -262,7 +262,7 @@ class SpecTests(unittest.TestCase):
                     relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
                     if relative == 'inventor/Inventor-builder-latest.zip':
                         continue  # assembled at deploy time by builders/package/inventor_bundle.py, never stored in git
-                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|alibre|freecad|creo)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs)\Z')
+                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|alibre|nx|freecad|creo)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs)\Z')
                     self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
 
     def test_unsafe_output_paths_rejected(self):
@@ -293,10 +293,10 @@ class SpecTests(unittest.TestCase):
                     self.assertEqual(list(recipe['variants']), ['a'])
                     self.check_companion(recipe['id'], ops[0], by_model[self.COMPANIONS[recipe['id']]], expected)
         self.assertEqual(sorted(found), sorted(self.COMPANIONS))
-        self.assertEqual(found['D10'], ['solidworks', 'fusion'])
-        self.assertEqual(found['D19'], ['solidworks', 'fusion'])
+        self.assertEqual(found['D10'], ['fusion', 'solidworks'])
+        self.assertEqual(found['D19'], ['fusion', 'solidworks'])
         self.assertEqual(found['D12'], ['inventor', 'solidworks'])
-        self.assertEqual(found['D13'], ['inventor', 'solidworks', 'onshape'])
+        self.assertEqual(found['D13'], ['inventor', 'onshape', 'solidworks'])
 
     @staticmethod
     def hole_centres(ops):

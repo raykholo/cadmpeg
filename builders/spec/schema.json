@@ -20,7 +20,8 @@
         "fusion",
         "solidedge",
         "onshape",
-        "alibre"
+        "alibre",
+        "nx"
       ]
     },
     "units": {
@@ -1644,7 +1645,8 @@
             "fusion",
             "solidedge",
             "onshape",
-            "alibre"
+            "alibre",
+        "nx"
           ]
         },
         "title": {

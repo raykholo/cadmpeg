@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 BUILDERS = Path(__file__).resolve().parents[1]
-APPS = ('inventor', 'solidworks', 'fusion', 'solidedge', 'onshape', 'alibre')
+APPS = ('alibre', 'fusion', 'inventor', 'nx', 'onshape', 'solidedge', 'solidworks')
 OP_TYPES = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer '
                      'pattern_rect pattern_circ shell loft sweep thread sheetmetal '
                      'assembly drawing app_specific').split())

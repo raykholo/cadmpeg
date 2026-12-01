@@ -1,32 +1,37 @@
 {
-  "inventor": {
-    "designs": 219,
-    "scripted": 211,
-    "not_yet": 8
-  },
-  "solidworks": {
-    "designs": 170,
-    "scripted": 149,
-    "not_yet": 21
+  "alibre": {
+    "designs": 141,
+    "scripted": 82,
+    "not_yet": 59
   },
   "fusion": {
     "designs": 401,
     "scripted": 318,
     "not_yet": 83
   },
-  "solidedge": {
-    "designs": 252,
-    "scripted": 244,
+  "inventor": {
+    "designs": 219,
+    "scripted": 211,
     "not_yet": 8
+  },
+  "nx": {
+    "designs": 139,
+    "scripted": 30,
+    "not_yet": 109
   },
   "onshape": {
     "designs": 211,
     "scripted": 154,
     "not_yet": 57
   },
-  "alibre": {
-    "designs": 141,
-    "scripted": 82,
-    "not_yet": 59
+  "solidedge": {
+    "designs": 252,
+    "scripted": 244,
+    "not_yet": 8
+  },
+  "solidworks": {
+    "designs": 170,
+    "scripted": 149,
+    "not_yet": 21
   }
 }
