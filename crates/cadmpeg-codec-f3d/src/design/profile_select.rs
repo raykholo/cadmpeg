@@ -640,7 +640,20 @@ fn bind_one_extrude_profile_selection(
                                     .map(|(group, resolution)| (*group, resolution)),
                             )
                             .collect();
+                        crate::rctrace(format_args!(
+                            "BIND feature={:?} scope={} typed_group={} live={} ncand={}",
+                            feature.name,
+                            scope.record_index,
+                            typed_group.is_some(),
+                            live.is_some(),
+                            candidates.len()
+                        ));
                         for &(group, path_resolution) in &candidates {
+                            crate::rctrace(format_args!(
+                                "TRY group={} members={}",
+                                group.id.as_str().rsplit(':').next().unwrap_or(""),
+                                group.members().len()
+                            ));
                             if let Some(selection) =
                                 resolve_entity_selection_profile(group, path_resolution)
                             {
@@ -686,9 +699,11 @@ fn bind_one_extrude_profile_selection(
                                     scoped_resolution,
                                 )?
                             {
+                                crate::rctrace(format_args!("OK arrangement-without-unions"));
                                 *profile = selection;
                                 break 'feature_edit;
                             }
+                            crate::rctrace(format_args!("step arrangement-without-unions none"));
                         }
                         if let Some(selection) = historical_face_profile_selection(
                             &matching_groups,
@@ -703,6 +718,7 @@ fn bind_one_extrude_profile_selection(
                             .history_state_id()
                             .zip(effective_previous_history_state_id)
                         {
+                            crate::rctrace(format_args!("step historical-face none; cap states available"));
                             for &(group, path_resolution) in &candidates {
                                 if let Some((selection, selection_losses)) = stored_loop_cap::resolve(
                                     group,
@@ -742,6 +758,11 @@ fn bind_one_extrude_profile_selection(
                                 }
                             }
                         }
+                        crate::rctrace(format_args!(
+                            "step caps done; still native={} history_states={}",
+                            matches!(&*profile, ProfileRef::Planar(PlanarProfileRef::Native(_))),
+                            scope.history_state_id().is_some() && effective_previous_history_state_id.is_some()
+                        ));
                         // A group whose first region is the union of its further
                         // regions resolves only when no certified reading does.
                         if matches!(&*profile, ProfileRef::Planar(PlanarProfileRef::Native(_))) {
@@ -757,6 +778,11 @@ fn bind_one_extrude_profile_selection(
                             }
                         }
                     }
+                    crate::rctrace(format_args!(
+                        "END-OF-NATIVE-STEPS feature={:?} native={}",
+                        feature.name,
+                        matches!(profile, ProfileRef::Planar(PlanarProfileRef::Native(_)))
+                    ));
                     // A profile that names a typed group and resolves through none
                     // of its readings still has the Sketch of its sketch-profile
                     // operand: the stored regions of the operand resolve in it.
@@ -5400,8 +5426,12 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
     resolve_unions: bool,
 ) -> Result<Option<cadmpeg_ir::features::profiles::ProfileRef>, CodecError> {
     use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
+    let gid = group.id.as_str().rsplit(':').next().unwrap_or("").to_owned();
     let Some(stream) = native_stream(&group.id) else {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("arr bail #1 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+            return Ok(None);
+        }
     };
     let selections = resolution
         .profile_curves
@@ -5424,18 +5454,27 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                 })
             }))
     {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("arr bail #2 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+            return Ok(None);
+        }
     }
     let Some((sketch, curves)) = profile_curve_selection_curves(group, stream, resolution, compact)
     else {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("arr bail #3 group={} assume={} unions={} selections={} members={} compact={compact}", gid, allow_assumptions, resolve_unions, selections.len(), group.members().len()));
+            return Ok(None);
+        }
     };
     let Some(source) = resolution
         .sketches
         .iter()
         .find(|source| source.id == sketch)
     else {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("arr bail #4 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+            return Ok(None);
+        }
     };
     let mut regions = Vec::new();
     let mut assumed = false;
@@ -5453,10 +5492,16 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                 && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
                 && selection.record_index == member.value
         }) else {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("arr bail #5 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                return Ok(None);
+            }
         };
         if !selection.valid_layout() {
-            return Ok(None);
+            {
+                crate::rctrace(format_args!("arr bail #6 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                return Ok(None);
+            }
         }
         for group in &selection.groups {
             let group_start = regions.len();
@@ -5476,10 +5521,16 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                     .iter()
                     .try_fold(cursor, |end, loop_| end.checked_add(loop_.entries.len()))
                 else {
-                    return Ok(None);
+                    {
+                        crate::rctrace(format_args!("arr bail #7 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                        return Ok(None);
+                    }
                 };
                 let Some(program) = curves.get(cursor..end) else {
-                    return Ok(None);
+                    {
+                        crate::rctrace(format_args!("arr bail #8 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                        return Ok(None);
+                    }
                 };
                 cursor = end;
                 let single_exterior = matches!(loops.as_slice(), [loop_] if loop_.outer);
@@ -5496,6 +5547,12 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                     None
                 };
                 let Some(found) = found else {
+                    crate::rctrace(format_args!(
+                        "arr noface group={gid} pos={position} single_exterior={single_exterior} nloops={} program={} entries={:?} compact={compact} assume={allow_assumptions}",
+                        loops.len(),
+                        program.len(),
+                        loops.iter().map(|l| (l.outer, l.entries.len(), l.entries.iter().any(|e| e.entry_fields[2] > 1))).collect::<Vec<_>>()
+                    ));
                     if !compact {
                         if let Some(rings) = stored_loop_rings(loops, program) {
                             if let Some(selected) =
@@ -5527,7 +5584,10 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                         }
                     }
                     if !single_exterior {
-                        return Ok(None);
+                        {
+                            crate::rctrace(format_args!("arr bail #9 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                            return Ok(None);
+                        }
                     }
                     let union_candidate =
                         resolve_unions && position == 0 && !group.further.is_empty();
@@ -5592,7 +5652,10 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                             );
                             continue;
                         }
-                        return Ok(None);
+                        {
+                            crate::rctrace(format_args!("arr bail #10 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                            return Ok(None);
+                        }
                     };
                     assumed = true;
                     island_absence |= split.island_absence_assumed;
@@ -5623,7 +5686,10 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                     scoped.profile_work,
                     scoped.ctx,
                 )? {
-                    return Ok(None);
+                    {
+                        crate::rctrace(format_args!("arr bail #11 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+                        return Ok(None);
+                    }
                 }
                 continue;
             }
@@ -5635,7 +5701,10 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
         }
     }
     if cursor != curves.len() {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("arr bail #12 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+            return Ok(None);
+        }
     }
     // A later member can repeat a group whose first region was removed as
     // the union of its further regions; the further regions still cover it.
@@ -5643,8 +5712,15 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
     if !allow_assumptions
         && (assumed || island_absence || flags_read || coincident || crossing_runs)
     {
-        return Ok(None);
+        {
+            crate::rctrace(format_args!("arr bail #13 group={} assume={} unions={}", gid, allow_assumptions, resolve_unions));
+            return Ok(None);
+        }
     }
+    crate::rctrace(format_args!(
+        "arr done group={gid} regions={} assumed={assumed} island={island_absence} flags={flags_read} coincident={coincident} crossing_runs={crossing_runs} assume={allow_assumptions}",
+        regions.len()
+    ));
     let profile = PlanarProfileRef::sketch_regions(sketch, regions)
         .ok()
         .map(ProfileRef::Planar);
