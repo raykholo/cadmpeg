@@ -2,14 +2,15 @@
 //! Resolve counted partial-curve member rings to atomic regions.
 
 use super::{sketch_profile_member_entity, ScopedExtrudeProfileResolution};
+use crate::design::extrude_travel::ExtrudeTravel;
+use crate::design::profiles::PlanarProfileRef;
+use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse};
+use crate::records::feature::extrude::DesignExtrudeOperation;
 use crate::records::sketch_geometry::SketchCurveIdentity;
 use crate::records::topology::sketch_profile::{
     DesignSketchProfileOperand, DesignSketchProfileRegionSelection,
 };
 use cadmpeg_core::CodecError;
-use cadmpeg_ir::features::operation_settings::BooleanOp;
-use cadmpeg_ir::features::profiles::PlanarProfileRef;
-use cadmpeg_ir::sketches::{Sketch, SketchEntity, SketchEntityUse};
 
 /// The nested region selection of a profile operand that a resolver reads.
 #[derive(Clone, Copy)]
@@ -219,11 +220,8 @@ pub(super) fn resolve_selected_before_later_curves(
         .filter(|profile| profile.iter().all(|use_| !later.contains(&use_.entity)))
         .cloned()
         .collect::<Vec<_>>();
-    let Ok(profiles) = cadmpeg_ir::sketches::SketchProfiles::try_from(loops) else {
-        return Ok(None);
-    };
     let mut earlier = sketch.clone();
-    earlier.profiles = profiles;
+    earlier.profiles = loops;
     resolve_selected(
         selected,
         &earlier,
@@ -276,7 +274,7 @@ pub(super) fn resolve_certified(
     curves: &[SketchCurveIdentity],
     resolution: ScopedExtrudeProfileResolution<'_>,
     states: (i64, i64),
-    sweep: super::cap_regions::compact::Sweep<'_>,
+    sweep: &ExtrudeTravel,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some(selection) = &profile.region_selection else {
         return Ok(None);
@@ -328,7 +326,7 @@ pub(super) fn resolve_stale(
     curves: &[SketchCurveIdentity],
     resolution: ScopedExtrudeProfileResolution<'_>,
     states: (i64, i64),
-    sweep: super::cap_regions::compact::Sweep<'_>,
+    sweep: &ExtrudeTravel,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let selected = Selected {
         stream,
@@ -345,7 +343,7 @@ pub(super) fn resolve_selected_stale(
     curves: &[SketchCurveIdentity],
     resolution: ScopedExtrudeProfileResolution<'_>,
     states: (i64, i64),
-    sweep: super::cap_regions::compact::Sweep<'_>,
+    sweep: &ExtrudeTravel,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Selected {
         stream, profile, ..
@@ -390,7 +388,10 @@ pub(super) fn resolve_selected_stale(
     if !stale {
         return Ok(None);
     }
-    let candidate = if matches!(sweep.operation, BooleanOp::Join | BooleanOp::NewBody) {
+    let candidate = if matches!(
+        sweep.operation,
+        DesignExtrudeOperation::Join | DesignExtrudeOperation::NewBody
+    ) {
         super::cap_regions::compact::added_candidate(sketch, resolution, states, sweep)?
     } else {
         super::cap_regions::compact::removed_candidate(sketch, resolution, states, sweep)?
@@ -417,12 +418,12 @@ pub(super) fn resolve_selected_stale(
 fn assign_region(
     index: usize,
     owned: &[Vec<cadmpeg_ir::sketches::SketchEntityId>],
-    regions: &[cadmpeg_ir::features::profiles::SketchProfileRegion],
+    regions: &[crate::design::profiles::SketchProfileRegion],
     assignments: &mut [Option<usize>],
     visited: &mut [bool],
 ) -> bool {
     for (target, region) in regions.iter().enumerate() {
-        let cadmpeg_ir::features::profiles::SketchProfileRegion::Trimmed {
+        let crate::design::profiles::SketchProfileRegion::Trimmed {
             outer_boundary,
             hole_boundaries,
         } = region

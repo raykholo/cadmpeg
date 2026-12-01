@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Trimmed profile regions as v11 boundary uses.
+//! The planar arrangement of a sketch (cadir-v11.md §6.1, "Profiles and
+//! regions").
 //!
-//! A trimmed region stores each boundary use as a parameter interval of one
-//! sketch curve. The v11 region names a whole entity or the `index`-th of the
-//! `count` pieces into which the other non-construction curves of the sketch
-//! cut it. This module cuts each used curve, maps every interval onto whole
-//! pieces, and orients the rings.
+//! A region names a whole entity or the `index`-th of the `count` pieces into
+//! which the other non-construction curves of the sketch cut it. This module
+//! cuts each curve. [`Arrangement::region`] maps the parameter intervals of a
+//! trimmed region onto whole pieces and orients the rings, and
+//! [`Arrangement::faces`] gives the faces that the pieces bound.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
@@ -14,13 +16,18 @@ use std::rc::Rc;
 
 use cadmpeg_core::convert::f64_from_index;
 
+use crate::design::ops::sketch::{EntityDefinition, Planar, PlanarCurve, SketchEntity};
 use crate::design::selection::{BoundaryUse, Fragment, SketchRegion};
-use crate::features::profiles::SketchProfileBoundaryUse;
-use crate::features::selections::NonEmptyMembers;
 use crate::geometry::pcurve::evaluator::PcurveEvaluatorLanes;
+use crate::geometry::pcurve::PcurveNurbs;
 use crate::math::portable::Portable;
 use crate::math::Point2;
-use crate::sketches::{SketchEntity, SketchEntityId, SketchGeometryDefinition, SketchId};
+use crate::scalar::PositiveLength;
+use crate::sketches::{SketchEntityId, SketchId};
+
+mod faces;
+
+pub use faces::{Face, FaceUse, Faces};
 
 /// A mapping, or the reason it is refused.
 type Projected<T> = Result<T, &'static str>;
@@ -48,6 +55,47 @@ const EPS_RING_AREA_MM2: f64 = 1.0e-10;
 // resource-cap: MAX_SKETCH_CURVES = 4
 const MAX_SKETCH_CURVES: usize = 2048;
 const UNREAD_CURVE: &str = "the sketch holds a curve that is not a line, arc, or circle";
+
+/// A sketch entity as the arrangement reads it.
+#[derive(Debug, Clone)]
+pub struct ArrangedEntity<'a> {
+    /// The entity's id.
+    pub id: &'a SketchEntityId,
+    /// The sketch that holds the entity.
+    pub sketch: &'a SketchId,
+    /// Whether the entity bounds no region.
+    pub construction: bool,
+    /// The solved curve. `None` where it is not read.
+    pub curve: Option<Cow<'a, PlanarCurve>>,
+}
+
+impl<'a> From<&'a SketchEntity<Planar>> for ArrangedEntity<'a> {
+    fn from(entity: &'a SketchEntity<Planar>) -> Self {
+        Self {
+            id: &entity.id,
+            sketch: &entity.sketch,
+            construction: entity.construction == Some(true),
+            curve: match &entity.definition {
+                EntityDefinition::Free(curve) => Some(curve),
+                EntityDefinition::Defined { solved, .. } => solved.as_ref(),
+            }
+            .map(Cow::Borrowed),
+        }
+    }
+}
+
+/// One use of a trimmed ring: the interval of the entity's parameter that the
+/// ring runs, and whether it runs it downwards. A line is parameterized from
+/// 0 to 1, an arc and a circle by angle.
+#[derive(Debug, Clone, Copy)]
+pub struct TrimmedUse<'a> {
+    /// The entity.
+    pub entity: &'a SketchEntityId,
+    /// The ends of the interval.
+    pub interval: [f64; 2],
+    /// Whether the ring runs the interval against the entity's direction.
+    pub reversed: bool,
+}
 
 /// One non-construction curve in sketch millimetres.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -115,76 +163,123 @@ enum Kind {
     Spline(Spline),
     /// An isolated point bounds no region and cuts no curve.
     Point,
-    /// A curve that is not read as a line, arc, or circle, with a box that
-    /// holds it where one is known.
-    Unread(Option<Bounds>),
+    /// A curve that is not read as a line, arc, or circle.
+    Unread(Unread),
+}
+
+/// What is known of a curve that is not read as a line, arc, or circle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Unread {
+    /// A box that holds the curve, where one is known.
+    bounds: Option<Bounds>,
+    /// Whether the curve alone bounds no area.
+    open: bool,
+}
+
+impl Unread {
+    const UNBOUNDED: Self = Self {
+        bounds: None,
+        open: false,
+    };
+
+    /// A spline lies in the hull of its poles.
+    fn spline(curve: &PcurveNurbs) -> Self {
+        let poles = curve.control_points();
+        Self {
+            bounds: Bounds::of_points(poles.iter().map(|pole| pole.get())),
+            open: match poles.as_slice() {
+                [first, .., last] => {
+                    ends_at_poles(curve) && distance(first.get(), last.get()) > EPS_RING_GAP_MM
+                }
+                _ => false,
+            },
+        }
+    }
+}
+
+/// Whether the curve starts at its first pole and ends at its last.
+fn ends_at_poles(curve: &PcurveNurbs) -> bool {
+    let knots = curve.knots().as_slice();
+    usize::try_from(curve.degree()).is_ok_and(|degree| {
+        !curve.periodic()
+            && knots.first() == knots.get(degree)
+            && knots.last() == knots.len().checked_sub(degree + 1).map(|at| &knots[at])
+    })
 }
 
 impl Curve {
-    fn of(entity: &SketchEntity) -> Kind {
-        match entity.geometry.definition() {
-            SketchGeometryDefinition::Point { .. } => Kind::Point,
-            SketchGeometryDefinition::Line { start, end } => {
+    fn of(curve: Option<&PlanarCurve>) -> Kind {
+        match curve {
+            Some(PlanarCurve::Point(_)) => Kind::Point,
+            Some(PlanarCurve::Line { start, end }) => {
                 let (start, end) = (start.get(), end.get());
                 if distance(start, end) > EPS_CUT_MM {
                     Kind::Curve(Self::Line { start, end })
                 } else {
-                    Kind::Unread(Bounds::of_points([start, end]))
+                    Kind::Unread(Unread {
+                        bounds: Bounds::of_points([start, end]),
+                        open: true,
+                    })
                 }
             }
-            SketchGeometryDefinition::Circle { center, radius } => Kind::Curve(Self::Circle {
+            Some(PlanarCurve::Circle { center, radius }) => Kind::Curve(Self::Circle {
                 center: center.get(),
                 radius: radius.get(),
             }),
-            SketchGeometryDefinition::Arc {
+            Some(PlanarCurve::Arc {
                 center,
                 radius,
-                start_angle,
-                end_angle,
-            } => {
-                let sweep = end_angle.get() - start_angle.get();
-                // An arc runs counterclockwise from its start angle to its end
-                // angle, as the sweep `end - start` in `(0, TAU)`. An arc whose
-                // end angle is below its start angle may be stored by a source
-                // that wraps the end past one turn; this reader does not take
-                // it for a curve, and `feature/profile.rs` `LoopCurve` makes
-                // the same assumption.
-                if sweep > 0.0 && sweep < TAU {
+                start,
+                end,
+            }) => {
+                let sweep = end.get() - start.get();
+                let sweep = if sweep > 0.0 && sweep < TAU {
+                    sweep
+                } else {
+                    sweep.rem_euclid(TAU)
+                };
+                if sweep > 0.0 {
                     Kind::Curve(Self::Arc {
                         center: center.get(),
                         radius: radius.get(),
-                        start: start_angle.get(),
+                        start: start.get(),
                         sweep,
                     })
                 } else {
-                    Kind::Unread(None)
+                    Kind::Unread(Unread::UNBOUNDED)
                 }
             }
-            SketchGeometryDefinition::Ellipse {
+            Some(PlanarCurve::Ellipse {
                 center,
-                major_angle,
+                major,
                 radii,
-                ..
-            } => {
+                range,
+            }) => {
                 // The box of the whole ellipse holds every bounded part of it.
-                let (major, minor) = (radii.major().get(), radii.minor().get());
-                let (sin, cos) = major_angle.get().portable_sin_cos();
-                Kind::Unread(Some(Bounds::about(
-                    center.get(),
-                    (major * cos).portable_hypot(minor * sin),
-                    (major * sin).portable_hypot(minor * cos),
-                )))
+                let [along, across] = radii.map(PositiveLength::get);
+                let [cos, sin] = major.get();
+                Kind::Unread(Unread {
+                    bounds: Some(Bounds::about(
+                        center.get(),
+                        (along * cos).portable_hypot(across * sin),
+                        (along * sin).portable_hypot(across * cos),
+                    )),
+                    open: range.is_some_and(|[start, end]| {
+                        let sweep = (end.get() - start.get()).rem_euclid(TAU);
+                        sweep.min(TAU - sweep) * across.min(along) > EPS_RING_GAP_MM
+                    }),
+                })
             }
-            SketchGeometryDefinition::Nurbs { curve } if Spline::of(curve).is_some() => {
-                Spline::of(curve).map_or(Kind::Unread(None), Kind::Spline)
+            Some(PlanarCurve::Nurbs(curve)) => {
+                Spline::of(curve).map_or_else(|| Kind::Unread(Unread::spline(curve)), Kind::Spline)
             }
-            SketchGeometryDefinition::Nurbs { curve } => Kind::Unread(Bounds::of_points(
-                curve
-                    .control_points()
-                    .into_iter()
-                    .map(crate::units::FinitePoint2::get),
-            )),
-            _ => Kind::Unread(None),
+            Some(
+                PlanarCurve::InfiniteLine { .. }
+                | PlanarCurve::Parabola { .. }
+                | PlanarCurve::Hyperbola { .. }
+                | PlanarCurve::Spatial(_),
+            )
+            | None => Kind::Unread(Unread::UNBOUNDED),
         }
     }
 
@@ -329,14 +424,18 @@ impl Curve {
     }
 
     /// Twice the signed area under the traversal from `from` to `to`, as the
-    /// integral of `u dv - v du`.
-    fn doubled_area(self, from: f64, to: f64) -> f64 {
+    /// integral of `u dv - v du` with `u` and `v` measured from `about`. In
+    /// the sum over a ring that closes within a tolerance, a point of the ring
+    /// keeps the gaps from counting by their distance from the origin.
+    fn doubled_area(self, from: f64, to: f64, about: Point2) -> f64 {
+        let offset = |at: Point2| Point2::new(at.u - about.u, at.v - about.v);
         match self {
             Self::Line { .. } => {
-                let (a, b) = (self.point_at(from), self.point_at(to));
+                let (a, b) = (offset(self.point_at(from)), offset(self.point_at(to)));
                 a.u * b.v - b.u * a.v
             }
             Self::Arc { center, radius, .. } | Self::Circle { center, radius } => {
+                let center = offset(center);
                 radius * radius * (to - from)
                     + radius
                         * (center.u * (to.portable_sin() - from.portable_sin())
@@ -362,6 +461,8 @@ struct Spline {
     points: Vec<Point2>,
     weights: Vec<f64>,
     bounds: Bounds,
+    /// What the sketch faces know of the spline where they do not cut by it.
+    unread: Unread,
 }
 
 impl Spline {
@@ -394,6 +495,7 @@ impl Spline {
             points,
             weights,
             bounds,
+            unread: Unread::spline(curve),
         })
     }
 
@@ -550,13 +652,15 @@ impl Spline {
     }
 
     /// Twice the signed area under the traversal from `from` to `to`, as the
-    /// integral of `u dv - v du` over a polyline of the interval.
-    fn doubled_area(&self, from: f64, to: f64) -> f64 {
+    /// integral of `u dv - v du` over a polyline of the interval, with `u`
+    /// and `v` measured from `about`.
+    fn doubled_area(&self, from: f64, to: f64, about: Point2) -> f64 {
+        let offset = |at: Point2| Point2::new(at.u - about.u, at.v - about.v);
         let mut total = 0.0;
-        let mut previous = self.point_at(from);
+        let mut previous = offset(self.point_at(from));
         for step in 1..=SPLINE_AREA_SEGMENTS {
             let fraction = step_fraction(step, SPLINE_AREA_SEGMENTS);
-            let next = self.point_at(from + fraction * (to - from));
+            let next = offset(self.point_at(from + fraction * (to - from)));
             total += previous.u * next.v - next.u * previous.v;
             previous = next;
         }
@@ -675,6 +779,7 @@ fn circle_circle(first: Point2, radius: f64, second: Point2, other: f64) -> Vec<
 }
 
 /// What the entities of a sketch are for cutting.
+#[derive(Debug)]
 enum Slot {
     /// A non-construction curve, by position in the curve list.
     Curve(usize),
@@ -686,25 +791,41 @@ enum Slot {
     Unread,
 }
 
+/// Where the curves of a sketch cut one of them.
+#[derive(Debug)]
+struct Cuts {
+    /// The parameters at which the curves that are read cut it, in ascending
+    /// order, without duplicates and without its own ends.
+    read: Vec<f64>,
+    /// Whether a curve that is not read may cut it too: its box is not clear
+    /// of the curve's box.
+    open: bool,
+}
+
 /// The non-construction curves of one sketch and the cut points found on
 /// them so far.
+#[derive(Debug)]
 pub struct Arrangement {
+    sketch: SketchId,
     curves: Vec<Curve>,
     /// The non-construction B-spline curves.
     splines: Vec<Spline>,
-    /// The boxes of the non-construction curves that are not read, `None`
-    /// where no box is known.
-    unread: Vec<Option<Bounds>>,
+    /// The non-construction curves that are not read.
+    unread: Vec<Unread>,
+    /// The entity of each curve.
+    entities: Vec<SketchEntityId>,
     slots: BTreeMap<SketchEntityId, Slot>,
-    /// The cut parameters of each curve, found when the curve is first used.
-    cuts: Vec<OnceCell<Projected<Vec<f64>>>>,
+    /// The cuts of each curve, found when the curve is first used.
+    cuts: Vec<OnceCell<Cuts>>,
     /// The cut parameters of each spline.
     spline_cuts: Vec<OnceCell<Projected<Vec<f64>>>>,
+    /// The faces, found when they are first asked for.
+    faces: OnceCell<Projected<Faces>>,
 }
 
-/// The arrangements of the sketches of one decode, each built when a trimmed
-/// region of its sketch first needs it.
-#[derive(Default)]
+/// The arrangements of the sketches of one document, each built when its
+/// sketch is first asked for.
+#[derive(Debug, Default)]
 pub struct Arrangements {
     by_sketch: RefCell<BTreeMap<SketchId, Projected<Rc<Arrangement>>>>,
 }
@@ -715,7 +836,10 @@ impl Arrangements {
     /// # Errors
     ///
     /// The sketch cannot be arranged.
-    pub fn get(&self, entities: &[SketchEntity], sketch: &SketchId) -> Projected<Rc<Arrangement>> {
+    pub fn get<'a, E>(&self, entities: &'a [E], sketch: &SketchId) -> Projected<Rc<Arrangement>>
+    where
+        &'a E: Into<ArrangedEntity<'a>>,
+    {
         if let Some(found) = self.by_sketch.borrow().get(sketch) {
             return found.clone();
         }
@@ -761,18 +885,27 @@ impl Arrangement {
     /// # Errors
     ///
     /// The sketch holds more curves than a region is cut against.
-    pub fn new(entities: &[SketchEntity], sketch: &SketchId) -> Projected<Self> {
+    pub fn new<'a, E>(entities: &'a [E], sketch: &SketchId) -> Projected<Self>
+    where
+        &'a E: Into<ArrangedEntity<'a>>,
+    {
         let mut curves = Vec::new();
         let mut splines = Vec::new();
+        let mut named = Vec::new();
         let mut unread = Vec::new();
         let mut slots = BTreeMap::new();
-        for entity in entities.iter().filter(|entity| &entity.sketch == sketch) {
-            let slot = match Curve::of(entity) {
+        for entity in entities
+            .iter()
+            .map(Into::<ArrangedEntity<'a>>::into)
+            .filter(|entity| entity.sketch == sketch)
+        {
+            let slot = match Curve::of(entity.curve.as_deref()) {
                 _ if entity.construction => Slot::Construction,
                 Kind::Point => Slot::Point,
                 Kind::Curve(curve) => {
                     admit(curves.len() + splines.len() + unread.len())?;
                     curves.push(curve);
+                    named.push(entity.id.clone());
                     Slot::Curve(curves.len() - 1)
                 }
                 Kind::Spline(spline) => {
@@ -780,47 +913,42 @@ impl Arrangement {
                     splines.push(spline);
                     Slot::Spline(splines.len() - 1)
                 }
-                Kind::Unread(bounds) => {
+                Kind::Unread(curve) => {
                     admit(curves.len() + splines.len() + unread.len())?;
-                    unread.push(bounds);
+                    unread.push(curve);
                     Slot::Unread
                 }
             };
-            slots.insert(entity.id().clone(), slot);
+            slots.insert(entity.id.clone(), slot);
         }
         let cuts = curves.iter().map(|_| OnceCell::new()).collect();
         let spline_cuts = splines.iter().map(|_| OnceCell::new()).collect();
         Ok(Self {
+            sketch: sketch.clone(),
             curves,
             splines,
             unread,
+            entities: named,
             slots,
             cuts,
             spline_cuts,
+            faces: OnceCell::new(),
         })
     }
 
-    /// The cut parameters of one curve in ascending order, without
-    /// duplicates and without its own ends. A curve that is not read cuts the
-    /// curve unless its box is clear of the curve's box.
+    /// The parameters at which the sketch cuts one curve, where every curve
+    /// that may cut it is read.
     fn cuts(&self, index: usize) -> Projected<&[f64]> {
-        self.cuts[index]
-            .get_or_init(|| self.find_cuts(index))
-            .as_ref()
-            .map(Vec::as_slice)
-            .map_err(|reason| *reason)
-    }
-
-    fn find_cuts(&self, index: usize) -> Projected<Vec<f64>> {
-        let curve = self.curves[index];
-        let around = curve.bounds();
-        if self
-            .unread
-            .iter()
-            .any(|bounds| bounds.is_none_or(|bounds| bounds.meets(around, EPS_USE_END_MM)))
-        {
+        let cuts = self.cuts[index].get_or_init(|| self.find_cuts(index));
+        if cuts.open {
             return Err(UNREAD_CURVE);
         }
+        Ok(&cuts.read)
+    }
+
+    fn find_cuts(&self, index: usize) -> Cuts {
+        let curve = self.curves[index];
+        let around = curve.bounds();
         let own_ends = curve.ends();
         let mut found = Vec::new();
         let mut consider = |point: Point2| {
@@ -878,7 +1006,38 @@ impl Arrangement {
         {
             cuts.pop();
         }
-        Ok(cuts)
+        Cuts {
+            read: cuts,
+            open: self.unread.iter().any(|unread| {
+                unread
+                    .bounds
+                    .is_none_or(|bounds| bounds.meets(around, EPS_USE_END_MM))
+            }),
+        }
+    }
+
+    /// The pieces into which the curves that are read cut one curve, in the
+    /// piece order of the format.
+    fn pieces(&self, index: usize) -> Projected<Vec<Covered>> {
+        let curve = self.curves[index];
+        let cuts = self.cuts[index]
+            .get_or_init(|| self.find_cuts(index))
+            .read
+            .as_slice();
+        let [first, last] = curve.domain();
+        let bounds = match cuts {
+            [start, ..] if curve.closed() => [cuts, &[start + TAU]].concat(),
+            _ => [&[first], cuts, &[last]].concat(),
+        };
+        let count = u32::try_from(bounds.len() - 1).map_err(|_| "the cut count overflows")?;
+        Ok((0..count)
+            .zip(bounds.windows(2))
+            .map(|(index, bounds)| Covered {
+                fragment: (count > 1).then_some(Fragment { index, count }),
+                from: bounds[0],
+                to: bounds[1],
+            })
+            .collect())
     }
 
     /// The cut parameters of one spline in ascending order, without
@@ -894,11 +1053,11 @@ impl Arrangement {
 
     fn find_spline_cuts(&self, index: usize) -> Projected<Vec<f64>> {
         let spline = &self.splines[index];
-        if self
-            .unread
-            .iter()
-            .any(|bounds| bounds.is_none_or(|bounds| bounds.meets(spline.bounds, EPS_USE_END_MM)))
-        {
+        if self.unread.iter().any(|unread| {
+            unread
+                .bounds
+                .is_none_or(|bounds| bounds.meets(spline.bounds, EPS_USE_END_MM))
+        }) {
             return Err(UNREAD_CURVE);
         }
         if self
@@ -953,13 +1112,34 @@ impl Arrangement {
         let scale = curve.scale();
         let [low, high] = [interval[0].min(interval[1]), interval[0].max(interval[1])];
         let cuts = self.cuts(index)?;
+        let unmatched = "a trimmed boundary use does not start and end at cut points";
         if curve.closed() {
             return cover_circle(cuts, low, high, scale);
         }
         let [first, last] = curve.domain();
-        cover_open([first, last], cuts, [low, high], &|left, right| {
-            (left - right).abs() * scale
-        })
+        let pieces = self.pieces(index)?;
+        let nearest = |parameter: f64| {
+            (0..=pieces.len())
+                .map(|at| pieces.get(at).map_or(last, |piece| piece.from))
+                .enumerate()
+                .map(|(at, bound)| (at, (bound - parameter).abs() * scale))
+                .filter(|(_, gap)| *gap <= EPS_USE_END_MM)
+                .min_by(|left, right| left.1.total_cmp(&right.1))
+                .map(|(at, _)| at)
+        };
+        let start = nearest(low).ok_or(unmatched)?;
+        let end = nearest(high).ok_or(unmatched)?;
+        if end <= start {
+            return Err(unmatched);
+        }
+        if start == 0 && end == pieces.len() {
+            return Ok(vec![Covered {
+                fragment: None,
+                from: first,
+                to: last,
+            }]);
+        }
+        Ok(pieces[start..end].to_vec())
     }
 
     /// The pieces of one spline that a stored interval covers, in ascending
@@ -979,13 +1159,14 @@ impl Arrangement {
     ///
     /// A source that splits a circle at nodes of its own, where no other
     /// curve of the sketch meets it, stores the pieces as separate uses.
-    fn whole_circles(
-        &self,
-        ring: &[SketchProfileBoundaryUse],
-    ) -> Vec<(SketchEntityId, [f64; 2], bool)> {
+    fn whole_circles<'a, U>(&self, ring: &'a [U]) -> Vec<(SketchEntityId, [f64; 2], bool)>
+    where
+        &'a U: Into<TrimmedUse<'a>>,
+    {
         let mut uses = ring
             .iter()
-            .map(|usage| (usage.entity.clone(), interval(usage), usage.reversed))
+            .map(Into::<TrimmedUse<'a>>::into)
+            .map(|usage| (usage.entity.clone(), usage.interval, usage.reversed))
             .collect::<Vec<_>>();
         let count = uses.len();
         if count < 2 {
@@ -1028,6 +1209,14 @@ impl Arrangement {
         joined
     }
 
+    /// The curve or spline of a boundary entity.
+    fn used(&self, entity: &SketchEntityId) -> Projected<Used> {
+        match self.slots.get(entity) {
+            Some(Slot::Spline(index)) => Ok(Used::Spline(*index)),
+            _ => self.slot(entity).map(Used::Curve),
+        }
+    }
+
     fn used_point(&self, curve: Used, parameter: f64) -> Point2 {
         match curve {
             Used::Curve(index) => self.curves[index].point_at(parameter),
@@ -1035,26 +1224,31 @@ impl Arrangement {
         }
     }
 
-    fn used_area(&self, curve: Used, from: f64, to: f64) -> f64 {
+    fn used_area(&self, curve: Used, from: f64, to: f64, about: Point2) -> f64 {
         match curve {
-            Used::Curve(index) => self.curves[index].doubled_area(from, to),
-            Used::Spline(index) => self.splines[index].doubled_area(from, to),
+            Used::Curve(index) => self.curves[index].doubled_area(from, to, about),
+            Used::Spline(index) => self.splines[index].doubled_area(from, to, about),
         }
     }
 
-    fn ring(&self, ring: &[SketchProfileBoundaryUse], hole: bool) -> Projected<Vec<BoundaryUse>> {
+    /// The curve of a boundary entity, by position in the curve list.
+    fn slot(&self, entity: &SketchEntityId) -> Projected<usize> {
+        match self.slots.get(entity) {
+            Some(Slot::Curve(index)) => Ok(*index),
+            Some(Slot::Construction) => Err("a boundary use names a construction entity"),
+            Some(Slot::Point) => Err("a boundary use names a point"),
+            Some(Slot::Unread | Slot::Spline(_)) => Err(UNREAD_CURVE),
+            None => Err("a boundary use names an entity outside its sketch"),
+        }
+    }
+
+    fn ring<'a, U>(&self, ring: &'a [U], hole: bool) -> Projected<Vec<BoundaryUse>>
+    where
+        &'a U: Into<TrimmedUse<'a>>,
+    {
         let mut steps = Vec::new();
         for (entity, range, reversed) in self.whole_circles(ring) {
-            let curve = match self.slots.get(&entity) {
-                Some(Slot::Curve(index)) => Used::Curve(*index),
-                Some(Slot::Spline(index)) => Used::Spline(*index),
-                Some(Slot::Construction) => {
-                    return Err("a trimmed boundary use names a construction entity")
-                }
-                Some(Slot::Point) => return Err("a trimmed boundary use names a point"),
-                Some(Slot::Unread) => return Err(UNREAD_CURVE),
-                None => return Err("a trimmed boundary use names an entity outside its sketch"),
-            };
+            let curve = self.used(&entity)?;
             let mut covered = match curve {
                 Used::Curve(index) => self.cover(index, range)?,
                 Used::Spline(index) => self.cover_spline(index, range)?,
@@ -1084,10 +1278,13 @@ impl Arrangement {
                 return Err("a trimmed boundary ring does not close");
             }
         }
-        let doubled = steps
-            .iter()
-            .map(|step| self.used_area(step.curve, step.from, step.to))
-            .sum::<f64>();
+        let doubled = steps.first().map_or(0.0, |first| {
+            let about = self.used_point(first.curve, first.from);
+            steps
+                .iter()
+                .map(|step| self.used_area(step.curve, step.from, step.to, about))
+                .sum()
+        });
         if doubled.abs() <= 2.0 * EPS_RING_AREA_MM2 {
             return Err("a trimmed boundary ring encloses no area");
         }
@@ -1115,11 +1312,11 @@ impl Arrangement {
     ///
     /// A use that is not whole pieces of its curve, or a ring that does not
     /// close.
-    pub fn region(
-        &self,
-        outer: &[SketchProfileBoundaryUse],
-        holes: &[NonEmptyMembers<SketchProfileBoundaryUse>],
-    ) -> Projected<SketchRegion> {
+    pub fn region<'a, U, H>(&self, outer: &'a [U], holes: &'a [H]) -> Projected<SketchRegion>
+    where
+        &'a U: Into<TrimmedUse<'a>>,
+        H: std::ops::Deref<Target = [U]>,
+    {
         Ok(SketchRegion {
             outer: self.ring(outer, false)?,
             holes: holes
@@ -1136,10 +1333,6 @@ fn admit(held: usize) -> Projected<()> {
         return Err("the sketch holds more curves than a trimmed profile is cut against");
     }
     Ok(())
-}
-
-fn interval(usage: &SketchProfileBoundaryUse) -> [f64; 2] {
-    usage.parameter_range.endpoints()
 }
 
 /// The pieces of an open curve that a stored interval covers. `cuts` holds the

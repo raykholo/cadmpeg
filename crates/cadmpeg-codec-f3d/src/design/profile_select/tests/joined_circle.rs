@@ -16,11 +16,7 @@ fn line_entity(
     SketchEntity::new(
         neutral_sketch_curve_id(sketch, primary, 0),
         sketch.clone(),
-        SketchGeometry::try_from(SketchGeometryDefinition::Line {
-            start: Point2::new(start.0, start.1),
-            end: Point2::new(end.0, end.1),
-        })
-        .unwrap(),
+        SketchGeometry::line(Point2::new(start.0, start.1), Point2::new(end.0, end.1)).unwrap(),
     )
 }
 
@@ -33,10 +29,10 @@ fn circle_with_bar() -> (Sketch, Vec<SketchEntity>, Vec<SketchCurveIdentity>) {
         SketchEntity::new(
             neutral_sketch_curve_id(&sketch_id, 1, 0),
             sketch_id.clone(),
-            SketchGeometry::try_from(SketchGeometryDefinition::Circle {
-                center: Point2::new(0.0, 0.0),
-                radius: cadmpeg_ir::scalar::Length::new(5.0).unwrap(),
-            })
+            SketchGeometry::circle(
+                Point2::new(0.0, 0.0),
+                cadmpeg_ir::scalar::Length::new(5.0).unwrap(),
+            )
             .unwrap(),
         ),
         line_entity(&sketch_id, 2, (0.0, 5.0), (8.0, 5.0)),
@@ -52,10 +48,9 @@ fn circle_with_bar() -> (Sketch, Vec<SketchEntity>, Vec<SketchCurveIdentity>) {
     let sketch = Sketch {
         id: sketch_id,
         name: None,
-        configuration: None,
         visible: None,
-        placement: SketchPlacement::Unresolved {},
-        profiles: cadmpeg_ir::sketches::SketchProfiles::default(),
+        frame: crate::design::test_support::sketch_frame(),
+        profiles: Vec::new(),
         native_ref: None,
     };
     (sketch, entities, identities)
@@ -137,10 +132,9 @@ fn a_circle_split_at_foreign_nodes_holds_its_whole_turn_piece() {
         )
     })
     .unwrap();
-    let Some(cadmpeg_ir::features::profiles::PlanarProfileRef::SketchRegions { regions, .. }) =
-        selected
+    let Some(crate::design::profiles::PlanarProfileRef::SketchRegions { regions, .. }) = selected
     else {
         panic!("the disc resolves");
     };
-    assert_eq!(regions.iter().count(), 1);
+    assert_eq!(regions.as_slice().len(), 1);
 }

@@ -20,11 +20,7 @@ fn side(
     SketchEntity::new(
         neutral_sketch_curve_id(sketch, identity.0, identity.1),
         sketch.clone(),
-        SketchGeometry::try_from(SketchGeometryDefinition::Line {
-            start: Point2::new(start.0, start.1),
-            end: Point2::new(end.0, end.1),
-        })
-        .unwrap(),
+        SketchGeometry::line(Point2::new(start.0, start.1), Point2::new(end.0, end.1)).unwrap(),
     )
 }
 
@@ -50,10 +46,9 @@ fn square(later_record: u32) -> (Sketch, Vec<SketchEntity>, Vec<SketchCurveIdent
     let sketch = Sketch {
         id: sketch_id,
         name: None,
-        configuration: None,
         visible: None,
-        placement: SketchPlacement::Unresolved {},
-        profiles: cadmpeg_ir::sketches::SketchProfiles::default(),
+        frame: crate::design::test_support::sketch_frame(),
+        profiles: Vec::new(),
         native_ref: None,
     };
     (sketch, entities, identities)
@@ -111,24 +106,22 @@ fn operand(secondary: u32) -> DesignSketchProfileOperand {
     .unwrap()
 }
 
-type Resolver = fn(
-    Selected<'_>,
-    &Sketch,
-    &[SketchCurveIdentity],
-    &[SketchEntity],
-    ScopedExtrudeProfileResolution<'_>,
-    bool,
-) -> Result<
-    Option<cadmpeg_ir::features::profiles::PlanarProfileRef>,
-    cadmpeg_core::CodecError,
->;
+type Resolver =
+    fn(
+        Selected<'_>,
+        &Sketch,
+        &[SketchCurveIdentity],
+        &[SketchEntity],
+        ScopedExtrudeProfileResolution<'_>,
+        bool,
+    ) -> Result<Option<crate::design::profiles::PlanarProfileRef>, cadmpeg_core::CodecError>;
 
 fn resolve_with(
     resolver: Resolver,
     reading: Reading,
     secondary: u32,
     later_record: u32,
-) -> Option<cadmpeg_ir::features::profiles::PlanarProfileRef> {
+) -> Option<crate::design::profiles::PlanarProfileRef> {
     let (sketch, entities, identities) = square(later_record);
     let operand = operand(secondary);
     let work = ProfileGeometryWork::new();
@@ -173,7 +166,7 @@ fn a_secondary_identity_pair_names_one_curve() {
     // The line across the square follows the profile record, so the current
     // arrangement divides the square.
     assert_eq!(selected, None);
-    let Some(cadmpeg_ir::features::profiles::PlanarProfileRef::SketchRegions { regions, .. }) =
+    let Some(crate::design::profiles::PlanarProfileRef::SketchRegions { regions, .. }) =
         resolve_with(
             region_members::resolve_selected_before_later_curves,
             Reading::Identified,
@@ -183,7 +176,7 @@ fn a_secondary_identity_pair_names_one_curve() {
     else {
         panic!("the square resolves without the later line");
     };
-    assert_eq!(regions.iter().count(), 1);
+    assert_eq!(regions.as_slice().len(), 1);
 }
 
 #[test]
