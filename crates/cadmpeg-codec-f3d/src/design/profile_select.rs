@@ -5437,6 +5437,15 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
     else {
         return Ok(None);
     };
+    let no_unnamed = HashSet::new();
+    let named_curves = curves.iter().collect::<HashSet<_>>();
+    let unnamed = resolution
+        .sketch_entities
+        .iter()
+        .filter(|entity| entity.sketch == source.id && !entity.construction)
+        .filter(|entity| !named_curves.contains(entity.id()))
+        .map(|entity| entity.id().clone())
+        .collect::<HashSet<_>>();
     let mut regions = Vec::new();
     let mut assumed = false;
     let mut island_absence = false;
@@ -5498,17 +5507,30 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                 let Some(found) = found else {
                     if !compact {
                         if let Some(rings) = stored_loop_rings(loops, program) {
-                            if let Some(selected) =
-                                crate::design::geometry::arrangement_regions_matching_member_rings(
-                                    source,
-                                    resolution.sketch_entities,
-                                    &rings,
-                                    &std::collections::HashSet::new(),
-                                    scoped.linear_tolerance,
-                                    scoped.profile_work,
-                                    scoped.ctx,
-                                )?
-                            {
+                            // The rings name curves of the selection only. When no ring
+                            // matches every curve of a face, a ring also matches a face
+                            // whose coincident edges hold curves that the selection
+                            // does not name, which then leave the walk.
+                            let mut selected = None;
+                            for unnamed_set in [&no_unnamed, &unnamed] {
+                                if std::ptr::eq(unnamed_set, &unnamed) && unnamed.is_empty() {
+                                    break;
+                                }
+                                selected =
+                                    crate::design::geometry::arrangement_regions_matching_member_rings(
+                                        source,
+                                        resolution.sketch_entities,
+                                        &rings,
+                                        unnamed_set,
+                                        scoped.linear_tolerance,
+                                        scoped.profile_work,
+                                        scoped.ctx,
+                                    )?;
+                                if selected.is_some() {
+                                    break;
+                                }
+                            }
+                            if let Some(selected) = selected {
                                 if let [region] = selected.regions.as_slice() {
                                     flags_read |= allow_assumptions || !selected.identity_unique;
                                     coincident |= selected.coincident
