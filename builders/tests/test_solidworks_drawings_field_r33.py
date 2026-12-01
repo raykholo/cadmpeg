@@ -63,7 +63,9 @@ class Assembly(f10.DrawingRun):
         rows, app, out, entries, run = self.run_d19(assembly_seating_rim_hidden=True,
             assembly_view_name_form='instance', assembly_edges_part_space=True)
         self.assertEqual(rows[0]['status'], 'ok', rows)
-        self.assertIn('drawing-assembly-hidden-edges', rows[0]['mitigations'])
+        # Since 2026.12.01.1 the pin's top rim is mapped through the component's real transform (z 30, not 20), so the block's top line and that rim
+        # are enough and the hidden seating rim is not needed (test_solidworks_drawings_field_r36 keeps the hidden-edges rung covered).
+        self.assertIn('drawing-assembly-edges-part-space', rows[0]['mitigations'])
         values = [float(e['Err.Description'].split('drawing dimension ')[1].split(':')[0])
                   for e in entries if e['Err.Description'].startswith('drawing dimension ')]
         self.assertEqual(values, [20, 30, 10, 20, 5])
@@ -86,11 +88,13 @@ class MissingEdges(PackageBase):
         for label in builder.search:
             builder.views[label] = SimpleNamespace(GetName2=lambda label=label: label,
                 ModelToViewTransform=SimpleNamespace(ArrayData=(1,0,0,0,1,0,0,0,1,0,0,0,1,0,0,0)),
-                GetVisibleEntities2=lambda component, kind: [edge])
+                GetVisibleEntities2=lambda component, kind: [edge] if kind == 1 else [])
         with self.assertRaisesRegex(RuntimeError, 'no view shows'):
             builder.step_dimension(20, (0, 0, 0), (20, 0, 0))
-        self.assertEqual(len(logs), 2)
-        for label, line in zip(builder.search, logs):
+        misses = [line for line in logs if line.startswith('drawing: miss')]
+        self.assertEqual(len(misses), 2)
+        self.assertEqual(len(logs), 4)          # and the silhouette lines read (none) for each view before it gave up
+        for label, line in zip(builder.search, misses):
             self.assertIn('drawing: miss 20: ' + label, line)
             self.assertIn('1 edges, frame identity: 0,0,0-1,0,0', line)
 
