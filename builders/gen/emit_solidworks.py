@@ -77,6 +77,8 @@ SW_CONSTANTS = {
     # swViewEntityType_e Edge 1; swUserPreferenceIntegerValue_e swDxfVersion 0 (the DXF export
     # version); swDxfFormat_e R2000 3 (R2018 = 8 exists only in 2024, so R2000, which the recipe allows).
     'swDocPART': 1, 'swViewEntityType_Edge': 1, 'swDxfVersion': 0, 'swDxfFormat_R2000': 3,
+    # Round 36: swViewEntityType_e SilhouetteEdge 4 (swconst type library).
+    'swViewEntityType_SilhouetteEdge': 4,
     # Round 9 (helix and spiral, W01). swconst 32.1.0 (SolidWorks 2024): swHelixDefinedBy_e PitchAndRevolution 0,
     # HeightAndRevolution 1, HeightAndPitch 2, Spiral 3; swRefPlaneReferenceConstraints_e Parallel 1, Perpendicular 2,
     # Coincident 4, Distance 8, Angle 16, Tangent 32.
@@ -489,8 +491,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.30.2'
-LAST_PUBLISHED = '2026.11.30.1'
+BUILDER_VERSION = '2026.12.01.1'
+LAST_PUBLISHED = '2026.11.30.2'
 
 
 def next_version(last_published=None, today=None):
@@ -2360,19 +2362,80 @@ def view_component_label(name2, assembly=''):
     return re.sub(r'-\d+$', '', text)
 
 
-def assembly_view_edges(view, components, assembly=''):
+IDENTITY_TRANSFORM = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+
+
+def component_transform(component):
+    """The component's real transform (IComponent2.Transform2, else IComponent2.GetTotalTransform(True)) as IMathTransform.ArrayData (rotation 0-8,
+    translation 9-11 in meters, scale 12), or None when neither can be read or it is not a rotation."""
+    for read in (lambda: component.Transform2, lambda: component.GetTotalTransform(True)):
+        try:
+            data = tuple(float(v) for v in read().ArrayData)
+        except Exception:
+            continue
+        if matrix_usable(data):
+            return data[:13]
+    return None
+
+
+def transform_is_identity(m):
+    return all(abs(a - b) <= 1e-9 for a, b in zip(m[:13], IDENTITY_TRANSFORM))
+
+
+def transform_text(m):
+    """The translation in mm (and a note when the transform also turns or scales), as logged for the frame an edge list was read in."""
+    rotated = any(abs(a - b) > 1e-9 for a, b in zip(m[:9] + (m[12],), IDENTITY_TRANSFORM[:9] + (1.0,)))
+    return '(%s) mm%s' % (','.join('%.9g' % round(v / MM, 6) for v in m[9:12]), ', rotated or scaled' if rotated else '')
+
+
+def transform_direction(m, v):
+    """A direction (a circle's axis) through the transform's rotation only."""
+    return tuple(v[0] * m[j] + v[1] * m[3 + j] + v[2] * m[6 + j] for j in range(3))
+
+
+def silhouette_records(entities):
+    """The straight silhouette edges (the side outline of a cylinder seen across its axis is one, not a model edge) of the entities
+    IView.GetVisibleEntities2(component, swViewEntityType_SilhouetteEdge) answers, as line records marked silhouette. These are ISilhouetteEdge, not
+    IEdge: GetCurve, GetStartPoint and GetEndPoint (an IMathPoint, read through ArrayData), and no vertices. An entity that cannot be read is counted and
+    logged once (the error class), never dropped silently."""
+    found, unreadable, error = [], 0, ''
+    for entity in entities:
+        try:
+            curve = entity.GetCurve()
+            line = curve is not None and bool(curve.IsLine())
+            start = tuple(float(v) for v in entity.GetStartPoint().ArrayData[:3])
+            end = tuple(float(v) for v in entity.GetEndPoint().ArrayData[:3])
+        except Exception as exc:
+            unreadable, error = unreadable + 1, type(exc).__name__
+            continue
+        if line:
+            found.append(dict(kind='line', entity=entity, points=[start, end], silhouette=True))
+    if unreadable and run_folder:
+        log_line(run_folder[0], 'option', 'drawing: %d silhouette edge%s could not be read (ISilhouetteEdge GetCurve, GetStartPoint or GetEndPoint raised %s)' % (unreadable, '' if unreadable == 1 else 's', error))
+    return found
+
+
+def assembly_view_edges(view, components, assembly='', silhouettes=False):
     """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
     gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
-    {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
-    SolidWorks reports for a component's edges are taken as assembly coordinates when they all lie in that box, else as the part's own coordinates
-    moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
+    {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly.
+
+    The frame of a component's edge points: SolidWorks reports them in the component's own (part) frame, so the component's real transform
+    (IComponent2.Transform2, else GetTotalTransform; the plan's shift when neither reads) is tried first, mapping them into assembly coordinates, and
+    the points as they are (assembly coordinates) only when the transform does not bring them into the component's box. Taking the points as
+    assembly coordinates first, when they happened to lie in the box, mislabelled a pin's rim at its own z 20 as being at z 20 in the assembly (it is at
+    z 30). The frame used is logged with its translation in mm (mitigation drawing-assembly-edges-part-space when the transform was used); when no frame
+    puts all the points in the box, the recipe fails naming the component.
+
+    silhouettes: also ask each component for its silhouette edges (swViewEntityType_SilhouetteEdge) and keep the straight ones that lie in the same
+    box (records marked silhouette). Returns the records."""
     name = view.GetName2()
     wanted = {c['name'].lower(): c for c in components}
     shown = list(view.GetVisibleComponents() or ())
     if not shown:
         raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
     names = [str(component.Name2) for component in shown]
-    if run_folder:        # once per view (the caller caches the view's edges): what SolidWorks called the components, names only
+    if run_folder and not silhouettes:        # once per view (the caller caches the view's edges): what SolidWorks called the components, names only
         log_line(run_folder[0], 'option', 'drawing: view %s shows %d component%s: %s' % (name, len(names), '' if len(names) == 1 else 's', ', '.join(names)))
     records, seen = [], set()
     for component in shown:
@@ -2386,10 +2449,16 @@ def assembly_view_edges(view, components, assembly=''):
         if not found:
             raise RuntimeError('%s: GetVisibleEntities2 returned no edges for the component %s' % (name, label))
         box = wanted[label]
-        def fits(shift):
-            return all(box['low'][i] - 1e-6 <= p[i] + shift[i] <= box['high'][i] + 1e-6 for r in found for p in r['points'] for i in range(3))
-        for shift, rung in (((0.0, 0.0, 0.0), ''), (tuple(box['shift']), 'drawing-assembly-edges-part-space')):
-            if fits(shift):
+        real = component_transform(component)
+        planned = real or IDENTITY_TRANSFORM[:9] + tuple(box['shift']) + (1.0,)
+        def fits(m, group):
+            return all(box['low'][i] - 1e-6 <= q[i] <= box['high'][i] + 1e-6 for r in group for p in r['points'] for q in [matrix_point(m, p)] for i in range(3))
+        frames = []
+        if not transform_is_identity(planned):
+            frames.append((('component transform ' if real else 'planned placement ') + transform_text(planned), planned, 'drawing-assembly-edges-part-space'))
+        frames.append(('identity' if not frames else 'identity (the %s did not bring the points into the box)' % frames[0][0], IDENTITY_TRANSFORM, ''))
+        for frame, matrix, rung in frames:
+            if fits(matrix, found):
                 break
         else:
             raise RuntimeError('%s: the edge points of the component %s lie outside its box %s mm in assembly coordinates and in part coordinates moved to its place'
@@ -2397,15 +2466,21 @@ def assembly_view_edges(view, components, assembly=''):
         if rung:
             record_mitigation(rung, primary_failed=True, always=True)
             mitigations[rung]['fallback_ok'] += 1
-        for record in found:
-            record['points'] = [tuple(p[i] + shift[i] for i in range(3)) for p in record['points']]
+        extra = []
+        if silhouettes:
+            extra = silhouette_records(list(view.GetVisibleEntities2(component, swViewEntityType_SilhouetteEdge) or ()))
+            extra = [r for r in extra if fits(matrix, [r])]
+        for record in found + extra:
+            record['points'] = [matrix_point(matrix, p) for p in record['points']]
             if 'raw' in record:
-                record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
+                axis = transform_direction(matrix, record['raw'][3:6])
+                record['axis'] = axis
+                record['raw'] = tuple(record['points'][0]) + tuple(axis) + tuple(record['raw'][6:])
             record['component'] = label
             record['asked_component'] = str(component.Name2)
             record['edge_count'] = len(entities)
-            record['edge_frame'] = 'component' if rung else 'identity'
-        records += found
+            record['edge_frame'] = frame
+        records += found + extra
     missing = sorted(c['name'] for c in components if c['name'] not in seen)
     if missing:
         raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
@@ -2413,38 +2488,49 @@ def assembly_view_edges(view, components, assembly=''):
 
 
 def drawing_miss(view, records, value):
-    """One bounded sample per view, using the same model frame as the requested points."""
+    """One bounded sample per view, using the same model frame as the requested points. The edges come first, a component's silhouette
+    edges (when they were asked for) after them, counted apart."""
     groups = {}
     for record in records:
         groups.setdefault(record.get('asked_component', ''), []).append(record)
     parts = []
     remaining = 8
+    def sample_of(group):
+        nonlocal remaining
+        text = '; '.join('-'.join(','.join('%.9g' % (c / MM) for c in p) for p in r['model_points']) for r in group[:remaining])
+        remaining = max(0, remaining - len(group))
+        return text
     for component, found in groups.items():
-        sample = '; '.join('-'.join(','.join('%.9g' % (c / MM) for c in p)
-                                   for p in r['model_points']) for r in found[:remaining])
-        remaining = max(0, remaining - len(found))
-        parts.append('(%s) %d edges, frame %s: %s' % (
-            component, found[0]['edge_count'], found[0]['edge_frame'], sample))
+        edges = [r for r in found if not r.get('silhouette')]
+        outlines = [r for r in found if r.get('silhouette')]
+        first = found[0]
+        text = '(%s) %d edges, frame %s: %s' % (component, first['edge_count'], first['edge_frame'], sample_of(edges))
+        if outlines:
+            text += '; %d silhouette edges: %s' % (len(outlines), sample_of(outlines))
+        parts.append(text)
     return 'drawing: miss %g: %s %s' % (value, view.GetName2(), '; '.join(parts))
 
 
-def drawing_edges(view, bbox, components=None, assembly=''):
+def drawing_edges(view, bbox, components=None, assembly='', silhouettes=False):
     """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
     fails too the recipe fails naming both. An assembly's view is read component by component
-    (`components`, assembly_view_edges). Returns (records, drop axis, space name)."""
+    (`components`, assembly_view_edges). silhouettes: the straight silhouette edges of the view (a cylinder's side outline across its axis) are read too, as
+    line records marked silhouette. Returns (records, drop axis, space name)."""
     name = view.GetName2()
     matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
     drop = drawing_axis(matrix)
     if components:
-        found = assembly_view_edges(view, components, assembly)
+        found = assembly_view_edges(view, components, assembly, silhouettes)
     else:
         raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
         entities = list(raw or ())
         if not entities:
             raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
         found = view_edge_records(entities)
+        if silhouettes:
+            found += silhouette_records(list(view.GetVisibleEntities2(None, swViewEntityType_SilhouetteEdge) or ()))
     if not found:
         raise RuntimeError('%s: none of its visible edges is a line or a circle' % name)
     low, high = ([c * MM for c in row] for row in bbox)
@@ -4459,6 +4545,8 @@ class Builder:
         doc.ClearSelection2(True)
         for index, record in enumerate(plan):
             try:
+                if record.get('silhouette'):
+                    raise RuntimeError('an ISilhouetteEdge has no Select4; the view selects it')
                 select(doc, record['entity'], index > 0, 0, True, view)
             except RuntimeError as exc:
                 record_mitigation('drawing-select-entity-via-view', primary_failed=True, always=True)
@@ -7164,6 +7252,96 @@ def pdf_strings(data, streams):
         yield token[1], a, end, data[a:end]
 
 
+def pdf_dictionary_before(data, keyword):
+    """The dictionary (nested ones included) that ends just before the `stream` keyword at `keyword`; ValueError when none does."""
+    prefix = data[:keyword].rstrip()
+    if not prefix.endswith(b'>>'): raise ValueError('dictionary')
+    depth, i = 1, len(prefix)-2
+    while i > 0 and depth:
+        i -= 1
+        if prefix[max(0,i-1):i+1] == b'>>': depth += 1; i -= 1
+        elif prefix[max(0,i-1):i+1] == b'<<': depth -= 1; i -= 1
+    if depth: raise ValueError('dictionary')
+    return prefix[i:]
+
+
+PDF_TYPES = (b'Metadata', b'ObjStm', b'XObject', b'Page', b'Pages', b'Catalog', b'Font', b'FontDescriptor', b'XRef', b'Annot', b'ExtGState', b'Pattern', b'Group')
+
+
+def pdf_class(dictionary):
+    """'/Type /Page /Filter /FlateDecode' for a dictionary: only names from a short list of structural ones are ever written (any other is '/other'),
+    never a value. A missing /Type or /Filter is said so."""
+    try:
+        dictionary = pdf_names_normalized(dictionary)
+    except ValueError:
+        return '/Type unreadable'
+    kind = re.search(rb'/Type\s*/([A-Za-z0-9]+)', dictionary)
+    filtered = re.search(rb'/Filter\s*\[?\s*/([A-Za-z0-9]+)', dictionary)
+    return '%s %s' % ('/Type /' + (kind[1].decode() if kind[1] in PDF_TYPES else 'other') if kind else 'no /Type',
+                      '/Filter /' + (filtered[1].decode() if filtered[1] in (b'FlateDecode', b'ASCIIHexDecode', b'ASCII85Decode', b'LZWDecode', b'DCTDecode') else 'other') if filtered else 'no /Filter')
+
+
+def pdf_spot(data, a, b, streams):
+    """Where a hit is, without the hit: its byte range, and the object holding it (a stream: its dictionary's /Type and /Filter; a plain object: its
+    /Type and /Filter; else the header, a cross-reference table or the trailer)."""
+    where = 'bytes %d-%d of %d' % (a, b, len(data))
+    hit = next(((start, end) for start, end in streams if a < end and b > start), None)
+    try:
+        if hit:
+            return '%s, in a stream, %s' % (where, pdf_class(pdf_dictionary_before(data, hit[0])))
+    except ValueError:
+        return where + ', in a stream whose dictionary could not be read'
+    objects = [m for m in re.finditer(rb'\b\d+\s+\d+\s+obj\b', data[:a])]
+    if not objects:
+        return where + ', before the first object (the header)'
+    last = objects[-1]
+    close = data.find(b'endobj', last.end())
+    if 0 <= close < a:
+        return where + ', between objects (the cross-reference table or the trailer)'
+    return '%s, in an object, %s' % (where, pdf_class(data[last.end():a + 1 if close < 0 else min(close, last.end() + 4096)]))
+
+
+def pdf_kind_region(data, width=512, overlap=256):
+    """The byte range (one byte: where the first hit ends) of the first name pdf_kind finds in `data`, found by window and then by halving the window
+    (the whole file when it is over 1 MB or no window finds one)."""
+    if len(data) > 1024 * 1024:
+        return 0, len(data)
+    for start in range(0, len(data), width):
+        window = data[start:start + width + overlap]
+        if pdf_kind(window):
+            low, high = 1, len(window)
+            while low < high:
+                middle = (low + high) // 2
+                if pdf_kind(window[:middle]): high = middle
+                else: low = middle + 1
+            return start + low - 1, start + low
+    return 0, len(data)
+
+
+def pdf_fault_text(exc):
+    """Exception class, function and line of where a check stopped (the twin's own source), never the exception's message."""
+    last = exc.__traceback__
+    while last is not None and last.tb_next is not None:
+        last = last.tb_next
+    return '%s in %s, line %d' % (type(exc).__name__, last.tb_frame.f_code.co_name if last else '?', last.tb_lineno if last else 0)
+
+
+class PdfPhase:
+    """One step of pdf_inspect. An unexpected exception inside it is kept (step and fault_text, no message) and the next step still runs, so the
+    decode helper and the other checks are never skipped because an earlier step stopped; the stop itself counts as an unexplained hit."""
+    def __init__(self, name, faults):
+        self.name, self.faults = name, faults
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, kind, exc, trace):
+        if exc is None or not isinstance(exc, Exception):
+            return False
+        self.faults.append((self.name, pdf_fault_text(exc)))
+        return True
+
+
 def pdf_inspect(data):
     """Conservative byte-preserving metadata scrub plan. Anything outside a recognized string/text node is unsafe.
     Only allow-listed XMP text in validated unfiltered metadata streams can be scrubbed. Never return any document value."""
@@ -7173,140 +7351,148 @@ def pdf_inspect(data):
     def inside(a, b):
         return any(a < end and b > start for start, end in streams)
     changes, notes, metadata, diagnostics = [], [], [], []
+    spots, faults = [], []     # unexplained hits: (kind, first byte, last byte); steps that stopped: (step, fault_text)
     compressed_hit = False
     helper_status = 'not run'
     pdf_inspect.helper_status = helper_status
-    for match in re.finditer(rb'\bstream(?:\r\n|\n|\r)', data):
-        if match.start() and data[match.start()-1:match.start()].isalnum(): continue
-        start = match.end()
-        finish = data.find(b'endstream', start)
-        where = 'inside a content stream'
-        try:
-            # Walk back through nested dictionaries (DecodeParms may itself be a dictionary).
-            prefix = data[:match.start()].rstrip()
-            if not prefix.endswith(b'>>'): raise ValueError('dictionary')
-            depth, i = 1, len(prefix)-2
-            while i > 0 and depth:
-                i -= 1
-                if prefix[max(0,i-1):i+1] == b'>>': depth += 1; i -= 1
-                elif prefix[max(0,i-1):i+1] == b'<<': depth -= 1; i -= 1
-            if depth: raise ValueError('dictionary')
-            dictionary = prefix[i:]
-            dictionary = pdf_names_normalized(dictionary)
-            is_metadata = bool(re.search(rb'/Type\s*/Metadata\b', dictionary))
-            if is_metadata: where = 'in compressed metadata'
-            type_name = re.search(rb'/Type\s*(/[A-Za-z0-9]+)', dictionary)
-            filter_name = re.search(rb'/Filter\s*(/[A-Za-z0-9]+)', dictionary)
-            if type_name and type_name[1] not in (b'/Metadata',b'/ObjStm',b'/XObject'): type_name = (None,b'/other')
-            if filter_name and filter_name[1] != b'/FlateDecode': filter_name = (None,b'/unsupported')
-            location = 'stream' + (' /Type ' + type_name[1].decode() if type_name else '') + (' ' + filter_name[1].decode() if filter_name else ' no filter')
-            length = re.search(rb'/Length\s+(\d+)\b(?!\s+\d+\s+R)', dictionary)
-            if not length or finish < 0: raise ValueError('length')
-            size = int(length[1])
-            if finish < start+size or data[start+size:finish] not in (b'', b'\n', b'\r', b'\r\n'):
-                raise ValueError('length')
-            content = data[start:start+size]
-            if re.search(rb'/Filter\b', dictionary):
-                if not re.search(rb'/Filter\s*/FlateDecode\b', dictionary): raise ValueError('filter')
-                predictor = re.search(rb'/Predictor\s+(\d+)', dictionary)
-                if predictor and int(predictor[1]) >= 2: raise ValueError('predictor')
-                import zlib
-                inflater = zlib.decompressobj()
-                content = inflater.decompress(content, SWEEP_CAP+1)
-                if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data: raise ValueError('inflate')
-                # Also decode PDF literal/hex strings in object streams and page content.
-                _, hits, _ = pdf_inspect(content)
-                if helper_status in ('not run', 'ok'):
-                    child_status = pdf_inspect.helper_status
-                    helper_status = 'ok' if child_status == 'not run' else child_status
+    with PdfPhase('stream scan', faults):
+        for match in re.finditer(rb'\bstream(?:\r\n|\n|\r)', data):
+            if match.start() and data[match.start()-1:match.start()].isalnum(): continue
+            start = match.end()
+            finish = data.find(b'endstream', start)
+            where = 'inside a content stream'
+            try:
+                dictionary = pdf_names_normalized(pdf_dictionary_before(data, match.start()))   # nested dictionaries (DecodeParms) included
+                is_metadata = bool(re.search(rb'/Type\s*/Metadata\b', dictionary))
+                if is_metadata: where = 'in compressed metadata'
+                type_name = re.search(rb'/Type\s*(/[A-Za-z0-9]+)', dictionary)
+                filter_name = re.search(rb'/Filter\s*(/[A-Za-z0-9]+)', dictionary)
+                if type_name and type_name[1] not in (b'/Metadata',b'/ObjStm',b'/XObject'): type_name = (None,b'/other')
+                if filter_name and filter_name[1] != b'/FlateDecode': filter_name = (None,b'/unsupported')
+                location = 'stream' + (' /Type ' + type_name[1].decode() if type_name else '') + (' ' + filter_name[1].decode() if filter_name else ' no filter')
+                length = re.search(rb'/Length\s+(\d+)\b(?!\s+\d+\s+R)', dictionary)
+                if not length or finish < 0: raise ValueError('length')
+                size = int(length[1])
+                if finish < start+size or data[start+size:finish] not in (b'', b'\n', b'\r', b'\r\n'):
+                    raise ValueError('length')
+                content = data[start:start+size]
+                if re.search(rb'/Filter\b', dictionary):
+                    if not re.search(rb'/Filter\s*/FlateDecode\b', dictionary): raise ValueError('filter')
+                    predictor = re.search(rb'/Predictor\s+(\d+)', dictionary)
+                    if predictor and int(predictor[1]) >= 2: raise ValueError('predictor')
+                    import zlib
+                    inflater = zlib.decompressobj()
+                    content = inflater.decompress(content, SWEEP_CAP+1)
+                    if len(content) > SWEEP_CAP or not inflater.eof or inflater.unused_data: raise ValueError('inflate')
+                    # Also decode PDF literal/hex strings in object streams and page content.
+                    _, hits, _ = pdf_inspect(content)
+                    if helper_status in ('not run', 'ok'):
+                        child_status = pdf_inspect.helper_status
+                        helper_status = 'ok' if child_status == 'not run' else child_status
+                    kind = pdf_kind(content)
+                    if kind: hits.append((where, kind))
+                    if hits: compressed_hit = True
+                    for field, kind in hits:
+                        notes.append((field if field.startswith('/') else where, kind))
+                        diagnostics.append((location + ' ' + field, kind, 'ok'))
+                elif is_metadata:
+                    metadata.append((start, start+size))
                 kind = pdf_kind(content)
-                if kind: hits.append((where, kind))
-                if hits: compressed_hit = True
-                for field, kind in hits:
-                    notes.append((field if field.startswith('/') else where, kind))
-                    diagnostics.append((location + ' ' + field, kind, 'ok'))
-            elif is_metadata:
-                metadata.append((start, start+size))
-            kind = pdf_kind(content)
-            if kind: diagnostics.append((location, kind, 'ok' if filter_name else 'not run'))
-        except TimeoutError:
-            helper_status = 'timeout'
-            kind = 'an unknown name kind'
-            notes.append(('a compressed part it could not read', kind))
-            diagnostics.append(('stream', kind, helper_status))
-        except Exception:
-            helper_status = 'held:unreadable'
-            kind = pdf_kind(data[start:finish if finish >= 0 else len(data)]) or 'an unknown name kind'
-            notes.append(('a compressed part it could not read', kind))
-            diagnostics.append(('stream', kind, 'held:unreadable'))
+                if kind: diagnostics.append((location, kind, 'ok' if filter_name else 'not run'))
+            except TimeoutError:
+                helper_status = 'timeout'
+                kind = 'an unknown name kind'
+                notes.append(('a compressed part it could not read', kind))
+                diagnostics.append(('stream', kind, helper_status))
+            except Exception:
+                helper_status = 'held:unreadable'
+                kind = pdf_kind(data[start:finish if finish >= 0 else len(data)]) or 'an unknown name kind'
+                notes.append(('a compressed part it could not read', kind))
+                diagnostics.append(('stream', kind, 'held:unreadable'))
     def plain_metadata(a,b):
         return any(a >= start and b <= end for start,end in metadata)
     # Literal escapes and hex strings are decoded before checking (FEFF strings are big endian).
-    for key, a, b, value in pdf_strings(data, streams):
-        if b < 0:
-            notes.append(('elsewhere', 'an unknown name kind'))
-            break
-        try:
-            if value.startswith(b'<'):
-                digits = re.sub(rb'\s', b'', value[1:-1])
-                if len(digits) % 2: digits += b'0'
-                decoded = bytes.fromhex(digits.decode('ascii'))
-                replacement = b'<' + re.sub(rb'[0-9A-Fa-f]', b'0', value[1:-1]) + b'>'
-            else:
-                decoded = re.sub(rb'\\([0-7]{1,3}|\r\n|[\r\n]|.)',
-                    lambda m: bytes([int(m[1], 8) & 255]) if re.fullmatch(rb'[0-7]{1,3}', m[1]) else
-                    {b'n': b'\n', b'r': b'\r', b't': b'\t', b'b': b'\b', b'f': b'\f', b'\r': b'', b'\n': b'', b'\r\n': b''}.get(m[1], m[1]), value[1:-1])
-                replacement = b'(' + b'x' * (len(value)-2) + b')'
-            scan = decoded[2:].decode('utf-16-be').encode('utf-16-le') if decoded.startswith(b'\xfe\xff') else decoded
-            kind = pdf_kind(scan)
-        except (ValueError, UnicodeError):
-            continue
-        if kind:
-            in_dictionary = data.rfind(b'<<', 0, a) > data.rfind(b'>>', 0, a)
-            try: fname = pdf_names_normalized(b'/' + key)[1:] if key else b''
-            except ValueError: fname = b''
-            where = 'inside a content stream' if inside(a,b) else ('/' + fname.decode('ascii') if in_dictionary and fname in (b'Author',b'Title',b'Creator',b'Producer',b'Subject',b'Keywords') else 'elsewhere')
-            notes.append((where, kind))
-            if where != 'elsewhere' and not inside(a,b):
-                changes.append((a,b,replacement))
-    # XMP text nodes, with an allow-list of field labels; rdf containers inherit the nearest field.
-    for packet in re.finditer(rb'(?s)<(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b.*?</(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)>', data):
-        field, stack = 'elsewhere', []
-        for node in re.finditer(rb'<[^>]*>|[^<]+', packet[0]):
-            raw = node[0]
-            try:
-                decoded_kind = pdf_kind(pdf_xmp_decoded(raw))
-            except ValueError:
+    with PdfPhase('string scan', faults):
+        for key, a, b, value in pdf_strings(data, streams):
+            if b < 0:
                 notes.append(('elsewhere', 'an unknown name kind'))
+                spots.append(('an unknown name kind', a, a + 1))     # a literal string that never closes
+                break
+            try:
+                if value.startswith(b'<'):
+                    digits = re.sub(rb'\s', b'', value[1:-1])
+                    if len(digits) % 2: digits += b'0'
+                    decoded = bytes.fromhex(digits.decode('ascii'))
+                    replacement = b'<' + re.sub(rb'[0-9A-Fa-f]', b'0', value[1:-1]) + b'>'
+                else:
+                    decoded = re.sub(rb'\\([0-7]{1,3}|\r\n|[\r\n]|.)',
+                        lambda m: bytes([int(m[1], 8) & 255]) if re.fullmatch(rb'[0-7]{1,3}', m[1]) else
+                        {b'n': b'\n', b'r': b'\r', b't': b'\t', b'b': b'\b', b'f': b'\f', b'\r': b'', b'\n': b'', b'\r\n': b''}.get(m[1], m[1]), value[1:-1])
+                    replacement = b'(' + b'x' * (len(value)-2) + b')'
+                scan = decoded[2:].decode('utf-16-be').encode('utf-16-le') if decoded.startswith(b'\xfe\xff') else decoded
+                kind = pdf_kind(scan)
+            except (ValueError, UnicodeError):
                 continue
-            if raw.startswith(b'<'):
-                if decoded_kind:
-                    notes.append(('elsewhere', decoded_kind))
-                tag = re.match(rb'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw)
-                if raw.startswith(b'</'):
-                    field = stack.pop() if stack else 'elsewhere'
-                elif not raw.startswith((b'<?', b'<!')) and not raw.endswith(b'/>'):
-                    stack.append(field)
-                    if tag:
-                        field = tag[1].decode('ascii')
-                    elif not re.match(rb'<rdf:(?:Seq|Bag|Alt|li)\b', raw):
-                        field = 'elsewhere'
-                continue
-            kind = decoded_kind
             if kind:
-                a,b = packet.start()+node.start(), packet.start()+node.end()
-                where = 'inside a content stream' if inside(a,b) and not plain_metadata(a,b) else field
-                notes.append((where,kind))
-                if field != 'elsewhere' and (not inside(a,b) or plain_metadata(a,b)): changes.append((a,b,b'x'*len(raw)))
+                in_dictionary = data.rfind(b'<<', 0, a) > data.rfind(b'>>', 0, a)
+                try: fname = pdf_names_normalized(b'/' + key)[1:] if key else b''
+                except ValueError: fname = b''
+                where = 'inside a content stream' if inside(a,b) else ('/' + fname.decode('ascii') if in_dictionary and fname in (b'Author',b'Title',b'Creator',b'Producer',b'Subject',b'Keywords') else 'elsewhere')
+                notes.append((where, kind))
+                if where == 'elsewhere': spots.append((kind, a, b))
+                if where != 'elsewhere' and not inside(a,b):
+                    changes.append((a,b,replacement))
+    # XMP text nodes, with an allow-list of field labels; rdf containers inherit the nearest field.
+    with PdfPhase('xmp scan', faults):
+        for packet in re.finditer(rb'(?s)<(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b.*?</(?:x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)>', data):
+            field, stack = 'elsewhere', []
+            for node in re.finditer(rb'<[^>]*>|[^<]+', packet[0]):
+                raw = node[0]
+                try:
+                    decoded_kind = pdf_kind(pdf_xmp_decoded(raw))
+                except ValueError:
+                    notes.append(('elsewhere', 'an unknown name kind'))
+                    spots.append(('an unknown name kind', packet.start() + node.start(), packet.start() + node.end()))
+                    continue
+                if raw.startswith(b'<'):
+                    if decoded_kind:
+                        notes.append(('elsewhere', decoded_kind))
+                        spots.append((decoded_kind, packet.start() + node.start(), packet.start() + node.end()))
+                    tag = re.match(rb'<(dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b', raw)
+                    if raw.startswith(b'</'):
+                        field = stack.pop() if stack else 'elsewhere'
+                    elif not raw.startswith((b'<?', b'<!')) and not raw.endswith(b'/>'):
+                        stack.append(field)
+                        if tag:
+                            field = tag[1].decode('ascii')
+                        elif not re.match(rb'<rdf:(?:Seq|Bag|Alt|li)\b', raw):
+                            field = 'elsewhere'
+                    continue
+                kind = decoded_kind
+                if kind:
+                    a,b = packet.start()+node.start(), packet.start()+node.end()
+                    where = 'inside a content stream' if inside(a,b) and not plain_metadata(a,b) else field
+                    notes.append((where,kind))
+                    if where == 'elsewhere': spots.append((kind, a, b))
+                    if field != 'elsewhere' and (not inside(a,b) or plain_metadata(a,b)): changes.append((a,b,b'x'*len(raw)))
     masked = bytearray(data)
-    for a,b,replacement in changes: masked[a:b] = replacement
-    for start,end in streams:
-        kind = pdf_kind(bytes(masked[start:end]))
-        if kind: notes.append(('inside a content stream',kind))
-    outside = bytearray(masked)
-    for start,end in streams: outside[start:end] = b'\0' * (end-start)
-    kind = pdf_kind(bytes(outside))
-    if kind: notes.append(('elsewhere',kind))
+    with PdfPhase('final check', faults):
+        for a,b,replacement in changes: masked[a:b] = replacement
+        for start,end in streams:
+            kind = pdf_kind(bytes(masked[start:end]))
+            if kind: notes.append(('inside a content stream',kind))
+        outside = bytearray(masked)
+        for start,end in streams: outside[start:end] = b'\0' * (end-start)
+        kind = pdf_kind(bytes(outside))
+        if kind:
+            notes.append(('elsewhere',kind))
+            spots.append((kind,) + pdf_kind_region(bytes(outside)))
+    if any(step == 'stream scan' for step, _ in faults): helper_status = 'held:unreadable'
+    for step, fault in faults:
+        notes.append(('elsewhere', 'an unknown name kind'))
+        spots.append(('an unknown name kind', None, 'the %s step stopped with %s' % (step, fault)))
+    for kind, a, b in spots:
+        diagnostics.append(('elsewhere at ' + (b if a is None else pdf_spot(data, a, b, streams)), kind, helper_status))
     pdf_inspect.diagnostics = diagnostics
     pdf_inspect.helper_status = helper_status
     unsafe = compressed_hit or any(w in ('elsewhere','inside a content stream','in compressed metadata','a compressed part it could not read') for w,k in notes)
@@ -7342,7 +7528,8 @@ def pdf_guard(path):
         return ''
     except SweepTooLarge:
         return held('elsewhere held an unknown name kind; ' + TOO_LARGE)
-    except Exception:
+    except Exception as exc:
+        diagnostics = diagnostics + [('elsewhere at the check itself, which stopped with ' + pdf_fault_text(exc), 'an unknown name kind', helper_status)]
         return held(('; '.join('%s held %s' % note for note in notes) or 'elsewhere held an unknown name kind') + '; could not be checked or scrubbed')
 
 
@@ -8551,6 +8738,11 @@ Private privateIds As String
 Private privateStuck As String
 Private scanTempDir As String
 Private scanHelperStatus As String
+Private scanTried As Boolean
+Private pdfPhase As String
+Private pdfSpots As String
+Private pdfSpotScope As String
+Private pdfFailure As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -10252,11 +10444,10 @@ Private Function PdfLiteralEnd(ByVal data As String, ByVal start As Long, ByVal 
     Loop
 End Function
 
-Private Function PdfPlainMetadata(ByVal data As String, ByVal pos As Long) As Boolean
-    Dim start As Long, head As String, regex As Object, depth As Long, i As Long, pair As String
-    If Not PdfInStream(data, pos) Then Exit Function
-    start = InStrRev(Left$(data, pos), "stream")
-    head = RTrim$(Left$(data, start - 1))
+Private Function PdfDictionaryBefore(ByVal data As String, ByVal keyword As Long) As String
+    ' The dictionary (nested ones included) that ends just before the "stream" keyword at keyword; "" when none does.
+    Dim head As String, depth As Long, i As Long, pair As String
+    head = RTrim$(Left$(data, keyword - 1))
     If Right$(head, 2) <> ">>" Then Exit Function
     depth = 1
     i = Len(head) - 2
@@ -10267,7 +10458,16 @@ Private Function PdfPlainMetadata(ByVal data As String, ByVal pos As Long) As Bo
         If depth > 0 Then i = i - 1
     Loop
     If depth <> 0 Then Exit Function
-    head = PdfNameDecoded(Mid$(head, i))
+    PdfDictionaryBefore = Mid$(head, i)
+End Function
+
+Private Function PdfPlainMetadata(ByVal data As String, ByVal pos As Long) As Boolean
+    Dim start As Long, head As String, regex As Object
+    If Not PdfInStream(data, pos) Then Exit Function
+    start = InStrRev(Left$(data, pos), "stream")
+    head = PdfDictionaryBefore(data, start)
+    If Len(head) = 0 Then Exit Function
+    head = PdfNameDecoded(head)
     Set regex = CreateObject("VBScript.RegExp")
     regex.Pattern = "/Type\s*/Metadata\b"
     If Not regex.Test(head) Then Exit Function
@@ -10276,12 +10476,120 @@ Private Function PdfPlainMetadata(ByVal data As String, ByVal pos As Long) As Bo
     PdfPlainMetadata = True
 End Function
 
+Private Function PdfClass(ByVal dictionary As String) As String
+    ' "/Type /Page /Filter /FlateDecode" of a dictionary: only names from a short list of structural ones are ever written (any other is "/other"), never a value.
+    Dim regex As Object, found As Object, typeName As String, filterName As String
+    dictionary = PdfNameDecoded(dictionary)
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Pattern = "/Type\s*/([A-Za-z0-9]+)"
+    Set found = regex.Execute(dictionary)
+    If found.Count = 0 Then
+        typeName = "no /Type"
+    Else
+        typeName = CStr(found(0).SubMatches(0))
+        If InStr("|Metadata|ObjStm|XObject|Page|Pages|Catalog|Font|FontDescriptor|XRef|Annot|ExtGState|Pattern|Group|", "|" & typeName & "|") = 0 Then typeName = "other"
+        typeName = "/Type /" & typeName
+    End If
+    regex.Pattern = "/Filter\s*\[?\s*/([A-Za-z0-9]+)"
+    Set found = regex.Execute(dictionary)
+    If found.Count = 0 Then
+        filterName = "no /Filter"
+    Else
+        filterName = CStr(found(0).SubMatches(0))
+        If InStr("|FlateDecode|ASCIIHexDecode|ASCII85Decode|LZWDecode|DCTDecode|", "|" & filterName & "|") = 0 Then filterName = "other"
+        filterName = "/Filter /" & filterName
+    End If
+    PdfClass = typeName & " " & filterName
+End Function
+
+Private Function PdfSpot(ByVal data As String, ByVal pos As Long) As String
+    ' Where a hit is, without the hit: its byte offset, and the object holding it (a stream: its dictionary's /Type and /Filter; a plain object: its /Type and /Filter;
+    ' else the header, a cross-reference table or the trailer).
+    Dim start As Long, dictionary As String, regex As Object, found As Object, last As Long, closeAt As Long, objectEnd As Long
+    PdfSpot = IIf(Len(pdfSpotScope) > 0, pdfSpotScope & ", ", "") & "byte " & CStr(pos - 1) & " of " & CStr(Len(data))
+    If Len(pdfSpotScope) > 0 Then Exit Function
+    If PdfInStream(data, pos) Then
+        start = InStrRev(Left$(data, pos), "stream" & vbLf)
+        If start = 0 Then start = InStrRev(Left$(data, pos), "stream" & vbCr)
+        If start = 0 Then
+            PdfSpot = PdfSpot & ", in a stream whose dictionary could not be read"
+        Else
+            dictionary = PdfDictionaryBefore(data, start)
+            If Len(dictionary) = 0 Then
+                PdfSpot = PdfSpot & ", in a stream whose dictionary could not be read"
+            Else
+                PdfSpot = PdfSpot & ", in a stream, " & PdfClass(dictionary)
+            End If
+        End If
+        Exit Function
+    End If
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.Pattern = "\b\d+\s+\d+\s+obj\b"
+    Set found = regex.Execute(Left$(data, pos))
+    If found.Count = 0 Then
+        PdfSpot = PdfSpot & ", before the first object (the header)"
+        Exit Function
+    End If
+    last = found(found.Count - 1).FirstIndex + found(found.Count - 1).Length + 1
+    closeAt = InStr(last, data, "endobj")
+    If closeAt > 0 And closeAt < pos Then
+        PdfSpot = PdfSpot & ", between objects (the cross-reference table or the trailer)"
+        Exit Function
+    End If
+    objectEnd = last + 4096
+    If closeAt > 0 And closeAt < objectEnd Then objectEnd = closeAt
+    PdfSpot = PdfSpot & ", in an object, " & PdfClass(Mid$(data, last, objectEnd - last))
+End Function
+
+Private Function PdfKindRegion(ByVal data As String) As Long
+    ' The 1-based position where the first name PdfKind finds in data ends: found by 768-byte window, then by halving the window (1 when none does or the data is over 256 KB).
+    Dim start As Long, windowText As String, low As Long, high As Long, middle As Long
+    PdfKindRegion = 1
+    If Len(data) > 262144 Then Exit Function
+    For start = 1 To Len(data) Step 512
+        windowText = Mid$(data, start, 768)
+        If Len(PdfKind(windowText)) > 0 Then
+            low = 1
+            high = Len(windowText)
+            Do While low < high
+                middle = (low + high) \ 2
+                If Len(PdfKind(Left$(windowText, middle))) > 0 Then
+                    high = middle
+                Else
+                    low = middle + 1
+                End If
+            Loop
+            PdfKindRegion = start + low - 1
+            Exit Function
+        End If
+    Next start
+End Function
+
+Private Sub PdfAddSpot(ByVal kind As String, ByVal data As String, ByVal pos As Long)
+    ' Remember an unexplained ("elsewhere") hit: its kind and where it is. PdfLogSpots writes them once the decode helper has run, so each line says the helper's real status.
+    pdfSpots = pdfSpots & kind & "|" & PdfSpot(data, pos) & vbLf
+End Sub
+
+Private Sub PdfLogSpots()
+    Dim entry As Variant, cut As Long
+    For Each entry In Split(pdfSpots, vbLf)
+        If Len(CStr(entry)) > 0 Then
+            cut = InStr(CStr(entry), "|")
+            AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf elsewhere at " & Mid$(CStr(entry), cut + 1) & " held " & Left$(CStr(entry), cut - 1) & "; decode helper " & scanHelperStatus
+        End If
+    Next entry
+    pdfSpots = ""
+End Sub
+
 Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef unsafe As Boolean) As String
     Dim outside As String, fieldStack As Collection, allowed As Boolean, invalidReference As Boolean, decodedKind As String
     Dim streamSpans As Object, streamAt As Long, skipTo As Long, literalEnd As Long, literalLimit As Long, inRaw As Boolean, keyName As String
     Dim regex As Object, found As Object, item As Object, value As String, kind As String, where As String, notes As String, pos As Long, replacement As String, field As String, node As Object, nodes As Object, packet As Object, packets As Object
     cleaned = data
     unsafe = False
+    On Error GoTo PlanStopped
+    pdfPhase = "string scan"
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     regex.Pattern = "\bstream[\r\n][\s\S]*?(endstream\b|$)"
@@ -10314,6 +10622,7 @@ Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef un
                 kind = PdfKind(data)
                 If Len(kind) = 0 Then kind = "an unknown name kind"
                 notes = notes & "elsewhere held " & kind
+                PdfAddSpot kind, data, pos
                 unsafe = True
                 Exit For
             End If
@@ -10329,6 +10638,7 @@ Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef un
             If PdfInStream(data, pos) Then where = "inside a content stream": unsafe = True
             If Len(notes) > 0 Then notes = notes & "; "
             notes = notes & where & " held " & kind
+            If where = "elsewhere" Then PdfAddSpot kind, data, pos
             If where <> "inside a content stream" And where <> "elsewhere" Then
                 replacement = "(" & String$(Len(value) - 2, "x") & ")"
                 If Left$(value, 1) = "<" Then replacement = "<" & String$(Len(value) - 2, "0") & ">"
@@ -10337,6 +10647,7 @@ Private Function PdfPlan(ByVal data As String, ByRef cleaned As String, ByRef un
         End If
 StringDone:
     Next item
+    pdfPhase = "xmp scan"
     regex.Pattern = "<(x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)\b[\s\S]*?</(x:xmpmeta|xmpmeta|dc:creator|xmp:CreatorTool|pdf:Producer|dc:title|dc:description|pdf:Keywords)>"
     Set packets = regex.Execute(data)
     For Each packet In packets
@@ -10350,12 +10661,14 @@ StringDone:
             If invalidReference Then
                 If Len(notes) > 0 Then notes = notes & "; "
                 notes = notes & "elsewhere held an unknown name kind"
+                PdfAddSpot "an unknown name kind", data, packet.FirstIndex + node.FirstIndex + 1
                 unsafe = True
             End If
             If Left$(value, 1) = "<" Then
                 If Len(decodedKind) > 0 Then
                     If Len(notes) > 0 Then notes = notes & "; "
                     notes = notes & "elsewhere held " & decodedKind
+                    PdfAddSpot decodedKind, data, packet.FirstIndex + node.FirstIndex + 1
                     unsafe = True
                 End If
                 If Left$(value, 2) = "</" Then
@@ -10384,6 +10697,7 @@ StringDone:
                     If PdfInStream(data, pos) And Not PdfPlainMetadata(data, pos) Then where = "inside a content stream"
                     If Len(notes) > 0 Then notes = notes & "; "
                     notes = notes & where & " held " & kind
+                    If where = "elsewhere" Then PdfAddSpot kind, data, pos
                     If where = "elsewhere" Or where = "inside a content stream" Then
                         unsafe = True
                     Else
@@ -10393,6 +10707,7 @@ StringDone:
             End If
         Next node
     Next packet
+    pdfPhase = "stream scan"
     outside = cleaned
     regex.Pattern = "\bstream[\r\n][\s\S]*?(endstream\b|$)"
     For Each item In regex.Execute(cleaned)
@@ -10409,12 +10724,26 @@ StringDone:
         End If
         Mid$(outside, item.FirstIndex + 1, Len(item.Value)) = String$(Len(item.Value), ChrW(0))
     Next item
+    pdfPhase = "outside scan"
     kind = PdfKind(outside)
     If Len(kind) > 0 Then
         If Len(notes) > 0 Then notes = notes & "; "
         notes = notes & "elsewhere held " & kind
+        PdfAddSpot kind, data, PdfKindRegion(outside)
         unsafe = True
     End If
+    PdfPlan = notes
+    Exit Function
+PlanStopped:
+    ' The check itself stopped (an error in the step named by pdfPhase): an unexplained hit, held, and the caller still runs the decode helper.
+    pdfFailure = "the " & pdfPhase & " step stopped with error " & CStr(Err.Number) & " at line " & CStr(Erl) & " (" & CleanError(Err.Description) & ")"
+    Err.Clear
+    unsafe = True
+    If Len(notes) > 0 Then notes = notes & "; "
+    notes = notes & "elsewhere held an unknown name kind"
+    pdfSpots = pdfSpots & "an unknown name kind|" & IIf(Len(pdfSpotScope) > 0, pdfSpotScope & ", ", "") & "the " & pdfPhase & " step stopped with error" & vbLf
+    Resume PlanDone
+PlanDone:
     PdfPlan = notes
 End Function
 
@@ -10435,6 +10764,8 @@ Private Function PdfStreams(ByVal path As String, ByVal data As String) As Strin
     Dim code As Long, decoded As String, cleaned As String, notes As String, kind As String, unsafe As Boolean, where As String, label As Variant, scanPass As Long, scanPath As String
     Dim failureNumber As Long, failureText As String
     On Error GoTo Failed
+    scanTried = True
+    pdfPhase = "decode helper"
     Set fs = CreateObject("Scripting.FileSystemObject")
     tempDir = fs.BuildPath(fs.GetSpecialFolder(2), "FixtureScan-" & fs.GetTempName)
     If Len(currentFolder) > 0 Then
@@ -10467,7 +10798,10 @@ PDF_SCAN_SCRIPT
             where = "in compressed metadata"
         End If
         decoded = ReadLatin1(scanPath, 4194304)
+        pdfSpotScope = "in the decoded " & IIf(scanPass = 1, "metadata", "content streams")
         notes = PdfPlan(decoded, cleaned, unsafe)
+        pdfSpotScope = ""
+        pdfPhase = "decode helper"
         kind = PdfKind(decoded)
         If Len(notes) > 0 Or Len(kind) > 0 Then
             If Len(kind) = 0 Then
@@ -10516,12 +10850,21 @@ End Function
 
 Private Function PdfGuard(ByVal path As String) As String
     Dim data As String, cleaned As String, again As String, notes As String, remaining As String, unsafe As Boolean, hit As Variant
+    Dim failureNumber As Long, failureLine As Long, failureText As String
     step = currentIdentity & ": pdf privacy check"
     scanHelperStatus = "not run"
+    scanTried = False
+    pdfPhase = "read"
+    pdfSpots = ""
+    pdfSpotScope = ""
+    pdfFailure = ""
     On Error GoTo Failed
     data = ReadLatin1(path, 4194304)
+    pdfPhase = "check"
     notes = PdfPlan(data, cleaned, unsafe)
     remaining = PdfStreams(path, data)
+    PdfLogSpots
+    If Len(pdfFailure) > 0 Then AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf check stopped: " & pdfFailure & "; decode helper " & scanHelperStatus
     If Len(remaining) > 0 Then
         If Len(notes) > 0 Then
             For Each hit In Split(notes, "; ")
@@ -10540,21 +10883,38 @@ Private Function PdfGuard(ByVal path As String) As String
         PdfGuard = notes
         Exit Function
     End If
+    pdfPhase = "write"
     PdfWrite path, cleaned
     data = ReadLatin1(path, 4194304)
     If data <> cleaned Then PdfGuard = notes & "; write/read verification failed": Exit Function
     remaining = PdfStreams(path, data)
-    If Len(remaining) > 0 Then PdfGuard = remaining: Exit Function
+    If Len(remaining) > 0 Then PdfLogSpots: PdfGuard = remaining: Exit Function
+    pdfPhase = "re-check"
     remaining = PdfPlan(data, again, unsafe)
-    If Len(remaining) > 0 Then PdfGuard = notes & "; re-check found a hit": Exit Function
+    If Len(remaining) > 0 Then PdfLogSpots: PdfGuard = notes & "; re-check found a hit": Exit Function
     For Each hit In Split(notes, "; ")
         AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & CStr(hit) & "; replaced in place, re-checked clean"
     Next hit
     RecordMitigation "pdf-metadata-scrubbed", False, True
     Exit Function
 Failed:
-    If Len(notes) = 0 Then notes = "elsewhere held an unknown name kind"
+    ' The check stopped on an error. It says where (the step, the error number and the line), never a name; an unexplained hit stays held, and the decode helper
+    ' still runs if it has not (an error before it must not leave a compressed part unread).
+    failureLine = Erl
+    failureNumber = Err.Number
+    failureText = CleanError(Err.Description)
     Err.Clear
+    If Len(notes) = 0 Then notes = "elsewhere held an unknown name kind"
+    AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf elsewhere at the check itself, which stopped in the " & pdfPhase & " step with error " & CStr(failureNumber) & " at line " & CStr(failureLine) & " (" & failureText & "); decode helper " & scanHelperStatus
+    If Not scanTried And Len(data) > 0 Then
+        On Error Resume Next
+        remaining = PdfStreams(path, data)
+        Err.Clear
+        On Error GoTo 0
+        AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf decode helper run after the stop: " & scanHelperStatus
+        If Len(remaining) > 0 Then notes = notes & "; " & remaining
+    End If
+    PdfLogSpots
     AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf " & notes & "; decode helper " & scanHelperStatus
     PdfGuard = notes & "; could not be checked or scrubbed"
 End Function
@@ -16430,21 +16790,108 @@ Private Sub AddEdgeRecords(ByVal found As Collection, ByVal raw As Variant)
     Next entity
 End Sub
 
-Private Function ShiftPoint(ByVal point As Variant, ByVal shift As Variant) As Variant
-    ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
+Private Function TransformPoint(ByVal matrix As Variant, ByVal point As Variant) As Variant
+    ' A point through IMathTransform.ArrayData (row-vector convention): (p x R) * scale + translation.
+    TransformPoint = MatrixPoint(matrix, CDbl(point(0)), CDbl(point(1)), CDbl(point(2)))
 End Function
 
-Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, ByVal shift As Variant) As Boolean
-    ' Do all the points of one component's edges lie in its box (meters, box(1) low, box(2) high) once moved by `shift`?
+Private Function TransformDirection(ByVal matrix As Variant, ByVal v As Variant) As Variant
+    ' A direction (a circle's axis) through the rotation only.
+    Dim first As Long, j As Long, result(2) As Double
+    first = LBound(matrix)
+    For j = 0 To 2
+        result(j) = CDbl(v(0)) * CDbl(matrix(first + j)) + CDbl(v(1)) * CDbl(matrix(first + 3 + j)) + CDbl(v(2)) * CDbl(matrix(first + 6 + j))
+    Next j
+    TransformDirection = Array(result(0), result(1), result(2))
+End Function
+
+Private Function TransformIsIdentity(ByVal matrix As Variant) As Boolean
+    Dim first As Long, i As Long, expected As Double
+    first = LBound(matrix)
+    For i = 0 To 12
+        expected = 0#
+        If i = 0 Or i = 4 Or i = 8 Or i = 12 Then expected = 1#
+        If Abs(CDbl(matrix(first + i)) - expected) > 0.000000001 Then Exit Function
+    Next i
+    TransformIsIdentity = True
+End Function
+
+Private Function TransformText(ByVal matrix As Variant) As String
+    ' The translation in mm (and a note when the transform also turns or scales): the frame an edge list was read in, as logged.
+    Dim first As Long, i As Long, expected As Double, turned As Boolean
+    first = LBound(matrix)
+    For i = 0 To 8
+        expected = 0#
+        If i = 0 Or i = 4 Or i = 8 Then expected = 1#
+        If Abs(CDbl(matrix(first + i)) - expected) > 0.000000001 Then turned = True
+    Next i
+    If Abs(CDbl(matrix(first + 12)) - 1#) > 0.000000001 Then turned = True
+    TransformText = "(" & NumberList(Array(Round(CDbl(matrix(first + 9)) * 1000#, 6), Round(CDbl(matrix(first + 10)) * 1000#, 6), Round(CDbl(matrix(first + 11)) * 1000#, 6))) & ") mm" & IIf(turned, ", rotated or scaled", "")
+End Function
+
+Private Function ComponentTransform(ByVal component As Object) As Variant
+    ' The component's real transform (IComponent2.Transform2, else GetTotalTransform(True)) as ArrayData, or Empty when neither reads or it is not a rotation.
+    Dim data As Variant
+    On Error Resume Next
+    data = component.Transform2.ArrayData
+    If Err.Number <> 0 Or Not IsArray(data) Then
+        Err.Clear
+        data = Empty
+        data = component.GetTotalTransform(True).ArrayData
+    End If
+    If Err.Number <> 0 Then
+        Err.Clear
+        data = Empty
+    End If
+    On Error GoTo 0
+    If Not IsArray(data) Then Exit Function
+    If Not MatrixUsable(data) Then Exit Function
+    ComponentTransform = data
+End Function
+
+Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, ByVal matrix As Variant) As Boolean
+    ' Do all the points of one component's edges lie in its box (meters, box(1) low, box(2) high) once taken through `matrix`?
     Dim record As Object
     For Each record In mine
-        If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
+        If Not InsideBox(TransformPoint(matrix, record("p0")), box(1), box(2)) Then Exit Function
         If record("kind") = "line" Then
-            If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
+            If Not InsideBox(TransformPoint(matrix, record("p1")), box(1), box(2)) Then Exit Function
         End If
     Next record
     ComponentFits = True
 End Function
+
+Private Sub AddSilhouetteRecords(ByVal found As Collection, ByVal raw As Variant)
+    ' The straight silhouette edges (the side outline of a cylinder seen across its axis is one, not a model edge) of the entities
+    ' IView.GetVisibleEntities2(component, swViewEntityType_SilhouetteEdge) answers, as line records marked silhouette. These are ISilhouetteEdge, not IEdge:
+    ' GetCurve, GetStartPoint and GetEndPoint (an IMathPoint, read through ArrayData), and no vertices. An entity that cannot be read is counted and logged once.
+    Dim entity As Variant, curve As Object, record As Object, isLine As Boolean, p0 As Variant, p1 As Variant, unreadable As Long, lastError As Long
+    For Each entity In raw
+        isLine = False
+        On Error Resume Next
+        Set curve = entity.GetCurve()
+        If Not curve Is Nothing Then isLine = curve.IsLine()
+        p0 = entity.GetStartPoint().ArrayData
+        p1 = entity.GetEndPoint().ArrayData
+        If Err.Number <> 0 Then
+            unreadable = unreadable + 1
+            lastError = Err.Number
+            isLine = False
+        End If
+        Err.Clear
+        On Error GoTo 0
+        If isLine Then
+            Set record = CreateObject("Scripting.Dictionary")
+            record("kind") = "line"
+            Set record("entity") = entity
+            record("p0") = Array(CDbl(p0(LBound(p0))), CDbl(p0(LBound(p0) + 1)), CDbl(p0(LBound(p0) + 2)))
+            record("p1") = Array(CDbl(p1(LBound(p1))), CDbl(p1(LBound(p1) + 1)), CDbl(p1(LBound(p1) + 2)))
+            record("silhouette") = True
+            found.Add record
+        End If
+    Next entity
+    If unreadable > 0 Then AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: " & CStr(unreadable) & " silhouette edge" & IIf(unreadable = 1, "", "s") & " could not be read (ISilhouetteEdge GetCurve, GetStartPoint or GetEndPoint raised error " & CStr(lastError) & ")"
+End Sub
 
 Private Function AssemblyOwnPrefix(ByVal prefix As String, ByVal own As String) As Boolean
     Dim tail As String, i As Long
@@ -16459,13 +16906,15 @@ Private Function AssemblyOwnPrefix(ByVal prefix As String, ByVal own As String) 
     AssemblyOwnPrefix = True
 End Function
 
-Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection, ByVal assemblyName As String)
+Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection, ByVal assemblyName As String, Optional ByVal silhouettes As Boolean = False)
     ' The drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing gives a part's), so each component
     ' the view shows is asked in turn (IView.GetVisibleComponents). components(k) = Array(name, low, high, shift) in meters: the component's box in the assembly
-    ' and where its own origin stands there. The reported points are taken as assembly coordinates when they all lie in that box, else as the part's own
-    ' coordinates moved by the shift (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component.
-    Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object
-    Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long, shownNames As String, shownCount As Long
+    ' and where its own origin stands there. SolidWorks reports a component's edge points in the component's own (part) frame, so the component's real
+    ' transform (Transform2, else GetTotalTransform; the plan's shift when neither reads) is tried first and the points taken as assembly coordinates only
+    ' when it does not bring them into the box (mitigation drawing-assembly-edges-part-space when the transform was used); the frame used is logged with its
+    ' translation in mm. When neither fits, the recipe fails naming the component. silhouettes: the straight silhouette edges are read too (records marked silhouette).
+    Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object, outlines As Collection, outline As Collection
+    Dim one As Collection, real As Variant, planned As Variant, matrix As Variant, frameText As String, planSource As String, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long, shownNames As String, shownCount As Long, rawOutlines As Variant, axis As Variant
     viewName = view.GetName2()
     shown = view.GetVisibleComponents()
     If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
@@ -16475,7 +16924,7 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
         shownNames = shownNames & CStr(component.Name2)
         shownCount = shownCount + 1
     Next component
-    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
+    If Not silhouettes Then AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
     seen = ","
     For Each component In shown
         label = CStr(component.Name2)
@@ -16508,24 +16957,60 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
             Set mine = New Collection
             AddEdgeRecords mine, raw
             If mine.Count = 0 Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
-            shift = Array(0#, 0#, 0#)
+            real = ComponentTransform(component)
+            planSource = "component transform "
+            If IsArray(real) Then
+                planned = real
+            Else
+                planSource = "planned placement "
+                planned = Array(1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, CDbl(box(3)(0)), CDbl(box(3)(1)), CDbl(box(3)(2)), 1#)
+            End If
             moved = False
-            If Not ComponentFits(mine, box, shift) Then
-                shift = box(3)
-                moved = True
-                If Not ComponentFits(mine, box, shift) Then Err.Raise 5, , viewName & ": the edge points of the component " & label & " lie outside its box in assembly coordinates and in part coordinates moved to its place"
+            matrix = Empty
+            If Not TransformIsIdentity(planned) Then
+                If ComponentFits(mine, box, planned) Then
+                    matrix = planned
+                    moved = True
+                    frameText = planSource & TransformText(planned)
+                End If
+            End If
+            If Not IsArray(matrix) Then
+                matrix = Array(1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#)
+                frameText = "identity"
+                If Not TransformIsIdentity(planned) Then frameText = "identity (the " & planSource & TransformText(planned) & " did not bring the points into the box)"
+                If Not ComponentFits(mine, box, matrix) Then Err.Raise 5, , viewName & ": the edge points of the component " & label & " lie outside its box in assembly coordinates and in part coordinates moved to its place"
             End If
             If moved Then
                 RecordMitigation "drawing-assembly-edges-part-space", True, True
                 fallbackSuccesses("drawing-assembly-edges-part-space") = fallbackSuccesses("drawing-assembly-edges-part-space") + 1
             End If
+            Set outlines = New Collection
+            If silhouettes Then
+                rawOutlines = view.GetVisibleEntities2(component, swViewEntityType_SilhouetteEdge)
+                If IsArray(rawOutlines) Then
+                    Set outline = New Collection
+                    AddSilhouetteRecords outline, rawOutlines
+                    For Each record In outline
+                        Set one = New Collection
+                        one.Add record
+                        If ComponentFits(one, box, matrix) Then outlines.Add record
+                    Next record
+                End If
+            End If
+            For Each record In outlines
+                mine.Add record
+            Next record
             For Each record In mine
                 record("askedComponent") = CStr(component.Name2)
                 record("edgeCount") = UBound(raw) - LBound(raw) + 1
-                record("edgeFrame") = IIf(moved, "component", "identity")
-                record("p0") = ShiftPoint(record("p0"), shift)
-                If record("kind") = "line" Then record("p1") = ShiftPoint(record("p1"), shift)
-                If record("kind") = "circle" Then record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(record("raw")(3)), CDbl(record("raw")(4)), CDbl(record("raw")(5)), CDbl(record("raw")(6)))
+                record("edgeFrame") = frameText
+                record("p0") = TransformPoint(matrix, record("p0"))
+                If record("kind") = "line" Then record("p1") = TransformPoint(matrix, record("p1"))
+                If record("kind") = "circle" Then
+                    axis = TransformDirection(matrix, record("axis"))
+                    record("axis") = axis
+                    record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(axis(0)), CDbl(axis(1)), CDbl(axis(2)), CDbl(record("raw")(6)))
+                End If
                 found.Add record
             Next record
         End If
@@ -16540,42 +17025,69 @@ Private Function DrawingMissPoint(ByVal point As Variant) As String
 End Function
 
 Private Function DrawingMiss(ByVal view As Object, ByVal records As Collection, ByVal valueMm As Double) As String
-    Dim record As Object, counts As Object, text As String, component As String, sampled As Long
+    Dim record As Object, counts As Object, outlineTotal As Object, outlineSeen As Object, text As String, component As String, sampled As Long, isOutline As Boolean
     Set counts = CreateObject("Scripting.Dictionary")
+    Set outlineTotal = CreateObject("Scripting.Dictionary")
+    Set outlineSeen = CreateObject("Scripting.Dictionary")
+    For Each record In records
+        If record.Exists("silhouette") Then
+            component = record("askedComponent")
+            If Not outlineTotal.Exists(component) Then outlineTotal(component) = 0
+            outlineTotal(component) = outlineTotal(component) + 1
+        End If
+    Next record
     text = "drawing: miss " & NumberList(Array(valueMm)) & ": " & view.GetName2()
     For Each record In records
         component = record("askedComponent")
+        isOutline = record.Exists("silhouette")
         If Not counts.Exists(component) Then
             counts(component) = 0
             text = text & "; (" & component & ") " & CStr(record("edgeCount")) & " edges, frame " & record("edgeFrame") & ": "
         End If
+        If isOutline And Not outlineSeen.Exists(component) Then
+            outlineSeen(component) = 0
+            text = text & "; " & CStr(outlineTotal(component)) & " silhouette edges: "
+        End If
         If sampled < 8 Then
             sampled = sampled + 1
-            If counts(component) > 0 Then text = text & "; "
+            If isOutline Then
+                If outlineSeen(component) > 0 Then text = text & "; "
+            ElseIf counts(component) > 0 Then
+                text = text & "; "
+            End If
             text = text & DrawingMissPoint(record("model0"))
             If record("kind") = "line" Then text = text & "-" & DrawingMissPoint(record("model1"))
         End If
-        counts(component) = counts(component) + 1
+        If isOutline Then
+            outlineSeen(component) = outlineSeen(component) + 1
+        Else
+            counts(component) = counts(component) + 1
+        End If
     Next record
     DrawingMiss = text
 End Function
 
-Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant, Optional ByVal assemblyName As String) As Collection
+Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant, Optional ByVal assemblyName As String, Optional ByVal silhouettes As Boolean = False) As Collection
     ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails. An assembly's view is read component by component (AddAssemblyEdges).
-    Dim matrix As Variant, raw As Variant, found As Collection, record As Object
+    ' silhouettes: the straight silhouette edges of the view (a cylinder's side outline across its axis) are read too, as line records marked silhouette.
+    Dim matrix As Variant, raw As Variant, rawOutlines As Variant, found As Collection, record As Object
     Dim convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
     viewName = view.GetName2()
     matrix = view.ModelToViewTransform.ArrayData
     drop = ViewDrop(view)
     Set found = New Collection
     If IsArray(components) Then
-        AddAssemblyEdges view, components, found, assemblyName
+        AddAssemblyEdges view, components, found, assemblyName, silhouettes
     Else
         raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
         If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
         AddEdgeRecords found, raw
+        If silhouettes Then
+            rawOutlines = view.GetVisibleEntities2(Nothing, swViewEntityType_SilhouetteEdge)
+            If IsArray(rawOutlines) Then AddSilhouetteRecords found, rawOutlines
+        End If
     End If
     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
     chosen = -1
@@ -16807,7 +17319,7 @@ End Function
 
 Private Function AddDrawingDimension(ByVal view As Object, ByVal plan As Collection, ByVal textX As Double, ByVal textY As Double, ByVal expectedMm As Double, ByVal label As String) As Double
     ' Select the planned edges in the view, add the dimension, and read its value back.
-    Dim record As Object, i As Long, selected As Long, display As Object, measured As Double, kinds As String
+    Dim record As Object, i As Long, selected As Long, display As Object, measured As Double, kinds As String, picked As Boolean
     For Each record In plan
         If Len(kinds) > 0 Then kinds = kinds & "+"
         kinds = kinds & CStr(record("kind"))
@@ -16818,7 +17330,9 @@ Private Function AddDrawingDimension(ByVal view As Object, ByVal plan As Collect
     Set pickView = view
     i = 0
     For Each record In plan
-        If Not TryPick(record("entity"), i > 0) Then
+        picked = False
+        If Not record.Exists("silhouette") Then picked = TryPick(record("entity"), i > 0)
+        If Not picked Then
             RecordMitigation "drawing-select-entity-via-view", True, True
             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1

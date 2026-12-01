@@ -78,6 +78,7 @@ class TemplateTests(unittest.TestCase):
                   # Round 7
                   'swDocPART': ('swDocumentTypes_e', 'swDocPART'),
                   'swViewEntityType_Edge': ('swViewEntityType_e', 'swViewEntityType_Edge'),
+                  'swViewEntityType_SilhouetteEdge': ('swViewEntityType_e', 'swViewEntityType_SilhouetteEdge'),
                   'swDxfVersion': ('swUserPreferenceIntegerValue_e', 'swDxfVersion'),
                   'swDxfFormat_R2000': ('swDxfFormat_e', 'swDxfFormat_R2000'),
                   # Round 8

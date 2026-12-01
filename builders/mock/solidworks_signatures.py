@@ -127,6 +127,8 @@ METHODS = {
     'IView': {'SetDisplayMode3': 'BIBB', 'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
               'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': '',
               'GetVisibleComponents': '', 'InsertBomTable4': 'BDDIISSBIB'},
+    # ISilhouetteEdge (swconst/interop): GetCurve, GetStartPoint and GetEndPoint (IMathPoint; ArrayData), GetFace, GetView, Select, Select2; no vertices.
+    'ISilhouetteEdge': {'GetStartPoint': '', 'GetEndPoint': ''},
     'ITableAnnotation': {'Text': 'II'},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',

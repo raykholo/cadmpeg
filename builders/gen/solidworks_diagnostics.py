@@ -8,7 +8,7 @@ import re
 REPORTING_HELPERS = ('BytesAsLatin1|AnsiAsLatin1|ReadLatin1|StrayHasNeedle|NeedleInBytes|AsciiLower|Pdf\\w*|Name\\w*|AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|'
                      'SelectionSummary|RecoverLocalPoint|TransformValues|NumberList|NoteOption|PrivacyScrub|ScrubNeedle|RootPattern|EnvText|LeafOf|'
                      'PrivacySweep|SweepText|SweepReencodes|SweepRead|SweepWrite|SweepDelete|SweepTruncate|SweepNote|SweepStray|SweepFile|SweepListFailure|SweepFolder|ZipErrorHead|PersonalPath\\w*|NoticeStep|EmptiedLine')
-REPORTING_PYTHON = frozenset(('pdf_guard', 'pdf_inspect', 'pdf_kind', 'scrub_text', 'scrub_value', 'scrub_needle', 'root_pattern', 'environment_value', 'identity_roots', 'identity_names',
+REPORTING_PYTHON = frozenset(('pdf_guard', 'pdf_inspect', 'pdf_kind', 'pdf_spot', 'pdf_class', 'pdf_kind_region', 'pdf_fault_text', 'pdf_dictionary_before', 'scrub_text', 'scrub_value', 'scrub_needle', 'root_pattern', 'environment_value', 'identity_roots', 'identity_names',
                               'identity_machines', 'safe_error', 'dump_json', 'log_line', 'scrubbed_traceback', 'diagnostic_error', 'note_option'))
 
 
