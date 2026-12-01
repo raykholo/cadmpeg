@@ -403,7 +403,7 @@ fn compact_padding_bytes_hold_any_value() {
     }
 
     for (at, value) in [
-        (COMPACT_RUN_AT, 0),
+        (COMPACT_RUN_AT, 2),
         (COMPACT_RUN_AT + 1, 0),
         (set_start + 38, 1),
         (set_start + 69, 1),

@@ -1177,7 +1177,9 @@ fn explicit_region_with_extended_incidence_refuses_fallback_for_trimmed_curve_po
             let operand: crate::records::topology::sketch_profile::DesignSketchProfileOperand =
                 json::from_value(json!({
                     "scope_reference_ordinal": 0,
-                    "record_index": 100,
+                    // Later than every curve of the Sketch, so no curve is added after the
+                    // profile and the arrangement has no earlier reading.
+                    "record_index": 201,
                     "byte_offset": 10,
                     "class_tag": "301",
                     "asset_id": "01234567-89ab-cdef-0123-456789abcdef",
@@ -1188,7 +1190,7 @@ fn explicit_region_with_extended_incidence_refuses_fallback_for_trimmed_curve_po
                     "paired_class_tag": "259",
                     "paired_byte_offset": 200,
                     "region_selection": {
-                        "record_index": 103,
+                        "record_index": 202,
                         "byte_offset": 300,
                         "class_tag": "302",
                         "region_count_offset": 336,
