@@ -13,6 +13,27 @@ from builders.gen.core import iter_recipes, load_spec
 from builders.tests.test_spec import Booklet
 
 OUT = Path(__file__).resolve().parent
+VOLUME_ROUNDING = 0.005   # expect.json volumes are rounded to 0.01 mm3
+BBOX_ROUNDING = 0.0005    # expect.json bbox coordinates are rounded to 0.001 mm
+# Fixtures whose closed form is impractical keep the rounded expect.json value:
+# {fixture id: reason}. Empty: every fixture has an analytic expression.
+ROUNDED = {}
+
+def clean(v):
+    """Strip float noise: round to 1e-9 mm (so libm differences near zero, e.g. 3e-11
+    from a cosine, can't change expected.json between machines), then 15 significant
+    digits; integral values become ints."""
+    v = round(float(v), 9) + 0.0
+    v = float('%.15g' % v)
+    return int(v) if v == int(v) else v
+
+def clean_deep(v):
+    """clean() every float inside parameter values (lists of points, numbers); others unchanged."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, list, tuple)):
+        return v
+    if isinstance(v, (list, tuple)):
+        return [clean_deep(x) for x in v]
+    return clean(v) if isinstance(v, float) else v
 
 def parameter_values(params):
     values={}
@@ -68,7 +89,7 @@ def main():
     for app in ('inventor', 'fusion', 'onshape'):
         for row in iter_recipes(load_spec(app)):
             designs.setdefault(row['id'], row)
-    made, skipped = {}, {}
+    made, skipped, disagreements = {}, {}, []
     for section, rid, rev, text, twins in booklet.rows:
         for letter in ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins):
             did = rid + letter
@@ -190,22 +211,34 @@ def main():
                     edited=dict(params,**{edit_param:edit_value})
                     edit_volume,edit_bbox,_=evaluate(did,edited)
                 reference_volume=entry.get('volume')
-                if reference_volume is not None and abs(volume-reference_volume)>max(0.02,abs(reference_volume)*0.00001):
-                    raise ValueError(f'analytic volume mismatch {did}: {volume} != {reference_volume}')
+                volume=clean(volume);edit_volume=clean(edit_volume)
+                bbox=[[clean(x) for x in row] for row in bbox]
+                edit_bbox=[[clean(x) for x in row] for row in edit_bbox]
+                source='derived'
+                if reference_volume is not None:
+                    if did in ROUNDED:
+                        source='expect.json-rounded';volume=reference_volume
+                    else:
+                        source='exact'
+                        if abs(volume-reference_volume)>VOLUME_ROUNDING:
+                            disagreements.append(f'{did} volume: exact {volume!r} vs expect.json {reference_volume!r}')
                 reference_bbox=entry.get('bbox')
                 if reference_bbox and all(x is not None for row in reference_bbox for x in row):
-                    if any(abs(a-b)>0.001 for actual,wanted in zip(bbox,reference_bbox) for a,b in zip(actual,wanted)):
-                        raise ValueError(f'analytic bbox mismatch {did}: {bbox} != {reference_bbox}')
-                    bbox=reference_bbox
+                    if any(abs(a-b)>BBOX_ROUNDING+1e-12 for actual,wanted in zip(bbox,reference_bbox) for a,b in zip(actual,wanted)):
+                        disagreements.append(f'{did} bbox: exact {bbox!r} vs expect.json {reference_bbox!r}')
+                    if did in ROUNDED:bbox=reference_bbox
                 header=f'// recipe {did} r{rev}, CAD Fixture Recipes, CC0 1.0, purpose-made\n'
+                params={k:clean_deep(v) for k,v in params.items()}
                 definitions=''.join(f'{k} = {json.dumps(v) if isinstance(v,(list,bool)) else v};\n' for k,v in ((k,params[k]) for k in parameter_values(params)))
                 (OUT/(did+'.scad')).write_text(header+definitions+'\n'+code+'\n')
                 made[did]={'recipe':rid,'twin':letter,'rev':rev,'scad':did+'.scad',
-                    'volume_mm3':reference_volume if reference_volume is not None else volume,
-                    'volume_source':'expect.json' if reference_volume is not None else 'derived',
+                    'volume_mm3':volume,
+                    'volume_source':source,
                     'bbox_mm':{'min':bbox[0],'max':bbox[1]},'params':parameter_values(params),'fn':params.get('$fn') if curved else None,'curved':curved,
                     'edit':{'param':edit_param,'value':edit_value,'volume_mm3':edit_volume,'bbox_mm':{'min':edit_bbox[0],'max':edit_bbox[1]}}}
             else: skipped[did]=exclusion(rid,letter,text)
+    if disagreements:
+        raise SystemExit('exact value disagrees with expect.json rounding:\n'+'\n'.join(disagreements))
     (OUT/'expected.json').write_text(json.dumps({'schema':1,'units':{'length':'mm','volume':'mm3','angle':'deg'},'files':dict(sorted(made.items()))},indent=2)+'\n')
     (OUT/'NOT-EXPRESSIBLE.md').write_text('# Coverage exclusions\n\nThese exclusions concern the required native feature semantics or unspecified kernel geometry; they do not claim that every similar silhouette is impossible to approximate.\n\n'+''.join(f'- {did}: {reason}\n' for did,reason in sorted(skipped.items())))
     print('written',len(made),'excluded',len(skipped))

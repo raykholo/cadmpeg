@@ -40,7 +40,7 @@ def additional(did):
         return p,code,True,(pi*r*r*L,bbox(r)),('wire_radius',r+1,pi*(r+1)**2*L,bbox(r+1))
     if rid=='F34':
         profile='difference(){square([width,length],center=true);difference(){offset(r=corner_radius) square([window_width-2*corner_radius,window_height-2*corner_radius],center=true);polygon([[-11.5,-12],[-8.5,-12],[11.5,12],[8.5,12]]);polygon([[11.5,-12],[8.5,-12],[-11.5,12],[-8.5,12]]);}}'
-        return extrusion(profile,2400-(896+16*pi)+138.6,[[-30,-20],[30,20]],10,{'width':60,'length':40,'window_width':40,'window_height':24,'corner_radius':4},True,z=-5)
+        return extrusion(profile,2400-(896+16*pi)+(144-5.4),[[-30,-20],[30,20]],10,{'width':60,'length':40,'window_width':40,'window_height':24,'corner_radius':4},True,z=-5)
     if rid=='X12':
         sx=-1 if twin=='b' else 1;sy=-1 if twin=='c' else 1
         return extrusion('difference(){square([width,height],center=true);for(i=[0:2],j=[0:1]) translate([i*spacing*x_direction,j*spacing*y_direction]) circle(d=hole_diameter);}',2400-6*pi*4,[[-30,-20],[30,20]],5,{'width':60,'height':40,'spacing':10,'x_direction':sx,'y_direction':sy,'hole_diameter':4},True)

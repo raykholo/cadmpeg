@@ -63,12 +63,30 @@ class OpenSCADTests(unittest.TestCase):
     def test_expectations_are_copied(self):
         master=json.loads((ROOT/'expect.json').read_text())['files']
         for did,row in json.loads((DIST/'expected.json').read_text())['files'].items():
-            if row['volume_source']=='expect.json':
-                self.assertEqual(row['volume_mm3'],master[did]['volume'])
-            else:self.assertEqual(row['volume_source'],'derived')
+            reference=master.get(did,{}).get('volume')
+            if row['volume_source']=='expect.json-rounded':
+                self.assertEqual(row['volume_mm3'],reference)
+            elif row['volume_source']=='exact':
+                # exact analytic value; expect.json is rounded to 0.01 mm3 / 0.001 mm
+                self.assertLessEqual(abs(row['volume_mm3']-reference),0.005,did)
+            else:self.assertEqual(row['volume_source'],'derived');self.assertIsNone(reference)
             bbox=master.get(did,{}).get('bbox')
             if bbox and all(v is not None for point in bbox for v in point):
-                self.assertEqual(row['bbox_mm'],dict(zip(('min','max'),bbox)))
+                exact=[row['bbox_mm']['min'],row['bbox_mm']['max']]
+                for a,b in zip(exact,bbox):
+                    for x,y in zip(a,b):self.assertLessEqual(abs(x-y),0.0005+1e-12,did)
+
+    def test_exact_values_regenerate(self):
+        # exact_values.py must reproduce expected.json byte for byte.
+        spec=importlib.util.spec_from_file_location('scad_generate',DIST/'generate.py')
+        import sys
+        sys.path.insert(0,str(DIST))
+        try:
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            with tempfile.TemporaryDirectory() as tmp,patch.object(module,'OUT',Path(tmp)),contextlib.redirect_stdout(io.StringIO()):
+                module.main()
+                self.assertEqual((Path(tmp)/'expected.json').read_text(),(DIST/'expected.json').read_text())
+        finally:sys.path.remove(str(DIST))
 
     def test_o07_dimensions_and_edit(self):
         row=json.loads((DIST/'expected.json').read_text())['files']['O07a']
