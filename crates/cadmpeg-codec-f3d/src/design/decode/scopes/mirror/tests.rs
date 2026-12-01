@@ -378,11 +378,17 @@ fn a_mirror_without_a_body_or_face_group_takes_its_ordinal_one_role_0x10_group_a
     assert_eq!(seed(&[group(20, 0, selection_run, &[21])]), None);
 }
 
-/// A Mirror scope at record 10 whose frame ends in the typed 196-byte tail.
+/// End of the kind name of the typed Mirror fixture: its single typed
+/// reference ends at the kind offset less the length prefix, and the six-unit
+/// kind name follows.
+const KIND_END: usize = KIND_OFFSET + 12;
+const KIND_OFFSET: usize = 72;
+
+/// A Mirror scope at record 10 whose typed reference table ends in the typed
+/// 196-byte tail.
 fn typed_tail_fixture() -> (Vec<u8>, DesignParameterScope) {
     use crate::layout::canvas_scope_typed_tail as tail;
 
-    const KIND_END: usize = 44;
     let mut bytes = vec![0; KIND_END + tail::LEN];
     let reference = |bytes: &mut Vec<u8>, at: usize, target: u64, guid: &str| {
         bytes[at] = 1;
@@ -424,7 +430,7 @@ fn typed_tail_fixture() -> (Vec<u8>, DesignParameterScope) {
     );
     scope
         .try_edit(|draft| {
-            draft.kind_offset = 32;
+            draft.kind_offset = u64_from_index(KIND_OFFSET);
             draft.feature_ordinal_offset = u64_from_index(KIND_END);
             draft.previous_history_state_id = Some(7);
             draft.previous_history_state_id_offset = Some(u64_from_index(at(tail::HISTORY_STATE)));
@@ -446,15 +452,15 @@ fn typed_mirror_scope_tail_names_the_adjacent_records_and_its_history_state() {
     use crate::layout::canvas_scope_typed_tail as tail;
 
     let (bytes, scope) = typed_tail_fixture();
-    let second = 44 + tail::SECOND_COMPANION + 1;
+    let second = KIND_END + tail::SECOND_COMPANION + 1;
     let mut moved = bytes.clone();
     moved[second..second + 8].copy_from_slice(&14_u64.to_le_bytes());
     assert!(exact_typed_mirror_scope_tail(&moved, &scope).is_none());
-    let state = 44 + tail::HISTORY_STATE;
+    let state = KIND_END + tail::HISTORY_STATE;
     let mut other_state = bytes.clone();
     other_state[state..state + 4].copy_from_slice(&8_u32.to_le_bytes());
     assert!(exact_typed_mirror_scope_tail(&other_state, &scope).is_none());
-    let epoch = 44 + tail::REPEATED_EPOCH;
+    let epoch = KIND_END + tail::REPEATED_EPOCH;
     let mut other_epoch = bytes;
     other_epoch[epoch..epoch + 4].copy_from_slice(&90_u32.to_le_bytes());
     assert!(exact_typed_mirror_scope_tail(&other_epoch, &scope).is_none());
