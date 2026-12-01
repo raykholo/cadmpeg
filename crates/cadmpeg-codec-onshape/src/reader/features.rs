@@ -619,6 +619,10 @@ pub(super) fn dependencies(
                 query.get("deterministicIds").is_some()
                     && !explicit.iter().any(|native| history.plane(native).is_ok())
             }) {
+                // A creation query names the feature that made the operand; a later
+                // feature may have re-identified it, and that feature produces the
+                // stored id.
+                let created = query.get("historyType").and_then(Value::as_str) == Some("CREATION");
                 let ids = rows(&query, "deterministicIds")?;
                 if ids.is_empty() {
                     return Err("feature dependency selection is empty".into());
@@ -631,13 +635,22 @@ pub(super) fn dependencies(
                             .ok_or("feature dependency deterministic id must be a string")?,
                         kind,
                     )?;
-                    if explicit.iter().any(|named| named != &producer) {
+                    if explicit.iter().any(|named| {
+                        named != &producer && !(created && inputs.created_before(named, &producer))
+                    }) {
                         return Err(
                             "feature dependency explicit producer contradicts stored topology"
                                 .into(),
                         );
                     }
                     producers.push(producer);
+                }
+                if created {
+                    for named in explicit.iter().rev() {
+                        if !producers.contains(named) {
+                            producers.insert(0, named.clone());
+                        }
+                    }
                 }
             } else {
                 producers = explicit;
