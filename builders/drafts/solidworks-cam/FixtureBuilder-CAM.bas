@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.15-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.16-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -1881,14 +1881,21 @@ Private Sub CamStock(ByVal id As String)
         ' The part is 60 wide; the side offsets were given as Cu(2) each.
         measured = ((x1 - x0) - 2 * Cu(2)) / 60#
         found = ScaleFrom(measured)
-        If found = 0 Then Err.Raise CHECK_ERR, , "the stock width " & Num(x1 - x0, "0.####") & " gives no known length unit (CAM units per mm " & Num(measured, "0.######") & ")"
+        ' Field run 2026-12-01 (round 15): the stock read back at the part's own size (offsets not shown in the read-back), so
+        ' this ratio matched no unit. The unit measured before the stock was made stands; the size check below is soft.
+        If found = 0 Then
+            NoteText "stock width " & Num(x1 - x0, "0.####") & " after the offsets; the unit measured before (" & UnitName(camScale) & ") is kept"
+            Exit For
+        End If
         If Abs(found - camScale) < found * 0.01 Then Exit For
         ' The offsets were given in the wrong unit: the stock is made again in the unit the read-back showed.
         NoteText "CAM lengths are " & UnitName(found) & ", not " & UnitName(camScale) & "; stock made again"
         camScale = found
     Next pass
     If Not (NearLen(x1 - x0, 64) And NearLen(y1 - y0, 44) And NearLen(z1 - z0, want)) Then
-        Err.Raise CHECK_ERR, , "stock reads " & Num(InMm(x1 - x0), "0.###") & " x " & Num(InMm(y1 - y0), "0.###") & " x " & Num(InMm(z1 - z0), "0.###") & " mm, the key is 64 x 44 x " & Trim$(Str$(want))
+        ' Soft: the stock exists, so operations and toolpaths still run; the recipe is failed at the end with the sizes.
+        StepSoftFail CHECK_ERR, "stock reads " & Num(InMm(x1 - x0), "0.###") & " x " & Num(InMm(y1 - y0), "0.###") & " x " & Num(InMm(z1 - z0), "0.###") & " mm, the key is 64 x 44 x " & Trim$(Str$(want))
+        Exit Sub
     End If
     NoteText "CAM length unit " & UnitName(camScale) & "; stock box x " & Num(x0, "0.####") & ".." & Num(x1, "0.####") & ", y " & Num(y0, "0.####") & ".." & Num(y1, "0.####") & ", z " & Num(z0, "0.####") & ".." & Num(z1, "0.####")
     StepOk
