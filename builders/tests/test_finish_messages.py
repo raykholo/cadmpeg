@@ -173,7 +173,7 @@ class InventorFinish(unittest.TestCase):
                       '& "Attach this file in the DM:" & vbLf & zipPath', vb)
         reveal = vb.index('Process.Start("explorer.exe"')
         self.assertIn('If Not unattended Then', vb[reveal - 700:reveal])
-        self.assertIn('Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")', vb)
+        self.assertIn('Dim unattended As Boolean = sharedFolder OrElse (If(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED"), "").Trim() = "1")', vb)
         self.assertLess(reveal, vb.index('MsgBox(finishText'))
         self.assertLess(vb.index('MsgBox(finishText'), vb.index('End Sub', reveal))  # the box sits inside the same gate
         self.assertEqual(vb[vb.index('MsgBox(finishText'):].split('End If')[0].count('End If'), 0)
