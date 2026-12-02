@@ -50,3 +50,4 @@ dotnet "$roslyn/Compile.dll" "${2:-builders/dist/inventor/build_inventor.vb}"
 
 dotnet "$roslyn/Compile.dll" "${3:-builders/dist/solidedge/build_solidedge.ps1}"
 dotnet "$roslyn/Compile.dll" "${4:-builders/solidedge/repro/build_repro.ps1}"
+dotnet "$roslyn/Compile.dll" "${5:-builders/dist/solidedge/FixtureBuilder-SolidEdge.vb}"

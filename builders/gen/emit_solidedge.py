@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.27.2'
-LAST_PUBLISHED = '2026.11.27.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.11.27.2'
 
 
 def next_version(last_published=None, today=None):
@@ -1256,297 +1256,104 @@ def emit(spec):
     check_version_date()
     ds=designs(spec)
     payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect','draft') if k in d and (k!='draft' or d['scripted'])} for d in ds],separators=(',',':'))
-    source=module_source(spec)
-    # The diagnostics share the host up to the design list (privacy functions, output-folder refusal, compile), then call
-    # one diagnostic and close the same scrubbed catch.
+    # The builder module, then the host module around it (build folder, preflight, parts, privacy sweep, zip, hand-over).
+    source=module_source(spec)+Path(__file__).with_name('solidedge_host.vb').read_text(encoding='utf-8')
+    # The diagnostics share the console script up to the design list (compile, privacy host), then call one diagnostic and
+    # close the same scrubbed catch.
     head=_PS[:_PS.index('    $designs =')].replace('__VB__',source)
     def diagnose(kind):
         # each diagnostic writes into its own new folder under the neutral root, which is then swept like a run folder
         return (head+"    $work = Join-Path $publicRoot ('diagnose-"+kind.lower()+"-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))\n"
                 "    [SolidEdgeFixtureBuilder]::Diagnose"+kind+"($work)\n"
-                "    Invoke-PrivacySweep $work\n"
-                "    foreach ($note in $script:PrivacyNotes) { Write-Output $note }\n"
+                "    [SolidEdgeFixtureHost]::PrivacySweep($work)\n"
+                "    foreach ($note in [SolidEdgeFixtureHost]::Notes) { Write-Output $note }\n"
                 "    Write-Output ('Diagnostic written to ' + (Hide-PrivatePath $work))\n"
                 "} catch {\n    Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))\n    exit 1\n}\n")
     flange=diagnose('Flange')
     diagnostic=diagnose('Loft')
     return {'builders/dist/solidedge/build_solidedge.ps1':_PS.replace('__VB__',source).replace('__DESIGNS__',payload),
+            'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb':program_source(source,payload),
             'builders/dist/solidedge/diagnose_loft.ps1':diagnostic,
             'builders/dist/solidedge/diagnose_flange.ps1':flange}
 
 
+def payload_function(payload):
+    """The design list as a VB function: a VB line holds at most 65535 characters, the list is longer, so it is appended in
+    pieces of 2000 characters."""
+    lines=['    Private Function DesignsPayload() As String','        Dim b As New System.Text.StringBuilder()']
+    for i in range(0,len(payload),2000):
+        lines.append('        b.Append("'+payload[i:i+2000].replace('"','""')+'")')
+    lines+=['        Return b.ToString()','    End Function']
+    return '\n'.join(lines)
+
+
+def program_source(source,payload):
+    """FixtureBuilder-SolidEdge.vb: the same modules as the console script plus the program entry, compiled on Windows into
+    FixtureBuilder-SolidEdge.exe by builders/solidedge/compile_exe.ps1."""
+    main=Path(__file__).with_name('solidedge_main.vb').read_text(encoding='utf-8').replace('__PAYLOAD__',payload_function(payload))
+    return source+main
+
+
 _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, running Solid Edge.
-param([string]$OutputFolder = '')
+# The same builder runs inside Solid Edge as FixtureBuilder-SolidEdge.exe (Tools > Macros > Run Macro); this script is the
+# console route. Everything around the recipes (build folder, preflight, parts, privacy sweep, zip, Desktop copy) is the
+# VB host module SolidEdgeFixtureHost, shared by both.
+# -Part k builds part k of N (about 20 recipes each, a family of variants never split); -Whole builds every recipe; with
+# neither, a person is asked (the next part is remembered) and an unattended run builds every recipe.
+param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped,
+      [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '')
 $ErrorActionPreference = 'Stop'
-# ---- privacy functions (begin) ----
-# Solid Edge stores the absolute path of every linked file inside assemblies, drawings and linked parts, STEP headers name the
-# file they were written to, and Solid Edge's STEP translation logs quote full paths (measured on Solid Edge 2026, 2026-11-25).
-# So the builder always builds in a neutral folder under C:\Users\Public, and nothing that names the person running it may
-# reach the zip or the console: a user folder (C:\Users\<name>, a share's \Users\<name>, a relocated profile, OneDrive or
-# Documents folder), the Windows user name or the computer name inside a path.
-$script:PrivacyDropped = @{}
-$script:PrivacyNotes = New-Object System.Collections.Generic.List[string]
-function Get-PublicRoot {
-    $public = [string]$env:PUBLIC
-    if (-not $public) { $public = 'C:\Users\Public' }
-    return (Join-Path $public 'FixtureOut')
+function Hide-PrivatePath([string]$text) {
+    if ('SolidEdgeFixtureHost' -as [type]) { return [SolidEdgeFixtureHost]::HidePrivatePath($text, $false) }
+    return '(the message is withheld: the privacy code did not load)'
 }
-function Get-PrivateName {
-    # The user name, when it is long and unusual enough to search for (not 'admin', 'user', 'owner' and the like).
-    $n = [string]$env:USERNAME
-    $common = @('user', 'users', 'admin', 'administrator', 'owner', 'guest', 'test', 'public', 'default', 'home', 'work', 'pc', 'desktop', 'windows', 'cad', 'design')
-    if ($n.Length -ge 3 -and $common -notcontains $n.ToLowerInvariant()) { return $n }
-    return ''
+function Get-Inner($err) {
+    # PowerShell wraps a .NET call's exception ('Exception calling "Launch" with "3" argument(s)'); the person needs the inner one.
+    $e = $err.Exception
+    while ($e -is [Management.Automation.MethodInvocationException] -and $e.InnerException) { $e = $e.InnerException }
+    return $e.Message
 }
-function Get-PrivateWords {
-    # Words that name the person or the computer, searched for inside paths (and as whole words in logs and on the console):
-    # the user name, the profile folder's own name (often not the user name: 'jsmith.ACME'), the computer name, the domain
-    # and the logon server. Short or common words ('admin', 'WORKGROUP' and the like) are left alone.
-    $common = @('user', 'users', 'admin', 'administrator', 'owner', 'guest', 'test', 'public', 'default', 'home', 'work', 'pc', 'desktop', 'windows', 'cad', 'design', 'workgroup', 'domain', 'localhost')
-    $words = @((Get-PrivateName), (Split-Path -Leaf ([Environment]::GetFolderPath('UserProfile'))), [string]$env:COMPUTERNAME, [string]$env:USERDOMAIN, ([string]$env:LOGONSERVER).TrimStart('\'))
-    return @($words | Where-Object { $_ -and $_.Length -ge 3 -and $common -notcontains $_.ToLowerInvariant() } | Select-Object -Unique)
-}
-$script:UncPrefix = '(?<=^|[\s"''(=,;])\\\\[^\\/\s"''<>|]+\\[^\\/\s"''<>|]+'
-$script:UncPrefixJson = '(?<=")\\\\\\\\[^\\/\s"''<>|]+\\\\[^\\/\s"''<>|]+'
-function Get-PrivatePattern {
-    # The same text as PrivatePatternText() in the VB module (the self-test compares them).
-    $sep = '[\\/]{1,4}'
-    $parts = New-Object System.Collections.Generic.List[string]
-    $parts.Add('(?:[a-z]:)?' + $sep + 'users' + $sep + '(?!(?:public|default|all users|shared)(?=[\\/\s"''<>|;,\x00]|$))[^\\/:*?"<>|\r\n\x00]{1,80}')
-    $homes = @([Environment]::GetFolderPath('UserProfile'), [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop'), $env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer)
-    foreach ($folder in $homes) {
-        if (-not $folder) { continue }
-        $folder = ([string]$folder).TrimEnd('\')
-        if ($folder.Length -le 3 -or $folder -match ('(?i)^[a-z]:' + $sep + 'users' + $sep)) { continue }
-        foreach ($form in @($folder, $folder.Replace('\', '\\'), $folder.Replace('\', '/'))) {
-            $escaped = [Regex]::Escape($form)
-            if (-not $parts.Contains($escaped)) { $parts.Add($escaped) }
-        }
-    }
-    return '(?i)(?:' + ($parts -join '|') + ')'
-}
-$script:PathToken = '(?i)(?:[a-z]:)?(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]+)+'
-$script:PathTail = '[^\\/:*?"<>|\r\n\x00]*(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]*)*'
-$script:JsonValue = '"(?:[^"\\]|\\.)*"(?!\s*:)'
-function Get-NamePattern {
-    # The private words as whole words: not next to a letter or digit (start of file, a tab, '["', a binary length byte).
-    $words = @(Get-PrivateWords)
-    if (-not $words.Count) { return '' }
-    return '(?i)(?<![a-z0-9])(?:' + ((@($words | ForEach-Object { [Regex]::Escape($_) })) -join '|') + ')(?![a-z0-9])'
-}
-function Hide-PrivatePath([string]$text, [switch]$Json) {
-    # A user folder becomes %USERPROFILE% and a \\server\share \\<server>\<share>, each with the rest of its path up to the end
-    # of the line, a quote or <>| ('...\Dropbox (Acme Corp). next', '...\My Part.x'). The private words become <private>
-    # inside any other path, and in JSON string values (never keys); outside JSON, everywhere.
-    $text = [Regex]::Replace($text, (Get-PrivatePattern) + $script:PathTail, '%USERPROFILE%')
-    $text = [Regex]::Replace($text, $script:UncPrefix + $script:PathTail, '\\<server>\<share>')
-    $text = [Regex]::Replace($text, $script:UncPrefixJson + $script:PathTail, '\\\\<server>\\<share>')
-    $names = Get-NamePattern
-    if ($names) {
-        $text = [Regex]::Replace($text, $script:PathToken, { param($m) [Regex]::Replace($m.Value, $names, '<private>') })
-        if ($Json) { $text = [Regex]::Replace($text, $script:JsonValue, { param($m) [Regex]::Replace($m.Value, $names, '<private>') }) }
-        else { $text = [Regex]::Replace($text, $names, '<private>') }
-    }
-    return $text
-}
-function Test-PrivateText([string]$text, [switch]$Json) {
-    # What is still private in scrubbed text ('' when nothing).
-    if ($text -match (Get-PrivatePattern)) { return 'a user folder path' }
-    foreach ($m in [Regex]::Matches($text, $script:UncPrefix)) { if ($m.Value -notmatch '^\\\\<server>\\<share>$') { return 'a share path' } }
-    $names = Get-NamePattern
-    if ($names) {
-        foreach ($m in [Regex]::Matches($text, $script:PathToken)) { if ($m.Value -match $names) { return 'a user, computer or domain name in a path' } }
-        if ($Json) { foreach ($m in [Regex]::Matches($text, $script:JsonValue)) { if ($m.Value -match $names) { return 'a user, computer or domain name in a value' } } }
-        elseif ($text -match $names) { return 'a user, computer or domain name' }
-    }
-    return ''
-}
-function Test-BuildFolder([string]$folder) {
-    # '' when the builder may build straight in this folder: under C:\Users\Public, naming no one.
-    $public = [IO.Path]::GetFullPath((Split-Path -Parent (Get-PublicRoot))).TrimEnd('\') + '\'
-    if (-not ($folder.TrimEnd('\') + '\').StartsWith($public, [StringComparison]::OrdinalIgnoreCase)) { return 'it is not under ' + $public.TrimEnd('\') }
-    if ($folder -match (Get-PrivatePattern)) { return 'it is inside a user folder' }
-    foreach ($n in Get-PrivateWords) {
-        if (@($folder.Split([char[]]'\/') | Where-Object { $_.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) { return 'a folder in its path contains your user, computer or domain name' }
-    }
-    return ''
-}
-function Remove-PrivateFile([string]$path) {
-    # Fail closed: delete (three tries), else empty the file. Either way it is left out of the zip.
-    $when = [DateTime]::MinValue
-    try { $when = [IO.File]::GetLastWriteTimeUtc($path) } catch { }
-    $script:PrivacyDropped[$path] = $when
-    for ($i = 0; $i -lt 3; $i++) {
-        try { [IO.File]::Delete($path) } catch { }
-        if (-not [IO.File]::Exists($path)) { return }
-        Start-Sleep -Milliseconds 300
-    }
-    try { [IO.File]::WriteAllBytes($path, [byte[]]@()) } catch { }
-}
-function Test-PrivateBytes([byte[]]$bytes, [string]$names = '') {
-    # The VB scan: plain text in five readings, and every zlib, gzip and zip-deflate stream inflated; with $names, the private
-    # words too. A limit reached is a hit.
-    if (-not ('SolidEdgeFixtureBuilder' -as [type])) { throw 'the privacy scan is not loaded' }
-    return [string][SolidEdgeFixtureBuilder]::PrivateInBytes($bytes, $names)
-}
-function Update-StepHeader([string]$path) {
-    # FILE_NAME keeps the bare file name; author, organization and authorization are emptied. A header that cannot be
-    # rewritten throws (the file is then removed).
-    $latin = [Text.Encoding]::GetEncoding(28591)
-    $text = $latin.GetString([IO.File]::ReadAllBytes($path))
-    if ($text -notmatch 'FILE_NAME') { return }
-    # Solid Edge writes a /* comment */ before each field (measured on Solid Edge 2026, 2026-11-25), so blanks may be comments.
-    $s = "'(?:[^']|'')*'"
-    $ws = '(?:\s|/\*[\s\S]*?\*/)*'
-    $list = '\(' + $ws + '(?:' + $s + $ws + ',?' + $ws + ')*\)'
-    $rx = 'FILE_NAME' + $ws + '\(' + $ws + $s + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + $list + $ws + ',' + $ws + $list + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + $s + $ws + '\)'
-    $bare = [IO.Path]::GetFileName($path).Replace("'", "''")
-    $m = [Regex]::Match($text, $rx)
-    if (-not $m.Success) { throw 'its STEP header could not be rewritten' }
-    $header = "FILE_NAME('" + $bare + "'," + $m.Groups[1].Value + ",(''),(''),"  + $m.Groups[2].Value + ',' + $m.Groups[3].Value + ",'')"
-    $text = $text.Substring(0, $m.Index) + $header + $text.Substring($m.Index + $m.Length)
-    [IO.File]::WriteAllBytes($path, $latin.GetBytes($text))
-}
-function Invoke-PrivacySweep([string]$run) {
-    # Every file in the run folder, listed by a recipe or not. STEP headers are rewritten. Text (.log, .json, .txt) is scrubbed
-    # in its own encoding and checked again; every file is byte-scanned. A file that still holds something private, or that
-    # cannot be read, rewritten or scanned, is removed.
-    $latin = [Text.Encoding]::GetEncoding(28591)
-    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File -Force)) {
-        $rel = $t.FullName.Substring($run.TrimEnd('\').Length + 1)
-        try {
-            if ($t.Extension -in '.step', '.stp') { Update-StepHeader $t.FullName }
-            $bytes = [IO.File]::ReadAllBytes($t.FullName)
-            if ($t.Extension -in '.log', '.json', '.txt', '.dxf') {
-                $json = $t.Extension -eq '.json'
-                if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
-                elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc = [Text.Encoding]::UTF8; $skip = 3 }
-                else { $enc = $latin; $skip = 0 }
-                $text = $enc.GetString($bytes, $skip, $bytes.Length - $skip)
-                $clean = Hide-PrivatePath $text -Json:$json
-                if ($clean -ne $text) {
-                    $out = $enc.GetBytes($clean)
-                    if ($skip -gt 0) { $out = [byte[]]($enc.GetPreamble() + $out) }
-                    [IO.File]::WriteAllBytes($t.FullName, [byte[]]$out)
-                    $bytes = [IO.File]::ReadAllBytes($t.FullName)
-                }
-                $left = Test-PrivateText ($enc.GetString($bytes, $skip, $bytes.Length - $skip)) -Json:$json
-                if ($left) { throw ('it still holds ' + $left) }
-            }
-            # Native Solid Edge documents always carry the Windows user and computer names in their own streams (Last Author,
-            # version history, the Parasolid header); the builder cannot remove those, central redaction does before anything is
-            # published. They are scanned for user folders. Every other file, of any extension, is scanned for the names too.
-            if ($t.Extension -in '.par', '.psm', '.asm', '.dft', '.pwd') { $hit = Test-PrivateBytes $bytes }
-            else { $hit = Test-PrivateBytes $bytes (Get-NamePattern) }
-            if ($hit) { throw ('it holds ' + $hit) }
-        } catch {
-            Remove-PrivateFile $t.FullName
-            $script:PrivacyNotes.Add('privacy: removed ' + (Hide-PrivatePath $rel) + ': ' + (Hide-PrivatePath $_.Exception.Message))
-        }
-    }
-}
-function Update-PrivacyResults([string]$run) {
-    # A recipe whose file the sweep removed fails in results.json: by its file list, or, for a file no recipe lists, by the
-    # recipe that was running when the file was written. Nothing claims a file the zip does not hold.
-    if ($script:PrivacyDropped.Count -eq 0) { return }
-    $path = Join-Path $run 'results.json'
-    if (-not [IO.File]::Exists($path) -or $script:PrivacyDropped.ContainsKey($path)) { return }
-    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-    $serializer.MaxJsonLength = [int]::MaxValue
-    $rows = $serializer.DeserializeObject([IO.File]::ReadAllText($path))
-    $owned = @{}
-    foreach ($row in $rows) {
-        $lost = @(@($row['files']) | Where-Object { $script:PrivacyDropped.ContainsKey((Join-Path $run ([string]$_))) })
-        foreach ($f in $lost) { $owned[(Join-Path $run ([string]$f))] = $true }
-        $started = [DateTime]::MinValue
-        if ($row.ContainsKey('started_utc')) { $started = [DateTime]::Parse([string]$row['started_utc'], $null, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
-        $ended = $started.AddSeconds([double]$row['seconds'] + 2)
-        foreach ($dropped in @($script:PrivacyDropped.Keys)) {
-            $when = $script:PrivacyDropped[$dropped]
-            $rel = $dropped.Substring($run.TrimEnd('\').Length + 1)
-            if ($started -ne [DateTime]::MinValue -and $when -ge $started.AddSeconds(-2) -and $when -le $ended -and $lost -notcontains $rel) {
-                $lost += $rel; $owned[$dropped] = $true
-            }
-        }
-        if ($lost.Count) {
-            $row['status'] = 'failed'
-            $row['error'] = [string]$row['id'] + ': privacy: ' + ((@($lost) | ForEach-Object { Hide-PrivatePath ([string]$_) }) -join ', ') + ' removed before zipping: it held something private or could not be checked'
-            $row['files'] = [object[]]@()
-        }
-    }
-    [IO.File]::WriteAllText($path, $serializer.Serialize($rows))
-    foreach ($dropped in @($script:PrivacyDropped.Keys)) {
-        if (-not $owned.ContainsKey($dropped) -and $dropped -ne $path) { $script:PrivacyNotes.Add('privacy: ' + (Hide-PrivatePath $dropped.Substring($run.TrimEnd('\').Length + 1)) + ' belonged to no recipe') }
-    }
-}
-# ---- privacy functions (end) ----
 try {
     if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1, not PowerShell Core.' }
     if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start powershell.exe -STA.' }
-    # Build straight in the chosen folder only when it is under C:\Users\Public and names no one; otherwise build in
-    # C:\Users\Public\FixtureOut and copy the finished zip to the chosen folder. The files then record only that neutral folder.
-    $publicRoot = Get-PublicRoot
-    $chosen = if ($OutputFolder) { [IO.Path]::GetFullPath($OutputFolder) } else { $publicRoot }
-    $buildParent = if (Test-BuildFolder $chosen) { $publicRoot } else { $chosen }
     $source = @'
 __VB__
 '@
-    Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
-    Add-Type -AssemblyName System.Web.Extensions
+    Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll'
+    $publicRoot = [SolidEdgeFixtureHost]::PublicRoot()
     $designs = @'
 __DESIGNS__
 '@
-    $crash = $null
-    try { [SolidEdgeFixtureBuilder]::Run($buildParent, $designs) } catch { $crash = $_ }
-    $run = [SolidEdgeFixtureBuilder]::RunFolder
-    # The sweep runs after a crash too: nobody zipping the folder by hand gets private files.
-    if ($run -and [IO.Directory]::Exists($run)) { Invoke-PrivacySweep $run; Update-PrivacyResults $run }
-    if ($crash) { throw $crash }
-    Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on our Solid Edge test PC, .NET 4.8:
-    # 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
-    # one by one with forward slashes, under the run folder's name; files the privacy sweep removed are left out.
-    $top = Split-Path -Leaf $run
-    $za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($f in @(Get-ChildItem -LiteralPath $run -Recurse -File -Force)) {
-            if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }
-            $rel = $f.FullName.Substring($run.TrimEnd('\').Length + 1).Replace('\', '/')
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+    # A redirected or scheduled run is unattended: no question, no Desktop copy, no Explorer window (the operator's runs on a shared PC).
+    if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }
+    if ($PartSize -gt 0) { [SolidEdgeFixtureHost]::PartSize = $PartSize }
+    [SolidEdgeFixtureBuilder]::RetrySkipped = [bool]$RetrySkipped
+    $templates = @{ 'SolidEdge.PartDocument' = $PartTemplate; 'SolidEdge.SheetMetalDocument' = $SheetMetalTemplate; 'SolidEdge.AssemblyDocument' = $AssemblyTemplate; 'SolidEdge.DraftDocument' = $DraftTemplate }
+    foreach ($kind in $templates.Keys) { if ($templates[$kind]) { [SolidEdgeFixtureBuilder]::TemplateOverrides[$kind] = $templates[$kind] } }
+    $parts = [SolidEdgeFixtureHost]::PartCount($designs)
+    if ($Whole) { $Part = 0 }
+    if ($Part -lt 0) {
+        $Part = 0
+        if (-not [SolidEdgeFixtureHost]::Unattended() -and $parts -gt 1) {
+            $next = [SolidEdgeFixtureHost]::RememberedNextPart($parts)
+            $answer = Read-Host ('Build in ' + $parts + ' short parts of about ' + [SolidEdgeFixtureHost]::PartSize + ' recipes? Enter = yes, part ' + $next + ' of ' + $parts + ' next; N = every recipe in one run')
+            if ($answer -notmatch '^\s*n') { $Part = $next }
         }
-    } finally { $za.Dispose() }
-    $zip = $run + '.zip'
-    if ($buildParent -ne $chosen) {
-        # Never overwrite: the copy takes the first free name in the chosen folder.
-        [void][IO.Directory]::CreateDirectory($chosen)
-        $copy = Join-Path $chosen ($top + '.zip'); $n = 2
-        while ([IO.File]::Exists($copy)) { $copy = Join-Path $chosen ($top + '-' + $n + '.zip'); $n++ }
-        [IO.File]::Copy($zip, $copy)
-        Write-Output ('Built in ' + $run + ', a neutral folder, so no folder of yours is recorded in the files.')
-        $zip = $copy
     }
-    $rows = @()
-    # Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
-    try { $rows = @((Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { }
-    $built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
-    $notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
-    $failed = $rows.Count - $built - $notScripted
-    $plural = if ($rows.Count -eq 1) { '' } else { 's' }
-    foreach ($note in $script:PrivacyNotes) { Write-Output $note }
-    Write-Output ('Output folder: ' + (Hide-PrivatePath $run))
-    Write-Output ([string]$rows.Count + ' recipe' + $plural + ': ' + $built + ' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).')
-    Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
-    Write-Output (Hide-PrivatePath $zip)
+    if ($Part -gt $parts) { throw ('-Part takes 1 to ' + $parts + ' (parts of about ' + [SolidEdgeFixtureHost]::PartSize + ' recipes), or -Whole for the whole run.') }
+    try { [SolidEdgeFixtureHost]::Launch($OutputFolder, $designs, $Part) } catch { throw (Get-Inner $_) }
+    [SolidEdgeFixtureHost]::RememberFinishedPart($Part, $parts)
+    foreach ($line in [SolidEdgeFixtureHost]::Lines) { Write-Output $line }
+    Write-Output 'Next: attach this zip in your Discord direct message to Dutchy:'
+    Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))
     # A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
     # This script attaches to the Solid Edge you started; it never starts, shows or hides it.
-    if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
-        try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
-    }
+    [SolidEdgeFixtureHost]::ShowZip()
 } catch {
     # Volunteers screenshot the console: the error is shown with user folders and names hidden.
-    foreach ($note in $script:PrivacyNotes) { Write-Output $note }
-    Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))
+    if ('SolidEdgeFixtureHost' -as [type]) { foreach ($note in [SolidEdgeFixtureHost]::Notes) { Write-Output $note } }
+    $text = if ($_.Exception -is [Management.Automation.MethodInvocationException]) { Get-Inner $_ } else { $_ | Out-String }
+    Write-Output ((Hide-PrivatePath $text).Trim())
     exit 1
 }
 '''
@@ -1562,13 +1369,25 @@ Imports System.Web.Script.Serialization
 Public Module SolidEdgeFixtureBuilder
     Public Const BuilderVersion As String = "__BUILDER_VERSION__"
     Public RunFolder As String
+    ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
+    Public PartLabel As String = ""
     Private currentRecipe As String
     Private currentStep As String
+    ' Each recipe gets SolidEdgeFixtureHost.RecipeBudgetSeconds, checked between steps: a call that hangs inside Solid Edge
+    ' cannot be cut short from here, but the next step stops the recipe, which is logged, skipped and remembered.
+    Private budgetClock As System.Diagnostics.Stopwatch = Nothing
     Private Property stepName As String
         Get
             Return currentStep
         End Get
         Set(ByVal value As String)
+            If budgetClock IsNot Nothing AndAlso budgetClock.Elapsed.TotalSeconds > SolidEdgeFixtureHost.RecipeBudgetSeconds Then
+                ' Thrown at every later step too, so a handler that swallows one cannot carry the recipe on past its budget.
+                Dim was As String = currentStep
+                Dim over As New Exception("over the " & CStr(SolidEdgeFixtureHost.RecipeBudgetSeconds) & " s budget for one recipe (after step " & was & "); skipped")
+                over.Data("Budget") = was
+                Throw over
+            End If
             currentStep=value
             If RunFolder IsNot Nothing AndAlso Directory.Exists(RunFolder) Then
                 Dim serializer As New JavaScriptSerializer()
@@ -2001,7 +1820,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim alerts As Boolean = CBool(app.DisplayAlerts)
         Try
             app.DisplayAlerts = False
-            doc = app.Documents.Add("SolidEdge.PartDocument")
+            doc = NewDocument(app, "SolidEdge.PartDocument")
             doc.ModelingMode = 2
             InitializeInterop(app)
             Dim first As Object = BasePlane(doc, "XY")
@@ -2030,7 +1849,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
 
     Private Function DiagnosticBaseTab(ByVal app As Object, ByRef doc As Object) As Object
-        doc = app.Documents.Add("SolidEdge.SheetMetalDocument")
+        doc = NewDocument(app, "SolidEdge.SheetMetalDocument")
         doc.ModelingMode = 2
         doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
         doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
@@ -2721,7 +2540,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim done As Boolean = False
         Try
             stepName = "subassembly " & name
-            subDoc = doc.Application.Documents.Add("SolidEdge.AssemblyDocument")
+            subDoc = NewDocument(doc.Application, "SolidEdge.AssemblyDocument")
             BlankProperties(subDoc)
             subDoc.SaveAs(target)
             BuildDesign(subDoc, caseId)
@@ -2745,7 +2564,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim done As Boolean = False
         Try
             stepName = "family part " & name
-            part = doc.Application.Documents.Add("SolidEdge.PartDocument")
+            part = NewDocument(doc.Application, "SolidEdge.PartDocument")
             part.ModelingMode = 2
             Dim xy As Object = BasePlane(part, "XY")
             Dim stepFeature As Object = Nothing
@@ -2859,7 +2678,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim done As Boolean = False
         Try
             stepName = "mirrored part " & name
-            part = doc.Application.Documents.Add("SolidEdge.PartDocument")
+            part = NewDocument(doc.Application, "SolidEdge.PartDocument")
             part.ModelingMode = 2
             BuildDesign(part, sourceId)
             Dim model As Object = part.Models.Item(1)
@@ -4202,6 +4021,307 @@ Public Module SolidEdgeFixtureBuilder
     End Function
 
 __DRAFT_VB__
+    ' ---- documents and templates ----
+    ' A new document of each kind comes from the template the preflight chose for it: Solid Edge's own default (Documents.Add
+    ' with no template), else a remembered choice, else an installed template found on disk, else one the person picks. A fresh
+    ' install can have no template at all; the preflight then stops the run with what to do, before recipe 1.
+    Private templateChoice As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+    ' Set by the program Solid Edge starts (a file picker); Nothing in the console script and in unattended runs.
+    Public TemplatePicker As Func(Of String, String, String) = Nothing
+    ' Templates named by the person (-PartTemplate, --part-template, ...), keyed by document ProgID: first in the chain.
+    Public TemplateOverrides As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+    ' -RetrySkipped / --retry-skipped: build the recipes an earlier run of this version skipped for the time budget.
+    Public RetrySkipped As Boolean = False
+    Private Function NewDocument(ByVal app As Object, ByVal progid As String) As Object
+        Dim t As String = ""
+        If templateChoice.ContainsKey(progid) Then t = templateChoice(progid)
+        If t = "" Then Return app.Documents.Add(progid)
+        Return app.Documents.Add(progid, t)
+    End Function
+    Private Function KindName(ByVal progid As String) As String
+        Select Case progid
+            Case "SolidEdge.PartDocument" : Return "part"
+            Case "SolidEdge.SheetMetalDocument" : Return "sheet metal"
+            Case "SolidEdge.AssemblyDocument" : Return "assembly"
+            Case "SolidEdge.DraftDocument" : Return "draft"
+        End Select
+        Return progid
+    End Function
+    Private Function KindSuffix(ByVal progid As String) As String
+        Select Case progid
+            Case "SolidEdge.PartDocument" : Return ".par"
+            Case "SolidEdge.SheetMetalDocument" : Return ".psm"
+            Case "SolidEdge.AssemblyDocument" : Return ".asm"
+            Case "SolidEdge.DraftDocument" : Return ".dft"
+        End Select
+        Return ""
+    End Function
+    ' Make one document from the template ("" = Solid Edge's default) and close it: "" when that works, else why not.
+    Private Function TryTemplate(ByVal app As Object, ByVal progid As String, ByVal template As String) As String
+        Dim doc As Object = Nothing
+        Try
+            If template = "" Then doc = app.Documents.Add(progid) Else doc = app.Documents.Add(progid, template)
+            If doc Is Nothing Then Return "no document came back"
+            If progid = "SolidEdge.PartDocument" OrElse progid = "SolidEdge.SheetMetalDocument" Then doc.ModelingMode = 2
+            Return ""
+        Catch ex As Exception
+            Return SafeError(ex)
+        Finally
+            If doc IsNot Nothing Then
+                Try
+                    doc.Close(False, System.Reflection.Missing.Value, False)
+                Catch
+                End Try
+            End If
+        End Try
+    End Function
+    ' Folders where Solid Edge templates live: its File Locations (every ApplicationGlobalConstants entry whose name holds
+    ' "Template", read with GetGlobalParameter), the install's Template folder and the install, ProgramData\Siemens* and
+    ' ProgramData\Solid Edge*, the Siemens folder in the programs folder, and C:\Users\Public (never the builder's own output).
+    Private Function TemplateFolders(ByVal app As Object) As List(Of String)
+        Dim folders As New List(Of String)()
+        Try
+            Dim constants As Type = ApiType("ApplicationGlobalConstants")
+            For Each name As String In [Enum].GetNames(constants)
+                If name.IndexOf("Template", StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
+                Try
+                    Dim value As Object = Nothing
+                    app.GetGlobalParameter([Enum].Parse(constants, name), value)
+                    If TypeOf value Is String Then
+                        For Each one As String In CStr(value).Split(";"c)
+                            If one.Trim() <> "" AndAlso Not folders.Contains(one.Trim()) Then folders.Add(one.Trim())
+                        Next
+                    End If
+                Catch
+                End Try
+            Next
+        Catch ex As Exception
+            LogMessage("templates: File Locations not read: " & SafeError(ex))
+        End Try
+        If programFolder IsNot Nothing Then
+            Dim install As String = Path.GetDirectoryName(programFolder)
+            folders.Add(Path.Combine(install, "Template"))
+            folders.Add(install)
+        End If
+        Try
+            For Each d As String In Directory.GetDirectories(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData))
+                Dim leaf As String = Path.GetFileName(d)
+                If leaf.StartsWith("Siemens", StringComparison.OrdinalIgnoreCase) OrElse leaf.StartsWith("Solid Edge", StringComparison.OrdinalIgnoreCase) Then folders.Add(d)
+            Next
+        Catch
+        End Try
+        Dim programs As String = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
+        If programs <> "" Then folders.Add(Path.Combine(programs, "Siemens"))
+        folders.Add(Path.GetDirectoryName(SolidEdgeFixtureHost.PublicRoot()))
+        Return folders
+    End Function
+    ' Lower is better: a file in a folder named Template first, then a metric one (ISO Metric first for drafts: the builder's
+    ' sheet sizes and first-angle views; then ANSI Metric), then one named Normal.
+    Public Function TemplateRank(ByVal file As String, ByVal progid As String) As Integer
+        Dim lower As String = file.ToLowerInvariant().Replace("/", "\")
+        Dim name As String = Path.GetFileName(lower)
+        Dim rank As Integer = 0
+        If lower.IndexOf("\template\") < 0 Then rank += 100
+        If progid = "SolidEdge.DraftDocument" AndAlso name.StartsWith("iso metric") Then Return rank
+        If name.IndexOf("iso metric") >= 0 Then Return rank + 1
+        If name.IndexOf("ansi metric") >= 0 Then Return rank + 2
+        If name.IndexOf("metric") >= 0 Then Return rank + 3
+        If name.StartsWith("normal") Then Return rank + 4
+        Return rank + 10
+    End Function
+    ' Installed templates of one kind, best first (TemplateRank). Bounded: 8 levels, 20000 entries in all.
+    Private Function TemplateCandidates(ByVal app As Object, ByVal progid As String) As List(Of String)
+        Dim found As New List(Of String)()
+        Dim budget() As Integer = {20000}
+        For Each folder As String In TemplateFolders(app)
+            CollectTemplates(folder, KindSuffix(progid), 0, budget, found)
+        Next
+        found.Sort(Function(x As String, y As String) If(TemplateRank(x, progid) <> TemplateRank(y, progid), TemplateRank(x, progid).CompareTo(TemplateRank(y, progid)), String.Compare(x, y, StringComparison.OrdinalIgnoreCase)))
+        Return found
+    End Function
+    Private Sub CollectTemplates(ByVal folder As String, ByVal suffix As String, ByVal depth As Integer, ByVal budget() As Integer, ByVal found As List(Of String))
+        If depth > 8 OrElse budget(0) <= 0 OrElse Not Directory.Exists(folder) Then Return
+        If folder.StartsWith(SolidEdgeFixtureHost.PublicRoot(), StringComparison.OrdinalIgnoreCase) Then Return
+        Try
+            For Each f As String In Directory.GetFiles(folder)
+                budget(0) -= 1
+                If String.Equals(Path.GetExtension(f), suffix, StringComparison.OrdinalIgnoreCase) AndAlso Not found.Contains(f) Then found.Add(f)
+            Next
+            For Each d As String In Directory.GetDirectories(folder)
+                budget(0) -= 1
+                If budget(0) <= 0 Then Return
+                CollectTemplates(d, suffix, depth + 1, budget, found)
+            Next
+        Catch
+        End Try
+    End Sub
+    ' A template under a user folder would put that folder into every document made from it: it is copied into
+    ' C:\Users\Public\FixtureOut\templates first, and the copy is used and remembered.
+    Public Function NeutralTemplate(ByVal template As String) As String
+        If template = "" OrElse Not PrivatePattern().IsMatch(template) Then Return template
+        Dim folder As String = Path.Combine(SolidEdgeFixtureHost.PublicRoot(), "templates")
+        Directory.CreateDirectory(folder)
+        Dim copy As String = Path.Combine(folder, Path.GetFileName(template))
+        If Not File.Exists(copy) Then File.Copy(template, copy)
+        Return copy
+    End Function
+    Private Function RememberedTemplates() As Dictionary(Of String, String)
+        Dim saved As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+        Try
+            Dim f As String = Path.Combine(SolidEdgeFixtureHost.PublicRoot(), ".templates.txt")
+            If File.Exists(f) Then
+                For Each line As String In File.ReadAllLines(f)
+                    Dim tab As Integer = line.IndexOf(ControlChars.Tab)
+                    If tab > 0 Then saved(line.Substring(0, tab)) = line.Substring(tab + 1)
+                Next
+            End If
+        Catch
+        End Try
+        Return saved
+    End Function
+    Private Sub RememberTemplate(ByVal progid As String, ByVal template As String)
+        Try
+            Directory.CreateDirectory(SolidEdgeFixtureHost.PublicRoot())
+            File.AppendAllText(Path.Combine(SolidEdgeFixtureHost.PublicRoot(), ".templates.txt"), progid & ControlChars.Tab & template & Environment.NewLine)
+        Catch
+        End Try
+    End Sub
+    ' "" when a document of this kind can be made (the choice is kept for the run), else the one thing to do about it.
+    ' The chain: (a) -PartTemplate and the like, then the installed ISO Metric draft for drafts, then Solid Edge's own default
+    ' (also its built-in blank document); (c) the template chosen in an earlier run; (b) the bounded search; (c) one file
+    ' picker, only with a person at the screen; otherwise (f) stop with the fix. Each is proved by one test document.
+    Private Function ResolveTemplate(ByVal app As Object, ByVal progid As String) As String
+        Dim kind As String = KindName(progid)
+        Dim tried As New List(Of String)()
+        Dim why As String
+        If TemplateOverrides.ContainsKey(progid) AndAlso TemplateOverrides(progid) <> "" Then
+            Dim given As String = TemplateOverrides(progid)
+            If Not File.Exists(given) Then
+                tried.Add("the " & kind & " template you named: no such file")
+            Else
+                given = NeutralTemplate(given)
+                why = TryTemplate(app, progid, given)
+                If why = "" Then
+                    templateChoice(progid) = given
+                    LogMessage("template for " & kind & ": the one named on the command line")
+                    Return ""
+                End If
+                tried.Add("the " & kind & " template you named: " & why)
+            End If
+        End If
+        Dim preferred As String = ""
+        ' Drawings are checked against the ISO Metric draft template (first-angle views): it comes first when installed.
+        If progid = "SolidEdge.DraftDocument" AndAlso programFolder IsNot Nothing Then
+            Dim iso As String = Path.Combine(Path.GetDirectoryName(programFolder), "Template", "ISO Metric", "iso metric draft.dft")
+            If File.Exists(iso) Then preferred = iso
+        End If
+        Dim firstError As String = TryTemplate(app, progid, preferred)
+        If firstError <> "" AndAlso preferred <> "" Then
+            tried.Add(Path.GetFileName(preferred) & ": " & firstError)
+            preferred = ""
+            firstError = TryTemplate(app, progid, preferred)
+        End If
+        If firstError = "" Then
+            templateChoice(progid) = preferred
+            Return ""
+        End If
+        tried.Add("Solid Edge's default: " & firstError)
+        Dim remembered As Dictionary(Of String, String) = RememberedTemplates()
+        If remembered.ContainsKey(progid) AndAlso File.Exists(remembered(progid)) AndAlso TryTemplate(app, progid, remembered(progid)) = "" Then
+            templateChoice(progid) = remembered(progid)
+            LogMessage("template for " & kind & ": the one chosen before")
+            Return ""
+        End If
+        Dim tests As Integer = 0
+        For Each candidate As String In TemplateCandidates(app, progid)
+            ' At most five test documents from the search: the best-ranked ones.
+            tests += 1
+            If tests > 5 Then Exit For
+            Dim usable As String = NeutralTemplate(candidate)
+            If TryTemplate(app, progid, usable) = "" Then
+                templateChoice(progid) = usable
+                RememberTemplate(progid, usable)
+                LogMessage("template for " & kind & ": " & Path.GetFileName(candidate) & " (found by search; Solid Edge's default could not be used: " & firstError & ")")
+                Return ""
+            End If
+            tried.Add(Path.GetFileName(candidate))
+        Next
+        If TemplatePicker IsNot Nothing Then
+            Dim picked As String = TemplatePicker(kind, KindSuffix(progid))
+            If Not String.IsNullOrEmpty(picked) Then
+                picked = NeutralTemplate(picked)
+                If TryTemplate(app, progid, picked) = "" Then
+                    templateChoice(progid) = picked
+                    RememberTemplate(progid, picked)
+                    LogMessage("template for " & kind & ": picked")
+                    Return ""
+                End If
+                tried.Add("the file you picked")
+            End If
+        End If
+        Return "Solid Edge has no " & kind & " template it can use (tried " & String.Join("; ", tried.ToArray()) & "). Fix: run the Solid Edge installer > Modify and add the templates" & If(progid = "SolidEdge.SheetMetalDocument", ", and check that your Solid Edge licence includes sheet metal", If(progid = "SolidEdge.AssemblyDocument", ", and check that your Solid Edge licence includes assemblies", "")) & ". Or name one with " & KindSwitch(progid) & " <a " & KindSuffix(progid) & " file>."
+    End Function
+    Private Function KindSwitch(ByVal progid As String) As String
+        Select Case progid
+            Case "SolidEdge.PartDocument" : Return "-PartTemplate"
+            Case "SolidEdge.SheetMetalDocument" : Return "-SheetMetalTemplate"
+            Case "SolidEdge.AssemblyDocument" : Return "-AssemblyTemplate"
+        End Select
+        Return "-DraftTemplate"
+    End Function
+    ' Once, before recipe 1: Solid Edge's type libraries, the run folder, and a template for every kind of document the
+    ' selected recipes make. Every problem found goes into one message and nothing is built.
+    Public Sub Preflight(ByVal app As Object, ByVal designs As Object())
+        Dim problems As New List(Of String)()
+        Try
+            InitializeInterop(app)
+        Catch ex As Exception
+            problems.Add("Solid Edge's type libraries (Part.tlb, constant.tlb) could not be read: " & SafeError(ex) & ". Fix: repair Solid Edge (installer > Repair).")
+        End Try
+        Try
+            Dim probe As String = Path.Combine(RunFolder, ".write-test")
+            File.WriteAllText(probe, "ok")
+            File.Delete(probe)
+        Catch ex As Exception
+            problems.Add("The output folder cannot be written: " & SafeError(ex) & ".")
+        End Try
+        Dim kinds As New List(Of String)()
+        For Each design As Object In designs
+            If Not CBool(design("scripted")) Then Continue For
+            Dim needed As New List(Of String)()
+            If design.ContainsKey("draft") Then
+                needed.AddRange(New String() {"SolidEdge.DraftDocument", "SolidEdge.PartDocument"})
+            Else
+                needed.Add(CStr(design("progid")))
+                If CStr(design("progid")) = "SolidEdge.AssemblyDocument" Then needed.Add("SolidEdge.PartDocument")
+            End If
+            For Each k As String In needed
+                If Not kinds.Contains(k) Then kinds.Add(k)
+            Next
+        Next
+        If programFolder IsNot Nothing Then
+            For Each k As String In kinds
+                Dim why As String = ResolveTemplate(app, k)
+                If why <> "" Then problems.Add(why)
+            Next
+        End If
+        If problems.Count > 0 Then
+            For Each p As String In problems
+                LogMessage("preflight: " & p)
+            Next
+            Dim halt As New Exception("Nothing was built. " & String.Join(" ", problems.ToArray()))
+            halt.Data("Preflight") = True
+            Throw halt
+        End If
+        LogMessage("preflight: ok (" & String.Join(", ", kinds.ConvertAll(Function(k) KindName(k)).ToArray()) & ")")
+    End Sub
+    ' What a person is shown when the run stops: the preflight's own words, else the error.
+    Public Function PersonMessage(ByVal ex As Exception) As String
+        If ex.Data.Contains("Preflight") Then Return ex.Message
+        If TypeOf ex Is System.Runtime.InteropServices.COMException AndAlso ex.Message.IndexOf("MK_E_UNAVAILABLE", StringComparison.OrdinalIgnoreCase) >= 0 Then Return "Solid Edge is not running. Start Solid Edge 2026 first, then run the builder again (in Solid Edge: Tools > Macros > Run Macro)."
+        Return "The builder stopped: " & SafeError(ex)
+    End Function
+
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
@@ -4216,7 +4336,7 @@ __DRAFT_VB__
             If parts.Length <> 4 Then Throw New Exception("Expected Solid Edge aa.bb.cc.dd version")
             Dim build As String = parts(2) & "." & parts(3)
             ' Never reuse, empty or overwrite an existing folder: take the first free build_solidedge-<version>[-n].
-            Dim stem As String = "build_solidedge-SolidEdge-" & BuilderVersion
+            Dim stem As String = "build_solidedge-SolidEdge-" & BuilderVersion & If(PartLabel = "", "", "-part" & PartLabel.Replace("/", "of"))
             Dim attempt As Integer = 1
             Do
                 RunFolder = Path.Combine(output, If(attempt = 1, stem, stem & "-" & CStr(attempt)))
@@ -4226,23 +4346,45 @@ __DRAFT_VB__
             Directory.CreateDirectory(RunFolder)
             RunFolder = Path.GetFullPath(RunFolder)
             LogMessage("Output folder: " & RunFolder)
-            For Each design As Object In CType(serializer.DeserializeObject(payload), Object())
+            Dim designs As Object() = CType(serializer.DeserializeObject(payload), Object())
+            ' The first failure decides the whole run: what every recipe needs is checked once, before recipe 1.
+            Preflight(app, designs)
+            Dim skipFile As String = Path.Combine(output, ".skipped-" & BuilderVersion & ".txt")
+            Dim skippedBefore As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+            Try
+                If File.Exists(skipFile) AndAlso Not RetrySkipped Then
+                    For Each line As String In File.ReadAllLines(skipFile)
+                        Dim tab As Integer = line.IndexOf(ControlChars.Tab)
+                        If tab > 0 Then skippedBefore(line.Substring(0, tab)) = line.Substring(tab + 1)
+                    Next
+                End If
+            Catch ex As Exception
+            End Try
+            For Each design As Object In designs
                 Dim id As String = CStr(design("id"))
                 currentRecipe=id
                 cardNotes.Clear()
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
+                If PartLabel <> "" Then row("part") = PartLabel
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
                 Dim rowStart As DateTime = DateTime.UtcNow.AddSeconds(-2)
                 Dim doc As Object = Nothing
                 Try
+                    If CBool(design("scripted")) AndAlso skippedBefore.ContainsKey(id) Then
+                        ' An earlier run of this builder version went over the budget on this recipe: it is not tried again.
+                        Dim again As New Exception("skipped: an earlier run of this builder version went over the " & CStr(SolidEdgeFixtureHost.RecipeBudgetSeconds) & " s budget on it (" & skippedBefore(id) & "); -RetrySkipped tries it again")
+                        again.Data("Budget") = skippedBefore(id)
+                        Throw again
+                    End If
+                    budgetClock = clock
                     If CBool(design("scripted")) AndAlso design.ContainsKey("draft") Then
                         DDraftRun(app, id, CType(design("draft"), Dictionary(Of String, Object)), row)
                         row("status") = "ok"
                         row("error") = ""
                     ElseIf CBool(design("scripted")) Then
                         stepName = "Documents.Add"
-                        doc = app.Documents.Add(CStr(design("progid")))
+                        doc = NewDocument(app, CStr(design("progid")))
                         stepName = "ModelingMode"
                         If CStr(design("suffix")) <> ".asm" Then doc.ModelingMode = 2
                         stepName = "runtime interop"
@@ -4295,7 +4437,15 @@ __DRAFT_VB__
                     If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail",If(ex.Data.Contains("NotScripted"),"not_scripted","failed"))
                     If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
                     row("error") = If(ex.Data.Contains("NotScripted"), SafeError(ex), errorText)
+                    If ex.Data.Contains("Budget") Then row("skipped") = If(skippedBefore.ContainsKey(id), "time budget, earlier run", "time budget")
+                    If ex.Data.Contains("Budget") AndAlso Not skippedBefore.ContainsKey(id) Then
+                        Try
+                            File.AppendAllText(skipFile, id & ControlChars.Tab & "after step " & CStr(ex.Data("Budget")) & Environment.NewLine)
+                        Catch ignored As Exception
+                        End Try
+                    End If
                 Finally
+                    budgetClock = Nothing
                     If doc IsNot Nothing Then
                         Try
                             stepName = "Close"

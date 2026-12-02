@@ -30,6 +30,9 @@ vb = Path('builders/dist/inventor/build_inventor.vb').read_text()
 se = Path('builders/dist/solidedge/build_solidedge.ps1').read_text()
 (out/'se-broken.ps1').write_text(se.replace('End Module', 'Sub Broken(\nEnd Sub\nEnd Module'))
 (out/'se-vb14.ps1').write_text(se.replace('End Module', 'Public Function NewSyntax() As String\nReturn $"VB14"\nEnd Function\nEnd Module'))
+# The program Solid Edge starts (Tools > Macros > Run Macro) is compiled too: an error after its entry module must fail.
+exe = Path('builders/dist/solidedge/FixtureBuilder-SolidEdge.vb').read_text()
+(out/'FixtureBuilder-SolidEdge.vb').write_text(exe + '\nModule Broken\nSub Broken(\nEnd Sub\nEnd Module\n')
 # The Solid Edge repro generator carries a VB module and a C# 5 helper; each gets a control.
 rp = Path('builders/solidedge/repro/build_repro.ps1').read_text()
 (out/'repro-broken-vb.ps1').write_text(rp.replace('End Module', 'Sub Broken(\nEnd Sub\nEnd Module', 1))
@@ -64,6 +67,8 @@ grep -q 'error BC' "$work/failure.log"
 expect_failure 'Solid Edge malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-broken.ps1"
 grep -q 'error BC' "$work/failure.log"
 expect_failure 'Solid Edge VB14 syntax under VB10' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-vb14.ps1"
+grep -q 'error BC' "$work/failure.log"
+expect_failure 'Solid Edge program malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb builders/dist/solidedge/build_solidedge.ps1 builders/solidedge/repro/build_repro.ps1 "$work/FixtureBuilder-SolidEdge.vb"
 grep -q 'error BC' "$work/failure.log"
 repro_args=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb builders/dist/solidedge/build_solidedge.ps1)
 expect_failure 'Solid Edge repro malformed VB procedure' bash builders/ci/grammar.sh "${repro_args[@]}" "$work/repro-broken-vb.ps1"

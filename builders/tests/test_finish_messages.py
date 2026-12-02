@@ -203,5 +203,27 @@ class OnshapeFinish(unittest.TestCase):
                          'Next: send this file to Dutchy in a Discord direct message:\n/o/results.json')
 
 
+class SolidEdgeFinish(unittest.TestCase):
+    def test_powershell_prints_outcome_next_step_zip_and_gates_the_reveal(self):
+        # The console script and the exe share the VB host (builders/gen/solidedge_host.vb): it counts the rows, names the
+        # zip and selects it in Explorer for a person only. The console shows the zip path with user folders hidden.
+        ps = (ROOT / 'builders/dist/solidedge/build_solidedge.ps1').read_text()
+        host = (ROOT / 'builders/gen/solidedge_host.vb').read_text()
+        self.assertIn(host, ps)
+        self.assertIn('" built, " & CStr(rows.Length - built - notScripted) & " failed, " & CStr(notScripted) & " not scripted (details in FixtureBuilder.log)."', host)
+        for text in ("Write-Output 'Next: attach this zip in your Discord direct message to Dutchy:'",
+                     'Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))'):
+            self.assertIn(text, ps)
+        self.assertIn('System.Diagnostics.Process.Start("explorer.exe", "/select,""" & HandedOver & """")', host)
+        self.assertIn('Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED") = "1"', host)
+        self.assertLess(host.index('If Unattended() OrElse HandedOver = "" Then Return'), host.index('Process.Start("explorer.exe"'))
+        # it attaches to the Solid Edge the person started: never starts, shows or hides it
+        self.assertNotRegex(host + ps[ps.index('[SolidEdgeFixtureHost]::Launch('):], r'(?i)\.Visible|CreateObject\("SolidEdge|Start-Process -FilePath .SolidEdge')
+        # a redirected console (a scheduled operator run on a shared PC) counts as unattended before anything is copied or shown
+        gate = ps.index('[SolidEdgeFixtureHost]::ShowZip()')
+        unattended = ps.index("if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }")
+        self.assertLess(unattended, ps.index('[SolidEdgeFixtureHost]::Launch('))
+        self.assertLess(ps.index('Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))'), gate)
+
 if __name__ == '__main__':
     unittest.main()

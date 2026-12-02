@@ -12,7 +12,7 @@ bash builders/ci/run.sh proof
 
 `run.sh` builds/caches the pinned tool image. `BUILDERS_CI_CACHE` defaults to
 `$TMPDIR/fixture-compile-cache`; set it to reuse a different download/compiler
-cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1 [repro.ps1]]]]` and
+cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1 [repro.ps1 [FixtureBuilder-SolidEdge.vb]]]]]` and
 `libreoffice.sh [macro.bas]`. Paths must be visible in the container; the checkout,
 TMPDIR, and cache are mounted at their original absolute paths. The checkout is
 read-only. Each direct script is also a one-command gate on a machine with the

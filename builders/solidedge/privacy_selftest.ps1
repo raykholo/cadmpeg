@@ -1,21 +1,27 @@
-# privacy_selftest.ps1: runs the privacy code of build_solidedge.ps1 on made-up files. It loads the PowerShell block between
-# the '---- privacy functions' markers and compiles the builder's VB module (its byte scan inflates compressed streams), both
-# from the builder itself. Needs Windows PowerShell 5.1 and .NET 4.x, no Solid Edge. Prints one line per check and exits 1
-# when any fails. Usage:
+# privacy_selftest.ps1: runs the privacy code of build_solidedge.ps1 on made-up files. It compiles the builder's own VB
+# module (the builder and its host, SolidEdgeFixtureHost, the same code FixtureBuilder-SolidEdge.exe runs) from the script
+# and calls the host. Needs Windows PowerShell 5.1 and .NET 4.x, no Solid Edge. Prints one line per check and exits 1 when
+# any fails. Usage:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File privacy_selftest.ps1 [-Builder <path of build_solidedge.ps1>]
 param([string]$Builder = (Join-Path $PSScriptRoot '..\dist\solidedge\build_solidedge.ps1'))
 $ErrorActionPreference = 'Stop'
 $text = [IO.File]::ReadAllText($Builder)
-$a = $text.IndexOf('# ---- privacy functions (begin) ----')
-$b = $text.IndexOf('# ---- privacy functions (end) ----')
-if ($a -lt 0 -or $b -lt $a) { throw 'privacy block not found' }
-. ([ScriptBlock]::Create($text.Substring($a, $b - $a)))
 $v = $text.IndexOf("`$source = @'")
 $w = $text.IndexOf("`n'@", $v)
-if (-not ('SolidEdgeFixtureBuilder' -as [type])) {
-    Add-Type -TypeDefinition $text.Substring($v + 13, $w - $v - 13) -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
+if ($v -lt 0 -or $w -lt $v) { throw 'the builder module was not found' }
+if (-not ('SolidEdgeFixtureHost' -as [type])) {
+    Add-Type -TypeDefinition $text.Substring($v + 13, $w - $v - 13) -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll'
 }
 Add-Type -AssemblyName System.Web.Extensions
+# The checks below were written against the earlier PowerShell host; these names now call the VB host.
+function Get-PrivatePattern { return [SolidEdgeFixtureBuilder]::PrivatePatternText() }
+function Get-NamePattern { return [SolidEdgeFixtureHost]::NamePattern() }
+function Hide-PrivatePath([string]$text, [switch]$Json) { return [SolidEdgeFixtureHost]::HidePrivatePath($text, [bool]$Json) }
+function Test-PrivateText([string]$text, [switch]$Json) { return [SolidEdgeFixtureHost]::TestPrivateText($text, [bool]$Json) }
+function Test-BuildFolder([string]$folder) { return [SolidEdgeFixtureHost]::BuildFolderProblem($folder) }
+function Test-PrivateBytes([byte[]]$bytes, [string]$names = '') { return [SolidEdgeFixtureBuilder]::PrivateInBytes($bytes, $names) }
+function Invoke-PrivacySweep([string]$run) { [SolidEdgeFixtureHost]::PrivacySweep($run) }
+function Update-PrivacyResults([string]$run) { [SolidEdgeFixtureHost]::UpdatePrivacyResults($run) }
 
 $script:failures = 0
 function Check([string]$name, [bool]$ok) {
@@ -31,8 +37,8 @@ function Deflate([byte[]]$data) {
     return $ms.ToArray()
 }
 
-# 0. One pattern: the host's and the VB module's are the same text.
-Check 'host and VB pattern are the same' ((Get-PrivatePattern) -eq [SolidEdgeFixtureBuilder]::PrivatePatternText())
+# 0. The host is the builder's own: one pattern, the neutral root under Public.
+Check 'host loaded from the builder' ((Get-PrivatePattern).Length -gt 20 -and [SolidEdgeFixtureHost]::PublicRoot().EndsWith('\FixtureOut'))
 
 # 1. Where the builder builds: straight in a folder under C:\Users\Public that names no one, else in C:\Users\Public\FixtureOut.
 Check 'build in C:\Users\Public\FixtureOut' (-not (Test-BuildFolder 'C:\Users\Public\FixtureOut'))
@@ -127,7 +133,7 @@ Check 'sweep: a linked file with the path (UTF-16) removed' (-not (Test-Path (Jo
 Check 'sweep: an unlisted file in a subfolder removed' (-not (Test-Path (Join-Path $run 'sub\A12-sub.asm')))
 Check 'sweep: UTF-16 at an odd offset without a drive removed' (-not (Test-Path (Join-Path $run 'F01a.par')))
 Check 'sweep: a path inside a zlib stream removed' (-not (Test-Path (Join-Path $run 'S01a.par')))
-Check 'sweep: a file with only a Public path kept' ((Test-Path (Join-Path $run 'P02a.par')) -and -not $script:PrivacyDropped.ContainsKey((Join-Path $run 'P02a.par')))
+Check 'sweep: a file with only a Public path kept' ((Test-Path (Join-Path $run 'P02a.par')) -and -not [SolidEdgeFixtureHost]::Dropped.ContainsKey((Join-Path $run 'P02a.par')))
 $st = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'P02a.step')))
 Check 'STEP: FILE_NAME is the bare file name' ($st -match "FILE_NAME\('P02a\.step','2026-11-25T10:00:00',\(''\),\(''\),'ST-DEVELOPER','Solid Edge',''\)")
 Check 'STEP: no custom folder, author or organization left' ($st -notmatch '(?i)Acme|jdoezz')
@@ -141,14 +147,34 @@ Check 'a stray file of any extension holding a name is removed' (-not (Test-Path
 $dxf = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'D01a.dxf')))
 Check 'DXF: kept, the name scrubbed' ($dxf -match 'LASTSAVEDBY' -and $dxf -notmatch '(?i)jdoezz')
 Check 'a native with only the names is kept (central redaction removes those)' (Test-Path (Join-Path $run 'P04a.par'))
-Check 'a locked file fails closed (left out of the zip)' ($script:PrivacyDropped.ContainsKey((Join-Path $run 'P03a.par')))
+Check 'a locked file fails closed (left out of the zip)' ([SolidEdgeFixtureHost]::Dropped.ContainsKey((Join-Path $run 'P03a.par')))
 $back = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $run 'results.json')))
 $byId = @{}; foreach ($r in $back) { $byId[$r['id']] = $r }
 Check 'results: A01a failed, its files cleared' ($byId['A01a']['status'] -eq 'failed' -and @($byId['A01a']['files']).Count -eq 0)
 Check 'results: the unlisted sub\A12-sub.asm fails A12a, the recipe running when it was written' ($byId['A12a']['status'] -eq 'failed')
 Check 'results: P03a failed' ($byId['P03a']['status'] -eq 'failed')
 Check 'results: P02a still ok' ($byId['P02a']['status'] -eq 'ok')
-Check 'notes name files, not paths or names' (@($script:PrivacyNotes | Where-Object { $_ -match '(?i)someone|jdoezz|Acme' }).Count -eq 0 -and $script:PrivacyNotes.Count -ge 5)
+Check 'notes name files, not paths or names' (@([SolidEdgeFixtureHost]::Notes | Where-Object { $_ -match '(?i)someone|jdoezz|Acme' }).Count -eq 0 -and [SolidEdgeFixtureHost]::Notes.Count -ge 5)
+
+# 6. The zip: forward-slash names under the run folder's name, files the sweep removed left out.
+$zip = [SolidEdgeFixtureHost]::WriteZip($run)
+$za = [IO.Compression.ZipFile]::OpenRead($zip)
+$entries = @($za.Entries | ForEach-Object { $_.FullName }); $za.Dispose()
+$top = Split-Path -Leaf $run
+Check 'zip: entries under the run folder, forward slashes' (@($entries | Where-Object { -not $_.StartsWith($top + '/') -or $_.Contains('\') }).Count -eq 0 -and $entries -contains ($top + '/P02a.par'))
+Check 'zip: removed files are not in it' ($entries -notcontains ($top + '/A01a.asm') -and $entries -notcontains ($top + '/sub/A12-sub.asm'))
+[IO.File]::Delete($zip)
+
+# 7. Parts of about 20 in order, a family of variants never split, and the Desktop as Windows resolves it.
+$list = '[' + ((1..45 | ForEach-Object { '{"id":"R' + $_ + '"}' }) -join ',') + ']'
+$p3 = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([SolidEdgeFixtureHost]::PartPayload($list, 3))
+Check 'parts: 45 recipes make 3 parts, part 3 holds R41 to R45' ([SolidEdgeFixtureHost]::PartCount($list) -eq 3 -and @($p3).Count -eq 5 -and $p3[0]['id'] -eq 'R41')
+Check 'parts: part 0 is the whole run' ([SolidEdgeFixtureHost]::PartPayload($list, 0) -eq $list)
+$fam = '[' + (((1..19 | ForEach-Object { '{"id":"R' + $_ + '"}' }) + @('{"id":"F20a"}', '{"id":"F20b"}', '{"id":"F20c"}') + (21..25 | ForEach-Object { '{"id":"R' + $_ + '"}' })) -join ',') + ']'
+$f1 = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([SolidEdgeFixtureHost]::PartPayload($fam, 1))
+Check 'parts: a family is never split (F20a to F20c stay in part 1 of 2)' ([SolidEdgeFixtureHost]::PartCount($fam) -eq 2 -and @($f1).Count -eq 22 -and $f1[21]['id'] -eq 'F20c')
+$desk = [SolidEdgeFixtureHost]::DesktopFolder()
+Check 'Desktop: resolved by Windows, an existing folder' ($desk -and [IO.Directory]::Exists($desk))
 
 [IO.Directory]::Delete($run, $true)
 $env:USERNAME = $realUser

@@ -26,11 +26,6 @@
         If size = "Letter" Then Return If(tall, 12, 13)
         Throw New Exception("Sheet size " & size & " is not mapped")
     End Function
-    Private Function DTemplate() As String
-        Dim p As String = Path.Combine(Path.GetDirectoryName(programFolder), "Template", "ISO Metric", "iso metric draft.dft")
-        If Not File.Exists(p) Then Throw New Exception("The installed Solid Edge has no ISO Metric draft template")
-        Return p
-    End Function
     Private Sub DBuildPart(ByVal app As Object, ByVal partId As String)
         Dim target As String = Path.Combine(RunFolder, partId & ".par")
         If File.Exists(target) Then Return
@@ -38,7 +33,7 @@
         Try
             stepName = "draft model " & partId
             currentRecipe = partId
-            doc = app.Documents.Add("SolidEdge.PartDocument")
+            doc = NewDocument(app, "SolidEdge.PartDocument")
             doc.ModelingMode = 2
             InitializeInterop(app)
             BuildDesign(doc, partId)
@@ -63,7 +58,7 @@
         Dim doc As Object = Nothing
         Try
             stepName = "draft assembly " & CStr(model("name"))
-            doc = app.Documents.Add("SolidEdge.AssemblyDocument")
+            doc = NewDocument(app, "SolidEdge.AssemblyDocument")
             BlankProperties(doc)
             doc.SaveAs(target)
             For Each c As Object In DList(model("components"))
@@ -418,7 +413,7 @@
         Dim extentBefore As String = ""
         Try
             stepName = "Documents.Add draft"
-            dft = app.Documents.Add("SolidEdge.DraftDocument", DTemplate())
+            dft = NewDocument(app, "SolidEdge.DraftDocument")
             Dim links As New Dictionary(Of String, Object)()
             Dim projection As String = ""
             Try
