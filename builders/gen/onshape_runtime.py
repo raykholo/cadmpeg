@@ -1337,9 +1337,10 @@ class Builder:
         if op.get("intermediate_points"):
             raise NotScripted("a variable fillet with radius points between its ends is not scripted yet")
         edge, start, end = self.resolve([("edge", op["edge"]["edge"]), ("vertex", op["r_start"]["at"]), ("vertex", op["r_end"]["at"])])
-        # Every parameter of an item, as Onshape's own UI posts it; the hidden ones (asymmetric, conic) carry their neutral values.
+        # fillet.fs declares variableMagnitude with isReal(FILLET_RHO_BOUNDS), even though
+        # it is hidden for CIRCULAR. Never send a length in this dimensionless field.
         items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"])), boolean("vertexFlipAsymmetric", False),
-                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", mm(r["r"])), qty("variableRho", "0.5")]
+                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", "0.5"), qty("variableRho", "0.5")]
                  for v, r in ((start, op["r_start"]), (end, op["r_end"]))]
         # fillet.fs shows isVariable, vertexSettings and smoothTransition only when blendControlType is RADIUS, and opFillet
         # requires smoothTransition once isVariable is set: all three are posted, with the UI's empty pointOnEdgeSettings.
