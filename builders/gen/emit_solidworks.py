@@ -9943,8 +9943,9 @@ Private Function WriteZip(ByVal folder As String, ByVal targetZip As String) As 
     WriteZip = fs.FileExists(targetZip)
 End Function
 
-Private Function ZipNameBytes(ByVal text As String) As Byte()
+Private Function ZipNameBytes(ByVal text As String) As Variant
     ' The entry name as ASCII bytes (the names are our own: recipe ids, results.json, the log); anything else becomes a question mark.
+    ' Returned As Variant (a Byte array inside): LibreOffice Basic, the CI compile gate, refuses an array return type.
     Dim bytes() As Byte, i As Long, code As Long
     ReDim bytes(0 To Len(text) - 1)
     For i = 1 To Len(text)

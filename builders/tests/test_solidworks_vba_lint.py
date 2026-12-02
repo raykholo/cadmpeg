@@ -8,6 +8,7 @@ assigning its OWN name (its return value), a member access (``obj.Name``) and an
 import pathlib
 import re
 import unittest
+from pathlib import Path
 
 MACRO = pathlib.Path(__file__).resolve().parents[1] / 'dist' / 'solidworks' / 'FixtureBuilder.bas'
 HEADER = re.compile(r'^(?:Private |Public )?Function (\w+)\(([^)]*)\)', re.M)
@@ -243,6 +244,18 @@ class VbaLintTests(unittest.TestCase):
                'Private Sub Helper(ByVal x As Long)\nEnd Sub\n')
         self.assertEqual(undeclared_reads(bad), ['obj', 'total', 'zipMade'])
 
+
+
+class LibreOfficeGateTests(unittest.TestCase):
+    """CI compiles every macro with LibreOffice Basic (builders/ci/proof.sh), which refuses a Function with an array return
+    type such as "As Byte()" (2026.12.02.1: "expected sentinel, got None" on ZipNameBytes). Return As Variant instead."""
+
+    def test_no_function_returns_an_array_type(self):
+        import glob
+        for path in sorted(glob.glob(str(Path(__file__).resolve().parents[1] / 'dist' / 'solidworks' / '*.bas'))):
+            text = Path(path).read_text(encoding='utf-8', errors='replace')
+            with self.subTest(macro=Path(path).name):
+                self.assertEqual(re.findall(r'(?m)^\s*(?:Private |Public )?Function \w+\([^)]*\)\s+As\s+\w+\(\)', text), [])
 
 if __name__ == '__main__':
     unittest.main()
