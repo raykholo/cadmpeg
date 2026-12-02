@@ -48,7 +48,9 @@ Every feature's parameter ids, kinds and enum values are checked by the tests ag
 
 Onshape's offset-and-angle chamfer and its flange name no reference face or direction. The builder measures (the reference face area, the model's bounding box) and deletes and rebuilds the feature flipped when the first try went the other way.
 
-Not scripted, each with its reason in `results.json`: appearances (not features), a spline sketch entity, a flat spiral coil, the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle and tangent constraints, component patterns, mirrors, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
+Part and face appearance overrides (P15a/P15b) are posted after geometry exists: part Appearance metadata and face appearances, with the top face selected by its recipe point and normal. These requests have offline payload coverage; the endpoint contract and rendered colors still need a live check. They add no modeling features.
+
+Not scripted, each with its reason in `results.json`: a spline sketch entity, a flat spiral coil, the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle and tangent constraints, component patterns, mirrors, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
 
 **Assemblies.** An assembly design (A01 to A03, A05, A11 to A15, A17 to A19, A25) builds each component part in its own Part Studio, named by the recipe id and built by the same code as a part design (held to the part's answer key), then one Assembly element per assembly. A subassembly is an Assembly element of its own, inserted as an instance. The calls, in order:
 

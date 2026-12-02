@@ -534,11 +534,25 @@ PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
     "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "a spline sketch entity (interpolated-spline geometry with its through points) is stored in the "
-                                   "sketch's own entity list, which the feature specs do not describe",
+    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
+                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
 NO_SHEET = {}
+
+
+# Appearance is metadata, not a feature. The property id is Onshape's built-in Appearance property.
+APPEARANCE_PROPERTY = "57f3fb8efa3416c06701d60c"
+APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
+                     "blue": {"red": 0, "green": 0, "blue": 255}}
+
+
+def appearance_checks(params):
+    target = params.get("target")
+    if params.get("color") not in APPEARANCE_COLORS:
+        raise NotScripted("appearance color is not scripted")
+    if target != "part" and not (isinstance(target, dict) and "face" in target):
+        raise NotScripted("appearance target must be a part or a face selector")
 
 
 def parse_plane(plane):
@@ -759,9 +773,11 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "appearance":
+                appearance_checks(params)
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) has no Helix equivalent scripted" % params.get("size_type"))
+                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -948,6 +964,27 @@ class Builder:
         if handler is None:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
+
+    def app_appearance(self, op, params):
+        appearance_checks(params)
+        appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
+        target = params["target"]
+        if target == "part":
+            ids = self.resolve([("bodies", None)])[0]["ids"]
+            if len(ids) != 1:
+                raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
+            path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
+            body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
+        else:
+            ids = self.resolve([("face", target["face"])])[0]["ids"]
+            path = self.base + "/face/appearances"
+            body = {"faceIds": ids, "appearance": appearance}
+        status, out = self.client.call("POST", path, body=body)
+        if status != 200:
+            raise RuntimeError("setting appearance failed (%s): %s" % (status, str(out)[:300]))
+        self.log.append({"element": self.eid, "appearance": params["color"], "target": target,
+                         "status": "OK"})
+        return None
 
     def app_work_plane(self, op, params):
         base, offset = parse_plane({"base": params["plane"], "offset": params["offset"]})
