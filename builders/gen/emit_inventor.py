@@ -15,8 +15,8 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.25.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
     "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -4661,7 +4661,7 @@ End Function
 Function GuardedName(raw As String) As String
     ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
     Dim value As String = If(raw, "").Trim().Trim("\"c, "/"c)
-    If value.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(value.ToLowerInvariant()) Then
+    If value.Length >= 3 AndAlso Not (Array.IndexOf(New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}, value.ToLowerInvariant()) >= 0) Then
         Return value
     End If
     Return ""
@@ -4699,7 +4699,9 @@ Sub RefuseOutput(output As String)
             bad = True
         End If
     Next
-    For Each name As String In UserNames().Concat(ComputerWords())
+    Dim names As New List(Of String)(UserNames())   ' no LINQ: Inventor 2016's iLogic does not import System.Linq
+    names.AddRange(ComputerWords())
+    For Each name As String In names
         If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
             bad = True
         End If
@@ -4839,7 +4841,7 @@ Function SweepOutput(root As String, archiveFiles As List(Of String), rows As Li
         If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
             Continue For
         End If
-        If New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}.Contains(Path.GetExtension(target).ToLowerInvariant()) Then
+        If (Array.IndexOf(New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}, Path.GetExtension(target).ToLowerInvariant()) >= 0) Then
             Try
                 RedactProfile(target)
             Catch ex As Exception

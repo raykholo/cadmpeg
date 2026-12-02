@@ -24,7 +24,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.01.1"
+Private Const BuilderVersion As String = "2026.12.02.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -588,7 +588,7 @@ End Function
 Function GuardedName(raw As String) As String
     ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
     Dim value As String = If(raw, "").Trim().Trim("\"c, "/"c)
-    If value.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(value.ToLowerInvariant()) Then
+    If value.Length >= 3 AndAlso Not (Array.IndexOf(New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}, value.ToLowerInvariant()) >= 0) Then
         Return value
     End If
     Return ""
@@ -626,7 +626,9 @@ Sub RefuseOutput(output As String)
             bad = True
         End If
     Next
-    For Each name As String In UserNames().Concat(ComputerWords())
+    Dim names As New List(Of String)(UserNames())   ' no LINQ: Inventor 2016's iLogic does not import System.Linq
+    names.AddRange(ComputerWords())
+    For Each name As String In names
         If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
             bad = True
         End If
@@ -766,7 +768,7 @@ Function SweepOutput(root As String, archiveFiles As List(Of String), rows As Li
         If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
             Continue For
         End If
-        If New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}.Contains(Path.GetExtension(target).ToLowerInvariant()) Then
+        If (Array.IndexOf(New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}, Path.GetExtension(target).ToLowerInvariant()) >= 0) Then
             Try
                 RedactProfile(target)
             Catch ex As Exception
