@@ -68,6 +68,15 @@ archive folder is named <App>-<version>-<build>/ e.g. Inventor-2027-Build-123/.
   FixtureBuilder.log goes in the zip too (Fusion): lines "<time> builder=<builder version> recipe=<id> step=...", no path or
   name, and results.json rows carry "builder": the portal reads the builder version from either, else it records "unknown".
   then one zip <App>-<version>-<build>.zip of those files, written inside the same new folder.
+Run in parts, budget, hand-off (Python builders: Fusion, NX, FreeCAD; shared block builders/gen/handoff_runtime.py):
+  a run may be split into parts of about 20 recipes that need building (part number from part.txt beside the script, FIXTURE_PART,
+  or the RUN_PART line); each part has its own folder and zip, named with -part-k-of-N, and every results.json row of a part
+  carries "part": "part k of N", "part_number", "part_count" (a whole run adds none of these). Each recipe has a 120 s budget
+  checked between steps; a recipe that goes over is a "failed" row with "skipped": true. Before recipe 1 the builder checks what
+  every recipe needs (program modules, licensed workspaces or add-ons, templates, a writable output folder) and stops once with one
+  message that names the menu or setting. A person who ran the builder gets the CRC-checked zip copied to the Desktop as the
+  operating system resolves it (never built from environment variables), shown, and the message ends "Attach this file in the DM:"
+  and the full path; logs and zips never hold that path. Nothing in the volunteer run path starts PowerShell or a command prompt.
 Privacy before every save: Inventor iProperties Author, Company, Manager, Last Saved By (if writable), Designer,
   Engineer, Checked By, Creator -> ""; SolidWorks Summary Author/Keywords/Comments + custom props Author/Company/
   DrawnBy/CheckedBy -> ""; never write the user's name, machine name or paths into any file or results.json
