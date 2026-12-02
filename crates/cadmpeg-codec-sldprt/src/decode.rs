@@ -3418,6 +3418,10 @@ fn build_ir(
     );
     drop(stored_marks);
     crate::arenas::restated::fill(&mut ir, &projection.restating);
+    if !geometry_only {
+        pmi_losses.extend(crate::cam::losses(ctx, scan)?);
+        pmi_losses.extend(crate::cam::transfer(ctx, scan, &mut ir)?);
+    }
 
     if solid {
         match scan {

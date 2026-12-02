@@ -103,6 +103,7 @@ mod archive;
 mod arenas;
 mod assembly;
 mod brep;
+mod cam;
 mod carchive;
 mod classification;
 mod codec_digests;
