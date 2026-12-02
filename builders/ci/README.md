@@ -56,7 +56,21 @@ regression creates its own synthetic home beneath it.
   iLogic body inside it. Only the three known `AddReference` directives are
   consumed; unknown references fail. `ThisApplication` is Object; the unavailable
   .NET Framework JSON serializer has a compile-only stub. Standard .NET/VB
-  names, syntax, types and all error diagnostics are checked. No rule is executed.
+  names, syntax, types and all error diagnostics are checked. The compile step executes nothing; the smoke run below does.
+  The iLogic rule is compiled as Inventor 2016 compiles it: against the .NET Framework 4.5 reference assemblies
+  (`Microsoft.NETFramework.ReferenceAssemblies.net45` 1.0.3, fetched by hash) instead of .NET 8, with iLogic's default
+  imports only (`System`, `System.Math`, `System.Collections`, `Microsoft.VisualBasic`; no `System.Linq` unless the rule
+  imports it) and the real `MsgBox`/`InputBox` signatures from `Microsoft.VisualBasic`. Builder 2026.12.01.1 passed the old
+  check but failed in Inventor 2016 (`Contains` on an array, `Concat` on a List); `proof.sh` keeps that case as a negative
+  control.
+  After the compile, `Compile.dll --smoke rule.vb` **runs** the rule's `Main()` on .NET 8 with every `FIXTURE_*` variable
+  unset, against a small stub Inventor written in VB (`SoftwareVersion` 2016, add-in lookup, file manager without
+  templates, options, `Documents.Add`); `InputBox` returns a temporary folder and `MsgBox` records its text. The run
+  passes when it reaches the stub's first document creation or ends in a deliberate "Stopped before recipe 1" message,
+  and fails on anything else: an exception from `Main()` or a message carrying an unexpected exception text. This catches
+  start-up errors the compile cannot (builder 2026.12.01.1 read an unset variable through `CStr(...).Trim()` and threw
+  `NullReferenceException` for every user); `proof.sh` recreates that read and expects the smoke run to fail. Add a stub
+  member only when the rule touches it before its first modelling call.
 * `libreoffice.sh`: starts an isolated `soffice --headless` over a private UNO
   pipe, inserts the macro into a document Basic module with `Option VBASupport
   1`, and invokes a newly appended inert function returning a random sentinel.

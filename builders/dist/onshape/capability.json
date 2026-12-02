@@ -621,15 +621,15 @@
  },
  "S04c": {
   "scripted": false,
-  "why_not": "sheet metal hem type or direction is not scripted"
+  "why_not": "Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem"
  },
  "S04d": {
-  "scripted": false,
-  "why_not": "sheet metal hem type or direction is not scripted"
+  "scripted": true,
+  "why_not": ""
  },
  "S04e": {
-  "scripted": false,
-  "why_not": "sheet metal hem type or direction is not scripted"
+  "scripted": true,
+  "why_not": ""
  },
  "S04f": {
   "scripted": true,
@@ -640,8 +640,8 @@
   "why_not": ""
  },
  "S05a": {
-  "scripted": false,
-  "why_not": "sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded face ids, which are not fixed offline"
+  "scripted": true,
+  "why_not": ""
  },
  "S06a": {
   "scripted": false,
@@ -684,8 +684,8 @@
   "why_not": ""
  },
  "S13d": {
-  "scripted": false,
-  "why_not": "sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded face ids, which are not fixed offline"
+  "scripted": true,
+  "why_not": ""
  },
  "X01a": {
   "scripted": true,

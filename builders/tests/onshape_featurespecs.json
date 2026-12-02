@@ -2760,5 +2760,7 @@
   "wallShape": {
    "kind": "query"
   }
- }
+ },
+ "sheetMetalUnfold": {"unfoldAll": {"kind": "boolean"}, "partToUnfold": {"kind": "query"}, "holdEntity": {"kind": "query"}},
+ "sheetMetalRefold": {"toRefold": {"kind": "query"}}
 }

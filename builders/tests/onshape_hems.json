@@ -1,0 +1,408 @@
+{
+  "S04a": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalHem",
+      "name": "Hem 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J6"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemType",
+          "enumName": "SMHemType",
+          "value": "STRAIGHT"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemAlignment",
+          "enumName": "SMHemAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemCornerType",
+          "enumName": "SMHemCornerType",
+          "value": "SIMPLE"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useMinimalGapForStraight",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "innerRadius",
+          "expression": "0.5 mm"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "length",
+          "expression": "8.0 mm"
+        }
+      ]
+    }
+  ],
+  "S04b": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalHem",
+      "name": "Hem 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J6"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemType",
+          "enumName": "SMHemType",
+          "value": "STRAIGHT"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemAlignment",
+          "enumName": "SMHemAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemCornerType",
+          "enumName": "SMHemCornerType",
+          "value": "SIMPLE"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useMinimalGapForStraight",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "innerRadius",
+          "expression": "0.75 mm"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "length",
+          "expression": "8.0 mm"
+        }
+      ]
+    }
+  ],
+  "S04d": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalHem",
+      "name": "Hem 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J6"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemType",
+          "enumName": "SMHemType",
+          "value": "TEAR_DROP"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemAlignment",
+          "enumName": "SMHemAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemCornerType",
+          "enumName": "SMHemCornerType",
+          "value": "SIMPLE"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "innerRadius",
+          "expression": "2.3 mm"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useMinimalGapForTipGap",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "length",
+          "expression": "12.5 mm"
+        }
+      ]
+    }
+  ],
+  "S04e": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalHem",
+      "name": "Hem 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J6"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemType",
+          "enumName": "SMHemType",
+          "value": "ROLLED"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemAlignment",
+          "enumName": "SMHemAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemCornerType",
+          "enumName": "SMHemCornerType",
+          "value": "SIMPLE"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "innerRadius",
+          "expression": "2.3 mm"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "angle",
+          "expression": "270.0 deg"
+        }
+      ]
+    }
+  ],
+  "S04f": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalHem",
+      "name": "Hem 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J6"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemType",
+          "enumName": "SMHemType",
+          "value": "STRAIGHT"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemAlignment",
+          "enumName": "SMHemAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemCornerType",
+          "enumName": "SMHemCornerType",
+          "value": "SIMPLE"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useMinimalGapForStraight",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "innerRadius",
+          "expression": "0.5 mm"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "length",
+          "expression": "8.0 mm"
+        }
+      ]
+    }
+  ],
+  "S04g": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalHem",
+      "name": "Hem 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J6"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemType",
+          "enumName": "SMHemType",
+          "value": "STRAIGHT"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemAlignment",
+          "enumName": "SMHemAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "hemCornerType",
+          "enumName": "SMHemCornerType",
+          "value": "SIMPLE"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useMinimalGapForStraight",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "innerRadius",
+          "expression": "0.5 mm"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "length",
+          "expression": "12.0 mm"
+        }
+      ]
+    }
+  ],
+  "S05a": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalUnfold",
+      "name": "Unfold 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "unfoldAll",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "partToUnfold",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "B8"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "holdEntity",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J9"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalRefold",
+      "name": "Refold 5",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "toRefold",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "B12"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
