@@ -187,7 +187,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.17-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.18-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
@@ -514,6 +514,14 @@ class NameClashTests(unittest.TestCase):
                 continue
             body.append(l)
         self.assertEqual(problems, [])
+
+
+class CrashGuardTests(unittest.TestCase):
+    def test_the_marker_file_is_the_same_where_it_is_written_and_read(self):
+        # Field run 2026-12-01: a rename turned the read side into cam-crash-path.txt, so a crash was never picked up.
+        src = macro_text()
+        names = set(re.findall(r'(cam-crash-[a-z]+\.txt)"', src))
+        self.assertEqual(names, {'cam-crash-marker.txt', 'cam-crash-skips.txt'})
 
 
 if __name__ == '__main__':

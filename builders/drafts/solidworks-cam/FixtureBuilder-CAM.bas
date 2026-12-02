@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.17-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.18-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -2741,7 +2741,7 @@ Private Sub LoadCrashSkips()
     Set crashSkips = CreateObject("Scripting.Dictionary")
     On Error Resume Next
     Set fs = CreateObject("Scripting.FileSystemObject")
-    path = crashRoot & "\cam-crash-path.txt"
+    path = crashRoot & "\cam-crash-marker.txt"
     list = crashRoot & "\cam-crash-skips.txt"
     If fs.FileExists(path) Then
         Set ts = fs.OpenTextFile(path, 1)
@@ -2765,6 +2765,14 @@ Private Sub LoadCrashSkips()
         Loop
         ts.Close
     End If
+    ' Known from the field runs of 2026-12-01: these crashed SolidWorks CAM 2026 SP2 (rounds 12, 14: InsertOperation with the
+    ' features as a Variant array; rounds 16, 17: the feature's GenerateOpPlan). Skipped from the start.
+    Dim known As Variant, kk As Variant
+    known = Array("ICWFeature.GenerateOpPlan", "insert type 0 route 2", "insert type 1 route 2", "insert type 2 route 2", "insert type 8 route 2", _
+        "insert type 9 route 2", "insert type 12 route 2", "insert type 14 route 2", "insert type 15 route 2", "insert type 16 route 2", "insert type 17 route 2", "insert type 20 route 2")
+    For Each kk In known
+        If Not crashSkips.Exists(CStr(kk)) Then crashSkips.Add CStr(kk), "field run|" & CStr(kk)
+    Next kk
     If crashSkips.Count > 0 Then AppendLog "setup", "crash guard", CStr(crashSkips.Count) & " call(s) skipped because they crashed SolidWorks before: " & Join(crashSkips.Items, "; ")
     Err.Clear
 End Sub
