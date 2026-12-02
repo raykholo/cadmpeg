@@ -688,10 +688,12 @@ fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
     assert!(losses.is_empty());
     ir.model.history_bodies.clear();
     let report = cadmpeg_ir::validate_neutral(&ir, Vec::new()).unwrap();
-    assert!(report
-        .findings
-        .iter()
-        .any(|finding| finding.message == format!("unresolved typed reference {}", x.id)));
+    // This validator reports the feature output as a missing output body before
+    // the typed-reference walk; the walk then skips the duplicate.
+    assert!(report.findings.iter().any(|finding| {
+        finding.message == format!("references missing output body `{}`", x.id)
+            || finding.message == format!("unresolved typed reference {}", x.id)
+    }));
 }
 
 #[test]
