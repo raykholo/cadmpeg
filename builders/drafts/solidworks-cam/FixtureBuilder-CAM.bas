@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.9-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.10-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -112,9 +112,15 @@ Private Const PTR_SIZE As Long = 4
 Private Declare PtrSafe Function DispCallFunc Lib "oleaut32.dll" (ByVal pvInstance As LongPtr, ByVal oVft As LongPtr, ByVal cc As Long, ByVal vtReturn As Integer, ByVal cActuals As Long, ByRef prgvt As Integer, ByRef prgpvarg As LongPtr, ByRef pvargResult As Variant) As Long
 Private Declare PtrSafe Function IIDFromString Lib "ole32.dll" (ByVal lpsz As LongPtr, ByRef lpiid As Any) As Long
 Private Declare PtrSafe Sub CopyMemory Lib "kernel32" Alias "RtlMoveMemory" (ByRef Destination As Any, ByRef Source As Any, ByVal Length As LongPtr)
+Private Declare PtrSafe Function CreateStdDispatch Lib "oleaut32.dll" (ByVal punkOuter As LongPtr, ByVal pvThis As LongPtr, ByVal ptinfo As LongPtr, ByRef ppunkStdDisp As LongPtr) As Long
+Private Declare PtrSafe Function LoadRegTypeLib Lib "oleaut32.dll" (ByRef rguid As Any, ByVal wVerMajor As Integer, ByVal wVerMinor As Integer, ByVal lcid As Long, ByRef pptlib As LongPtr) As Long
 
 Private sketchXf As Object
 Private sketchAddToDB As Boolean
+' Interface views (see StdView): the CAM type library, and per recipe the wrapped views with the pointers they hold.
+Private camTlb As LongPtr
+Private qCache As Object
+Private qHeld As Collection
 Private app As Object
 Private doc As Object
 Private currentId As String
@@ -584,6 +590,7 @@ End Function
 
 Private Sub ReleaseCam()
     Dim i As Long
+    ClearQCache
     Set cwDoc = Nothing
     Set cwMach = Nothing
     Set cwCrib = Nothing
@@ -702,8 +709,138 @@ Private Function QView(ByVal obj As Object, ByVal iface As String, ByRef hr As L
     hr = QueryIface(ObjPtr(obj), VarPtr(g(0)), ptr)
     If hr = 0 And ptr = 0 Then hr = E_NOINTERFACE
     If hr <> 0 Then Exit Function
-    CopyMemory view, ptr, PTR_SIZE
+    ' A cached view of this object for this interface is used again (the view keeps the object alive).
+    If qCache Is Nothing Then Set qCache = CreateObject("Scripting.Dictionary")
+    If qHeld Is Nothing Then Set qHeld = New Collection
+    If qCache.Exists(CStr(ObjPtr(obj)) & "|" & iface) Then
+        VCall ptr, 2
+        Set QView = qCache(CStr(ObjPtr(obj)) & "|" & iface)(1)
+        Exit Function
+    End If
+    ' SOLIDWORKS CAM objects answer late-bound names for their default interface only (field run 2026-12-01: after a
+    ' successful QueryInterface for ICWDoc3, SetDocUnits was still "doesn't support"). So the interface pointer is
+    ' wrapped with its own type information (oleaut32 CreateStdDispatch): that view knows every member of the interface
+    ' and calls it through the interface's vtable. When the wrapper cannot be made, the plain QueryInterface view is used.
+    Set view = StdView(ptr, VarPtr(g(0)), CamTypeLib())
+    If view Is Nothing Then
+        CopyMemory view, ptr, PTR_SIZE
+        Set QView = view
+        Exit Function
+    End If
+    qCache.Add CStr(ObjPtr(obj)) & "|" & iface, Array(obj, view)
+    qHeld.Add ptr
     Set QView = view
+End Function
+
+Public Function StdViewSelfTest() As String
+    ' Test entry (outside SolidWorks): a Scripting.Dictionary viewed as IDictionary through StdView.
+    Dim d As Object, g(0 To 15) As Byte, ptr As LongPtr, pti As LongPtr, ptl As LongPtr, idx As Long, v As Object, i As Long, s As String
+    Set d = CreateObject("Scripting.Dictionary")
+    d.Add "a", 1
+    If VCall(ObjPtr(d), 4, 0&, 0&, VarPtr(pti)) <> 0 Or pti = 0 Then StdViewSelfTest = "no typeinfo": Exit Function
+    VCall pti, 18, VarPtr(ptl), VarPtr(idx)
+    VCall pti, 2
+    IIDFromString StrPtr("{42C642C1-97E1-11CF-978F-00A02463E06F}"), g(0)
+    For i = 1 To 300
+        ptr = 0
+        If QueryIface(ObjPtr(d), VarPtr(g(0)), ptr) <> 0 Then StdViewSelfTest = "no QI": Exit Function
+        Set v = StdView(ptr, VarPtr(g(0)), ptl)
+        If v Is Nothing Then StdViewSelfTest = "no view": Exit Function
+        v.Add "k" & CStr(i), i
+        s = CStr(v.Count) & " " & CStr(v.Item("k" & CStr(i)))
+        Set v = Nothing
+        VCall ptr, 2
+    Next i
+    VCall ptl, 2
+    StdViewSelfTest = "count=" & CStr(d.Count) & " last=" & s
+End Function
+
+Private Function StdView(ByVal ptr As LongPtr, ByVal iidPtr As LongPtr, ByVal ptl As LongPtr) As Object
+    ' ITypeLib::GetTypeInfoOfGuid (slot 6) -> the dispinterface; for a dual one its vtable interface via
+    ' GetRefTypeOfImplType(-1) (slot 8) and GetRefTypeInfo (slot 14); CreateStdDispatch over the interface pointer;
+    ' then QueryInterface the result for IDispatch, which VBA's late binding needs.
+    Dim ptiD As LongPtr, ptiI As LongPtr, href As Long, unk As LongPtr, disp As LongPtr, g(0 To 15) As Byte, o As Object
+    If ptl = 0 Or ptr = 0 Then Exit Function
+    If VCall(ptl, 6, iidPtr, VarPtr(ptiD)) <> 0 Or ptiD = 0 Then Exit Function
+    If VCall(ptiD, 8, -1&, VarPtr(href)) = 0 Then
+        If VCall(ptiD, 14, href, VarPtr(ptiI)) <> 0 Then ptiI = 0
+    End If
+    If ptiI = 0 Then
+        ptiI = ptiD
+    Else
+        VCall ptiD, 2
+    End If
+    If CreateStdDispatch(0, ptr, ptiI, unk) <> 0 Then unk = 0
+    VCall ptiI, 2
+    If unk = 0 Then Exit Function
+    IIDFromString StrPtr("{00020400-0000-0000-C000-000000000046}"), g(0)
+    If QueryIface(unk, VarPtr(g(0)), disp) <> 0 Then disp = 0
+    VCall unk, 2
+    If disp = 0 Then Exit Function
+    CopyMemory o, disp, PTR_SIZE
+    Set StdView = o
+End Function
+
+Private Function CamTypeLib() As LongPtr
+    ' SOLIDWORKS CAM's type library (CAMWORKSLib, cwapiu.dll), once per run: the library of the CWApp object's type
+    ' information, else the registered library by its LIBID.
+    Dim pti As LongPtr, ptl As LongPtr, idx As Long, g(0 To 15) As Byte, ptiTest As LongPtr
+    If camTlb <> 0 Then CamTypeLib = camTlb: Exit Function
+    On Error Resume Next
+    If Not cwApp Is Nothing Then
+        If VCall(ObjPtr(cwApp), 4, 0&, 0&, VarPtr(pti)) = 0 And pti <> 0 Then
+            If VCall(pti, 18, VarPtr(ptl), VarPtr(idx)) <> 0 Then ptl = 0
+            VCall pti, 2
+        End If
+    End If
+    If ptl <> 0 Then
+        ' The right library holds ICWDoc3.
+        IIDFromString StrPtr(CamIid("ICWDoc3")), g(0)
+        If VCall(ptl, 6, VarPtr(g(0)), VarPtr(ptiTest)) = 0 And ptiTest <> 0 Then
+            VCall ptiTest, 2
+        Else
+            VCall ptl, 2
+            ptl = 0
+        End If
+    End If
+    If ptl = 0 Then
+        IIDFromString StrPtr("{FE488661-0BD8-11D6-2012-2018CE99E55F}"), g(0)
+        If LoadRegTypeLib(g(0), 19, 0, 0, ptl) <> 0 Then
+            ptl = 0
+            If LoadRegTypeLib(g(0), 25, 0, 0, ptl) <> 0 Then ptl = 0
+        End If
+    End If
+    camTlb = ptl
+    CamTypeLib = ptl
+    If ptl <> 0 Then AppendLog "setup", "CAM type library", "found: calls reach every CAM interface through its own type information" Else AppendLog "setup", "CAM type library", "not found: calls use the objects' default interfaces only"
+End Function
+
+Private Sub ClearQCache()
+    ' Per recipe: drop the wrapped views, then release the interface pointers they wrapped.
+    Dim p As Variant
+    Set qCache = Nothing
+    If Not qHeld Is Nothing Then
+        For Each p In qHeld
+            VCall CLngPtr(p), 2
+        Next p
+    End If
+    Set qHeld = Nothing
+End Sub
+
+Private Function VCall(ByVal obj As LongPtr, ByVal index As Long, ParamArray args() As Variant) As Long
+    ' A call through vtable slot index (DispCallFunc); returns the HRESULT or the returned Long.
+    Dim n As Long, i As Long, vt() As Integer, pv() As LongPtr, v() As Variant, res As Variant, hr As Long
+    n = UBound(args) - LBound(args) + 1
+    ReDim vt(0 To IIf(n > 0, n - 1, 0))
+    ReDim pv(0 To IIf(n > 0, n - 1, 0))
+    ReDim v(0 To IIf(n > 0, n - 1, 0))
+    For i = 0 To n - 1
+        v(i) = args(LBound(args) + i)
+        vt(i) = VarType(v(i))
+        pv(i) = VarPtr(v(i))
+    Next i
+    hr = DispCallFunc(obj, CLngPtr(index) * PTR_SIZE, 4, vbLong, n, vt(0), pv(0), res)
+    If hr <> 0 Then VCall = hr Else VCall = CLng(res)
 End Function
 
 Private Function DispIdOf(ByVal obj As Object, ByVal member As String, ByRef dispid As Long) As Long
@@ -1160,17 +1297,57 @@ Private Sub FaceSketchEnd()
 End Sub
 
 Private Function SkPt(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
-    Dim d(0 To 2) As Double, mp As Object
+    ' Model metres -> sketch coordinates, from the transform's own matrix (IMathTransform.ArrayData: rotation 0-8,
+    ' translation 9-11, scale 12; row-vector convention local = (p x R) * scale + translation). MathPoint.MultiplyTransform
+    ' returned (0,0,0) for every point on some SolidWorks revisions (main builder field runs; CAM field run 2026-12-01:
+    ' every pocket line had zero length and CreateLine made nothing), so it is only the fallback here.
+    Dim m As Variant, f As Long, s As Double, j As Long, r(0 To 2) As Double, d(0 To 2) As Double, mp As Object
+    On Error Resume Next
+    m = sketchXf.ArrayData
+    On Error GoTo 0
+    If MatrixUsable(m) Then
+        f = LBound(m)
+        s = CDbl(m(f + 12))
+        For j = 0 To 2
+            r(j) = (x * CDbl(m(f + j)) + y * CDbl(m(f + 3 + j)) + z * CDbl(m(f + 6 + j))) * s + CDbl(m(f + 9 + j))
+        Next j
+        SkPt = Array(r(0), r(1), r(2))
+        Exit Function
+    End If
     d(0) = x: d(1) = y: d(2) = z
     Set mp = app.GetMathUtility().CreatePoint(d)
     Set mp = mp.MultiplyTransform(sketchXf)
-    SkPt = mp.ArrayData
+    m = mp.ArrayData
+    SkPt = Array(CDbl(m(LBound(m))), CDbl(m(LBound(m) + 1)), CDbl(m(LBound(m) + 2)))
+End Function
+
+Private Function MatrixUsable(ByVal matrix As Variant) As Boolean
+    ' 13 numbers, an orthonormal rotation and a non-zero scale.
+    Dim i As Long, j As Long, k As Long, first As Long, dot As Double, expected As Double
+    If Not IsArray(matrix) Then Exit Function
+    first = LBound(matrix)
+    If UBound(matrix) - first < 12 Then Exit Function
+    For i = 0 To 12
+        If Not IsNumeric(matrix(first + i)) Then Exit Function
+    Next i
+    For i = 0 To 2
+        For j = 0 To 2
+            dot = 0#
+            For k = 0 To 2
+                dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
+            Next k
+            expected = 0#
+            If i = j Then expected = 1#
+            If Abs(dot - expected) > 0.000001 Then Exit Function
+        Next j
+    Next i
+    MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
 End Function
 
 Private Sub SkLine(ByVal x1 As Double, ByVal y1 As Double, ByVal z As Double, ByVal x2 As Double, ByVal y2 As Double)
     Dim a As Variant, b As Variant
     a = SkPt(x1, y1, z): b = SkPt(x2, y2, z)
-    If doc.SketchManager.CreateLine(a(0), a(1), 0#, b(0), b(1), 0#) Is Nothing Then Err.Raise CHECK_ERR, , "CreateLine made nothing"
+    If doc.SketchManager.CreateLine(a(0), a(1), 0#, b(0), b(1), 0#) Is Nothing Then Err.Raise CHECK_ERR, , "CreateLine made nothing (sketch points " & Num(a(0) * 1000#, "0.###") & "," & Num(a(1) * 1000#, "0.###") & " to " & Num(b(0) * 1000#, "0.###") & "," & Num(b(1) * 1000#, "0.###") & " mm)"
 End Sub
 
 Private Sub SkArc(ByVal xc As Double, ByVal yc As Double, ByVal x1 As Double, ByVal y1 As Double, ByVal x2 As Double, ByVal y2 As Double, ByVal z As Double)
@@ -2633,7 +2810,19 @@ Private Sub PreflightCam()
     AppendLog "preflight", "begin", "self-test on a throw-away plate (not saved): QueryInterface per interface, GetIDsOfNames per member (nothing is called), then read-backs"
     stepLabel = "preflight: BuildPart"
     Set doc = Nothing
+    ' A geometry problem must not cut the self-test short (field run 2026-12-01: the pocket failed and no CAM check ran):
+    ' the base block alone is enough for every CAM check.
+    On Error Resume Next
     BuildPart "M01a"
+    If Err.Number <> 0 Then
+        PfLine "BuildPart M01a", "error", ErrText(Err.Number, Err.Description) & "; the CAM checks go on with what was built"
+        Err.Clear
+    End If
+    On Error GoTo Broke
+    If doc Is Nothing Then
+        PfLine "BuildPart M01a", "error", "no part could be made for the self-test"
+        GoTo Finish
+    End If
     stepLabel = "preflight: ISldWorks.ActivateDoc3"
     why = EnsureActive()
     If Len(why) > 0 Then PfLine "ISldWorks.ActiveDoc", "error", why
