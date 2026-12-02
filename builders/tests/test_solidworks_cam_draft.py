@@ -11,7 +11,7 @@ import test_solidworks_vba_lint as lint
 
 DRAFT = Path(__file__).resolve().parents[1] / 'drafts' / 'solidworks-cam'
 MACRO = DRAFT / 'FixtureBuilder-CAM.bas'
-EXTRA_BUILTINS = set('vbmethod vbget vblet callbyname vbexclamation isobject typename ascw freefile vbcalltype seek vbfromunicode'.split())
+EXTRA_BUILTINS = set('vbmethod vbget vblet callbyname vbexclamation isobject typename ascw freefile vbcalltype seek vbfromunicode copymemory dispcallfunc iidfromstring objptr strptr varptr vblong'.split())
 
 
 def macro_text():
@@ -186,7 +186,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.6-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.7-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
