@@ -13,12 +13,14 @@ Option Explicit
 ' Per-recipe time budget (owner: 2 minutes). VBA is single-threaded, so a call that hangs inside SolidWorks cannot be cut
 ' short; the clock is checked before every CAM step, and a recipe over budget stops there, is logged and the run goes on.
 Private Const RECIPE_BUDGET_S As Double = 120
+' True: operations come only from the whole-part operation plan (see InsertOp).
+Private Const NO_SINGLE_INSERTS As Boolean = True
 Private recipeStart As Double
 Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.18-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.19-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -2502,6 +2504,13 @@ Private Function InsertOp(ByVal opSetup As Object, ByVal opKind As String, ByVal
     ' whose name does not carry the expected word is deleted again. The tool is then set and read back.
     Dim types As Variant, t As Long, r As Long, op As Object, nm As String, tried As String
     Dim planned As Collection, p As Variant
+    ' Field runs 2026-12-01 (rounds 12, 14, 16, 17, 18): every way of adding one operation crashed SOLIDWORKS CAM 2026 SP2
+    ' (InsertOperation by every route, InsertOperationWithTool2, the feature's GenerateOpPlan). None is tried: RunCam then
+    ' makes SOLIDWORKS CAM's own operation plan for the whole part (CamPlanFallback, the Generate Operation Plan button).
+    If NO_SINGLE_INSERTS Then
+        NoteText "no single operation is added (each way crashed SOLIDWORKS CAM in the field); the whole-part operation plan follows"
+        Exit Function
+    End If
     On Error Resume Next
     If Risky("ICWFeature.GenerateOpPlan") Then
         Called "ICWFeature.GenerateOpPlan": Q(feats(1), "ICWFeature").GenerateOpPlan CW_GOP_REGENERATE
