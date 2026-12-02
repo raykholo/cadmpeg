@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.16-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.17-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -101,6 +101,7 @@ Private Const VBA_HRESULT_BASE As Long = -2146828288
 ' ICWApp5.UseDocumentUnit is True (set in CamQuiet, put back at the end) and the units are mm (ICWDoc3.SetDocUnits CW_MM);
 ' C04 measures what one CAM length unit is from the stock read-back (60 mm part + 2 x side offset), and every length and feed
 ' the macro gives CAM goes through Cu(mm) with that scale: CAM units per mm (1 = mm, 0.0393701 = inch, 0.001 = metre).
+Private bboxScale As Double
 Private camScale As Double
 Private unitOld As Boolean
 Private unitSet As Boolean
@@ -183,7 +184,7 @@ Public Sub main()
     On Error GoTo Fatal
     currentId = "setup"
     ' Module state from an earlier run in the same SolidWorks session is not carried over.
-    runFolder = "": sendPath = "": overBudget = "": camScale = 1
+    runFolder = "": sendPath = "": overBudget = "": camScale = 1: bboxScale = 1
     target = OUTPUT_FOLDER
     If Len(target) = 0 Then target = DefaultRoot()
     finalMessage = PersonalReason(target)
@@ -1844,14 +1845,18 @@ Private Sub CamStock(ByVal id As String)
             found = ScaleFrom((x1 - x0) / 60#)
             If found = 0 Then found = ScaleFrom(((x1 - x0) - 2 * Cu(2)) / 60#)
             If found > 0 Then
-                If Abs(found - camScale) > found * 0.01 Then NoteText "CAM lengths are " & UnitName(found) & " (part box width " & Num(x1 - x0, "0.####") & ")"
-                camScale = found
+                ' Field run 2026-12-01 (round 16): the stock box reads back in metres, but CreateBoundingBoxWorkPiece2 took its
+                ' offsets in mm (0.002 gave 60.004 mm), and setup origins read back in mm. So inputs stay in mm (camScale 1),
+                ' and only this box read-back is scaled.
+                bboxScale = found
+                NoteText "stock box reads in " & UnitName(found) & " (part box width " & Num(x1 - x0, "0.####") & "); inputs in mm"
             End If
         End If
     End If
     Soft
     Set wp = Nothing
-    For pass = 1 To 2
+    camScale = 1
+    For pass = 1 To 1
         On Error Resume Next
         ok = False
         ' Offsets are named +X, +Y, +Z, -X, -Y, -Z in the listing: +Z is the top, -Z the bottom. Material "" = CAM's default.
@@ -1878,26 +1883,13 @@ Private Sub CamStock(ByVal id As String)
         End If
         Called "ICWMillWorkpiece.GetBoundingBoxSize": ok = Q(wp, "ICWMillWorkpiece").GetBoundingBoxSize(x0, y0, z0, x1, y1, z1)
         If Not ok Then Err.Raise CHECK_ERR, , "ICWMillWorkpiece.GetBoundingBoxSize returned False"
-        ' The part is 60 wide; the side offsets were given as Cu(2) each.
-        measured = ((x1 - x0) - 2 * Cu(2)) / 60#
-        found = ScaleFrom(measured)
-        ' Field run 2026-12-01 (round 15): the stock read back at the part's own size (offsets not shown in the read-back), so
-        ' this ratio matched no unit. The unit measured before the stock was made stands; the size check below is soft.
-        If found = 0 Then
-            NoteText "stock width " & Num(x1 - x0, "0.####") & " after the offsets; the unit measured before (" & UnitName(camScale) & ") is kept"
-            Exit For
-        End If
-        If Abs(found - camScale) < found * 0.01 Then Exit For
-        ' The offsets were given in the wrong unit: the stock is made again in the unit the read-back showed.
-        NoteText "CAM lengths are " & UnitName(found) & ", not " & UnitName(camScale) & "; stock made again"
-        camScale = found
     Next pass
-    If Not (NearLen(x1 - x0, 64) And NearLen(y1 - y0, 44) And NearLen(z1 - z0, want)) Then
+    If Not (Abs((x1 - x0) / bboxScale - 64) < 0.01 And Abs((y1 - y0) / bboxScale - 44) < 0.01 And Abs((z1 - z0) / bboxScale - want) < 0.01) Then
         ' Soft: the stock exists, so operations and toolpaths still run; the recipe is failed at the end with the sizes.
-        StepSoftFail CHECK_ERR, "stock reads " & Num(InMm(x1 - x0), "0.###") & " x " & Num(InMm(y1 - y0), "0.###") & " x " & Num(InMm(z1 - z0), "0.###") & " mm, the key is 64 x 44 x " & Trim$(Str$(want))
+        StepSoftFail CHECK_ERR, "stock reads " & Num((x1 - x0) / bboxScale, "0.###") & " x " & Num((y1 - y0) / bboxScale, "0.###") & " x " & Num((z1 - z0) / bboxScale, "0.###") & " mm, the key is 64 x 44 x " & Trim$(Str$(want))
         Exit Sub
     End If
-    NoteText "CAM length unit " & UnitName(camScale) & "; stock box x " & Num(x0, "0.####") & ".." & Num(x1, "0.####") & ", y " & Num(y0, "0.####") & ".." & Num(y1, "0.####") & ", z " & Num(z0, "0.####") & ".." & Num(z1, "0.####")
+    NoteText "stock " & Num((x1 - x0) / bboxScale, "0.###") & " x " & Num((y1 - y0) / bboxScale, "0.###") & " x " & Num((z1 - z0) / bboxScale, "0.###") & " mm (box read in " & UnitName(bboxScale) & ")"
     StepOk
     Exit Sub
 Bad:

@@ -187,7 +187,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.16-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.17-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
@@ -394,8 +394,8 @@ class CamUnitTests(unittest.TestCase):
         self.assertIn('Q(nc, "ICWNCParam4").XYFeed = Cu(feed)', src)
         self.assertIn('gotFeed = Q(nc, "ICWNCParam4").XYFeed', src)
         stock = proc(src, 'CamStock')
-        self.assertIn('measured = ((x1 - x0) - 2 * Cu(2)) / 60#', stock)
-        self.assertIn('camScale = found', stock)
+        self.assertIn('bboxScale = found', stock)  # field run 2026-12-01: inputs in mm, the box read-back scaled
+        self.assertIn('camScale = 1', stock)
         self.assertIn('""cam_units_per_mm"":', proc(src, 'CamReadback'))
 
     def test_directions_are_typed_double_arrays(self):
