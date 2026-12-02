@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.14-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.15-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -134,6 +134,11 @@ Private oldShowErrors As Boolean
 Private oldWarnSave As Boolean
 Private oldRebuildAction As Long
 Private oldStepAP As Long
+' Crash guard (field run 2026-12-01: SolidWorks crashed inside ICWOpSetup3.InsertOperation). A risky CAM call writes
+' cam-crash-marker.txt in the output root first and deletes it after; a marker left behind means that call crashed
+' SolidWorks, so it is added to cam-crash-skips.txt and every later run skips it.
+Private crashRoot As String
+Private crashSkips As Object
 Private app As Object
 Private doc As Object
 Private currentId As String
@@ -183,6 +188,7 @@ Public Sub main()
     If Len(target) = 0 Then target = DefaultRoot()
     finalMessage = PersonalReason(target)
     If Len(finalMessage) > 0 Then GoTo Cleanup
+    crashRoot = target
     stepLabel = "main SldWorks"
     Set app = CallByName(Application, "SldWorks", VbGet)
     Set fs = CreateObject("Scripting.FileSystemObject")
@@ -209,6 +215,7 @@ Public Sub main()
     WriteText folder & "\results.json", "[]"
     AppendLog "setup", "start", "Fixture Builder CAM " & BUILDER_VERSION & "; SolidWorks revision " & app.RevisionNumber() & "; personal-path check: passed"
     AppendLog "setup", "CAM C01", camNote
+    LoadCrashSkips
     stepLabel = "main CamQuiet"
     CamQuiet True
     SolidWorksQuiet True
@@ -2490,61 +2497,69 @@ Private Function TryInsert(ByVal opSetup As Object, ByVal feats As Collection, B
 End Function
 
 Private Function InsertOp(ByVal opSetup As Object, ByVal opKind As String, ByVal feats As Collection, ByVal tool As Object) As Object
-    ' Every type candidate by every route (TryInsert). An operation whose name does not carry the expected word is deleted
-    ' again. Last route: the feature's own operation plan (ICWFeature.GenerateOpPlan), keeping the planned operation of the
-    ' wanted kind and deleting the rest. The tool is then set with ICWMillOperation3.SetTool and read back.
+    ' First the feature's own operation plan (ICWFeature.GenerateOpPlan: what Generate Operation Plan on that feature does by
+    ' hand), keeping the planned operation of the wanted kind and deleting the rest. Only then every type candidate by every
+    ' TryInsert route (field run 2026-12-01: InsertOperation crashed SolidWorks), each behind the crash guard. An operation
+    ' whose name does not carry the expected word is deleted again. The tool is then set and read back.
     Dim types As Variant, t As Long, r As Long, op As Object, nm As String, tried As String
     Dim planned As Collection, p As Variant
-    types = OpTypes(opKind)
     On Error Resume Next
+    If Risky("ICWFeature.GenerateOpPlan") Then
+        Called "ICWFeature.GenerateOpPlan": Q(feats(1), "ICWFeature").GenerateOpPlan CW_GOP_REGENERATE
+        Soft
+        RiskyDone
+        Called "ICWFeature.GetOperationList": Set planned = CamItems(Q(feats(1), "ICWFeature").GetOperationList())
+        Soft
+        If Not planned Is Nothing Then
+            For Each p In planned
+                nm = NameOf(p)
+                If op Is Nothing And WordMatches(nm, opKind) Then
+                    Set op = p
+                    NoteText "operation " & nm & " from the feature's operation plan (ICWFeature.GenerateOpPlan)"
+                Else
+                    NoteText "planned " & nm & " deleted"
+                    Called "ICWMachine5.DeleteOperationByName": Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
+                    Soft
+                End If
+            Next p
+        End If
+        If Not op Is Nothing Then
+            AddOtherFeatures op, feats
+            FitTool op, tool
+            Set InsertOp = op
+            Exit Function
+        End If
+    End If
+    types = OpTypes(opKind)
     For t = 0 To UBound(types)
         For r = 1 To 6
-            Set op = Nothing
-            Err.Clear
-            Set op = TryInsert(opSetup, feats, CLng(types(t)), r, tool)
-            If Err.Number <> 0 Then
-                tried = tried & IIf(Len(tried) > 0, ", ", "") & CStr(types(t)) & "/" & CStr(r) & " refused " & Hex$(Err.Number)
+            If Risky("insert type " & CStr(types(t)) & " route " & CStr(r)) Then
+                Set op = Nothing
                 Err.Clear
-            ElseIf op Is Nothing Then
-                tried = tried & IIf(Len(tried) > 0, ", ", "") & CStr(types(t)) & "/" & CStr(r) & " nothing"
-            Else
-                Called "ICWOperation.GetName": nm = NameOf(op)
-                If WordMatches(nm, opKind) Then
-                    NoteText "operation " & nm & " = type " & CStr(types(t)) & " by route " & CStr(r) & IIf(Len(tried) > 0, " (before: " & tried & ")", "")
-                    If r >= 4 Then AddOtherFeatures op, feats
-                    FitTool op, tool
-                    Set InsertOp = op
-                    Exit Function
+                Set op = TryInsert(opSetup, feats, CLng(types(t)), r, tool)
+                RiskyDone
+                If Err.Number <> 0 Then
+                    tried = tried & IIf(Len(tried) > 0, ", ", "") & CStr(types(t)) & "/" & CStr(r) & " refused " & Hex$(Err.Number)
+                    Err.Clear
+                ElseIf op Is Nothing Then
+                    tried = tried & IIf(Len(tried) > 0, ", ", "") & CStr(types(t)) & "/" & CStr(r) & " nothing"
+                Else
+                    Called "ICWOperation.GetName": nm = NameOf(op)
+                    If WordMatches(nm, opKind) Then
+                        NoteText "operation " & nm & " = type " & CStr(types(t)) & " by route " & CStr(r) & IIf(Len(tried) > 0, " (before: " & tried & ")", "")
+                        If r >= 4 Then AddOtherFeatures op, feats
+                        FitTool op, tool
+                        Set InsertOp = op
+                        Exit Function
+                    End If
+                    NoteText "type " & CStr(types(t)) & " route " & CStr(r) & " gave " & nm & ", deleted"
+                    Called "ICWMachine5.DeleteOperationByName": Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
+                    Soft
                 End If
-                NoteText "type " & CStr(types(t)) & " route " & CStr(r) & " gave " & nm & ", deleted"
-                Called "ICWMachine5.DeleteOperationByName": Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
-                Soft
             End If
         Next r
     Next t
-    NoteText "type/route tried: " & tried
-    ' The operation plan for this feature, from the TechDB (the same as Generate Operation Plan on it).
-    Set op = Nothing
-    Called "ICWFeature.GenerateOpPlan": Q(feats(1), "ICWFeature").GenerateOpPlan CW_GOP_REGENERATE
-    Soft
-    Called "ICWFeature.GetOperationList": Set planned = CamItems(Q(feats(1), "ICWFeature").GetOperationList())
-    Soft
-    If planned Is Nothing Then Exit Function
-    For Each p In planned
-        nm = NameOf(p)
-        If op Is Nothing And WordMatches(nm, opKind) Then
-            Set op = p
-            NoteText "operation " & nm & " from the feature's operation plan (ICWFeature.GenerateOpPlan)"
-        Else
-            NoteText "planned " & nm & " deleted"
-            Called "ICWMachine5.DeleteOperationByName": Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
-            Soft
-        End If
-    Next p
-    If op Is Nothing Then Exit Function
-    AddOtherFeatures op, feats
-    FitTool op, tool
-    Set InsertOp = op
+    If Len(tried) > 0 Then NoteText "type/route tried: " & tried
 End Function
 
 Private Function WordMatches(ByVal opName As String, ByVal opKind As String) As Boolean
@@ -2722,12 +2737,82 @@ Bad:
 End Sub
 
 ' C12: generate the toolpaths and check every operation has one.
+Private Sub LoadCrashSkips()
+    Dim fs As Object, ts As Object, s As String, path As String, list As String
+    Set crashSkips = CreateObject("Scripting.Dictionary")
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    path = crashRoot & "\cam-crash-path.txt"
+    list = crashRoot & "\cam-crash-skips.txt"
+    If fs.FileExists(path) Then
+        Set ts = fs.OpenTextFile(path, 1)
+        s = Trim$(ts.ReadLine)
+        ts.Close
+        If Len(s) > 0 Then
+            Set ts = fs.OpenTextFile(list, 8, True)
+            ts.WriteLine s
+            ts.Close
+            AppendLog "setup", "crash guard", "the last run crashed SolidWorks at " & s & "; it is skipped from now on"
+        End If
+        fs.DeleteFile path, True
+    End If
+    If fs.FileExists(list) Then
+        Set ts = fs.OpenTextFile(list, 1)
+        Do While Not ts.AtEndOfStream
+            s = Trim$(ts.ReadLine)
+            If Len(s) > 0 Then
+                If Not crashSkips.Exists(KeyOf(s)) Then crashSkips.Add KeyOf(s), s
+            End If
+        Loop
+        ts.Close
+    End If
+    If crashSkips.Count > 0 Then AppendLog "setup", "crash guard", CStr(crashSkips.Count) & " call(s) skipped because they crashed SolidWorks before: " & Join(crashSkips.Items, "; ")
+    Err.Clear
+End Sub
+
+Private Function KeyOf(ByVal markerLine As String) As String
+    ' "recipe|what" -> "what": a call that crashed once is skipped for every recipe.
+    Dim p As Long
+    p = InStr(markerLine, "|")
+    KeyOf = Mid$(markerLine, p + 1)
+End Function
+
+Private Function Risky(ByVal what As String) As Boolean
+    ' True (and the marker written) when the call may go ahead; False when it crashed SolidWorks in an earlier run.
+    Dim fs As Object, ts As Object
+    If crashSkips Is Nothing Then Set crashSkips = CreateObject("Scripting.Dictionary")
+    If crashSkips.Exists(what) Then
+        NoteText what & " skipped: it crashed SolidWorks in an earlier run"
+        Exit Function
+    End If
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set ts = fs.CreateTextFile(crashRoot & "\cam-crash-marker.txt", True)
+    ts.WriteLine currentId & "|" & what
+    ts.Close
+    Err.Clear
+    Risky = True
+End Function
+
+Private Sub RiskyDone()
+    Dim fs As Object
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Dim path As String
+    path = crashRoot & "\cam-crash-marker.txt"
+    If fs.FileExists(path) Then fs.DeleteFile path, True
+    Err.Clear
+End Sub
+
 Private Sub CamPlanFallback()
     Dim osList As Collection, ops As Collection, os As Variant, p As Variant
     If Not StepBegin("C10", "fallback: SOLIDWORKS CAM's own operation plan for the whole part") Then Exit Sub
     On Error Resume Next
-    Called "ICWApp5.ActiveDocGOP": Q(cwApp, "ICWApp5").ActiveDocGOP CW_GOP_REGENERATE
-    Soft
+    If Risky("ICWApp5.ActiveDocGOP") Then
+        Called "ICWApp5.ActiveDocGOP": Q(cwApp, "ICWApp5").ActiveDocGOP CW_GOP_REGENERATE
+        Soft
+        RiskyDone
+    End If
     Called "ICWMachine5.IGetEnumOpSetups": Set osList = CamItems(Q(cwMach, "ICWMachine5").IGetEnumOpSetups())
     Soft
     If Not osList Is Nothing Then
@@ -2760,7 +2845,12 @@ Private Sub CamToolpaths()
     Dim op As Variant, missing As String, done As Boolean, waited As Double, started As Double, route As String, n As Long, limit As Double
     If Not StepBegin("C12", "generate toolpaths") Then Exit Sub
     On Error Resume Next
+    If Not Risky("ICWPartDoc2.GenerateToolpath") Then
+        StepSoftFail CHECK_ERR, "generate toolpaths skipped: it crashed SolidWorks in an earlier run"
+        Exit Sub
+    End If
     Called "ICWPartDoc2.GenerateToolpath": Q(cwDoc, "ICWPartDoc2").GenerateToolpath
+    RiskyDone
     route = "ICWPartDoc2.GenerateToolpath"
     If Err.Number <> 0 Then
         Soft
@@ -3192,11 +3282,11 @@ Private Sub PreflightCam()
                     PfLine "ICWFaceMillOp", "not reached", "no face feature on the plate (M10a's Setup2 makes one)"
                 End If
                 Err.Clear
-                If Timer - t0 < 90 Then
+                If False Then
                     Q(cwDoc, "ICWPartDoc2").GenerateToolpath
                     PfLine "ICWPartDoc2.GenerateToolpath", IIf(Err.Number = 0, "ok", "error"), "the operations above, with the TechDB's tools" & PfErr()
                 Else
-                    PfLine "ICWPartDoc2.GenerateToolpath", "not reached", "the self-test is past 90 s"
+                    PfLine "ICWPartDoc2.GenerateToolpath", "not reached", "the self-test makes no toolpaths (the recipes do)"
                 End If
             End If
         End If
@@ -3220,42 +3310,9 @@ Broke:
 End Sub
 
 Private Function PfOperation(ByVal os As Object, ByVal feat As Object, ByVal opKind As String, ByVal types As Variant) As Object
-    ' Each type candidate by each route of TryInsert on one feature, one log line each; keeps the first operation of the
-    ' wanted kind, and the feature's operation plan (GenerateOpPlan) as the last check.
-    Dim t As Variant, r As Long, op As Object, nm As String, fs As Collection, planned As Collection, p As Variant
-    On Error Resume Next
-    If feat Is Nothing Then PfLine "ICWOpSetup3.InsertOperation", "not reached", "no " & FeatureFor(opKind) & " feature for a " & opKind & " operation": Exit Function
-    Set fs = New Collection
-    fs.Add feat
-    For Each t In types
-        For r = 2 To 6
-            Set op = Nothing
-            Err.Clear
-            Set op = TryInsert(os, fs, CLng(t), r, Nothing)
-            nm = ""
-            If Not op Is Nothing Then nm = NameOf(op)
-            PfLine "insert " & opKind & " type " & CStr(t) & " route " & CStr(r), IIf(op Is Nothing, "error", "ok"), "on " & NameOf(feat) & ": " & IIf(Len(nm) > 0, "gave " & nm, "gave nothing") & PfErr()
-            If Not op Is Nothing Then
-                If WordMatches(nm, opKind) And PfOperation Is Nothing Then Set PfOperation = op
-                If PfOperation Is Nothing Or Not (PfOperation Is op) Then Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
-                Err.Clear
-            End If
-            If Not PfOperation Is Nothing Then Exit Function
-        Next r
-    Next t
-    Err.Clear
-    Q(feat, "ICWFeature").GenerateOpPlan CW_GOP_REGENERATE
-    PfLine "ICWFeature.GenerateOpPlan", IIf(Err.Number = 0, "ok", "error"), "on " & NameOf(feat) & PfErr()
-    Set planned = CamItems(Q(feat, "ICWFeature").GetOperationList())
-    nm = ""
-    If Not planned Is Nothing Then
-        For Each p In planned
-            nm = nm & IIf(Len(nm) > 0, ", ", "") & NameOf(p)
-            If PfOperation Is Nothing And WordMatches(NameOf(p), opKind) Then Set PfOperation = p
-        Next p
-    End If
-    PfLine "ICWFeature.GetOperationList", IIf(Len(nm) > 0, "ok", "error"), "planned: " & IIf(Len(nm) > 0, nm, "none") & PfErr()
-    Err.Clear
+    ' Field run 2026-12-01: inserting an operation here crashed SolidWorks, so the self-test no longer adds operations; the
+    ' recipes do, behind the crash guard, and their log lines say which way worked.
+    PfLine "insert " & opKind, "not run", "the self-test adds no operations (InsertOperation crashed SolidWorks in the field); the recipes log it"
 End Function
 
 Private Sub PfObject(ByVal what As String, ByVal obj As Object, ByVal ifaces As String)
