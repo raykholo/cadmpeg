@@ -2124,6 +2124,7 @@ impl FeatureFamily {
             Self::Sweep => 15,
             Self::Loft => 13,
             Self::SurfaceLoft => 6,
+            Self::Revolve if revolve::is_body_form(source) => revolve::BODY_SLOT,
             Self::Revolve => 17,
             Self::Motion if source.properties.references().len() == 13 => 8,
             Self::Motion => 0,
