@@ -55,7 +55,7 @@ fn selector_bytes_with_words(
     for word in [0x8000_000a_u32, topology] {
         bytes.extend_from_slice(&word.to_le_bytes());
     }
-    if !(19..=21).contains(&version) {
+    if !matches!(version, 16 | 19..=21) {
         bytes.extend_from_slice(&0_u32.to_le_bytes());
     }
     bytes.extend_from_slice(&naming.to_le_bytes());
@@ -659,7 +659,7 @@ fn historical_selector_references_require_qualified_typed_targets() {
 
 #[test]
 fn the_body_words_name_the_selected_body_in_any_segment_version() {
-    for version in [19, 20, 21, 23, 25, 29] {
+    for version in [16, 19, 20, 21, 23, 25, 29] {
         let bytes = selector_bytes_with_words(&[31], &[], version, 5, 53, 53);
         let selector = parse(View::over_retained(&bytes), version)
             .expect("framed")
@@ -1004,7 +1004,7 @@ pub(crate) fn carrier(schema: u32) -> crate::native::ActiveCarrierRecord {
         carrier_offset: 0,
         carrier_sha256: "0".repeat(64),
         selected_key: 1,
-        enabled: true,
+        enabled: Some(true),
         delta_state: 0,
         history_reference: 0,
     }

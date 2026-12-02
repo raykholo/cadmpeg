@@ -62,6 +62,14 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Need.** The count owner, bias, and multi-object consistency rule must be exact before the value can frame the following node records.
 
+### RS-06. Database schemas 27 through 29 and metadata version 6
+
+**Question.** Which registry location, node width, key-list form, and metadata header form do database schemas 27 through 29 and metadata version 6 use?
+
+**Known.** Schema 26 stores the registry in the `RSeDb` band extension, uses 4-value node records and name key lists, and pairs with metadata version 5. Schema 30 stores the registry in `RSeStorage/RSeSegInfo`, uses 6-value node records and name key lists, and pairs with metadata version 7. Schema 31 uses identifier key lists and metadata version 8. The decoder reads every schema other than 26, 30, and 31 with the schema-31 rules: the registry in `RSeStorage/RSeSegInfo`, segment streams as direct children of `RSeStorage`, 6-value node records, and identifier key lists. It reads a u32 value before each timestamp only in metadata version 5.
+
+**Need.** A document of each intermediate schema and metadata version requires direct framing evidence before the band rules apply to it.
+
 ## 2. Kernel ownership
 
 ### KE-01. Multiple part carriers
@@ -76,19 +84,27 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Question.** Which ACIS save-format bands outside 217/218 and which segment-version carrier footers use a compatible SAB grammar and active-carrier semantic contract?
 
-**Known.** ACIS 217 and 218 are the verified bands of the 32-bit header and SAB decoder. Other ACIS save-format bands take the same framing and record decode, carry an `Admission::Unverified` kernel layer with a `source.dialect-unverified` charge, and retain the carrier bytes when they read no geometry. The carrier footer is 17 bytes through segment major version 22 and 18 bytes from version 23. Segment versions below 15 read with the 17-byte footer as nearest-footer recovery. A carrier without ASM or ACIS signature bytes, or with an unframed footer, is malformed.
+**Known.** ACIS 217 and 218 are the verified bands of the 32-bit header and SAB decoder. Other ACIS save-format bands take the same framing and record decode, with the untagged naming block of save format 21100 (KE-05), carry an `Admission::Unverified` kernel layer with a `source.dialect-unverified` charge, and retain the carrier bytes when they read no geometry. The carrier footer is 17 bytes through segment major version 22 and 18 bytes from version 23. Segment versions below 15 read with the 17-byte footer as nearest-footer recovery. A carrier without ASM or ACIS signature bytes, or with an unframed footer, is malformed.
 
 **Need.** Each additional ACIS or footer band requires direct-carrier framing, geometry, validation, and wrapper-parity evidence before activation.
 
 **Note.** The 217/218 ACIS band branch was added with a shared implementation and synthetic 217/218 fixtures. It leaves the grammar for other ACIS bands and the remaining carrier-footer variants open. The item stays open with the narrower scope above.
 
-### KE-03. Pre-15 carrier footer recovery
+### KE-04. Carrier schemas between 29 and 38
 
-**Question.** Which segment major versions below 15 share the 17-byte carrier footer layout, and which pre-15 carriers differ?
+**Question.** Which header and footer layout do kernel-carrier records of carrier schemas 30 through 37 use?
 
-**Known.** `parse_carrier` reads a 17-byte footer for segment major versions 0 through 22 and an 18-byte footer from version 23. A version-14 carrier with 217/218-band kernel bytes therefore frames and decodes the same records as the version-15 form. A version-14 carrier without an ASM or ACIS signature is malformed.
+**Known.** Carrier schema 29 uses the 22-byte header and the 16-byte footer that states the kernel end. Carrier schema 38 and later use the 14-byte header and the flagged 17-byte or 18-byte footer. `parse_carrier` reads every schema other than 29 with the 14-byte header. A carrier without an ASM or ACIS signature at the selected header end is malformed.
 
-**Need.** A real pre-15 carrier requires its exact footer layout before the recovery rule can transfer geometry from versions below 15.
+**Need.** A carrier of each intermediate schema requires its exact header and footer layout before its geometry transfers.
+
+### KE-05. Untagged naming block in save-format 21100 kernels
+
+**Question.** What does the untagged naming block of a save-format 21100 `NamingMatching` attribute denote, and what do the integers that follow it in the record denote?
+
+**Known.** `asm.md` §2.5 "An ACIS-branch stream of save format 21100" gives the 20-byte block and its position. The block is a zero `u32` and one fixed 16-byte class identifier. It occurs only in `NamingMatching` attribute records, after the integer `-1` that ends the name-integer list. In an `NMx_Matched_Entity-NamingMatching-attrib` record, three integers follow the block. In an `NMx_edge_blend_tag-NMx_Brep_Name_tag-NMx_Brep_tag-NamingMatching-attrib` record, two integers follow the block. Save formats 21400 and 21700 do not store the block, and their records of these classes store fewer integers after the `-1`.
+
+**Need.** The naming joins of `inventor.md` §13 read the integers of these attribute records by position. A join at save format 21100 requires the meaning of the integers after the block.
 
 ## 3. Product structure
 
@@ -104,9 +120,9 @@ The schema-15 representation/model-state branch and its occurrence table are fra
 
 ### AS-03. UFRx schema and occurrence-tag branches
 
-**Question.** Which UFRxDoc schemas outside 11 through 15 and which occurrence property/export tags have stable field grammars and semantic roles?
+**Question.** Which UFRxDoc schemas other than 9 and 11 through 15 and which occurrence property/export tags have stable field grammars and semantic roles?
 
-**Known.** Schemas 11 through 15 and the supported occurrence/export tag sets are framed. Other schemas and tags are refused as unsupported semantic branches; their containing UFRx records remain bounded and are reported without inventing fields.
+**Known.** Schemas 9 and 11 through 15 and the supported occurrence/export tag sets are framed. Other schemas and tags are refused as unsupported semantic branches; their containing UFRx records remain bounded and are reported without inventing fields.
 
 Pre-schema-15 level-of-detail records are framed, but their member semantics are not transferred: kind 1 members and the kind 2 subassembly level-of-detail selection are retained natively. Which members a level of detail suppresses, and how the active level of detail is chosen, is unproven.
 
@@ -139,6 +155,22 @@ Tag `0x0f` and tag `0x10` of the first `UFRxDoc` occurrence property section cha
 Records of type `553a6b21d31123656000f587346bfbb0` in the `AmDc` segment start with the same key list as a visibility-off record and then store floating-point values and a counted UTF-16LE string. Records of type `2133049bd21187a9a0002ea976d456c9` store small state values. Their join to a representation and the meaning of their values are unknown.
 
 **Need.** We must find the field for each state, and prove each value with two documents that differ only in that state, before we set `visible` for an occurrence two or more levels below the root, or for a hide that the subassembly's design view stores.
+
+### AS-10. Assembly records of segment major versions 11, 12, 14, and 15
+
+**Question.** Which version words and active-branch forms do the assembly records of segment major versions 11, 12, 14, and 15 contain, and does a visibility-off record of a segment major version from 11 through 15 contain version words?
+
+**Known.** Section 9 of [inventor.md](inventor.md) gives the version words of the occurrence, placement, occurrence state, and representation records of segment major version 13, the unlabelled placement form and the component records of segment major version 10, and the forms without version words from segment major version 16. The decoder applies the version-word grammar to each segment major version from 1 through 15, the unlabelled placement form and the component records through segment major version 10, and the labelled placement form from segment major version 11. A visibility-off record of segment major versions 11 through 15 and a placement record of type `07d0d0b9d4112d5f6000f8830e73fcb0` of a segment major version before 16 have not been examined. The decoder reads such a visibility-off record with the later grammar and such a placement record with the version-word grammar of section 9.
+
+**Need.** Each of these segment major versions requires its record grammar before its occurrences, placements, grounding, and hidden state are transferred.
+
+### AS-11. Grounding and hidden state of schema-26 component instances
+
+**Question.** Which record joins a schema-26 component instance to its `AmDc` occurrence state record of type `614d8790d011f8d10008cabc0663dc09`, and what is the payload form of a visibility-off record of type `2123c271d21187a9a0002ea976d456c9` in segment major version 10?
+
+**Known.** A schema-26 assembly stores one `614d8790d011f8d10008cabc0663dc09` state record for each component instance. The state record has the version-word prefix of section 9, and flag bit `0x02000000` is set in some of these records. A u32 value in the state record suffix equals the `suffix` value of one `AmGraphics` placement. A segment-major-10 visibility-off record stores the u32 version word 6 after its kind, a u32 value, a record reference, and a u32 value 18; it has no key-list marker. The decoder states no grounding and no hidden state for a component instance and does not read these visibility-off records.
+
+**Need.** The join from a component instance or its placement to its state record, and the meaning of the visibility-off fields, before grounding and design-view visibility of schema-26 assemblies are transferred.
 
 ## 4. Properties, materials, and design intent
 
@@ -179,6 +211,14 @@ Records of type `553a6b21d31123656000f587346bfbb0` in the `AmDc` segment start w
 **Need.** Schema declarations must establish property ownership, channel precedence, ambiguity behavior, and omission semantics before material values can be transferred.
 
 **Note.** The current projection supplies schema-independent values when mapping properties are absent: map channel 1, UVW source 0, zero offsets and rotation, unit scale, enabled repeat, zero real-world mapping values and bump depth, and unit normal scale. These values are not yet established as the omission semantics of each Protein schema.
+
+### MA-09. Presentation records at segment major versions 11, 12, 14, and 15
+
+**Question.** Which `PmApp` default-style, `PmGraphics` graphics-face, and object-style collection forms, and which record-reference rule, do segment major versions 11, 12, 14, and 15 use? Does a reference at segment major version 16 and later count stored records or section-1 blocks when a segment has a block that is not stored?
+
+**Known.** Segment major version 10 uses the compact default style, the one-value graphics face, and stored-record references. Segment major version 13 adds the default-style `state_reference` and the second graphics-face value, and uses stored-record references. When every section-1 block of a segment is stored, the two reference rules select the same records. The decoder reads versions 11 through 14 with the version-13 forms, reads version 15 with stored-record references, and reads versions 16 and later with ordinal references. Assembly record references use the same version rule. The decoder takes the segment major version from the joined registry entry. The native validator takes it from the low byte of metadata header value 5 of a segment whose metadata joins one registry entry. A segment without that join uses ordinal references.
+
+**Need.** A segment of each other version requires direct framing and reference-resolution evidence before its records bind faces or styles. A version-16 or later segment with a block that is not stored is necessary to select its reference rule.
 
 ### DE-01. Feature and history record graph
 
@@ -260,7 +300,7 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Known.** An edge-item index reference names a selector by its PmDc source index. A direct selector and an ASM matching attribute share a source index and an edge key. A generated attribute on the same edge supplies its generating feature and associative name. The archive can contain this edge after a later operation removes it from the active body. A selector's trailing edge-item reference selects its owning item, including an item whose index-reference list is empty. Section 13 defines the qualified direct selector with one to four generator indexes, a secondary array of feature source indexes, a reciprocal explicit edge-item reference, one matched edge revision, and straight, elliptical, or exact-spline historical geometry. The decoder compares matched owners at the start, end, interval midpoint, and unit tangent at the midpoint. Point distances use the kernel linear tolerance; tangent components use `1e-6`. When these samples agree, the decoder selects the lowest-index owner and reports `feature.edge-owner-identical-geometry`. This assumes that the curves between the samples identify the same edge. Which stored body state each matched owner of one selector belongs to is unresolved. Owners of different geometry require the stored-body-state join of DE-16. A face selector of section 13 joins one stored face revision through a qualifier-1 matching attribute. A face selector whose pair has no matching attribute in the carrier, or several matched owners of different surfaces, selects no revision. Several matched owners of identical surface fields and face sense select the owner with the lowest entity index. A pair can repeat its matching attribute on one owner, and an owner can carry a generated-name family that shares no feature source index with the generator array when another of its families does. The reader selects the owner in these forms and reports `feature.face-join-identical-owners`, `feature.face-join-repeated-attribute`, or `feature.face-join-unshared-family`. The join does not establish the stored body state of a matched face revision. The reader places the revision in the input state of the feature and reports `feature.face-join-input-revision-assumed`. A Thread face that differs from a unit axis ratio, a zero cylinder sine, or the stated diameter within the tolerances of section 13 reports `feature.face-join-thread-tolerance-assumed`; whether the difference is rounding is unresolved. A Thread face on a cone whose stored axis ratio is not a finite number is selected and reports `feature.face-join-thread-ratio-nonfinite`; such a value requires a meaning. In the known non-offset Thicken operands that name state-2 selectors, each face that carries both the `NMx_Brep_Feature_tag` and the `NMx_tweak_reblend_tag` attribute with the Thicken's `source_index` is a face of the selection, and each face of the selection carries both. In a chamfer whose edge collection holds listed and empty edge items, no generated face of the chamfer carries the key of the selector that selects an empty item. Chamfers whose edge items all store nonempty lists generate one face for each listed item.
 
-**Need.** Additional selector forms, the naming role of the secondary arrays, matched-attribute qualifiers, generated roles, input revisions on procedural or periodic spline carriers, input revisions with more than one matched owner of different geometry, naming families, and Boolean control tuples outside section 13 require exact operands and joins before neutral edge resolution. The reader assumes that the generator array does not change the join: a selector with three or four generators joins by its source-index and key pair like a shorter one and reports `feature.edge-selector-generators-assumed`. The role of the extra generators is unresolved. The second fillet selection descriptor (type value `0x00020004`) lists edge items that name selectors in the same grammar. Whether the listed edges are the complete blended set or seed a propagation along tangent-continuous edges is unresolved, so the edge set keeps a native selection. The reverse edge-item relation gives an item with an empty index-reference list its naming selector, but that selector has no matching edge attribute in the archive, so no input-edge revision is joined to it. Such an item in a chamfer requires an edge revision source other than the matched attribute before neutral resolution. The number of selectors that name the empty items of one treatment can exceed the number of faces that carry the treatment's generated names. Face selectors with several matched owners of different surfaces require the stored body state of each owner. A repeated matching attribute on one owner, and a generated-name family that shares no feature source index with the selector, require their meanings. A face selector without a matching attribute requires the construction rule that names its face. The roles of the secondary array and of the entity pairs of a face selector are unresolved. The meaning of `state:i32` 2 is unresolved. State-2 Move Face selectors in carrier schemas other than 42 and state-2 selectors whose owner lacks a feature tag for the selecting Move Face or Thicken require their selected-input revision rules. State-2 selectors in Shell, Thread, and chamfer support-face operands require their operation-specific owner relation. Result-face names require an exact selected-input-edge join, an input-body revision, and edge-set ownership. Suppressed features require their stored selection independently of evaluated result faces. A generated source-name contribution alone does not supply these relations. A selector whose generator array holds five or more values requires a rule that selects its matched edge revision because a selector with six generators can select an edge that is not adjacent to the blend faces of its feature. Direct face selectors in face collections other than the support-face collection of a chamfer require their join.
+**Need.** Additional selector forms, the naming role of the secondary arrays, matched-attribute qualifiers, generated roles, input revisions on procedural or periodic spline carriers, input revisions with more than one matched owner of different geometry, naming families, and Boolean control tuples outside section 13 require exact operands and joins before neutral edge resolution. The reader assumes that the generator array does not change the join: a selector with three or four generators joins by its source-index and key pair like a shorter one and reports `feature.edge-selector-generators-assumed`. The role of the extra generators is unresolved. The second fillet selection descriptor (type value `0x00020004`) lists edge items that name selectors in the same grammar. Whether the listed edges are the complete blended set or seed a propagation along tangent-continuous edges is unresolved, so the edge set keeps a native selection. The reverse edge-item relation gives an item with an empty index-reference list its naming selector, but that selector has no matching edge attribute in the archive, so no input-edge revision is joined to it. Such an item in a chamfer requires an edge revision source other than the matched attribute before neutral resolution. The number of selectors that name the empty items of one treatment can exceed the number of faces that carry the treatment's generated names. Face selectors with several matched owners of different surfaces require the stored body state of each owner. A repeated matching attribute on one owner, and a generated-name family that shares no feature source index with the selector, require their meanings. A face selector without a matching attribute requires the construction rule that names its face. The roles of the secondary array and of the entity pairs of a face selector are unresolved. The meaning of `state:i32` 2 is unresolved. State-2 Move Face selectors in carrier schemas other than 42 and state-2 selectors whose owner lacks a feature tag for the selecting Move Face or Thicken require their selected-input revision rules. State-2 selectors in Shell, Thread, and chamfer support-face operands require their operation-specific owner relation. Result-face names require an exact selected-input-edge join, an input-body revision, and edge-set ownership. Suppressed features require their stored selection independently of evaluated result faces. A generated source-name contribution alone does not supply these relations. A selector whose generator array holds five or more values requires a rule that selects its matched edge revision because a selector with six generators can select an edge that is not adjacent to the blend faces of its feature. Direct face selectors in face collections other than the support-face collection of a chamfer require their join. A Thread operand in PmDc segment major version 16 stores a face naming selector with `state:i32` −1; the join rule of this state is unresolved.
 
 **Conflict.** A chamfer whose edge collection holds listed and empty items generates either exactly one face for each listed item, keyed by that item's selector, or one face more than it has listed items. The key of the additional face matches the selector of no item, listed or empty, and the face lies between the generated faces of listed items. Whether an empty item can select an edge by a route other than its selector key, or the chamfer propagates along a tangent-continuous edge, is unresolved.
 
@@ -424,13 +464,29 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** The kernel-entity link of each operand wrapper, joined to a body key of the state before the feature, with the faces of those bodies and of the new body. Features whose slot 3 or slot 5 has the other value, features whose slot-4 value differs from the largest gap that the stitch closes, a Stitch Surface whose slot-4 parameter has a resolved unit, and a pair of features that differ only in their outline value.
 
+### DE-33. Selector qualifier word in PmDc segment versions 15, 17, and 18
+
+**Question.** Do the direct edge selector, the face naming selector, and the direct face selector of PmDc segment major versions 15, 17, and 18 store the `qualifier` word between `topology` and `naming_form`?
+
+**Known.** Segment major versions 16, 19, 20, and 21 store no `qualifier` word. Segment major versions 22, 23, 25, and 28 through 31 store it. The decoder reads the qualifier in versions 15, 17, and 18, so a selector of these versions without the word does not parse and its edge or face selection stays native.
+
+**Need.** Each of these versions requires its selector prefix before its edge and face operands join the construction-history archive.
+
+### DE-34. PmDc record fields of segment major versions 10 and 13
+
+**Question.** Which fields do the PmDc record types outside the class-offset table of section 12 add or omit in segment major versions 10 and 13, after their class-offset words are removed?
+
+**Known.** Section 12 lists the types whose payloads without class-offset words have the segment-major-15 layout, and it states their changed fields: parameters, Booleans, value expressions, RDx variables, planar sketches, entity-style links, the segment-major-10 model root, and the extent and hole-form enumeration type values. Planar points, lines, circles, polygons, transforms, profile selections, edge collections, hole center-point selections, and the sketch constraint types that planar sketches name are in the table. The extrusion, hole, edge-fillet, and chamfer vectors store a body reference in place of the result collection. A segment-major-10 edge fillet has ten slots and no fillet-form slot, and its constant-radius edge set stores three references. A revolve (feature-label class `5f015400d211251c600067b79b49ebb0`) has 13 slots in segment major version 10, with a body reference in slot 6 and a Boolean of type `9f8f2a40d21120e66000aaabc8433cb0` in slot 5, where later versions store an enumeration. In segment major version 10, the polygon-control constraint `845c3bbfd2112ae960004bb38932edb0` stores words at offsets 6, 18, 30, 38, 46, and 50. A segment-major-10 planar sketch can name members of types `013cbb1fd2114d68a0009e9a3c3aa076` and `7f341025ae4a79961d9047869d5f4e48`, which have no grammar in this specification.
+
+**Need.** The fillet form of segment-major-10 edge fillets; the slot-5 role of segment-major-10 revolves; whether the segment-major-10 polygon-control constraint has the segment-major-15 layout without these words; and the fields of sketch member types `013cbb1fd2114d68a0009e9a3c3aa076` and `7f341025ae4a79961d9047869d5f4e48`.
+
 ## 5. Adjacent envelopes
 
 ### EN-01. Other CFB and RSe versions
 
 **Question.** Which RSe schema, metadata, record-trailer, and carrier variants accompany CFB version 4 or metadata versions other than 8?
 
-**Known.** The compound reader admits valid CFB version 3 and 4 containers, and a DIFAT chain terminated by FREESECT only at its exact FAT-implied count. FREESECT terminators on directory, mini-FAT, and stream chains have not been observed. The Inventor semantic envelope is schema 31 and metadata version 8. Those grammars are applied to every document, whatever it declares; a declaration outside them leaves the document dialect-unverified.
+**Known.** The compound reader admits valid CFB version 3 and 4 containers, and a DIFAT chain terminated by FREESECT only at its exact FAT-implied count. FREESECT terminators on directory, mini-FAT, and stream chains have not been observed. The Inventor semantic envelope is schema 31 and metadata version 8. Those grammars are applied to every document, whatever it declares; a declaration outside them leaves the document dialect-unverified. Database schemas 26 and 30 with metadata versions 5 and 7 have their own framed registry and metadata forms; RS-06 holds the intermediate schemas.
 
 **Need.** Each governing variant requires a separate finite support envelope.
 
