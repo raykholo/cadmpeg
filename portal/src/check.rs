@@ -754,6 +754,22 @@ mod tests {
     }
 
     #[test]
+    fn nested_archive_answer_loads_with_booklet_revision() {
+        let content = crate::web::load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .expect("booklet and answer key must agree");
+        let e = &content.expect["F43a"];
+        assert!(e
+            .manual
+            .as_deref()
+            .is_some_and(|text| text.contains("three external links")));
+        assert_eq!(content.booklet.recipe("F43").unwrap().rev, 2);
+        assert_eq!(e.size, Some([30.0, 20.0, 10.0]));
+    }
+
+    #[test]
     fn cam_parts_keep_known_geometry_and_manual_checks() {
         let ex: ExpectFile =
             serde_json::from_str(&std::fs::read_to_string("../expect.json").unwrap()).unwrap();

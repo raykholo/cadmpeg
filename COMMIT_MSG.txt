@@ -1,6 +1,0 @@
-Add F43 nested Fusion archive fixture
-
-Specify two nested external references with rotation and translation at each level.
-Record analytic geometry, composed placement and bounding-box expectations.
-Document the source-block builder workflow and manual cloud archive export.
-Refresh Fusion coverage and packages, bump the builder version, and add placement checks.

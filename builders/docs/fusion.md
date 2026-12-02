@@ -67,6 +67,6 @@ Privacy: the builder writes your home folder, and everything below it, as `%USER
 
 ## F43: nested external archive
 
-Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert twice and export .f3z manually as in F43.
+Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43.
 
 Public API references: [Occurrences.addByInsert](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Occurrences_addByInsert.htm) takes a DataFile, transform and isReferenced flag. [ExportManager.createFusionArchiveExportOptions](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ExportManager_createFusionArchiveExportOptions.htm) creates a local .f3d export, with external references unsupported. We keep F43 not scripted rather than label a local component tree as a linked archive. The booklet gives the complete manual procedure.
