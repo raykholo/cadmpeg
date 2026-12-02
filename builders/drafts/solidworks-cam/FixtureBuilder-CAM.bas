@@ -1,23 +1,26 @@
 Attribute VB_Name = "FixtureBuilderCAM"
 Option Explicit
 ' DRAFT, not published. SolidWorks 2026 + SOLIDWORKS CAM. Tools > Macro > New, import this .bas, run main.
-' Builds each CAM fixture part with the regular SolidWorks API, drives SOLIDWORKS CAM, saves <id>.sldprt + <id>.step,
-' writes results.json + FixtureBuilder-CAM.log, zips the folder and says which file to send.
+' Builds each CAM fixture part with the regular SolidWorks API, drives SOLIDWORKS CAM through its own API, saves
+' <id>.sldprt + <id>.step, writes results.json + FixtureBuilder-CAM.log, zips the folder and says which file to send.
 '
-' CLEAN-ROOM STATE (read API-COVERAGE.md first): SolidWorks publishes no SOLIDWORKS CAM API reference on
-' help.solidworks.com (checked 2021 to 2027, paths api/swcamapi and api/camworksapi included). So NO CAM member name is
-' written in this file. Every CAM step goes through CamTry, which looks the member up in CAM_MEMBERS_FILE (a plain
-' text file that someone who has read SolidWorks' own CAM API help fills in). A step with no entry is logged,
-' recorded as "by_hand" and the recipe becomes "partly": the part and the STEP are still saved, BY-HAND.md finishes it.
+' CLEAN ROOM (read API-COVERAGE.md first): every CAM member called here is in the type-library listing of
+' SOLIDWORKS CAM 2026 (cwapiu.dll, library CAMWORKSLib 25.0, and the add-in library cwaddinu.dll) that CamApiProbe took on
+' a volunteer's install. Members are named "Interface.Member" in the Called lines, so the log says what ran. Where the
+' listing does not settle what a value means, the candidates are tried in order and the one that the read-back confirms
+' is logged; a step that no candidate satisfies fails that recipe with the step named, never with a dialog.
 ' The file the volunteer attaches: the zip copied to their Desktop, or the zip in the output folder when the Desktop cannot be written.
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.1-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.2-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
-' UNVERIFIED: ProgID or {GUID} of the SOLIDWORKS CAM add-in for ISldWorks.GetAddInObject. Empty = ask the person instead.
-Private Const CAM_PROGID As String = ""
-' File in the output parent folder that maps CAM steps to members, one "Cnn=Member.Path" per line (see API-COVERAGE.md).
-Private Const CAM_MEMBERS_FILE As String = "cam-members.ini"
+' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
+Private Const CAM_ADDIN_CLSID As String = "{CCAC6208-0E19-6455-2022-2026CEB541FA}"
+Private Const CAM_APP_CLSID As String = "{6015E885-0B0D-11D6-2012-2018CE99E55F}"
+' ProgIDs are not in the listing; these follow the ATL rule <project>.<coclass> with the project read from the
+' library names (CAMWORKSADDINLib, CAMWORKSLib). They are only the last candidates and the log says when one was used.
+Private Const CAM_ADDIN_PROGID As String = "CAMWorksAddin.MWAddin"
+Private Const CAM_APP_PROGID As String = "CAMWorks.CWApp"
 Private Const swDefaultTemplatePart As Long = 8
 Private Const swSelFACES As Long = 2
 Private Const swEndCondBlind As Long = 0
@@ -29,6 +32,46 @@ Private Const swWzdHole As Long = 2
 Private Const swStandardISO As Long = 8
 Private Const swStandardISODrillSizes As Long = 143
 Private Const PI_OVER_4 As Double = 0.785398163397448
+' SOLIDWORKS CAM enum values, each with the enum it comes from in the listing.
+Private Const CW_DOCUMENT_PART As Long = 1               ' CWDocumentTypes_e
+Private Const CW_MACHINE_TYPE_MILL As Long = 1           ' CWMachineType
+Private Const CW_MM As Long = 0                          ' CWLengthUnits_e
+Private Const CW_GOP_REGENERATE As Long = 2              ' CWGOPPreference_e
+Private Const CW_EMF_FEAT_TYPE_HOLES As Long = 0         ' CWEMFFeatType
+Private Const CW_EMF_FEAT_TYPE_NON_HOLES As Long = 1
+Private Const CW_EMF_FEAT_TYPE_PART_PERIMETER As Long = 3
+Private Const CW_EMF_FEAT_TYPE_FACE As Long = 5
+Private Const CW_PERIMETER_FEATURE_BOSS_TYPE As Long = 0 ' CWPerimeterFeatureType_e
+Private Const CW_OPSETUP_ORIGIN_WORKPIECE_CORNER As Long = 4 ' CWOpSetupOriginType_e
+Private Const CW_OPSETUP_ORIGIN_TOP_CENTRE As Long = 6
+Private Const CW_OPSETUP_ORIGIN_BOTTOM_CENTRE As Long = 7
+Private Const CW_WP_VERTEX_TOP_TOPLEFT As Long = 0       ' CW_WORKPIECE_VERTEX_e
+Private Const CW_WP_VERTEX_TOP_TOPRIGHT As Long = 1
+Private Const CW_WP_VERTEX_TOP_BOTTOMRIGHT As Long = 2
+Private Const CW_WP_VERTEX_TOP_BOTTOMLEFT As Long = 3
+Private Const CW_WP_VERTEX_BOT_TOPLEFT As Long = 4
+Private Const CW_WP_VERTEX_BOT_BOTTOMLEFT As Long = 7
+Private Const CW_WP_VERTEX_TOP_CENTER As Long = 8
+Private Const CW_WP_VERTEX_BOTTOM_CENTER As Long = 9
+Private Const CW_TOOL_MILL As Long = 1                   ' CWToolType_e
+Private Const CW_TOOL_DRILL As Long = 2
+Private Const CW_TOOL_COUNTERSINK As Long = 9
+Private Const CW_DB_TOOL_TYPE_DRILL As Long = 2          ' CWDBToolType_e
+Private Const CW_DB_TOOL_TYPE_FLAT_MILL As Long = 3
+Private Const CW_DB_TOOL_TYPE_BALL_MILL As Long = 4
+Private Const CW_DB_TOOL_TYPE_COUNTER_SINK As Long = 14
+Private Const CW_FLAT_END_MILLS As Long = 1              ' CWMillToolType
+Private Const CW_BALL_END_MILLS As Long = 2
+Private Const CW_FEED_SPEED_BY_OPERATION As Long = 0     ' CWFeedSpeedMethod
+Private Const CW_DRILL_TYPE_DRILLING As Long = 0         ' CWDrillType_e
+Private Const CW_DRILL_TYPE_PECKING As Long = 1
+Private Const CW_ADAPTIVE_ROUGHING As Long = 9           ' CWPocketMethod_e
+Private Const CW_ROUGH_PATTERN_ADAPTIVE As Long = 3      ' CW_RoughPatternMethod_e (CW_RoughPatternMethod_ADAPTIVE)
+Private Const PATTERNPROJECTTYPE_SLICE As Long = 0       ' CWPatternType_e
+Private Const PATTERNXYSTEPOVERMETHOD_DISTANCE As Long = 0 ' CWPatternXYStepOverMethod_e
+Private Const PASSMETHOD_3DSTEPOVER As Long = 0          ' CWPassMethod_e
+Private Const CW_VISISTEPOVERMETHOD_CONSTANT As Long = 0 ' CW_VISIStepOverMethod_e
+Private Const MSG_IDOK As Long = 1                       ' the Windows message-box answer OK, for ICWEventGenerator.SetResponse
 
 Private app As Object
 Private doc As Object
@@ -36,22 +79,41 @@ Private currentId As String
 Private stepLabel As String
 Private runFolder As String
 Private resultRows As String
-Private memberMap As Object
-Private camRoot As Object
-Private camResult As Variant
-Private camAddinKnown As Boolean
-Private stepJson As String
-Private handSteps As String
-Private failedStep As String
 Private holeNote As String
 Private geometryJson As String
 Private geometryProblem As String
 Private readbackJson As String
+' SOLIDWORKS CAM objects (late-bound), the route that gave the application, and the settings put back at the end.
+Private cwAddin As Object
+Private cwApp As Object
+Private camRoute As String
+Private silentOld As Boolean
+Private silentSet As Boolean
+Private progressOld As Boolean
+Private progressSet As Boolean
+Private cwDoc As Object
+Private cwMach As Object
+Private cwCrib As Object
+Private cwSetup(1 To 2) As Object
+Private cwOpSetup(1 To 2) As Object
+Private cwTool(1 To 4) As Object
+Private opObjs As Collection
+Private opSpecs As Collection
+' The CAM step that runs now, the members it called, and what the recipe row records.
+Private curStep As String
+Private curWhat As String
+Private curMembers As String
+Private curMember As String
+Private curNote As String
+Private stepJson As String
+Private failedStep As String
+Private rowNotes As String
+Private axisOne As Variant
 
 Public Sub main()
     Dim target As String, fs As Object, folder As String, attempt As Long, root As String
     Dim ids As Variant, i As Long, finalMessage As String, finishText As String, zipMade As Boolean
-    Dim counts As Object, camNote As String
+    Dim camNote As String
     On Error GoTo Fatal
     currentId = "setup"
     target = OUTPUT_FOLDER
@@ -62,8 +124,9 @@ Public Sub main()
     Set app = CallByName(Application, "SldWorks", VbGet)
     Set fs = CreateObject("Scripting.FileSystemObject")
     EnsureFolder fs, target
-    ' First of all: is SOLIDWORKS CAM on? Nothing is built if it is not.
-    camNote = CamAddinCheck(target)
+    ' First of all: is SOLIDWORKS CAM on, and can the macro reach its application object? Nothing is built if not.
+    stepLabel = "main CamConnect"
+    camNote = CamConnect()
     If Left$(camNote, 4) = "STOP" Then
         finalMessage = Mid$(camNote, 6)
         GoTo Cleanup
@@ -82,15 +145,16 @@ Public Sub main()
     resultRows = ""
     WriteText folder & "\results.json", "[]"
     AppendLog "setup", "start", "Fixture Builder CAM " & BUILDER_VERSION & "; SolidWorks revision " & app.RevisionNumber() & "; personal-path check: passed"
-    AppendLog "setup", "cam add-in", camNote
-    AppendLog "setup", "cam members", MembersNote()
+    AppendLog "setup", "CAM C01", camNote
+    stepLabel = "main CamQuiet"
+    CamQuiet True
     ids = Split(RecipeList(), ",")
     For i = 0 To UBound(ids)
         RunRecipe CStr(ids(i))
     Next i
-    Set counts = Nothing
-    AppendLog "setup", "summary", "ok=" & CStr(CountStatus("ok")) & " partly=" & CStr(CountStatus("partly")) & " failed=" & CStr(CountStatus("failed")) & " not_scripted=" & CStr(CountStatus("not_scripted"))
+    AppendLog "setup", "summary", "ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & " not_scripted=" & CStr(CountStatus("not_scripted"))
     AppendLog "setup", "summary info", "SolidWorks stamps the saving user's name in each .sldprt; the STEP files and text files are scrubbed of the user name, the .sldprt files cannot be."
+    CamQuiet False
     stepLabel = "main Sweep"
     ScrubFolder fs, folder
     zipMade = MakeZip(folder)
@@ -106,6 +170,7 @@ Fatal:
     Resume Cleanup
 Cleanup:
     On Error Resume Next
+    CamQuiet False
     Err.Clear
     If Len(finalMessage) > 0 Then
         If Not IsUnattended() Then MsgBox Scrub(finalMessage), vbExclamation, "SolidWorks CAM fixtures"
@@ -120,64 +185,101 @@ Private Function IsUnattended() As Boolean
     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
 End Function
 
-' ---------------------------------------------------------------- the add-in check (first thing main does)
-Private Function CamAddinCheck(ByVal target As String) As String
-    ' Returns "STOP <text>" (nothing is built) or a log note. With a ProgID, ISldWorks.GetAddInObject answers; without one the
-    ' API cannot tell us, so the person is asked once (unattended runs go on and the CAM steps simply fall back to by-hand).
-    Dim how As String, answer As Long
-    how = "Turn it on: in SolidWorks choose Tools > Add-Ins, tick SOLIDWORKS CAM (the left box loads it now, the right box loads it at every start), " & _
-        "click OK, and wait for the CAM tab (CAMManager) to appear. SOLIDWORKS CAM needs a SolidWorks Professional or Premium licence with CAM. Then run this macro again. Nothing was built."
-    LoadMembers target
-    camAddinKnown = False
-    If Len(CAM_PROGID) > 0 Then
-        stepLabel = "main GetAddInObject"
-        Set camRoot = app.GetAddInObject(CAM_PROGID)
-        If camRoot Is Nothing Then
-            CamAddinCheck = "STOP The SOLIDWORKS CAM add-in is not loaded. " & how
-        Else
-            camAddinKnown = True
-            CamAddinCheck = "add-in object found with GetAddInObject"
+' ---------------------------------------------------------------- C01: the add-in and the CAM application (first thing main does)
+Private Function CamConnect() As String
+    ' Returns "STOP <text>" (nothing is built) or the log note naming the route that gave the CWApp object.
+    ' 1. The add-in must be loaded: ISldWorks.GetAddInObject with the MWAddin CLSID, then its ProgID; if neither answers,
+    '    ISldWorks.LoadAddIn with the add-in DLL that Windows registers for that CLSID (this session only), then ask again.
+    ' 2. The CWApp object: IMWAddin.GetCWApp, else GetObject("new:{CWApp}") (in-process with SolidWorks), else CreateObject.
+    Dim how As String, dll As String, rc As Long, note As String, ver As String
+    how = "SOLIDWORKS CAM is not on, so nothing was built. Turn it on: in SolidWorks choose Tools > Add-Ins, tick SOLIDWORKS CAM " & _
+        "(the left box loads it now, the right box loads it at every start), click OK, and wait for the CAM tab (CAMManager) to appear. " & _
+        "SOLIDWORKS CAM needs a SolidWorks licence that includes CAM. Then run this macro again."
+    On Error Resume Next
+    Set cwAddin = app.GetAddInObject(CAM_ADDIN_CLSID)
+    If Not cwAddin Is Nothing Then note = "add-in: ISldWorks.GetAddInObject(" & CAM_ADDIN_CLSID & ")"
+    Err.Clear
+    If cwAddin Is Nothing Then
+        Set cwAddin = app.GetAddInObject(CAM_ADDIN_PROGID)
+        If Not cwAddin Is Nothing Then note = "add-in: ISldWorks.GetAddInObject(" & CAM_ADDIN_PROGID & ")"
+        Err.Clear
+    End If
+    If cwAddin Is Nothing Then
+        dll = CreateObject("WScript.Shell").RegRead("HKEY_CLASSES_ROOT\CLSID\" & CAM_ADDIN_CLSID & "\InprocServer32\")
+        Err.Clear
+        If Len(dll) > 0 Then
+            rc = app.LoadAddIn(dll)
+            Err.Clear
+            Set cwAddin = app.GetAddInObject(CAM_ADDIN_CLSID)
+            Err.Clear
+            If Not cwAddin Is Nothing Then note = "add-in: was off; ISldWorks.LoadAddIn returned " & CStr(rc) & ", then ISldWorks.GetAddInObject answered"
         End If
+    End If
+    If cwAddin Is Nothing Then
+        CamConnect = "STOP " & how
         Exit Function
     End If
-    If IsUnattended() Then
-        CamAddinCheck = "unattended: add-in ProgID not confirmed, load state not checked"
+    Set cwApp = cwAddin.GetCWApp()
+    If Not cwApp Is Nothing Then note = note & "; CWApp: IMWAddin.GetCWApp"
+    Err.Clear
+    If cwApp Is Nothing Then
+        Set cwApp = GetObject("new:" & CAM_APP_CLSID)
+        If Not cwApp Is Nothing Then note = note & "; CWApp: GetObject(new:" & CAM_APP_CLSID & ") after IMWAddin.GetCWApp gave nothing"
+        Err.Clear
+    End If
+    If cwApp Is Nothing Then
+        Set cwApp = CreateObject(CAM_APP_PROGID)
+        If Not cwApp Is Nothing Then note = note & "; CWApp: CreateObject(" & CAM_APP_PROGID & "), the inferred ProgID"
+        Err.Clear
+    End If
+    If cwApp Is Nothing Then
+        CamConnect = "STOP The SOLIDWORKS CAM add-in is loaded but its application object did not answer (IMWAddin.GetCWApp, " & _
+            "GetObject new:" & CAM_APP_CLSID & " and CreateObject " & CAM_APP_PROGID & " all gave nothing). Close SolidWorks, start it again, " & _
+            "make sure SOLIDWORKS CAM is ticked under Tools > Add-Ins, and run this macro again. Nothing was built."
         Exit Function
     End If
-    answer = MsgBox("Is the SOLIDWORKS CAM add-in on? (The CAM tab / CAMManager shows next to the FeatureManager tab.)" & vbLf & vbLf & _
-        "Yes = go on. No = show how to turn it on and stop.", vbYesNo + vbQuestion, "SolidWorks CAM fixtures")
-    If answer = vbYes Then
-        CamAddinCheck = "person confirmed the add-in is on (ProgID not confirmed, so GetAddInObject was not used)"
-    Else
-        CamAddinCheck = "STOP " & how
+    ver = cwApp.GetVersion()
+    If Err.Number <> 0 Then
+        CamConnect = "STOP The SOLIDWORKS CAM application object did not answer ICWApp5.GetVersion (" & Err.Description & "). " & how
+        Exit Function
     End If
+    camRoute = note
+    CamConnect = note & "; ICWApp5.GetVersion " & ver & "; ICWApp5.GetServicePack " & CStr(cwApp.GetServicePack())
+    Err.Clear
 End Function
 
-Private Sub LoadMembers(ByVal target As String)
-    Dim fs As Object, ts As Object, line As String, p As Long, path As String
-    Set memberMap = CreateObject("Scripting.Dictionary")
+Private Sub CamQuiet(ByVal quiet As Boolean)
+    ' ICWApp5.SilentMode and ICWApp5.SuppressProgressMessages keep CAM's own dialogs and progress boxes away while the
+    ' macro runs; the event generator from ICWApp5.IGetEventNotifier answers a CAM message box with OK
+    ' (ICWEventGenerator.SetResponse). Both settings are put back at the end.
+    Dim events As Object
+    If cwApp Is Nothing Then Exit Sub
     On Error Resume Next
-    Set fs = CreateObject("Scripting.FileSystemObject")
-    path = fs.BuildPath(target, CAM_MEMBERS_FILE)
-    If fs.FileExists(path) Then
-        Set ts = fs.OpenTextFile(path, 1)
-        Do While Not ts.AtEndOfStream
-            line = Trim$(ts.ReadLine)
-            p = InStr(line, "=")
-            If Len(line) > 0 And Left$(line, 1) <> "#" And Left$(line, 1) <> ";" And p > 1 Then memberMap(UCase$(Trim$(Left$(line, p - 1)))) = Trim$(Mid$(line, p + 1))
-        Loop
-        ts.Close
+    If quiet Then
+        silentOld = cwApp.SilentMode
+        If Err.Number = 0 Then
+            cwApp.SilentMode = True
+            silentSet = (Err.Number = 0)
+        End If
+        Err.Clear
+        progressOld = cwApp.SuppressProgressMessages
+        If Err.Number = 0 Then
+            cwApp.SuppressProgressMessages = True
+            progressSet = (Err.Number = 0)
+        End If
+        Err.Clear
+        Set events = cwApp.IGetEventNotifier()
+        If Not events Is Nothing Then events.SetResponse MSG_IDOK
+        AppendLog "setup", "CAM quiet", "ICWApp5.SilentMode " & IIf(silentSet, "on", "refused") & "; ICWApp5.SuppressProgressMessages " & _
+            IIf(progressSet, "on", "refused") & "; ICWEventGenerator.SetResponse " & IIf(Err.Number = 0 And Not events Is Nothing, "OK", "not available")
+    Else
+        If silentSet Then cwApp.SilentMode = silentOld
+        If progressSet Then cwApp.SuppressProgressMessages = progressOld
+        silentSet = False
+        progressSet = False
     End If
     Err.Clear
 End Sub
-
-Private Function MembersNote() As String
-    If memberMap.Count = 0 Then
-        MembersNote = CAM_MEMBERS_FILE & " not found or empty: every CAM step falls back to by-hand (see BY-HAND.md)"
-    Else
-        MembersNote = CStr(memberMap.Count) & " CAM step(s) mapped in " & CAM_MEMBERS_FILE
-    End If
-End Function
 
 ' ---------------------------------------------------------------- recipes
 Private Function RecipeList() As String
@@ -186,22 +288,13 @@ Private Function RecipeList() As String
 End Function
 
 Private Function NotScriptedReason(ByVal id As String) As String
-    Select Case id
-        Case "M03a", "M03b": NotScriptedReason = "2D Adaptive Clearing has no SOLIDWORKS CAM equivalent that the recipe names, so no operation is mapped to it (BY-HAND.md lists the nearest one for a person to decide)."
-        Case "M08a", "M08b": NotScriptedReason = "Parallel finishing of the dome is a 3D strategy with no SOLIDWORKS CAM equivalent named by the recipe; no operation is mapped. SW-M07a is the dome part with its setup."
-        Case "M09a", "M09b": NotScriptedReason = "Scallop finishing has no SOLIDWORKS CAM equivalent named by the recipe; no operation is mapped. SW-M07a is the dome part with its setup."
-        Case Else: NotScriptedReason = ""
-    End Select
-End Function
-
-Private Function NoEquivalent(ByVal id As String) As String
-    ' Recipes that are built (part, stock, setup, tools) but whose operation has no SOLIDWORKS CAM equivalent named by the recipe.
-    If id = "M07a" Or id = "M07b" Then NoEquivalent = "3D Adaptive Clearing has no SOLIDWORKS CAM equivalent named by the recipe: the dome, stock, setup and tools are built, the operation is not (BY-HAND.md)"
+    ' A recipe the SOLIDWORKS CAM API cannot express would be named here with the reason; with the 2026 listing every recipe is scripted.
+    NotScriptedReason = ""
 End Function
 
 Private Function Kind(ByVal id As String) As String
     Select Case id
-        Case "M07a", "M07b": Kind = "dome"
+        Case "M07a", "M07b", "M08a", "M08b", "M09a", "M09b": Kind = "dome"
         Case "M12a": Kind = "chamfer"
         Case "M13a": Kind = "wizard"
         Case Else: Kind = "plate"
@@ -244,27 +337,41 @@ Private Function Setups(ByVal id As String) As Long
 End Function
 
 Private Function Ops(ByVal id As String, ByVal setupNo As Long) As String
-    ' "kind;tool;rpm;feed;detail" joined by "|". kind is our name; BY-HAND.md maps it to the SOLIDWORKS CAM operation.
+    ' "kind;tool;rpm;feed;detail;p1;p2;p3;p4" joined by "|". kind is our neutral name; p1.. are the numbers the CAM steps set:
+    ' face: stepover. pocket: stepover, stepdown. adaptive2d: optimal load, radial and axial stock to leave, stepdown.
+    ' contour: stepdown, depth below the bottom, tabs (1 = rectangular 5 x 2 every 50). drill: break-through, peck (0 = no peck).
+    ' chamfer: chamfer length. adaptive3d: optimal load, stepdown, radial and axial stock to leave. parallel: stepover, angle.
+    ' scallop: stepover.
+    Dim adaptive As String
+    adaptive = "adaptive3d;1;10000;1000;optimal load 1, stepdown 2, stock to leave radial 0.5 axial 0.5;1;2;0.5;0.5"
     Select Case id
-        Case "M02a": Ops = "face;1;10000;1000;stepover 4.5"
-        Case "M02b": Ops = "face;1;10000;1000;stepover 3"
-        Case "M04a": Ops = "pocket;1;10000;800;pocket floor loop, stepover 2.4, stepdown 2"
-        Case "M04b": Ops = "pocket;1;10000;800;pocket floor loop, stepover 3, stepdown 2"
-        Case "M05a": Ops = "contour;1;10000;1000;outer loop, 1 below bottom, stepdown 3"
-        Case "M05b": Ops = "contour;1;10000;1000;outer loop, 1 below bottom, stepdown 3, tabs rectangular 5 x 2 every 50"
-        Case "M06a": Ops = "drill;3;10000;200;four 6 mm holes, break-through 1, drilling - rapid out"
-        Case "M06b": Ops = "drill;3;10000;200;four 6 mm holes, break-through 1, deep drilling - full retract, peck 3"
+        Case "M02a": Ops = "face;1;10000;1000;stepover 4.5;4.5"
+        Case "M02b": Ops = "face;1;10000;1000;stepover 3;3"
+        Case "M03a": Ops = "adaptive2d;1;10000;1000;pocket floor loop, optimal load 1, stock to leave radial 0.3 axial 0.2, stepdown 2;1;0.3;0.2;2"
+        Case "M03b": Ops = "adaptive2d;1;10000;1000;pocket floor loop, optimal load 1.5, stock to leave radial 0.3 axial 0.2, stepdown 2;1.5;0.3;0.2;2"
+        Case "M04a": Ops = "pocket;1;10000;800;pocket floor loop, stepover 2.4, stepdown 2;2.4;2"
+        Case "M04b": Ops = "pocket;1;10000;800;pocket floor loop, stepover 3, stepdown 2;3;2"
+        Case "M05a": Ops = "contour;1;10000;1000;outer loop, 1 below bottom, stepdown 3;3;1;0"
+        Case "M05b": Ops = "contour;1;10000;1000;outer loop, 1 below bottom, stepdown 3, tabs rectangular 5 x 2 every 50;3;1;1"
+        Case "M06a": Ops = "drill;3;10000;200;four 6 mm holes, break-through 1, drilling - rapid out;1;0"
+        Case "M06b": Ops = "drill;3;10000;200;four 6 mm holes, break-through 1, deep drilling - full retract, peck 3;1;3"
+        Case "M07a": Ops = adaptive
+        Case "M07b": Ops = "adaptive3d;1;10000;1000;optimal load 1, stepdown 3, stock to leave radial 0.5 axial 0.5;1;3;0.5;0.5"
+        Case "M08a": Ops = adaptive & "|parallel;2;10000;1200;stepover 0.5, pass direction 0 degrees;0.5;0"
+        Case "M08b": Ops = adaptive & "|parallel;2;10000;1200;stepover 0.5, pass direction 90 degrees;0.5;90"
+        Case "M09a": Ops = adaptive & "|scallop;2;10000;1200;stepover 0.3;0.3"
+        Case "M09b": Ops = adaptive & "|scallop;2;10000;1200;stepover 0.5;0.5"
         Case "M10a"
-            If setupNo = 1 Then Ops = "pocket;1;10000;800;pocket floor loop, stepover 2.4, stepdown 2" Else Ops = "face;1;10000;1000;stepover 4.5"
-        Case "M11a", "M11b": Ops = "contour;1;10000;1000;outer loop, 1 below bottom, stepdown 3"
-        Case "M12a": Ops = "chamfer;4;10000;600;1 x 45 degree top edges"
-        Case "M13a": Ops = "drill;3;10000;200;four 6 mm Hole Wizard holes, found by Recognize Features"
+            If setupNo = 1 Then Ops = "pocket;1;10000;800;pocket floor loop, stepover 2.4, stepdown 2;2.4;2" Else Ops = "face;1;10000;1000;stepover 4.5;4.5"
+        Case "M11a", "M11b": Ops = "contour;1;10000;1000;outer loop, 1 below bottom, stepdown 3;3;1;0"
+        Case "M12a": Ops = "chamfer;4;10000;600;1 x 45 degree top edges;1"
+        Case "M13a": Ops = "drill;3;10000;200;four 6 mm Hole Wizard holes, found by Extract Machinable Features, break-through 1;1;0"
         Case Else: Ops = ""
     End Select
 End Function
 
 Private Function HasTools(ByVal id As String) As Boolean
-    HasTools = (Len(Ops(id, 1)) > 0 Or Len(NoEquivalent(id)) > 0 Or Len(PostName(id)) > 0)
+    HasTools = (Len(Ops(id, 1)) > 0 Or Len(PostName(id)) > 0)
 End Function
 
 Private Function OutName(ByVal id As String) As String
@@ -283,7 +390,7 @@ Private Sub RunRecipe(ByVal id As String)
     On Error GoTo Failed
     currentId = id
     started = Timer
-    stepJson = "": handSteps = "": failedStep = "": holeNote = "": readbackJson = "": files = "[]": geometryJson = "": geometryProblem = ""
+    stepJson = "": failedStep = "": holeNote = "": readbackJson = "": files = "[]": geometryJson = "": geometryProblem = "": rowNotes = ""
     status = "failed"
     Set doc = Nothing
     reason = NotScriptedReason(id)
@@ -299,13 +406,6 @@ Private Sub RunRecipe(ByVal id As String)
     If Len(failedStep) > 0 Then
         status = "failed"
         message = "CAM step " & failedStep & " failed (the part and STEP were still saved)"
-    ElseIf Len(handSteps) > 0 Then
-        status = "partly"
-        message = "CAM steps not scripted (member not confirmed): " & handSteps & "; finish them with BY-HAND.md"
-        If Len(NoEquivalent(id)) > 0 Then message = message & "; " & NoEquivalent(id)
-    ElseIf Len(NoEquivalent(id)) > 0 Then
-        status = "partly"
-        message = NoEquivalent(id)
     Else
         status = "ok"
     End If
@@ -334,6 +434,7 @@ Finished:
         If fs.FileExists(runFolder & "\" & OutName(id) & ".sldprt") Then fs.DeleteFile runFolder & "\" & OutName(id) & ".sldprt"
         If fs.FileExists(runFolder & "\" & OutName(id) & ".step") Then fs.DeleteFile runFolder & "\" & OutName(id) & ".step"
     End If
+    ReleaseCam
     If Not doc Is Nothing Then app.CloseDoc doc.GetTitle()
     Set doc = Nothing
     Err.Clear
@@ -341,12 +442,28 @@ Finished:
     AppendLog id, "recipe complete", status
 End Sub
 
+Private Sub ReleaseCam()
+    Dim i As Long
+    Set cwDoc = Nothing
+    Set cwMach = Nothing
+    Set cwCrib = Nothing
+    For i = 1 To 2
+        Set cwSetup(i) = Nothing
+        Set cwOpSetup(i) = Nothing
+    Next i
+    For i = 1 To 4
+        Set cwTool(i) = Nothing
+    Next i
+    Set opObjs = Nothing
+    Set opSpecs = Nothing
+    axisOne = Empty
+End Sub
+
 Private Function ExtraFiles(ByVal id As String) As String
-    ' The tool library (<id>.tools) and a posted program (<id>__fanuc.nc) are listed only if the CAM steps really wrote them.
+    ' A posted program (<id>__fanuc.nc) is listed only if the CAM step really wrote it.
     Dim fs As Object, s As String, post As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     post = LCase$(PostName(id))
-    If fs.FileExists(runFolder & "\" & OutName(id) & ".tools") Then s = s & ",""" & OutName(id) & ".tools"""
     If Len(post) > 0 Then
         If fs.FileExists(runFolder & "\" & OutName(id) & "__" & post & ".nc") Then s = s & ",""" & OutName(id) & "__" & post & ".nc"""
     End If
@@ -358,9 +475,9 @@ Private Sub PersistRow(ByVal id As String, ByVal status As String, ByVal message
     If elapsed < 0 Then elapsed = elapsed + 86400#
     row = "{""id"":" & Quote(OutName(id)) & ",""fusion_id"":" & Quote(id) & ",""status"":" & Quote(status) & ",""error"":" & Quote(message) & ",""files"":" & files & _
         ",""app"":""SolidWorks CAM"",""builder"":" & Quote(BUILDER_VERSION) & ",""solidworks_revision"":" & Quote(app.RevisionNumber()) & _
-        ",""by_hand_steps"":" & Quote(handSteps) & ",""cam_steps"":[" & stepJson & "]"
+        ",""cam_route"":" & Quote(camRoute) & ",""cam_steps"":[" & stepJson & "]"
     If status <> "not_scripted" Then row = row & ",""expected"":" & ExpectedJson(id) & ",""readback"":" & IIf(Len(readbackJson) > 0, readbackJson, "null")
-    If Len(NoEquivalent(id)) > 0 Then row = row & ",""no_equivalent"":" & Quote(NoEquivalent(id))
+    If Len(rowNotes) > 0 Then row = row & ",""notes"":" & Quote(rowNotes)
     If Len(geometryJson) > 0 Then row = row & ",""geometry"":" & geometryJson
     If Len(holeNote) > 0 Then row = row & ",""hole_wizard"":" & Quote(holeNote)
     row = row & ",""seconds"":" & Replace(Format$(elapsed, "0.00"), ",", ".") & "}"
@@ -382,13 +499,13 @@ End Function
 
 ' ---------------------------------------------------------------- the answer key (what a reader must extract)
 Private Function ExpectedJson(ByVal id As String) As String
-    Dim h As Double, top As Double, s As String, n As Long, k As Long, parts As Variant, f As Variant, o As String, setupNo As Long
+    Dim h As Double, top As Double, s As String, k As Long, parts As Variant, f As Variant, o As String, setupNo As Long, tools As String
     h = PartHeight(id)
     top = TopOffset(id)
     s = "{""part"":" & Quote(Kind(id)) & ",""part_bounds_mm"":{""x"":[-30,30],""y"":[-20,20],""z"":[0," & Trim$(Str$(h)) & "]}" & _
         ",""stock"":{""mode"":""bounding box with offsets"",""side_offset_mm"":2,""top_offset_mm"":" & Trim$(Str$(top)) & ",""bottom_offset_mm"":0" & _
         ",""size_mm"":[64,44," & Trim$(Str$(h + top)) & "]}" & _
-        ",""machine"":""Mill"",""post"":" & Quote(PostName(id)) & ",""setups"":["
+        ",""machine"":""Mill, mm"",""post"":" & Quote(PostName(id)) & ",""setups"":["
     For setupNo = 1 To Setups(id)
         If setupNo > 1 Then s = s & ","
         If setupNo = 2 Then
@@ -408,9 +525,13 @@ Private Function ExpectedJson(ByVal id As String) As String
         End If
         s = s & "]}"
     Next setupNo
-    s = s & "],""tools"":" & IIf(HasTools(id), "[{""n"":1,""type"":""flat end mill"",""dia"":6,""flutes"":3},{""n"":2,""type"":""ball end mill"",""dia"":6,""flutes"":2},{""n"":3,""type"":""drill"",""dia"":6,""tip_deg"":118},{""n"":4,""type"":""chamfer mill"",""dia"":6,""tip_deg"":90}]", "[]") & _
-        ",""toolpaths_saved_in_part"":" & IIf(Len(Ops(id, 1)) > 0, "true", "false") & "}"
-    n = 0
+    tools = "[]"
+    If HasTools(id) Then
+        tools = "[{""n"":1,""type"":""flat end mill"",""dia"":6,""flutes"":3},{""n"":2,""type"":""ball end mill"",""dia"":6,""flutes"":2},{""n"":3,""type"":""drill"",""dia"":6,""tip_deg"":118}"
+        If id = "M12a" Then tools = tools & ",{""n"":4,""type"":""chamfer mill"",""dia"":6,""tip_deg"":90}"
+        tools = tools & "]"
+    End If
+    s = s & "],""tools"":" & tools & ",""toolpaths_saved_in_part"":" & IIf(Len(Ops(id, 1)) > 0, "true", "false") & "}"
     ExpectedJson = s
 End Function
 
@@ -565,6 +686,19 @@ Private Sub BuildDome()
     If f Is Nothing Then Err.Raise 5, , "FeatureFillet3 returned no feature (R10 top edges)"
 End Sub
 
+Private Sub SelectDomeFaces()
+    ' The dome's faces seen from above (top, the four R10 fillets and the four corner blends), selected by rays straight down
+    ' for ICWSetup.CreateMultiFaceFeature. Regular SolidWorks API: IModelDocExtension.SelectByRay.
+    Dim xs As Variant, ys As Variant, i As Long
+    xs = Array(0#, 0.025, -0.025, 0#, 0#, 0.025, -0.025, 0.025, -0.025)
+    ys = Array(0#, 0#, 0#, 0.015, -0.015, 0.015, 0.015, -0.015, -0.015)
+    doc.ClearSelection2 True
+    stepLabel = currentId & ": SelectDomeFaces SelectByRay"
+    For i = 0 To UBound(xs)
+        If Not doc.Extension.SelectByRay(xs(i), ys(i), 0.03, 0#, 0#, -1#, 0.0005, swSelFACES, (i > 0), 0, 0) Then Err.Raise 5, , "dome face not found at ray " & CStr(i + 1)
+    Next i
+End Sub
+
 Private Function Num(ByVal value As Double, ByVal fmt As String) As String
     Num = Replace(Format$(value, fmt), ",", ".")
 End Function
@@ -601,152 +735,1129 @@ Skipped:
     Err.Clear
 End Sub
 
-' ---------------------------------------------------------------- SOLIDWORKS CAM (every call through CamTry)
+' ---------------------------------------------------------------- SOLIDWORKS CAM, one recipe
+' Every step: StepBegin names it (C02..C16), Called names each member just before it is called, StepOk / StepFail log the
+' members called and the result. A failed step fails that recipe with the step named; the later steps are skipped and the
+' run goes on with the next recipe. Optional members (a setting the recipe does not depend on) are tried under Soft: a
+' refusal is written into the step's note and the step goes on.
 Private Sub RunCam(ByVal id As String)
-    Dim setupNo As Long, o As Variant, k As Long, f As Variant, ops1 As String, toolNo As Long
-    Dim h As Double, top As Double, org As Variant
-    If Len(NotScriptedReason(id)) > 0 Then Exit Sub
-    h = PartHeight(id)
-    top = TopOffset(id)
-    org = Split(OriginXyz(id), ",")
-    CamTry "C02", "get the CAM part document", Array()
-    CamTry "C03", "machine = Mill", Array("Mill")
-    CamTry "C04", "stock = bounding box, side 2, top " & Trim$(Str$(top)) & ", bottom 0", Array(2#, 2#, top, 0#)
-    If Len(PostName(id)) > 0 Then CamTry "C08", "post processor " & PostName(id), Array(PostName(id))
-    If HasTools(id) Then
-        CamTry "C07", "tool 1 flat end mill dia 6, 3 flutes", Array(1, "flat end mill", 6#, 3)
-        CamTry "C07", "tool 2 ball end mill dia 6, 2 flutes", Array(2, "ball end mill", 6#, 2)
-        CamTry "C07", "tool 3 drill dia 6, 118 deg", Array(3, "drill", 6#, 118#)
-        If id = "M12a" Then CamTry "C07", "tool 4 chamfer mill dia 6, 90 deg", Array(4, "chamfer mill", 6#, 90#)
-        CamTry "C13", "export the tool library as " & OutName(id) & ".tools", Array(runFolder & "\" & OutName(id) & ".tools")
-    End If
+    Dim setupNo As Long, o As Variant, k As Long
+    Set opObjs = New Collection
+    Set opSpecs = New Collection
+    CamDoc
+    CamMachine
+    CamStock id
+    If HasTools(id) Then CamTools id
+    CamFeatures id
+    CamSetups id
+    CamOrigins id
+    If Len(PostName(id)) > 0 Then CamPost id
     For setupNo = 1 To Setups(id)
-        CamTry "C05", "new mill setup Setup" & CStr(setupNo), Array("Setup" & CStr(setupNo))
-        If setupNo = 1 Then
-            CamTry "C06", "setup origin " & OriginName(id) & " at " & OriginXyz(id) & ", approach +Z", Array(CDbl(org(0)), CDbl(org(1)), CDbl(org(2)), "+Z")
-        Else
-            CamTry "C06", "setup origin stock bottom face centre 0,0,0, approach -Z", Array(0#, 0#, 0#, "-Z")
-        End If
-        ops1 = Ops(id, setupNo)
-        If Len(ops1) > 0 Then
-            If id = "M06a" Or id = "M13a" Then CamTry "C09", "Recognize Features (holes)", Array("holes")
-            If id = "M04a" Or id = "M10a" Or id = "M05a" Or id = "M11a" Or id = "M12a" Or id = "M02a" Or id = "M03a" Then CamTry "C09", "Recognize Features (pocket / perimeter)", Array("2.5axis")
-            o = Split(ops1, "|")
+        If Len(Ops(id, setupNo)) > 0 Then
+            o = Split(Ops(id, setupNo), "|")
             For k = 0 To UBound(o)
-                f = Split(o(k), ";")
-                CamTry "C10", "operation " & CStr(f(0)) & " with tool " & CStr(f(1)), Array(CStr(f(0)), CLng(f(1)))
-                CamTry "C11", "feeds and speeds " & CStr(f(2)) & " rpm, " & CStr(f(3)) & " mm/min", Array(CLng(f(2)), CDbl(f(3)))
+                CamOperation id, setupNo, CStr(o(k))
             Next k
-            If id = "M05b" Then CamTry "C15", "tabs: rectangular, width 5, height 2, every 50 mm", Array(5#, 2#, 50#)
-            If id = "M06b" Then CamTry "C16", "cycle: deep drilling - full retract, peck 3", Array("deep drilling - full retract", 3#)
-            CamTry "C12", "generate toolpaths", Array()
         End If
     Next setupNo
-    If Len(PostName(id)) > 0 Then CamTry "C14", "post process to " & OutName(id) & "__" & LCase$(PostName(id)) & ".nc (optional)", Array(runFolder & "\" & OutName(id) & "__" & LCase$(PostName(id)) & ".nc")
+    If opObjs.Count > 0 Then CamToolpaths
+    If Len(PostName(id)) > 0 Then CamPostFile id
     CamReadback id
-    toolNo = 0
 End Sub
 
-Private Sub CamTry(ByVal stepId As String, ByVal what As String, ByVal args As Variant)
-    ' One CAM step. No member mapped -> logged, recorded by_hand, the run goes on. A mapped member that raises -> the recipe fails with
-    ' the step named (failedStep) and the remaining CAM steps of that recipe are skipped; the run goes on with the next recipe.
-    Dim path As String, parts As Variant, obj As Object, i As Long, kindOfCall As VbCallType, last As String
-    If Len(failedStep) > 0 Then Exit Sub
-    path = ""
-    If Not memberMap Is Nothing Then
-        If memberMap.Exists(stepId) Then path = memberMap(stepId)
-    End If
-    If Len(path) = 0 Or camRoot Is Nothing Then
-        AppendLog currentId, "CAM " & stepId, what & ": by hand (no member confirmed in SolidWorks documentation; BY-HAND.md " & stepId & ")"
-        NoteStep stepId, "by_hand", what
-        Exit Sub
-    End If
-    AppendLog currentId, "CAM " & stepId, what & ": calling " & path
-    On Error GoTo Failed
+Private Function StepBegin(ByVal stepId As String, ByVal what As String) As Boolean
+    If Len(failedStep) > 0 Then Exit Function
+    curStep = stepId
+    curWhat = what
+    curMembers = ""
+    curMember = ""
+    curNote = ""
     stepLabel = currentId & ": CAM " & stepId & " " & what
-    kindOfCall = VbMethod
-    If Left$(path, 1) = "=" Then
-        kindOfCall = VbLet
-        path = Mid$(path, 2)
-    End If
-    parts = Split(path, ".")
-    Set obj = camRoot
-    For i = 0 To UBound(parts) - 1
-        CamAssign CallByName(obj, CStr(parts(i)), VbGet)
-        Set obj = camResult
-    Next i
-    last = CStr(parts(UBound(parts)))
-    Select Case UBound(args)
-        Case -1: CamAssign CallByName(obj, last, kindOfCall)
-        Case 0: CamAssign CallByName(obj, last, kindOfCall, args(0))
-        Case 1: CamAssign CallByName(obj, last, kindOfCall, args(0), args(1))
-        Case 2: CamAssign CallByName(obj, last, kindOfCall, args(0), args(1), args(2))
-        Case 3: CamAssign CallByName(obj, last, kindOfCall, args(0), args(1), args(2), args(3))
-        Case Else: Err.Raise 5, , "too many arguments for " & stepId
-    End Select
-    NoteStep stepId, "ok", what
-    Exit Sub
-Failed:
-    failedStep = stepId & " (" & what & ")"
-    AppendLog currentId, "CAM " & stepId, "failed " & CStr(Err.Number) & " " & Err.Description
-    NoteStep stepId, "failed", what & ": " & Err.Description
-    Err.Clear
+    StepBegin = True
+End Function
+
+Private Sub Called(ByVal member As String)
+    curMember = member
+    If InStr("," & curMembers & ",", "," & member & ",") = 0 Then curMembers = curMembers & IIf(Len(curMembers) > 0, ",", "") & member
 End Sub
 
-Private Sub CamAssign(ByVal value As Variant)
-    If IsObject(value) Then
-        Set camResult = value
-    Else
-        camResult = value
+Private Sub Soft()
+    ' Under On Error Resume Next: an optional member that raised is noted and the step goes on.
+    If Err.Number <> 0 Then
+        curNote = curNote & IIf(Len(curNote) > 0, "; ", "") & curMember & " refused (" & Err.Description & ")"
+        Err.Clear
     End If
 End Sub
 
-Private Sub NoteStep(ByVal stepId As String, ByVal state As String, ByVal what As String)
+Private Sub NoteText(ByVal text As String)
+    curNote = curNote & IIf(Len(curNote) > 0, "; ", "") & text
+End Sub
+
+Private Sub StepOk()
+    AppendLog currentId, "CAM " & curStep, curWhat & ": ok; called " & curMembers & IIf(Len(curNote) > 0, "; " & curNote, "")
+    NoteStep curStep, "ok", curWhat, curNote
+End Sub
+
+Private Sub StepFail(ByVal why As String)
+    failedStep = curStep & " (" & curWhat & ")"
+    AppendLog currentId, "CAM " & curStep, curWhat & ": failed at " & curMember & ": " & why & "; called " & curMembers & IIf(Len(curNote) > 0, "; " & curNote, "")
+    NoteStep curStep, "failed", curWhat, "at " & curMember & ": " & why & IIf(Len(curNote) > 0, "; " & curNote, "")
+End Sub
+
+Private Sub StepOptionalFail(ByVal why As String)
+    ' An optional step (posted program, tool table read-back): logged and noted in the row, the recipe does not fail.
+    AppendLog currentId, "CAM " & curStep, curWhat & ": not done (optional) at " & curMember & ": " & why & "; called " & curMembers
+    NoteStep curStep, "not_done", curWhat, "at " & curMember & ": " & why
+    rowNotes = rowNotes & IIf(Len(rowNotes) > 0, "; ", "") & curStep & " " & curWhat & ": " & why
+End Sub
+
+Private Sub NoteStep(ByVal stepId As String, ByVal state As String, ByVal what As String, ByVal note As String)
     If Len(stepJson) > 0 Then stepJson = stepJson & ","
-    stepJson = stepJson & "{""step"":" & Quote(stepId) & ",""state"":" & Quote(state) & ",""what"":" & Quote(what) & "}"
-    If state = "by_hand" Then
-        If InStr("," & handSteps & ",", "," & stepId & ",") = 0 Then
-            If Len(handSteps) > 0 Then handSteps = handSteps & ","
-            handSteps = handSteps & stepId
-        End If
-    End If
+    stepJson = stepJson & "{""step"":" & Quote(stepId) & ",""state"":" & Quote(state) & ",""what"":" & Quote(what) & ",""members"":" & Quote(curMembers) & _
+        IIf(Len(note) > 0, ",""note"":" & Quote(note), "") & "}"
 End Sub
 
-Private Sub CamReadback(ByVal id As String)
-    ' Read-back steps R1..R3: stock size, setup origins, operation list. Only if mapped; otherwise the row says "unavailable".
-    Dim path As String
-    If memberMap Is Nothing Then Exit Sub
-    If Len(failedStep) > 0 Then Exit Sub
-    If Not (memberMap.Exists("R1") Or memberMap.Exists("R2") Or memberMap.Exists("R3")) Then
-        readbackJson = "{""state"":""unavailable: no read-back member confirmed""}"
-        Exit Sub
-    End If
+Private Function CamItems(ByVal source As Object) As Collection
+    ' The objects in a CAM collection (ICWDispatchCollection: _NewEnum, Count, Item). For Each first; else Count and Item, whose
+    ' index base the listing does not give, so 0-based first and 1-based when Item(0) refuses.
+    Dim out As New Collection, n As Long, i As Long, first As Long, probe As Object
+    Set CamItems = out
+    If source Is Nothing Then Exit Function
+    If ItemsByEnum(source, out) Then Exit Function
+    Set out = New Collection
+    Set CamItems = out
     On Error Resume Next
-    readbackJson = "{""state"":""read"",""stock"":" & Quote(ReadbackOne("R1")) & ",""setups"":" & Quote(ReadbackOne("R2")) & ",""operations"":" & Quote(ReadbackOne("R3")) & "}"
+    n = source.Count
+    If Err.Number <> 0 Or n <= 0 Then Exit Function
+    Set probe = source.Item(0)
+    first = IIf(Err.Number = 0 And Not probe Is Nothing, 0, 1)
     Err.Clear
-End Sub
-
-Private Function ReadbackOne(ByVal key As String) As String
-    Dim parts As Variant, obj As Object, i As Long, text As String
-    If Not memberMap.Exists(key) Or camRoot Is Nothing Then
-        ReadbackOne = "unavailable"
-        Exit Function
-    End If
-    On Error GoTo Bad
-    parts = Split(CStr(memberMap(key)), ".")
-    Set obj = camRoot
-    For i = 0 To UBound(parts) - 1
-        CamAssign CallByName(obj, CStr(parts(i)), VbGet)
-        Set obj = camResult
+    For i = first To n - 1 + first
+        out.Add source.Item(i)
+        Err.Clear
     Next i
-    CamAssign CallByName(obj, CStr(parts(UBound(parts))), VbGet)
-    If IsObject(camResult) Then text = TypeName(camResult) Else text = CStr(camResult)
-    ReadbackOne = text
+End Function
+
+Private Function ItemsByEnum(ByVal source As Object, ByVal out As Collection) As Boolean
+    Dim item As Variant
+    On Error GoTo Nope
+    For Each item In source
+        out.Add item
+    Next item
+    ItemsByEnum = (out.Count > 0)
     Exit Function
-Bad:
-    ReadbackOne = "error: " & Err.Description
+Nope:
     Err.Clear
 End Function
+
+Private Function NameOf(ByVal obj As Object) As String
+    ' ICWObject.GetName; operations also answer ICWOperation.GetName, features ICWFeature.FeatureName.
+    Dim s As String
+    On Error Resume Next
+    s = obj.GetName()
+    If Len(s) = 0 Then
+        Err.Clear
+        s = obj.FeatureName
+    End If
+    Err.Clear
+    NameOf = s
+End Function
+
+Private Function AxisText(ByVal v As Variant) As String
+    Dim lb As Long
+    On Error GoTo Bad
+    lb = LBound(v)
+    AxisText = "[" & Num(CDbl(v(lb)), "0.0###") & "," & Num(CDbl(v(lb + 1)), "0.0###") & "," & Num(CDbl(v(lb + 2)), "0.0###") & "]"
+    Exit Function
+Bad:
+    AxisText = ""
+    Err.Clear
+End Function
+
+Private Function AxisZ(ByVal v As Variant) As Double
+    On Error GoTo Bad
+    AxisZ = CDbl(v(LBound(v) + 2))
+    Exit Function
+Bad:
+    AxisZ = 0
+    Err.Clear
+End Function
+
+Private Function NearMm(ByVal value As Double, ByVal wanted As Double) As Boolean
+    ' The listing gives no unit for lengths; the part units are set to mm (C02), and a value in metres is also accepted.
+    NearMm = (Abs(value - wanted) < 0.01) Or (Abs(value * 1000# - wanted) < 0.01)
+End Function
+
+' C02: the CAM part document and its units.
+Private Sub CamDoc()
+    Dim t As Long, u As Long
+    If Not StepBegin("C02", "get the CAM part document, units mm") Then Exit Sub
+    On Error GoTo Bad
+    Called "ICWApp5.IGetActiveDoc": Set cwDoc = cwApp.IGetActiveDoc()
+    If cwDoc Is Nothing Then
+        Called "ICWApp5.RebuildActiveDocForCAMData": cwApp.RebuildActiveDocForCAMData
+        Called "ICWApp5.IGetActiveDoc": Set cwDoc = cwApp.IGetActiveDoc()
+    End If
+    If cwDoc Is Nothing Then Err.Raise 5, , "no CAM document for the active part"
+    On Error Resume Next
+    Called "ICWDoc3.GetDocType": t = cwDoc.GetDocType()
+    Soft
+    If t <> 0 And t <> CW_DOCUMENT_PART Then NoteText "document type " & CStr(t) & " (1 = part expected)"
+    On Error GoTo Bad
+    Called "ICWDoc3.SetDocUnits": cwDoc.SetDocUnits CW_MM
+    Called "ICWDoc3.IGetDocUnits": u = cwDoc.IGetDocUnits()
+    If u <> CW_MM Then Err.Raise 5, , "the CAM document units read back as " & CStr(u) & ", not mm (0)"
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C03: machine = a mill, metric. A metric mill from the library (ICWApp5.GetMachines) when one is named so, else the default mill.
+Private Sub CamMachine()
+    Dim list As Collection, m As Variant, chosen As Object, nm As String, mt As Long, how As String
+    If Not StepBegin("C03", "machine = Mill, metric") Then Exit Sub
+    On Error Resume Next
+    Called "ICWApp5.GetMachines": Set list = CamItems(cwApp.GetMachines(CW_MACHINE_TYPE_MILL))
+    Soft
+    If Not list Is Nothing Then
+        For Each m In list
+            Called "ICWMillMachine.Name": nm = ""
+            nm = LCase$(m.Name)
+            Err.Clear
+            If chosen Is Nothing And (InStr(nm, "mm") > 0 Or InStr(nm, "metric") > 0) Then Set chosen = m
+        Next m
+    End If
+    If Not chosen Is Nothing Then
+        Called "ICWDoc3.SetMachine2": cwDoc.SetMachine2 chosen
+        If Err.Number = 0 Then how = "library machine " & chosen.Name & " (ICWDoc3.SetMachine2)"
+        Soft
+    End If
+    On Error GoTo Bad
+    If Len(how) = 0 Then
+        Called "ICWDoc3.SetMachine": cwDoc.SetMachine CW_MACHINE_TYPE_MILL
+        how = "default mill (ICWDoc3.SetMachine CW_MACHINE_TYPE_MILL)"
+    End If
+    Called "ICWPartDoc2.IGetMachine": Set cwMach = cwDoc.IGetMachine()
+    If cwMach Is Nothing Then Err.Raise 5, , "the part has no machine after SetMachine"
+    Called "ICWMachine5.MachType": mt = cwMach.MachType
+    If mt <> CW_MACHINE_TYPE_MILL Then Err.Raise 5, , "machine type reads " & CStr(mt) & ", not mill (1)"
+    NoteText how
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C04: bounding-box stock, sides 2, top 1 (M01b 2), bottom 0; read back as 64 x 44 x (height + top).
+Private Sub CamStock(ByVal id As String)
+    Dim top As Double, ok As Boolean, wp As Object, x0 As Double, y0 As Double, z0 As Double, x1 As Double, y1 As Double, z1 As Double
+    Dim ids As Variant, names As Variant, groups As Variant, groupNames As Variant, material As String, n As Long, want As Double
+    top = TopOffset(id)
+    want = PartHeight(id) + top
+    If Not StepBegin("C04", "stock = bounding box, side 2, top " & Trim$(Str$(top)) & ", bottom 0") Then Exit Sub
+    On Error Resume Next
+    ' Offsets are named +X, +Y, +Z, -X, -Y, -Z in the listing: +Z is the top, -Z the bottom. Material "" = CAM's default.
+    Called "ICWDoc3.CreateBoundingBoxWorkPiece2": ok = cwDoc.CreateBoundingBoxWorkPiece2(2#, 2#, top, 2#, 2#, 0#, False, False, False, "", False)
+    If Err.Number <> 0 Or Not ok Then
+        Soft
+        Called "ICWApp5.GetWorkpieceMaterials": n = cwApp.GetWorkpieceMaterials(ids, names, groups, groupNames)
+        If Err.Number = 0 And n > 0 Then material = CStr(names(LBound(names)))
+        Soft
+        If Len(material) > 0 Then
+            Called "ICWDoc3.CreateBoundingBoxWorkPiece2": ok = cwDoc.CreateBoundingBoxWorkPiece2(2#, 2#, top, 2#, 2#, 0#, False, False, False, material, False)
+            Soft
+            If ok Then NoteText "stock material " & material
+        End If
+    End If
+    On Error GoTo Bad
+    Called "ICWMachine5.IGetWorkpiece": Set wp = cwMach.IGetWorkpiece()
+    If Not ok Then
+        Called "ICWMillWorkpiece.DefineWorkpieceAsBoundingBox": ok = wp.DefineWorkpieceAsBoundingBox(2#, 2#, top, 2#, 2#, 0#, False, False, False)
+        If Not ok Then Err.Raise 5, , "both stock members returned False"
+    End If
+    Called "ICWMillWorkpiece.GetBoundingBoxSize": ok = wp.GetBoundingBoxSize(x0, y0, z0, x1, y1, z1)
+    If Not (NearMm(x1 - x0, 64) And NearMm(y1 - y0, 44) And NearMm(z1 - z0, want)) Then
+        Err.Raise 5, , "stock reads " & Num(x1 - x0, "0.###") & " x " & Num(y1 - y0, "0.###") & " x " & Num(z1 - z0, "0.###") & ", the key is 64 x 44 x " & Trim$(Str$(want))
+    End If
+    NoteText "stock box x " & Num(x0, "0.###") & ".." & Num(x1, "0.###") & ", y " & Num(y0, "0.###") & ".." & Num(y1, "0.###") & ", z " & Num(z0, "0.###") & ".." & Num(z1, "0.###")
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C07: the tools, T1 flat end mill, T2 ball end mill, T3 drill (and T4 chamfer mill for M12a), added to the machine's tool crib.
+Private Sub CamTools(ByVal id As String)
+    Dim n As Long, last As Long
+    If Not StepBegin("C07", "tools T1 flat 6 x 3 flutes, T2 ball 6 x 2 flutes, T3 drill 6 x 118" & IIf(id = "M12a", ", T4 chamfer mill 6 x 90", "")) Then Exit Sub
+    On Error GoTo Bad
+    Called "ICWMachine5.IGetToolcrib": Set cwCrib = cwMach.IGetToolcrib()
+    If cwCrib Is Nothing Then Err.Raise 5, , "the machine has no tool crib"
+    last = IIf(id = "M12a", 4, 3)
+    For n = 1 To last
+        Set cwTool(n) = NewTool(n)
+        If cwTool(n) Is Nothing Then Err.Raise 5, , "tool " & CStr(n) & " could not be added"
+        ConfigureTool n
+    Next n
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+Private Function NewTool(ByVal n As Long) As Object
+    ' ICWToolcrib4.AddNewTool takes CWToolType_e; ICWToolcrib4.AddNewTool3 takes CWDBToolType_e. The first that answers is used.
+    Dim t As Object, kindA As Long, kindB As Long
+    Select Case n
+        Case 1: kindA = CW_TOOL_MILL: kindB = CW_DB_TOOL_TYPE_FLAT_MILL
+        Case 2: kindA = CW_TOOL_MILL: kindB = CW_DB_TOOL_TYPE_BALL_MILL
+        Case 3: kindA = CW_TOOL_DRILL: kindB = CW_DB_TOOL_TYPE_DRILL
+        Case Else: kindA = CW_TOOL_COUNTERSINK: kindB = CW_DB_TOOL_TYPE_COUNTER_SINK
+    End Select
+    On Error Resume Next
+    Called "ICWToolcrib4.AddNewTool": Set t = cwCrib.AddNewTool(kindA)
+    If t Is Nothing Then
+        Soft
+        Called "ICWToolcrib4.AddNewTool3": Set t = cwCrib.AddNewTool3(kindB)
+        Soft
+        If Not t Is Nothing Then NoteText "T" & CStr(n) & " by ICWToolcrib4.AddNewTool3"
+    End If
+    Err.Clear
+    Set NewTool = t
+End Function
+
+Private Sub ConfigureTool(ByVal n As Long)
+    ' Raises when a value the answer key needs (diameter, flutes or tip angle, station) cannot be set; lengths are optional.
+    Dim t As Object, d As Double, why As String
+    Set t = cwTool(n)
+    Called "ICWTool.StnNo": t.StnNo = n
+    If n <= 2 Then
+        Called "ICWMillTool.MillToolType": t.MillToolType = IIf(n = 1, CW_FLAT_END_MILLS, CW_BALL_END_MILLS)
+        Called "ICWTool.CutDiameter": t.CutDiameter = 6#
+        Called "ICWMillTool.NoOfFlutes": t.NoOfFlutes = IIf(n = 1, 3, 2)
+        On Error Resume Next
+        Called "ICWMillTool.EndRadius": t.EndRadius = IIf(n = 1, 0#, 3#)
+        Soft
+        Called "ICWMillTool.EffCutlength": t.EffCutlength = 15#
+        Soft
+        Called "ICWMillTool.ShoulderLength": t.ShoulderLength = 20#
+        Soft
+        Called "ICWMillTool.OverallLen": t.OverallLen = 50#
+        Soft
+        Called "ICWMillTool.ShankDia": t.ShankDia = 6#
+        Soft
+        Called "ICWTool.Protrusion": t.Protrusion = 25#
+        Soft
+    ElseIf n = 3 Then
+        On Error Resume Next
+        Called "ICWDrillTool.CutDia": t.CutDia = 6#
+        If Err.Number <> 0 Then
+            Err.Clear
+            Called "ICWTool.CutDiameter": t.CutDiameter = 6#
+        End If
+        If Err.Number = 0 Then
+            Called "ICWDrillTool.TipAngle": t.TipAngle = 118#
+        End If
+        If Err.Number <> 0 Then
+            why = curMember & ": " & Err.Description
+            On Error GoTo 0
+            Err.Raise 5, , "T3 " & why
+        End If
+        Called "ICWDrillTool.EffectiveLength": t.EffectiveLength = 30#
+        Soft
+        Called "ICWDrillTool.TotalLength": t.TotalLength = 60#
+        Soft
+        Called "ICWDrillTool.ShankDia": t.ShankDia = 6#
+        Soft
+        Called "ICWTool.Protrusion": t.Protrusion = 40#
+        Soft
+    Else
+        Called "ICWTool.CutDiameter": t.CutDiameter = 6#
+        Called "ICWCounterSinkTool2.CsinkAngle": t.CsinkAngle = 90#
+        On Error Resume Next
+        Called "ICWCounterSinkTool2.ShankDia": t.ShankDia = 6#
+        Soft
+    End If
+    On Error Resume Next
+    Called "ICWTool.Comment": t.Comment = "T" & CStr(n) & " CAM fixtures"
+    Soft
+    Called "ICWTool.CutDiameter": d = 0: d = t.CutDiameter
+    Soft
+    If d <> 0 And Not NearMm(d, 6) Then NoteText "T" & CStr(n) & " diameter reads " & Num(d, "0.####")
+End Sub
+
+' C09: feature recognition (Extract Machinable Features), plus the features the recipe needs that it does not make.
+Private Sub CamFeatures(ByVal id As String)
+    Dim setupsNow As Collection, s As Variant, best As Object, needs As String, k As Variant, count As Long, emf As Long, score As Long, top As Long
+    If Not StepBegin("C09", "extract machinable features" & IIf(Kind(id) = "dome", ", multi-surface feature on the dome", "")) Then Exit Sub
+    needs = NeededFeatures(id)
+    On Error Resume Next
+    Called "ICWDoc3.SetEMFFeatTypeOptions"
+    cwDoc.SetEMFFeatTypeOptions CW_EMF_FEAT_TYPE_HOLES, True
+    Soft
+    cwDoc.SetEMFFeatTypeOptions CW_EMF_FEAT_TYPE_NON_HOLES, True
+    Soft
+    cwDoc.SetEMFFeatTypeOptions CW_EMF_FEAT_TYPE_PART_PERIMETER, True
+    Soft
+    cwDoc.SetEMFFeatTypeOptions CW_EMF_FEAT_TYPE_FACE, True
+    Soft
+    Called "ICWDoc3.ExtractMachinableFeatures": emf = cwDoc.ExtractMachinableFeatures()
+    If Err.Number <> 0 Then
+        Soft
+        Called "ICWApp5.ActiveDocEMF": cwApp.ActiveDocEMF
+        Soft
+    End If
+    On Error GoTo Bad
+    Called "ICWMachine5.IGetEnumSetups": Set setupsNow = CamItems(cwMach.IGetEnumSetups())
+    NoteText "ICWDoc3.ExtractMachinableFeatures returned " & CStr(emf)
+    ' Setup1 is the part setup that holds the most of the features the recipe needs, the pocket counting as one more
+    ' (the pocket is machined from the top); on a tie the first one.
+    top = -1
+    For Each s In setupsNow
+        score = 0
+        For Each k In Split(needs & ",pocket", ",")
+            If Len(k) > 0 Then
+                If FindFeatures(s, CStr(k)).Count > 0 Then score = score + 1
+            End If
+        Next k
+        If score > top Then
+            top = score
+            Set best = s
+        End If
+    Next s
+    If best Is Nothing Then
+        ' Nothing recognised (the dome may give no 2.5-axis feature): a part setup from the first direction CAM offers.
+        Called "ICWMillMachine.InsertMillSetup2": Set best = cwMach.InsertMillSetup2(Array(0#, 0#, 1#), False, True, Nothing)
+        NoteText "no part setup from Extract Machinable Features; inserted one with direction (0,0,1)"
+    End If
+    If best Is Nothing Then Err.Raise 5, , "no part setup"
+    Set cwSetup(1) = best
+    ' Other part setups Extract Machinable Features made are removed, so the file holds the recipe's setups only.
+    On Error Resume Next
+    For Each s In setupsNow
+        If Not s Is best Then
+            Called "ICWMachine5.DeleteFeatureSetup": cwMach.DeleteFeatureSetup s, False
+            Soft
+        End If
+    Next s
+    ' The axis is needed only to flip Setup2 (C05 fails M10a if it could not be read) and for the read-back.
+    Called "ICWBaseSetup.Axis": axisOne = Empty: axisOne = cwSetup(1).Axis
+    Soft
+    On Error GoTo Bad
+    If InStr(needs, "perimeter") > 0 And FindFeatures(cwSetup(1), "perimeter").Count = 0 Then
+        Called "ICWSetup.InsertPerimeterFeature": cwSetup(1).InsertPerimeterFeature CW_PERIMETER_FEATURE_BOSS_TYPE
+        NoteText "part perimeter feature inserted (ICWSetup.InsertPerimeterFeature)"
+    End If
+    If InStr(needs, "multisurface") > 0 And FindFeatures(cwSetup(1), "multisurface").Count = 0 Then
+        SelectDomeFaces
+        Called "ICWSetup.CreateMultiFaceFeature": cwSetup(1).CreateMultiFaceFeature
+        doc.ClearSelection2 True
+    End If
+    For Each k In Split(needs, ",")
+        If Len(k) > 0 Then
+            count = FindFeatures(cwSetup(1), CStr(k)).Count
+            If count = 0 Then Err.Raise 5, , "no " & k & " feature in Setup1 (features seen: " & FeatureNames(cwSetup(1)) & ")"
+            NoteText CStr(count) & " " & k & " feature(s)"
+        End If
+    Next k
+    NoteText "Setup1 axis " & AxisText(axisOne)
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+Private Function NeededFeatures(ByVal id As String) As String
+    Dim s As String, o As Variant, k As Long, setupNo As Long
+    For setupNo = 1 To 1
+        If Len(Ops(id, setupNo)) > 0 Then
+            o = Split(Ops(id, setupNo), "|")
+            For k = 0 To UBound(o)
+                s = s & "," & FeatureFor(CStr(Split(o(k), ";")(0)))
+            Next k
+        End If
+    Next setupNo
+    NeededFeatures = Mid$(s, 2)
+End Function
+
+Private Function FeatureFor(ByVal opKind As String) As String
+    Select Case opKind
+        Case "face": FeatureFor = "face"
+        Case "pocket", "adaptive2d": FeatureFor = "pocket"
+        Case "contour", "chamfer": FeatureFor = "perimeter"
+        Case "drill": FeatureFor = "hole"
+        Case Else: FeatureFor = "multisurface"
+    End Select
+End Function
+
+Private Function SetupFeatures(ByVal s As Object) As Collection
+    On Error Resume Next
+    Called "ICWBaseSetup.IGetEnumFeatures"
+    Set SetupFeatures = CamItems(s.IGetEnumFeatures())
+    If SetupFeatures Is Nothing Then Set SetupFeatures = New Collection
+    Err.Clear
+End Function
+
+Private Function FindFeatures(ByVal s As Object, ByVal wanted As String) As Collection
+    Dim out As New Collection, f As Variant
+    For Each f In SetupFeatures(s)
+        If FeatKind(f) = wanted Then out.Add f
+    Next f
+    Set FindFeatures = out
+End Function
+
+Private Function FeatureNames(ByVal s As Object) As String
+    Dim f As Variant, t As String
+    For Each f In SetupFeatures(s)
+        t = t & IIf(Len(t) > 0, ", ", "") & NameOf(f) & " (" & FeatKind(f) & ")"
+    Next f
+    FeatureNames = IIf(Len(t) > 0, t, "none")
+End Function
+
+Private Function FeatKind(ByVal f As Object) As String
+    ' ICWMillFeature.IsPartPerimeterFeature, then ICWMillFeature.VolumeType (CWVolumeType_e), then the feature's name.
+    Dim perimeter As Boolean, vt As Long, nm As String
+    On Error Resume Next
+    perimeter = False
+    perimeter = f.IsPartPerimeterFeature()
+    Err.Clear
+    vt = -1
+    vt = f.VolumeType
+    Err.Clear
+    nm = LCase$(NameOf(f))
+    If perimeter Or InStr(nm, "perimeter") > 0 Then
+        FeatKind = "perimeter"
+    ElseIf vt = 1 Or vt = 9 Or vt = 10 Or vt = 11 Or InStr(nm, "hole") > 0 Then
+        FeatKind = "hole"
+    ElseIf vt = 2 Or InStr(nm, "pocket") > 0 Then
+        FeatKind = "pocket"
+    ElseIf vt = 12 Or vt = 8 Or InStr(nm, "multi") > 0 Then
+        FeatKind = "multisurface"
+    ElseIf vt = 5 Or InStr(nm, "face") > 0 Then
+        FeatKind = "face"
+    Else
+        FeatKind = "other"
+    End If
+End Function
+
+' C05: the mill setups (operation setups) Setup1 and, for M10a, the flipped Setup2.
+Private Sub CamSetups(ByVal id As String)
+    Dim n As Long, dirTwo As Variant, os As Variant, oss As Collection, nm As String, opNames As Collection, op As Variant, lb As Long, made As Boolean
+    If Not StepBegin("C05", "mill setup" & IIf(Setups(id) = 2, "s Setup1 and Setup2 (flipped, face feature)", " Setup1")) Then Exit Sub
+    On Error GoTo Bad
+    If Setups(id) = 2 Then
+        ' Setup2 looks along the opposite of Setup1's axis (read in C09), so the sign convention of the axis does not matter.
+        If IsEmpty(axisOne) Then Err.Raise 5, , "Setup1's axis could not be read, so the flipped direction is unknown"
+        lb = LBound(axisOne)
+        dirTwo = Array(-CDbl(axisOne(lb)), -CDbl(axisOne(lb + 1)), -CDbl(axisOne(lb + 2)))
+        On Error Resume Next
+        Called "ICWMillMachine.InsertMillSetup2": Set cwSetup(2) = cwMach.InsertMillSetup2(dirTwo, True, True, Nothing)
+        If cwSetup(2) Is Nothing Then
+            Soft
+            Called "ICWMillMachine.InsertMillSetup": Set cwSetup(2) = cwMach.InsertMillSetup(dirTwo, Array(0#, 0#, 0#), True, Nothing)
+        End If
+        On Error GoTo Bad
+        If cwSetup(2) Is Nothing Then Err.Raise 5, , "the flipped part setup was refused"
+        Called "ICWBaseSetup.Axis"
+        If AxisZ(cwSetup(2).Axis) * AxisZ(axisOne) >= 0 Then Err.Raise 5, , "Setup2 axis " & AxisText(cwSetup(2).Axis) & " is not opposite Setup1 " & AxisText(axisOne)
+        If FindFeatures(cwSetup(2), "face").Count = 0 Then Err.Raise 5, , "no face feature in Setup2 (features seen: " & FeatureNames(cwSetup(2)) & ")"
+    End If
+    ' Route 1: ICWMillMachine.InsertMillOpSetup per part setup. Route 2: ICWApp5.ActiveDocGOP makes them, and the operations it
+    ' also makes are deleted, because each recipe adds exactly its own operations in C10.
+    On Error Resume Next
+    made = True
+    For n = 1 To Setups(id)
+        Called "ICWMillMachine.InsertMillOpSetup": Set cwOpSetup(n) = cwMach.InsertMillOpSetup(cwSetup(n))
+        If cwOpSetup(n) Is Nothing Then made = False
+        Soft
+    Next n
+    On Error GoTo Bad
+    If Not made Then
+        Called "ICWApp5.ActiveDocGOP": cwApp.ActiveDocGOP CW_GOP_REGENERATE
+        Called "ICWMachine5.IGetEnumOpSetups": Set oss = CamItems(cwMach.IGetEnumOpSetups())
+        Set opNames = New Collection
+        For Each os In oss
+            Called "ICWBaseOpSetup.IGetEnumOperations"
+            AddOpNames opNames, os
+        Next os
+        For n = 1 To Setups(id)
+            Called "ICWBaseSetup.IGetEnumOperations"
+            AddOpNames opNames, cwSetup(n)
+        Next n
+        For Each op In opNames
+            Called "ICWMachine5.DeleteOperationByName": cwMach.DeleteOperationByName CStr(op), False
+        Next op
+        For Each os In oss
+            Called "ICWBaseOpSetup.Axis"
+            n = 1
+            If Setups(id) = 2 Then
+                If AxisZ(os.Axis) * AxisZ(axisOne) < 0 Then n = 2
+            End If
+            If cwOpSetup(n) Is Nothing Then
+                Set cwOpSetup(n) = os
+            Else
+                Called "ICWMachine5.DeleteOperationSetup": cwMach.DeleteOperationSetup os, False
+            End If
+        Next os
+        NoteText "mill setups made by ICWApp5.ActiveDocGOP; its " & CStr(opNames.Count) & " operation(s) deleted"
+    End If
+    For n = 1 To Setups(id)
+        If cwOpSetup(n) Is Nothing Then Err.Raise 5, , "no mill setup for part setup " & CStr(n)
+        On Error Resume Next
+        Called "ICWBaseOpSetup.OpSetupName": cwOpSetup(n).OpSetupName = "Setup" & CStr(n)
+        If Err.Number <> 0 Then
+            Err.Clear
+            Called "ICWBaseOpSetup.SetSetupName": cwOpSetup(n).SetSetupName "Setup" & CStr(n)
+        End If
+        Soft
+        Called "ICWBaseOpSetup.GetSetupName": nm = cwOpSetup(n).GetSetupName()
+        Soft
+        On Error GoTo Bad
+        If Len(nm) > 0 And nm <> "Setup" & CStr(n) Then NoteText "mill setup " & CStr(n) & " is named " & nm
+    Next n
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C06: origin of each mill setup (and the approach, which comes from the part setup's direction in C05/C09).
+Private Sub CamOrigins(ByVal id As String)
+    Dim n As Long, want As Variant, tries As Variant, t As Long, x As Double, y As Double, z As Double, hit As Long, seen As String, corner As Boolean
+    If Not StepBegin("C06", "setup origin " & OriginName(id) & " at " & OriginXyz(id) & IIf(Setups(id) = 2, "; Setup2 stock bottom face centre 0,0,0", "")) Then Exit Sub
+    On Error GoTo Bad
+    For n = 1 To Setups(id)
+        If n = 1 Then want = Split(OriginXyz(id), ",") Else want = Array("0", "0", "0")
+        tries = OriginTries(id, n)
+        corner = (n = 1 And OriginName(id) <> "stock top face centre")
+        hit = -1
+        seen = ""
+        For t = 0 To UBound(tries)
+            On Error Resume Next
+            Err.Clear
+            ApplyOrigin n, CStr(tries(t))
+            If Err.Number = 0 Then
+                Called "ICWBaseOpSetup.GetSetupOriginInFCSSpace": cwOpSetup(n).GetSetupOriginInFCSSpace x, y, z
+                If Err.Number <> 0 Then
+                    ' The mill setup object may answer only ICWOpSetup3, whose reference position is the second read-back.
+                    Err.Clear
+                    Called "ICWOpSetup3.GetReferencePosition": cwOpSetup(n).GetReferencePosition x, y, z
+                End If
+                If Err.Number = 0 Then
+                    seen = seen & IIf(Len(seen) > 0, "; ", "") & tries(t) & " reads " & Num(x, "0.###") & "," & Num(y, "0.###") & "," & Num(z, "0.###")
+                    If NearMm(x, CDbl(want(0))) And NearMm(y, CDbl(want(1))) And NearMm(z, CDbl(want(2))) Then hit = t
+                Else
+                    seen = seen & IIf(Len(seen) > 0, "; ", "") & tries(t) & " set, read-back refused (" & Err.Description & ")"
+                End If
+            Else
+                seen = seen & IIf(Len(seen) > 0, "; ", "") & tries(t) & " refused (" & Err.Description & ")"
+            End If
+            Err.Clear
+            On Error GoTo Bad
+            If hit >= 0 Then Exit For
+        Next t
+        If hit < 0 And corner Then Err.Raise 5, , "no corner candidate read back at " & OriginXyz(id) & " (" & seen & ")"
+        If hit < 0 Then
+            ' A centre named by the enum is settled; the first candidate that CAM took is kept and the read-back is reported.
+            ApplyOrigin n, CStr(tries(0))
+            NoteText "Setup" & CStr(n) & " origin by name, read-back did not match the key (" & seen & ")"
+        Else
+            NoteText "Setup" & CStr(n) & " origin " & tries(hit) & " (" & seen & ")"
+        End If
+    Next n
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+Private Sub AddOpNames(ByVal names As Collection, ByVal owner As Object)
+    ' The operation names under a mill setup (ICWBaseOpSetup.IGetEnumOperations) or a part setup
+    ' (ICWBaseSetup.IGetEnumOperations), each name once.
+    Dim ops As Collection, op As Variant, nm As String, known As Variant, dup As Boolean
+    On Error Resume Next
+    Set ops = Nothing
+    Set ops = CamItems(owner.IGetEnumOperations())
+    Err.Clear
+    If ops Is Nothing Then Exit Sub
+    For Each op In ops
+        nm = NameOf(op)
+        dup = False
+        For Each known In names
+            If known = nm Then dup = True
+        Next known
+        If Len(nm) > 0 And Not dup Then names.Add nm
+    Next op
+    Err.Clear
+End Sub
+
+Private Function OriginTries(ByVal id As String, ByVal setupNo As Long) As Variant
+    ' "centre:<CWOpSetupOriginType_e>" or "vertex:<CW_WORKPIECE_VERTEX_e>". Corner names read the stock from the top view
+    ' (top-left = back-left); the listing does not settle that, so the Y-mirrored vertex is the second candidate.
+    If setupNo = 2 Then
+        OriginTries = Array("centre:" & CW_OPSETUP_ORIGIN_BOTTOM_CENTRE, "vertex:" & CW_WP_VERTEX_BOTTOM_CENTER)
+        Exit Function
+    End If
+    Select Case id
+        Case "M01c": OriginTries = Array("vertex:" & CW_WP_VERTEX_TOP_BOTTOMLEFT, "vertex:" & CW_WP_VERTEX_TOP_TOPLEFT)
+        Case "M01d": OriginTries = Array("vertex:" & CW_WP_VERTEX_TOP_TOPRIGHT, "vertex:" & CW_WP_VERTEX_TOP_BOTTOMRIGHT)
+        Case "M01e": OriginTries = Array("vertex:" & CW_WP_VERTEX_BOT_BOTTOMLEFT, "vertex:" & CW_WP_VERTEX_BOT_TOPLEFT)
+        Case "M01f": OriginTries = Array("vertex:" & CW_WP_VERTEX_TOP_BOTTOMRIGHT, "vertex:" & CW_WP_VERTEX_TOP_TOPRIGHT)
+        Case Else: OriginTries = Array("centre:" & CW_OPSETUP_ORIGIN_TOP_CENTRE, "vertex:" & CW_WP_VERTEX_TOP_CENTER)
+    End Select
+End Function
+
+Private Sub ApplyOrigin(ByVal setupNo As Long, ByVal how As String)
+    ' Raises when CAM refuses; the caller reads the origin back.
+    Dim v As Long
+    v = CLng(Mid$(how, InStr(how, ":") + 1))
+    If Left$(how, 6) = "centre" Then
+        Called "ICWOpSetup3.SetMillSetUpOrigin": cwOpSetup(setupNo).SetMillSetUpOrigin v, "", 0#, 0#, 0#
+    Else
+        Called "ICWOpSetup3.SetMillSetUpOrigin": cwOpSetup(setupNo).SetMillSetUpOrigin CW_OPSETUP_ORIGIN_WORKPIECE_CORNER, "", 0#, 0#, 0#
+        Called "ICWOpSetup3.SetWorkpieceCornerAsOrigin": cwOpSetup(setupNo).SetWorkpieceCornerAsOrigin v
+    End If
+End Sub
+
+' C08: the post processor (M11a Fanuc, M11b Haas), chosen by name from the machine's own list.
+Private Sub CamPost(ByVal id As String)
+    Dim list As Variant, i As Long, nm As String, chosen As String, got As String, word As String, all As String
+    word = LCase$(PostName(id))
+    If Not StepBegin("C08", "post processor " & PostName(id)) Then Exit Sub
+    On Error GoTo Bad
+    Called "ICWMachine5.GetPostProcessorList": list = cwMach.GetPostProcessorList(False)
+    If IsArray(list) Then
+        For i = LBound(list) To UBound(list)
+            nm = CStr(list(i))
+            all = all & IIf(Len(all) > 0, ", ", "") & nm
+            If Len(chosen) = 0 And InStr(LCase$(nm), word) > 0 Then chosen = nm
+        Next i
+    End If
+    If Len(chosen) = 0 Then Err.Raise 5, , "no post processor named like " & PostName(id) & " (list: " & IIf(Len(all) > 0, all, "empty") & ")"
+    On Error Resume Next
+    Called "ICWMachine5.SetController2": cwMach.SetController2 False, chosen, ""
+    If Err.Number <> 0 Then
+        Soft
+        Called "ICWMachine5.SetController": cwMach.SetController chosen, ""
+    End If
+    On Error GoTo Bad
+    Called "ICWMachine5.GetController": got = cwMach.GetController()
+    If InStr(LCase$(got), word) = 0 Then Err.Raise 5, , "the machine's post reads " & got & " after choosing " & chosen
+    NoteText "post " & got
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C10 (operation with its tool), C11 (spindle speed and feed), C15 / C16 (the recipe's own parameters) for one operation.
+Private Sub CamOperation(ByVal id As String, ByVal setupNo As Long, ByVal spec As String)
+    Dim f As Variant, op As Object, feats As Collection, toolNo As Long
+    f = Split(spec, ";")
+    toolNo = CLng(f(1))
+    If Not StepBegin("C10", CStr(f(0)) & " in Setup" & CStr(setupNo) & " with T" & CStr(toolNo)) Then Exit Sub
+    On Error GoTo Bad
+    If setupNo = 2 Then Set feats = FindFeatures(cwSetup(2), "face") Else Set feats = FindFeatures(cwSetup(1), FeatureFor(CStr(f(0))))
+    If feats.Count = 0 Then Err.Raise 5, , "no " & FeatureFor(CStr(f(0))) & " feature for the operation"
+    Set op = InsertOp(cwOpSetup(setupNo), CStr(f(0)), feats, cwTool(toolNo))
+    If op Is Nothing Then Err.Raise 5, , "no operation type candidate gave a " & OpWord(CStr(f(0))) & " operation (" & curNote & ")"
+    opObjs.Add op
+    opSpecs.Add CStr(setupNo) & ";" & spec
+    StepOk
+    CamFeeds op, f
+    CamDetail op, f, feats
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+Private Function OpTypes(ByVal opKind As String) As Variant
+    ' (CWOperationTypes_e value, CWOperationsCatalog value): the listing does not say which enum InsertOperation's eOpernType
+    ' takes, so both are tried and the operation's name tells which one CAM understood.
+    Select Case opKind
+        Case "face": OpTypes = Array(1, 20)
+        Case "pocket", "adaptive2d": OpTypes = Array(8, 0)
+        Case "contour", "chamfer": OpTypes = Array(9, 1)
+        Case "drill": OpTypes = Array(0, 2)
+        Case "adaptive3d": OpTypes = Array(14, 12)
+        Case "parallel": OpTypes = Array(15, 14)
+        Case Else: OpTypes = Array(17, 16)
+    End Select
+End Function
+
+Private Function OpWord(ByVal opKind As String) As String
+    ' The word the SOLIDWORKS CAM operation name carries (Face Mill1, Rough Mill1, Contour Mill1, Drill1, Area Clearance1, ...).
+    Select Case opKind
+        Case "face": OpWord = "face"
+        Case "pocket", "adaptive2d": OpWord = "rough"
+        Case "contour", "chamfer": OpWord = "contour"
+        Case "drill": OpWord = "drill"
+        Case "adaptive3d": OpWord = "clearance"
+        Case "parallel": OpWord = "pattern"
+        Case Else: OpWord = "stepover"
+    End Select
+End Function
+
+Private Function InsertOp(ByVal opSetup As Object, ByVal opKind As String, ByVal feats As Collection, ByVal tool As Object) As Object
+    ' Routes, for each operation type candidate: ICWOpSetup3.InsertOperationWithTool2 (with the tool), ICWOpSetup3.InsertOperation,
+    ' ICWFeature.InsertOperation (one feature; the others are added with ICWOperation.AddFeature). An operation whose name does not
+    ' carry the expected word is deleted again. The tool is then set with ICWMillOperation3.SetTool and read back.
+    Dim types As Variant, t As Long, r As Long, op As Object, nm As String, featset() As Variant, i As Long, word As String, got As Object
+    Dim gotStn As Long
+    word = OpWord(opKind)
+    types = OpTypes(opKind)
+    ReDim featset(0 To feats.Count - 1)
+    For i = 1 To feats.Count
+        Set featset(i - 1) = feats(i)
+    Next i
+    On Error Resume Next
+    For t = 0 To UBound(types)
+        For r = 1 To 3
+            Set op = Nothing
+            Err.Clear
+            Select Case r
+                Case 1: Called "ICWOpSetup3.InsertOperationWithTool2": Set op = opSetup.InsertOperationWithTool2(CLng(types(t)), Nothing, tool, featset, True)
+                Case 2: Called "ICWOpSetup3.InsertOperation": Set op = opSetup.InsertOperation(CLng(types(t)), Nothing, featset)
+                Case Else: Called "ICWFeature.InsertOperation": Set op = feats(1).InsertOperation(CLng(types(t)), Nothing)
+            End Select
+            If Err.Number <> 0 Then
+                NoteText "type " & CStr(types(t)) & " route " & CStr(r) & " refused (" & Err.Description & ")"
+                Err.Clear
+            ElseIf Not op Is Nothing Then
+                Called "ICWOperation.GetName": nm = NameOf(op)
+                If InStr(LCase$(nm), word) > 0 Then
+                    NoteText "operation " & nm & " = type " & CStr(types(t)) & " by route " & CStr(r)
+                    If r = 3 Then
+                        For i = 2 To feats.Count
+                            Called "ICWOperation.AddFeature": op.AddFeature feats(i)
+                            Soft
+                        Next i
+                    End If
+                    Called "ICWMillOperation3.SetTool": op.SetTool tool
+                    Soft
+                    Called "ICWOperation.IGetTool": Set got = Nothing: Set got = op.IGetTool()
+                    Soft
+                    If Not got Is Nothing Then
+                        Called "ICWTool.StnNo": gotStn = -1: gotStn = CLng(got.StnNo)
+                        Soft
+                        If gotStn >= 0 And gotStn <> CLng(tool.StnNo) Then NoteText "the operation's tool reads station " & CStr(gotStn)
+                        Err.Clear
+                    End If
+                    Set InsertOp = op
+                    Exit Function
+                End If
+                NoteText "type " & CStr(types(t)) & " gave " & nm & ", deleted"
+                Called "ICWMachine5.DeleteOperationByName": cwMach.DeleteOperationByName nm, False
+                Soft
+            End If
+        Next r
+    Next t
+End Function
+
+' C11: spindle speed and feed of one operation, set on the operation (feed-speed method "by operation") and read back.
+Private Sub CamFeeds(ByVal op As Object, ByVal f As Variant)
+    Dim nc As Object, rpm As Double, feed As Double, gotRpm As Double, gotFeed As Double, pct As Boolean
+    rpm = CDbl(f(2))
+    feed = CDbl(f(3))
+    If Not StepBegin("C11", CStr(f(0)) & ": " & CStr(f(2)) & " rpm, " & CStr(f(3)) & " mm/min") Then Exit Sub
+    On Error GoTo Bad
+    Called "ICWMillOperation3.IGetNCParam": Set nc = op.IGetNCParam()
+    If nc Is Nothing Then Err.Raise 5, , "the operation has no NC parameters"
+    On Error Resume Next
+    Called "ICWNCParam4.SetSpeedFeedMethod": nc.SetSpeedFeedMethod CW_FEED_SPEED_BY_OPERATION
+    Soft
+    Called "ICWNCParam4.SetLinkSFStatus": nc.SetLinkSFStatus False
+    Soft
+    On Error GoTo Bad
+    Called "ICWNCParam4.SetSpndlSpeed": nc.SetSpndlSpeed rpm
+    If CStr(f(0)) = "drill" Then
+        ' A drill's feed is its plunge (Z) feed; mm/min, not a percentage.
+        Called "ICWNCParam4.SetZFeedrate": nc.SetZFeedrate feed, False
+        ' GetZFeedrate is listed twice (with and without arguments), so the unambiguous GetZFeedrate2 reads it back.
+        Called "ICWNCParam4.GetZFeedrate2": nc.GetZFeedrate2 gotFeed, pct
+    Else
+        Called "ICWNCParam4.XYFeed": nc.XYFeed = feed
+        gotFeed = nc.XYFeed
+    End If
+    Called "ICWNCParam4.GetSpndlSpeed": gotRpm = nc.GetSpndlSpeed()
+    If Abs(gotRpm - rpm) > 0.5 Or Abs(gotFeed - feed) > 0.05 Then Err.Raise 5, , "read back " & Num(gotRpm, "0.##") & " rpm, " & Num(gotFeed, "0.##") & " mm/min"
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C15 / C16: the recipe's own parameters of one operation (stepover, stepdown, depth, tabs, chamfer, pattern, drill cycle).
+Private Sub CamDetail(ByVal op As Object, ByVal f As Variant, ByVal feats As Collection)
+    Dim opKind As String, p As Object, tabs As Object, feat As Variant, depth As Double, stepId As String
+    opKind = CStr(f(0))
+    stepId = IIf(opKind = "drill", "C16", "C15")
+    If Not StepBegin(stepId, opKind & ": " & CStr(f(4))) Then Exit Sub
+    On Error GoTo Bad
+    Select Case opKind
+        Case "face"
+            Called "ICWFaceMillOp.SetMaxStepOver": op.SetMaxStepOver CDbl(f(5)), False
+        Case "pocket", "adaptive2d"
+            If opKind = "adaptive2d" Then
+                Called "ICWRghMillOp.PocketMethod": op.PocketMethod = CW_ADAPTIVE_ROUGHING
+                ' Fusion's optimal load is the adaptive cut's radial engagement: the rough mill stepover, in mm.
+                Called "ICWRghMillOp.SetStepover": op.SetStepover False, CDbl(f(5))
+                Called "ICWRghMillOp.SideAllow": op.SideAllow = CDbl(f(6))
+                Called "ICWRghMillOp.DepthAllow": op.DepthAllow = CDbl(f(7))
+                Called "ICWRghMillOp.FirstDepthAmt": op.FirstDepthAmt = CDbl(f(8))
+                Called "ICWRghMillOp.SbsqDepthAmt": op.SbsqDepthAmt = CDbl(f(8))
+            Else
+                Called "ICWRghMillOp.SetStepover": op.SetStepover False, CDbl(f(5))
+                Called "ICWRghMillOp.FirstDepthAmt": op.FirstDepthAmt = CDbl(f(6))
+                Called "ICWRghMillOp.SbsqDepthAmt": op.SbsqDepthAmt = CDbl(f(6))
+            End If
+        Case "contour", "chamfer"
+            If opKind = "chamfer" Then
+                Called "ICWFinishMillOp3.SetIsChamferMachining": op.SetIsChamferMachining True
+                Called "ICWFinishMillOp3.SetChamferLength": op.SetChamferLength CDbl(f(5))
+            Else
+                Called "ICWFinishMillOp3.FirstDepthCut": op.FirstDepthCut = CDbl(f(5))
+                Called "ICWFinishMillOp3.MaxDepthCut": op.MaxDepthCut = CDbl(f(5))
+                ' 1 below the bottom of the contour: the machining depth of the perimeter feature plus 1.
+                For Each feat In feats
+                    Called "ICWMillOperation3.GetMachiningDepthValue": depth = op.GetMachiningDepthValue(feat)
+                    Called "ICWMillOperation3.SetOverrideMachiningDepth": op.SetOverrideMachiningDepth feat, True
+                    Called "ICWMillOperation3.SetMachiningDepthValue": op.SetMachiningDepthValue feat, depth + CDbl(f(6))
+                    NoteText "machining depth " & Num(depth, "0.###") & " -> " & Num(depth + CDbl(f(6)), "0.###")
+                Next feat
+                If CDbl(f(7)) = 1 Then
+                    Called "ICWFinishMillOp3.TabCutting": op.TabCutting = True
+                    Called "ICWFinishMillOp3.TabCuttingApplyToAll": op.TabCuttingApplyToAll = True
+                    Called "ICWFinishMillOp3.IGetTabCuttingData": Set tabs = op.IGetTabCuttingData(feats(1))
+                    If tabs Is Nothing Then Err.Raise 5, , "no tab data for the perimeter"
+                    Called "ICWTabCuttingData.TabLength": tabs.TabLength = 5#
+                    Called "ICWTabCuttingData.TabThickness": tabs.TabThickness = 2#
+                    ' 50 apart on the 200 mm perimeter is 4 tabs: both are set, so the positioning method does not matter.
+                    Called "ICWTabCuttingData.DistBetwnTabs": tabs.DistBetwnTabs = 50#
+                    On Error Resume Next
+                    Called "ICWTabCuttingData.NoOfTabs": tabs.NoOfTabs = 4
+                    Soft
+                    Called "ICWTabCuttingData.MethodOfTabPos": NoteText "tab positioning method reads " & CStr(tabs.MethodOfTabPos)
+                    Soft
+                    On Error GoTo Bad
+                End If
+            End If
+        Case "drill"
+            If CDbl(f(6)) > 0 Then
+                Called "ICWDrillOp.DrillType": op.DrillType = CW_DRILL_TYPE_PECKING
+                Called "ICWDrillOp.SetPeckingAmt": op.SetPeckingAmt CDbl(f(6)), CDbl(f(6))
+            Else
+                Called "ICWDrillOp.DrillType": op.DrillType = CW_DRILL_TYPE_DRILLING
+            End If
+            ' Break-through 1: the drill tip goes through, and the depth is the hole's depth plus 1.
+            For Each feat In feats
+                On Error Resume Next
+                Called "ICWOperation.AddTipLength": op.AddTipLength(feat) = True
+                Soft
+                On Error GoTo Bad
+                Called "ICWMillOperation3.GetMachiningDepthValue": depth = op.GetMachiningDepthValue(feat)
+                Called "ICWMillOperation3.SetOverrideMachiningDepth": op.SetOverrideMachiningDepth feat, True
+                Called "ICWMillOperation3.SetMachiningDepthValue": op.SetMachiningDepthValue feat, depth + CDbl(f(5))
+            Next feat
+        Case "adaptive3d"
+            Called "ICWAdv3xRghMillOp.IGetPatternParam": Set p = op.IGetPatternParam()
+            Called "ICWRoughPatternParam.PatternType": p.PatternType = CW_ROUGH_PATTERN_ADAPTIVE
+            Called "ICWRoughPatternParam.SetMaxStepOver": p.SetMaxStepOver CDbl(f(5)), False
+            Called "ICWAdv3xRghMillOp.IGetAreaClearanceParam": Set p = op.IGetAreaClearanceParam()
+            Called "ICWAdvanceRoughParam.CutAmount": p.CutAmount = CDbl(f(6))
+            Called "ICWAdvanceRoughParam.MaxCutAmount": p.MaxCutAmount = CDbl(f(6))
+            Called "ICWAdvanceRoughParam.XYAllowance": p.XYAllowance = CDbl(f(7))
+            Called "ICWAdvanceRoughParam.ZAllowance": p.ZAllowance = CDbl(f(8))
+        Case "parallel"
+            Called "ICWAdv3xPatternProjectOp.IGetPatternProjectParam": Set p = op.IGetPatternProjectParam()
+            Called "ICWAdvancePatternProjectParam.PatternType": p.PatternType = PATTERNPROJECTTYPE_SLICE
+            Called "ICWAdvancePatternProjectParam.CutAngle": p.CutAngle = CDbl(f(6))
+            Called "ICWAdvancePatternProjectParam.XYStepoverMethod": p.XYStepoverMethod = PATTERNXYSTEPOVERMETHOD_DISTANCE
+            Called "ICWAdvancePatternProjectParam.CutAmount": p.CutAmount = CDbl(f(5))
+        Case "scallop"
+            Called "ICWAdv3xStepoverOp.IGetStepOverAdvanceParam": Set p = op.IGetStepOverAdvanceParam()
+            Called "ICWAdvanceStepOverParam.Method": p.Method = PASSMETHOD_3DSTEPOVER
+            On Error Resume Next
+            Called "ICWAdvanceStepOverParam.VISIStepoverMethod": p.VISIStepoverMethod = CW_VISISTEPOVERMETHOD_CONSTANT
+            Soft
+            Called "ICWAdvanceStepOverParam.ConstantCutAmt": p.ConstantCutAmt = CDbl(f(5))
+            Soft
+            On Error GoTo Bad
+            Called "ICWAdvanceStepOverParam.CutAmount": p.CutAmount = CDbl(f(5))
+    End Select
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C12: generate the toolpaths and check every operation has one.
+Private Sub CamToolpaths()
+    Dim op As Variant, missing As String, done As Boolean, waited As Double, started As Double, route As String, n As Long
+    If Not StepBegin("C12", "generate toolpaths") Then Exit Sub
+    On Error Resume Next
+    Called "ICWPartDoc2.GenerateToolpath": cwDoc.GenerateToolpath
+    route = "ICWPartDoc2.GenerateToolpath"
+    If Err.Number <> 0 Then
+        Soft
+        Called "ICWApp5.ActiveDocGTP": cwApp.ActiveDocGTP
+        route = "ICWApp5.ActiveDocGTP"
+    End If
+    If Err.Number <> 0 Then
+        Soft
+        route = "ICWOpSetup3.GenerateToolpath"
+        For n = 1 To 2
+            If Not cwOpSetup(n) Is Nothing Then
+                Called "ICWOpSetup3.GenerateToolpath": cwOpSetup(n).GenerateToolpath
+                Soft
+            End If
+        Next n
+    End If
+    Err.Clear
+    ' Toolpaths may finish in the background: wait up to 5 minutes for ICWApp5.IsBackgroundProcessForGTPOver.
+    started = Timer
+    Do
+        done = True
+        Called "ICWApp5.IsBackgroundProcessForGTPOver": done = cwApp.IsBackgroundProcessForGTPOver
+        Err.Clear
+        If done Then Exit Do
+        DoEvents
+        waited = Timer - started
+        If waited < 0 Then waited = waited + 86400#
+    Loop While waited < 300
+    For Each op In opObjs
+        done = False
+        Called "ICWOperation.GetIsToolpathGenerated": done = op.GetIsToolpathGenerated()
+        If Err.Number <> 0 Then
+            Soft
+            done = False
+        End If
+        If Not done Then missing = missing & IIf(Len(missing) > 0, ", ", "") & NameOf(op)
+    Next op
+    On Error GoTo Bad
+    If Len(missing) > 0 Then Err.Raise 5, , "no toolpath for " & missing & " after " & route
+    NoteText "by " & route
+    StepOk
+    Exit Sub
+Bad:
+    StepFail Err.Description
+End Sub
+
+' C14 (optional): post the program to <id>__fanuc.nc / <id>__haas.nc in the output folder.
+Private Sub CamPostFile(ByVal id As String)
+    Dim path As String, fs As Object, allowed As Boolean
+    path = runFolder & "\" & OutName(id) & "__" & LCase$(PostName(id)) & ".nc"
+    If Not StepBegin("C14", "post process to " & OutName(id) & "__" & LCase$(PostName(id)) & ".nc (optional)") Then Exit Sub
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    allowed = True
+    Called "ICWDoc3.IsPostingAllowed": allowed = cwDoc.IsPostingAllowed()
+    Soft
+    If Not allowed Then
+        StepOptionalFail "this SOLIDWORKS CAM licence does not allow posting"
+        Exit Sub
+    End If
+    Called "ICWPartDoc2.PostProcess": cwDoc.PostProcess path
+    Soft
+    If Not fs.FileExists(path) Then
+        Called "ICWOpSetup3.PostProcess": cwOpSetup(1).PostProcess path
+        Soft
+    End If
+    Err.Clear
+    If fs.FileExists(path) Then
+        StepOk
+    Else
+        StepOptionalFail "no program was written (" & curNote & ")"
+    End If
+End Sub
+
+' C13 and R1..R3: read the answer-key values back from CAM into the results.json row (tool table, stock, setups, operations, post).
+' The listing has no member that writes the tool library to a file (ICWToolcrib4.SaveActiveToolCribAs writes into the volunteer's
+' TechDB, which the macro must not change), so the tool table is read back here instead of exported.
+Private Sub CamReadback(ByVal id As String)
+    Dim s As String, wp As Object, x0 As Double, y0 As Double, z0 As Double, x1 As Double, y1 As Double, z1 As Double, ok As Boolean
+    Dim n As Long, ox As Double, oy As Double, oz As Double, t As Variant, k As Long, op As Variant, nc As Object, tool As Object, part As String
+    Dim tl As Collection, zf As Double, pct As Boolean
+    If Len(failedStep) > 0 Then
+        readbackJson = "{""state"":" & Quote("not read: CAM step " & failedStep & " failed") & "}"
+        Exit Sub
+    End If
+    If Not StepBegin("C13", "read back the tool table, stock, setups and operations") Then Exit Sub
+    On Error Resume Next
+    s = "{""state"":""read"""
+    Called "ICWMachine5.IGetWorkpiece": Set wp = cwMach.IGetWorkpiece()
+    Called "ICWMillWorkpiece.GetBoundingBoxSize": ok = wp.GetBoundingBoxSize(x0, y0, z0, x1, y1, z1)
+    If Err.Number = 0 And ok Then
+        s = s & ",""stock_box"":[" & Num(x0, "0.####") & "," & Num(y0, "0.####") & "," & Num(z0, "0.####") & "," & Num(x1, "0.####") & "," & Num(y1, "0.####") & "," & Num(z1, "0.####") & "]"
+    Else
+        s = s & ",""stock_box"":" & Quote("error: " & Err.Description)
+    End If
+    Err.Clear
+    s = s & ",""setups"":["
+    For n = 1 To Setups(id)
+        If n > 1 Then s = s & ","
+        part = ""
+        Called "ICWBaseOpSetup.GetSetupName": part = cwOpSetup(n).GetSetupName()
+        Err.Clear
+        ox = 0: oy = 0: oz = 0
+        Called "ICWBaseOpSetup.GetSetupOriginInFCSSpace": cwOpSetup(n).GetSetupOriginInFCSSpace ox, oy, oz
+        s = s & "{""name"":" & Quote(part) & ",""origin"":" & IIf(Err.Number = 0, "[" & Num(ox, "0.####") & "," & Num(oy, "0.####") & "," & Num(oz, "0.####") & "]", Quote("error: " & Err.Description))
+        Err.Clear
+        Called "ICWBaseSetup.Axis": s = s & ",""part_setup_axis"":" & Quote(AxisText(cwSetup(n).Axis))
+        Err.Clear
+        Called "ICWBaseSetup.IsReverseDirection": s = s & ",""part_setup_reversed"":" & IIf(cwSetup(n).IsReverseDirection(), "true", "false")
+        Err.Clear
+        s = s & "}"
+    Next n
+    s = s & "],""operations"":["
+    k = 0
+    For Each op In opObjs
+        k = k + 1
+        If k > 1 Then s = s & ","
+        s = s & "{""setup"":" & Split(opSpecs(k), ";")(0) & ",""name"":" & Quote(NameOf(op))
+        Set tool = Nothing
+        Called "ICWOperation.IGetTool": Set tool = op.IGetTool()
+        If Not tool Is Nothing Then
+            Called "ICWTool.StnNo": s = s & ",""tool_station"":" & Num(CDbl(tool.StnNo), "0")
+            Called "ICWTool.CutDiameter": s = s & ",""tool_dia"":" & Num(CDbl(tool.CutDiameter), "0.####")
+            Called "ICWTool.ToolType": s = s & ",""tool_type"":" & CStr(tool.ToolType)
+        End If
+        Err.Clear
+        Set nc = Nothing
+        Called "ICWMillOperation3.IGetNCParam": Set nc = op.IGetNCParam()
+        If Not nc Is Nothing Then
+            Called "ICWNCParam4.GetSpndlSpeed": s = s & ",""rpm"":" & Num(nc.GetSpndlSpeed(), "0.##")
+            Called "ICWNCParam4.XYFeed": s = s & ",""xy_feed"":" & Num(nc.XYFeed, "0.##")
+            Called "ICWNCParam4.GetZFeedrate2": nc.GetZFeedrate2 zf, pct
+            If Err.Number = 0 Then s = s & ",""z_feed"":" & Num(zf, "0.##")
+        End If
+        Err.Clear
+        Called "ICWOperation.GetIsToolpathGenerated": s = s & ",""toolpath"":" & IIf(op.GetIsToolpathGenerated(), "true", "false")
+        Err.Clear
+        s = s & "}"
+    Next op
+    s = s & "],""tools"":["
+    k = 0
+    If Not cwCrib Is Nothing Then
+        Called "ICWToolcrib4.GetAllTools": Set tl = CamItems(cwCrib.GetAllTools())
+    End If
+    Err.Clear
+    If Not tl Is Nothing Then
+        For Each t In tl
+            k = k + 1
+            If k > 1 Then s = s & ","
+            s = s & "{""station"":" & Num(CDbl(t.StnNo), "0") & ",""type"":" & CStr(t.ToolType) & ",""dia"":" & Num(CDbl(t.CutDiameter), "0.####") & ",""comment"":" & Quote(CStr(t.Comment)) & "}"
+            Err.Clear
+        Next t
+    End If
+    Err.Clear
+    s = s & "]"
+    Called "ICWMachine5.GetController": s = s & ",""post"":" & Quote(CStr(cwMach.GetController()))
+    Err.Clear
+    readbackJson = s & "}"
+    StepOk
+End Sub
 
 ' ---------------------------------------------------------------- save
 Private Sub SavePartAndStep(ByVal id As String)
@@ -870,7 +1981,7 @@ Private Function Scrub(ByVal text As String) As String
 End Function
 
 Private Sub ScrubFolder(ByVal fs As Object, ByVal folder As String)
-    ' Every text file in the folder (STEP, json, log, ini) is rewritten without the user name. The .sldprt files cannot be scrubbed.
+    ' Every text file in the folder (STEP, json, log, nc) is rewritten without the user name. The .sldprt files cannot be scrubbed.
     Dim file As Object, ext As String, ts As Object, text As String, clean As String
     On Error Resume Next
     For Each file In fs.GetFolder(folder).Files
@@ -1051,10 +2162,9 @@ End Function
 
 Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean) As String
     Dim total As Long, counts As String
-    total = CountStatus("ok") + CountStatus("partly") + CountStatus("failed") + CountStatus("not_scripted")
-    counts = CStr(total) & " recipes: " & CStr(CountStatus("ok")) & " built with CAM, " & CStr(CountStatus("partly")) & " built, CAM steps still to do by hand (BY-HAND.md), " & _
-        CStr(CountStatus("failed")) & " failed, " & CStr(CountStatus("not_scripted")) & " not scripted (details in FixtureBuilder-CAM.log)."
-    If CountStatus("partly") > 0 Then counts = counts & vbLf & "Open each partly file in the folder, follow BY-HAND.md for its recipe id, save it (Ctrl+S) and make the STEP again before you zip it."
+    total = CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted")
+    counts = CStr(total) & " recipes: " & CStr(CountStatus("ok")) & " built with CAM, " & CStr(CountStatus("failed")) & " failed, " & _
+        CStr(CountStatus("not_scripted")) & " not scripted (details in FixtureBuilder-CAM.log)."
     If zipMade Then
         FinishMessage = counts & vbLf & "Succeeded. Attach this file in the DM:" & vbLf & vbLf & sendPath
     Else
