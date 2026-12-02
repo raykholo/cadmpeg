@@ -181,12 +181,13 @@ class CamDraftTests(unittest.TestCase):
             body = match.group(2)
             if 'StepBegin(' in body:
                 with self.subTest(step=match.group(1)):
-                    self.assertTrue('StepFail Err.Description' in body or 'StepOptionalFail' in body
-                                    or match.group(1) == 'CamReadback', match.group(1))
+                    # StepFail / StepSoftFail take Err.Number too, so the line carries the HRESULT (round 8).
+                    self.assertTrue('StepFail Err.Number, Err.Description' in body or 'StepSoftFail Err.Number, Err.Description' in body
+                                    or 'StepOptionalFail' in body or match.group(1) == 'CamReadback', match.group(1))
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.7-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.8-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
