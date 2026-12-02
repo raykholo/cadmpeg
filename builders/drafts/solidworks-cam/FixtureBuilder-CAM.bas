@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.8-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.9-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -155,7 +155,7 @@ Private axisOne As Variant
 Public Sub main()
     Dim target As String, fs As Object, folder As String, attempt As Long, root As String
     Dim ids As Variant, i As Long, finalMessage As String, finishText As String, zipMade As Boolean
-    Dim camNote As String, errNo As Long, errText As String
+    Dim camNote As String, errNo As Long, errDesc As String
     On Error GoTo Fatal
     currentId = "setup"
     ' Module state from an earlier run in the same SolidWorks session is not carried over.
@@ -216,9 +216,9 @@ Public Sub main()
 Fatal:
     ' Err is read before any other statement: On Error Resume Next would clear it.
     errNo = Err.Number
-    errText = Err.Description
-    finalMessage = stepLabel & ": " & errText
-    If Left$(errText, 32) = "SolidWorks has no part template " Then finalMessage = errText
+    errDesc = Err.Description
+    finalMessage = stepLabel & ": " & errDesc
+    If Left$(errDesc, 32) = "SolidWorks has no part template " Then finalMessage = errDesc
     Resume Cleanup
 Cleanup:
     On Error Resume Next
@@ -228,7 +228,7 @@ Cleanup:
     Err.Clear
     If Len(finalMessage) > 0 And Len(runFolder) > 0 Then
         ' A stop after the folder was made: the log and results so far are still zipped, so the run is not lost.
-        AppendLog currentId, stepLabel, "fatal: " & ErrText(errNo, errText)
+        AppendLog currentId, stepLabel, "fatal: " & ErrText(errNo, errDesc)
         ScrubFolder fs, runFolder
         If MakeZip(runFolder) Then
             sendPath = DesktopCopy(runFolder & ".zip")
@@ -2622,7 +2622,7 @@ End Function
 ' Enum and count read-backs follow. The document is closed without saving; nothing here can stop the run.
 Private Sub PreflightCam()
     Dim t0 As Double, why As String, n As Long, list As Variant, s As String, i As Long, ok As Boolean
-    Dim wp As Object, setups As Collection, su As Object, feats As Collection, f As Variant, pocket As Object, perim As Object, hole As Object
+    Dim wp As Object, setupList As Collection, su As Object, feats As Collection, f As Variant, pocket As Object, perim As Object, hole As Object
     Dim os As Object, op As Object, nc As Object, tool As Object, k As Variant, x0 As Double, y0 As Double, z0 As Double, x1 As Double, y1 As Double, z1 As Double
     Dim tabs As Object, faceF As Object, v As String, events As Object
     On Error GoTo Broke
@@ -2748,10 +2748,10 @@ Private Sub PreflightCam()
         PfLine "ICWDoc3.SetEMFFeatTypeOptions", IIf(Err.Number = 0, "ok", "error"), PfErr()
         v = "": v = CStr(Q(cwDoc, "ICWDoc3").ExtractMachinableFeatures())
         PfRead "ICWDoc3.ExtractMachinableFeatures", v, "return value"
-        Set setups = CamItems(Q(cwMach, "ICWMachine5").IGetEnumSetups())
-        v = "": v = CStr(setups.Count)
-        PfRead "ICWMachine5.IGetEnumSetups", v, "part setups after Extract Machinable Features"
-        If setups.Count > 0 Then Set su = setups(1)
+        Set setupList = CamItems(Q(cwMach, "ICWMachine5").IGetEnumSetups())
+        v = "": v = CStr(setupList.Count)
+        PfRead "ICWMachine5.IGetEnumSetups", v, "part setupList after Extract Machinable Features"
+        If setupList.Count > 0 Then Set su = setupList(1)
         If su Is Nothing Then
             Set su = Q(cwMach, "ICWMillMachine").InsertMillSetup2(Vec3(0#, 0#, 1#), False, True, Nothing)
             PfLine "ICWMillMachine.InsertMillSetup2", IIf(su Is Nothing, "error", "ok"), "direction (0,0,1)" & PfErr()

@@ -187,7 +187,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.8-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.9-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
@@ -329,7 +329,7 @@ class CamFailureLineTests(unittest.TestCase):
             self.assertIn(label + '"', src)
         main = src[src.index('Public Sub main()'):src.index('End Sub', src.index('Public Sub main()'))]
         self.assertLess(main.index('errNo = Err.Number'), main.index('Resume Cleanup'))
-        self.assertIn('"fatal: " & ErrText(errNo, errText)', main)
+        self.assertIn('"fatal: " & ErrText(errNo, errDesc)', main)
 
 
 class CamIsolationTests(unittest.TestCase):
@@ -478,6 +478,42 @@ class CamBudgetTests(unittest.TestCase):
 
     def test_no_parts_prompt_in_the_cam_builder(self):
         self.assertNotIn('InputBox', macro_text())
+
+
+class NameClashTests(unittest.TestCase):
+    """Field run 2026-12-01: a local variable errText shadowed the function ErrText (VBA ignores case), so ErrText(...)
+    was read as indexing a String: "Compile error: Expected array". No local, module variable or parameter may share a
+    name with a procedure that the same procedure calls with parentheses."""
+
+    def test_no_variable_shadows_a_procedure_it_calls(self):
+        lines = [re.sub(r'"[^"]*"', '""', l).split("'")[0] for l in macro_text().splitlines()]
+        procs = set()
+        for l in lines:
+            m = re.match(r'\s*(?:Private |Public )?(?:Function|Sub) (\w+)\(', l)
+            if m:
+                procs.add(m.group(1).lower())
+        body, names, problems = [], set(), []
+        for l in lines + ['Private Sub __end__()']:
+            m = re.match(r'\s*(?:Private |Public )?(?:Function|Sub) (\w+)\((.*)\)', l)
+            if m:
+                for n in names:
+                    if any(re.search(r'(?<![.\w])' + n + r'\s*\(', b, re.I) for b in body):
+                        problems.append(n)
+                body, names = [], set()
+                for part in m.group(2).split(','):
+                    w = [x for x in re.findall(r'\w+', part) if x not in ('ByVal', 'ByRef', 'Optional', 'ParamArray')]
+                    if w and w[0].lower() in procs:
+                        names.add(w[0])
+                continue
+            d = re.match(r'\s*(?:Dim|Static) (.*)', l)
+            if d:
+                for part in d.group(1).split(','):
+                    n = re.match(r'\s*(\w+)\s*(\()?', part)
+                    if n and n.group(1).lower() in procs and not n.group(2):
+                        names.add(n.group(1))
+                continue
+            body.append(l)
+        self.assertEqual(problems, [])
 
 
 if __name__ == '__main__':
