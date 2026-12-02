@@ -10,6 +10,11 @@ Option Explicit
 ' listing does not settle what a value means, the candidates are tried in order and the one that the read-back confirms
 ' is logged; a step that no candidate satisfies fails that recipe with the step named, never with a dialog.
 ' The file the volunteer attaches: the zip copied to their Desktop, or the zip in the output folder when the Desktop cannot be written.
+' Per-recipe time budget (owner: 2 minutes). VBA is single-threaded, so a call that hangs inside SolidWorks cannot be cut
+' short; the clock is checked before every CAM step, and a recipe over budget stops there, is logged and the run goes on.
+Private Const RECIPE_BUDGET_S As Double = 120
+Private recipeStart As Double
+Private overBudget As String
 Private sendPath As String
 Private Const BUILDER_VERSION As String = "2026.12.01.2-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
@@ -390,6 +395,7 @@ Private Sub RunRecipe(ByVal id As String)
     On Error GoTo Failed
     currentId = id
     started = Timer
+    recipeStart = started
     stepJson = "": failedStep = "": holeNote = "": readbackJson = "": files = "[]": geometryJson = "": geometryProblem = "": rowNotes = ""
     status = "failed"
     Set doc = Nothing
@@ -765,8 +771,21 @@ Private Sub RunCam(ByVal id As String)
     CamReadback id
 End Sub
 
+Private Function RecipeSeconds() As Double
+    ' Midnight-safe: Timer restarts at 0 at midnight.
+    RecipeSeconds = Timer - recipeStart
+    If RecipeSeconds < 0 Then RecipeSeconds = RecipeSeconds + 86400
+End Function
+
 Private Function StepBegin(ByVal stepId As String, ByVal what As String) As Boolean
     If Len(failedStep) > 0 Then Exit Function
+    If RecipeSeconds() > RECIPE_BUDGET_S Then
+        failedStep = stepId & " (time budget: over " & CStr(RECIPE_BUDGET_S) & " s before " & what & ")"
+        AppendLog currentId, "time budget", "over " & CStr(RECIPE_BUDGET_S) & " s (" & Format$(RecipeSeconds(), "0") & " s) before CAM " & stepId & " " & what & "; recipe stopped, the run goes on"
+        NoteStep stepId, "failed", what, "time budget: over " & CStr(RECIPE_BUDGET_S) & " s"
+        overBudget = overBudget & IIf(Len(overBudget) > 0, ", ", "") & currentId
+        Exit Function
+    End If
     curStep = stepId
     curWhat = what
     curMembers = ""
@@ -2165,6 +2184,7 @@ Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean)
     total = CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted")
     counts = CStr(total) & " recipes: " & CStr(CountStatus("ok")) & " built with CAM, " & CStr(CountStatus("failed")) & " failed, " & _
         CStr(CountStatus("not_scripted")) & " not scripted (details in FixtureBuilder-CAM.log)."
+    If Len(overBudget) > 0 Then counts = counts & vbLf & "Stopped after 2 minutes and skipped: " & overBudget & "."
     If zipMade Then
         FinishMessage = counts & vbLf & "Succeeded. Attach this file in the DM:" & vbLf & vbLf & sendPath
     Else

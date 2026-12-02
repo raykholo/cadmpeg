@@ -260,5 +260,23 @@ class CamProbeTests(unittest.TestCase):
                     self.assertNotIn(forbidden, code)
 
 
+class CamBudgetTests(unittest.TestCase):
+    """Owner: the whole CAM set runs at once; a recipe over 2 minutes is stopped, logged and skipped."""
+
+    def test_the_clock_is_checked_before_every_cam_step(self):
+        src = macro_text()
+        self.assertIn('Private Const RECIPE_BUDGET_S As Double = 120', src)
+        begin = src[src.index('Private Function StepBegin('):]
+        begin = begin[:begin.index('End Function')]
+        self.assertIn('If RecipeSeconds() > RECIPE_BUDGET_S Then', begin)
+        self.assertIn('AppendLog currentId, "time budget"', begin)
+        self.assertIn('RecipeSeconds = RecipeSeconds + 86400', src)
+        self.assertIn('recipeStart = started', src)
+        self.assertIn('"Stopped after 2 minutes and skipped: "', src)
+
+    def test_no_parts_prompt_in_the_cam_builder(self):
+        self.assertNotIn('InputBox', macro_text())
+
+
 if __name__ == '__main__':
     unittest.main()
