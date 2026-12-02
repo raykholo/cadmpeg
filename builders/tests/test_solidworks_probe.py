@@ -326,7 +326,7 @@ class MacroTests(ProbeBase):
                      '"probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": ok"',
                      '"probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": failed "',
                      '",""probes"":["', '"],""probe_kept"":"', 'Every candidate failed: ', 'If kept And elapsed > PROBE_SECONDS Then',
-                     'Set doc = app.NewDocument(template, 0, 0#, 0#)'):
+                     'Set doc = NewFromTemplate(template)'):
             self.assertIn(text, self.macro.replace('itemName', 'name'))
 
     def test_a_candidate_runs_in_its_own_document_and_only_the_first_success_is_saved(self):
@@ -338,7 +338,7 @@ class MacroTests(ProbeBase):
         attempt = self.macro[self.macro.index('Private Sub AttemptDesign('):]
         attempt = attempt[:attempt.index('End Sub')]
         self.assertIn('If Not saveResult Then Exit Sub', attempt)
-        self.assertEqual(attempt.count('app.NewDocument('), 1)
+        self.assertEqual(attempt.count('NewFromTemplate(template)'), 1)
 
     def test_the_feature_functions_read_the_candidate(self):
         for function, candidates in (('HemFeature', ('reverse-false', 'reverse-true', 'edge-other-face')), ('MultiEdgeLength', ('length-less-thickness', 'profile-less-thickness', 'offset-less-thickness')),

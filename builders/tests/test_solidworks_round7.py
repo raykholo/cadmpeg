@@ -94,7 +94,7 @@ class ScopeTests(Round4Base):
     def test_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(self.scope['BUILDER_VERSION'], emitter.BUILDER_VERSION)
-        # The version being built is the one after the last published (version_guard.next_version): 2026.12.01.1 follows 2026.11.30.2 on a later day.
+        # The version being built is the one after the last published (version_guard.next_version): 2026.12.02.1 follows 2026.12.01.1 on the same day.
         import datetime
         self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 12, 1)), emitter.BUILDER_VERSION)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
@@ -484,7 +484,7 @@ class MacroTests(Round4Base):
         for text in ('ActivateView(', 'AddDimension2(', 'GetDimension2(0)', 'SelectEntity(', 'drawing-select-entity-via-view'):
             self.assertIn(text, add)
         run = self.procedure('AttemptDesign')
-        self.assertLess(run.index('OpenDoc6('), run.index('app.NewDocument('))
+        self.assertLess(run.index('OpenDoc6('), run.index('NewFromTemplate(template)'))
         self.assertLess(run.index('SaveFile fs.BuildPath(folder, native)'), run.index('ExportDrawing'))
         self.assertIn('".slddrw"', run)
         self.assertIn('".dxf"', run)
@@ -585,7 +585,7 @@ class OutputFolderTests(Round4Base):
     def test_the_macro_picks_a_new_folder_and_never_refuses_or_deletes(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for text in ('root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION', 'Do While fs.FolderExists(folder) Or fs.FileExists(folder & ".zip")',
-                     'root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & "-" & CStr(attempt)',
+                     'root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & PartSuffix() & "-" & CStr(attempt)',
                      '"SolidWorks revision " & revision & "; output folder " & folder'):
             self.assertIn(text, macro)
         self.assertNotIn('Output folder already exists', macro)

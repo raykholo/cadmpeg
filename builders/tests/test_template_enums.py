@@ -26,7 +26,12 @@ class TemplateTests(unittest.TestCase):
         self.app.string_preferences = {6: '', 8: '', 9: '', 10: ''}
         self.app.install_path = str(self.root / 'SolidWorks' / 'sldworks.exe')
         self.language = self.root / 'SolidWorks' / 'lang' / 'english'
-        self.lookup = self.scope['resolve_template']
+        resolve = self.scope['resolve_template']
+
+        def lookup(app, kind):
+            self.scope['template_cache'].clear()          # the answer is kept once per run; these tests change the machine between lookups
+            return resolve(app, kind)
+        self.lookup = lookup
 
     def file(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -178,26 +183,18 @@ class TemplateTests(unittest.TestCase):
         fallback = self.file(self.language / 'part.prtdot')
         self.assertEqual(self.lookup(self.app, 'part'), fallback)
 
-    def test_missing_templates_record_every_path_and_no_document(self):
+    def test_missing_templates_stop_the_run_at_once_with_what_to_do(self):
+        # 2026.12.02.1: nothing on disk and SolidWorks' own new document gives nothing either: the run stops before anything is built.
         override = str(self.root / 'custom templates' / 'override.prtdot')
-        stale = str(self.root / 'missing default.prtdot')
-        folders = [self.root / 'folder one', self.root / 'folder two']
         self.scope['TEMPLATE_PART'] = override
-        self.app.string_preferences.update({8: stale, 6: ';'.join(map(str, folders))})
+        self.app.string_preferences.update({8: str(self.root / 'missing default.prtdot'), 6: ';'.join(map(str, [self.root / 'folder one', self.root / 'folder two']))})
+        self.app.no_builtin_documents = True
         with patch.dict(sys.modules, sw.install_pywin32()):
-            rows = self.scope['run'](self.app, self.root / 'output')
-        row = rows[0]
-        self.assertEqual(row['status'], 'failed')
-        self.assertEqual(row['files'], [])
-        expected = [override, stale]
-        for folder in folders + [self.language, self.language / 'Tutorial']:
-            expected.extend([str(folder / 'part.prtdot'), str(folder / '*.prtdot')])
-        message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
-        self.assertTrue(row['error'].endswith(message), row['error'])
-        self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / f'FixtureBuilder-SolidWorks-{BUILDER_VERSION}' / 'results.json').read_text())
-        self.assertEqual(saved, rows)
-        self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
+            with self.assertRaises(self.scope['TemplateError']) as caught:
+                self.scope['run'](self.app, self.root / 'output')
+        self.assertEqual(str(caught.exception), 'SolidWorks has no part template installed: run the SolidWorks installer > Modify and add templates')
+        self.assertFalse(any(c[0] == 'NewDocument' and c[1] for c in self.app.calls))          # no document from a template file
+        self.assertEqual(list((self.root / 'output').glob('*')) if (self.root / 'output').exists() else [], [])
 
     def test_regression_wrong_part_id_fails_before_new_document(self):
         self.scope['swDefaultTemplatePart'] = 1
@@ -205,7 +202,7 @@ class TemplateTests(unittest.TestCase):
             row = self.scope['run'](self.app, self.root / 'output')[0]
         self.assertEqual(row['status'], 'failed')
         self.assertIn('unknown swUserPreferenceStringValue_e value: 1', row['error'])
-        self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
+        self.assertFalse(any(c[0] == 'NewDocument' and c[1] for c in self.app.calls))
 
 
 class EnumBoundaryTests(unittest.TestCase):

@@ -12,7 +12,7 @@ from builders.tests.test_solidworks_vba_lint import bare_references
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist' / 'solidworks'
-NEXT = 'Next: send this zip to Dutchy in a Discord direct message:\n'
+NEXT = 'Attach this file in the DM:\n'
 
 
 def rows(**counts):
@@ -61,12 +61,12 @@ class FinishMessageVba(unittest.TestCase):
         body = re.search(r'Private Function FinishMessage\(.*?\nEnd Function', self.bas, re.S).group(0)
         for piece in ('noun = "recipe"', '" built, "', '" failed, "', '" not scripted"',
                       '", " & CStr(alreadyBuilt) & " already built in an earlier run"', '" (details in FixtureBuilder.log)."',
-                      '"Next: send this zip to Dutchy in a Discord direct message:"', 'If alreadyBuilt > 0 Then'):
+                      '"Attach this file in the DM:"', 'If alreadyBuilt > 0 Then'):
             self.assertIn(piece, body)
 
     def test_success_path_uses_it_and_saves_it(self):
         self.assertIn('finishText = FinishMessage(', self.main)
-        self.assertIn('AppendLog folder, "setup", "finish", 0, 0, finishText', self.main)
+        self.assertIn('AppendLog folder, "setup", "finish", 0, 0, FinishLogText(finishText, sendPath, folder & ".zip")', self.main)   # the log never gets the Desktop path (2026.12.02.1)
         self.assertIn('SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastFinish", finishText', self.main)
         self.assertNotIn('Created " & root', self.main)
 
@@ -74,8 +74,8 @@ class FinishMessageVba(unittest.TestCase):
         self.assertIn('Trim$(Environ$("FIXTURE_UNATTENDED")) = "1"', self.bas)
         tail = self.main[self.main.index('Cleanup:'):]
         self.assertIn('Not launched And Not IsUnattended()', tail)
-        self.assertIn('explorer.exe /select,""" & folder & ".zip"""', tail)
-        self.assertLess(tail.index('explorer.exe'), tail.index('MsgBox PrivacyScrub(finishText)'))   # the text goes through the privacy scrub (2026.11.25.3)
+        self.assertIn('explorer.exe /select,""" & sendPath & """"', tail)
+        self.assertLess(tail.index('explorer.exe'), tail.index('MsgBox BoxText(finishText, sendPath)'))   # the text goes through the privacy scrub (2026.11.25.3), but for the path to attach (2026.12.02.1)
         self.assertIn('If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)', tail)  # the error box is suppressed only when unattended
 
     def test_launched_by_is_read_and_cleared(self):
@@ -93,7 +93,9 @@ class FinishMessageVba(unittest.TestCase):
         self.assertLess(main.index('RunBuilder('), main.rindex('"LaunchedBy", ""'))
         finish = re.search(r'Private Sub FinishRun\(\)(.*?)\nEnd Sub', self.launcher, re.S).group(1)
         self.assertIn('"LastFinish"', finish)
-        self.assertIn('RevealZip zipPath', finish)
+        self.assertIn('RevealZip sendPath', finish)
+        self.assertIn('"LastSend"', finish)
+        self.assertIn('BoxText(finishText, sendPath)', finish)
         self.assertIn('explorer.exe /select,', self.launcher)
         self.assertIn('Discord direct message', self.launcher)
 

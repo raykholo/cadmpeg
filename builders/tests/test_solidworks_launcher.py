@@ -44,9 +44,15 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('Attribute VB_Name = "FixtureLauncher"', text)
         self.assertIn('Option Explicit', text)
         self.assertIn('https://fixtures.dutchmancad.xyz/builders/solidworks/latest.json', text)
-        self.assertIn('Get-FileHash -Algorithm SHA256', text)
-        self.assertIn('Invoke-WebRequest -UseBasicParsing', text)
-        self.assertIn('SecurityProtocolType]::Tls12', text)
+        self.assertIn('System.Security.Cryptography.SHA256Managed', text)          # no PowerShell (2026.12.02.1): Windows' own COM objects
+        # 2026.12.02.1: Windows' CryptoAPI first (SHA256Managed's COM class needs .NET 3.5, off on a fresh Windows 10/11).
+        # CALG_SHA_256 must be the Long &H800C& (the Integer &H800C sign-extends to FFFF800C: NTE_BAD_ALGID, rog 2026-12-01),
+        # and the AES provider is named.
+        self.assertIn('CryptCreateHash(prov, &H800C&, 0, 0, h)', text)
+        self.assertIn('Microsoft Enhanced RSA and AES Cryptographic Provider', text)
+        self.assertLess(text.index('text = CryptoSha256(filePath)'), text.index('CreateObject("System.Security.Cryptography.SHA256Managed")'))
+        self.assertIn('CreateObject("WinHttp.WinHttpRequest.5.1")', text)
+        self.assertIn('http.Option(9) = 2048', text)                                 # TLS 1.2
         self.assertIn('no manifest, checksum not verified', text)
         self.assertIn('CHECKSUM MISMATCH', text)
         self.assertIn('Environ$("LOCALAPPDATA")', text)
@@ -58,11 +64,12 @@ class LauncherTests(unittest.TestCase):
                        'RunMacro2', 'ManualFallback', 'File > Import File', 'Trust access to the VBA project object model'):
             self.assertIn(needle, self.launcher)
 
-    def test_launcher_uploads_with_curl_to_builder_endpoint(self):
+    def test_launcher_uploads_with_winhttp_to_builder_endpoint(self):
         text = self.launcher
-        self.assertIn('curl.exe', text)
-        self.assertIn("Accept: application/json", text)
-        self.assertIn('"bundle=@"', text)
+        self.assertNotIn('curl.exe', text)
+        self.assertIn('"Accept", "application/json"', text)
+        self.assertIn('name=""bundle""', text)
+        self.assertIn('multipart/form-data; boundary=', text)
         self.assertIn('LoadLink() & "/builder"', text)
         self.assertNotIn('/bulk', text)
 
@@ -101,10 +108,10 @@ class LauncherTests(unittest.TestCase):
         self.assertNotIn('abcdef', masked)
 
     def test_upload_keeps_the_portal_json_on_refusal(self):
-        # The /builder endpoint answers JSON on refusal too; curl -f would drop that body.
-        self.assertNotIn('curl.exe -sS -f', self.launcher)
-        self.assertIn("-w '%{http_code}'", self.launcher)
-        self.assertIn("'^20[01]$'", self.launcher)
+        # The /builder endpoint answers JSON on refusal too: the body is kept, and success is the HTTP status (201 new batch, 200 already recorded).
+        body = re.search(r'Private Function PostFile\(.*?\nEnd Function', self.launcher, re.S).group(0)
+        self.assertIn('receipt = OneLine(CStr(http.ResponseText))', body)
+        self.assertIn('If http.Status = 200 Or http.Status = 201 Then', body)
         self.assertIn('/builder', self.launcher)
 
     def sub_body(self, name):
@@ -146,7 +153,8 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('"UploadConsent", "no") = "yes" And Len(LoadLink()) > 0', body)
         else_part = body.split('Else', 1)[1]
         self.assertIn('zipPath', else_part)
-        self.assertIn('send this zip to Dutchy in a Discord direct message', else_part)
+        self.assertIn('Attach this file in the DM:', else_part)
+        self.assertIn('"LastSend"', else_part)
         self.assertIn('LastFinish', else_part)
         self.assertIn('vbInformation', else_part)
         for bad in ('vbExclamation', 'fail', 'error', 'fallback', 'did not work', 'could not'):

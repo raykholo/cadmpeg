@@ -109,7 +109,7 @@ class ZipChecked(Round19Base):
         self.assertEqual(self.scope['LAST_ZIP'], [])
         finish = next(l for l in lines if 'The zip could not be made' in l)
         self.assertIn('Send to > Compressed (zipped) folder', finish)
-        self.assertNotIn('Next: send this zip', finish)
+        self.assertNotIn('Attach this file in the DM', finish)
         self.assertTrue(any(l.startswith('zip-shell-application: no zip either') for l in lines), lines)
 
     def test_the_finish_text_names_the_folder_when_the_zip_is_missing(self):
@@ -132,7 +132,7 @@ class ZipChecksInTheMacro(unittest.TestCase):
 
     def test_the_ladder_is_verify_retry_then_shell_application_and_never_raises(self):
         body = self.body('MakeZip')
-        self.assertLess(body.index('ZipPowerShell(folder, errorFile)'), body.index('app.CloseAllDocuments True'))
+        self.assertLess(body.index('ZipInMacro(folder, errorFile)'), body.index('app.CloseAllDocuments True'))
         self.assertLess(body.index('app.CloseAllDocuments True'), body.index('ZipWithShell(folder)'))
         for name in ('zip-verify-retry', 'zip-shell-application'):
             self.assertIn('RecordMitigation "%s", True, True' % name, body)
@@ -140,12 +140,12 @@ class ZipChecksInTheMacro(unittest.TestCase):
         self.assertIn('On Error Resume Next', body)
         self.assertNotIn('Err.Raise', body)
 
-    def test_powershell_keeps_its_error_text_beside_the_folder(self):
-        body = self.body('ZipPowerShell')
-        self.assertIn('try { Compress-Archive', body)
-        self.assertIn('-ErrorAction Stop', body)
-        self.assertIn('catch { $_ | Out-File -LiteralPath', body)
-        self.assertIn('exit 1', body)
+    def test_the_macro_zip_keeps_its_error_text_beside_the_folder(self):
+        body = self.body('ZipInMacro')
+        self.assertIn('wrote = WriteZip(folder, folder & ".zip")', body)
+        self.assertIn('Open errorFile For Output As', body)
+        self.assertIn('Print #channel, PrivacyScrub(Err.Description)', body)
+        self.assertNotIn('Compress-Archive', body)
         self.assertIn('folder & "-zip-error.txt"', self.body('MakeZip'))
         self.assertIn('Left$(text, 300)', self.body('ZipErrorHead'))
 
@@ -717,11 +717,11 @@ class ReviewFixes(Round19bBase):
 
     def test_the_macro_zip_steps(self):
         body = lambda name: re.search(r'Private (?:Function|Sub) %s\(.*?\nEnd (?:Function|Sub)' % name, MACRO, re.S).group(0)
-        power = body('ZipPowerShell')
+        power = body('ZipInMacro')
         self.assertIn('ZipRemoveOld folder', power)
-        self.assertIn('ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)', power)
+        self.assertIn('ZipInMacro = wrote And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)', power)
         make = body('MakeZip')
-        self.assertLess(make.index('ZipRemoveOld folder'), make.index('If ZipPowerShell(folder, errorFile)'))
+        self.assertLess(make.index('ZipRemoveOld folder'), make.index('If ZipInMacro(folder, errorFile)'))
         self.assertGreaterEqual(make.count('ZipMitigationLine()'), 2)
         old = body('ZipRemoveOld')
         self.assertIn('folder & ".zip"', old)
