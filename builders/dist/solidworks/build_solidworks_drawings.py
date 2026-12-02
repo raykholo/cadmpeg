@@ -117,7 +117,9 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.12.01.1'
+LAST_SEND = []
+BUILDER_VERSION = '2026.12.02.1'
+BUDGET_SECONDS = 120
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -153,6 +155,19 @@ def set_step(label, procedure=''):
         step += ' inputs(mm)=' + api_inputs
     if call_inputs and geometric_call:
         step += ' call(m)=' + call_inputs
+    budget_check()
+
+class BudgetExceeded(Exception):
+    """The recipe has used its time budget; raised at the next step, and again at every later step of that recipe (a ladder that swallows it is stopped at its next call)."""
+budget = dict(start=0.0, on=False, tripped='')
+
+def budget_check():
+    """Stop the recipe at this step when it has run over BUDGET_SECONDS: no further candidates or retries."""
+    if not budget['on'] or time.perf_counter() - budget['start'] <= BUDGET_SECONDS:
+        return
+    if not budget['tripped']:
+        budget['tripped'] = 'time budget: over %d s at %s' % (BUDGET_SECONDS, step)
+    raise BudgetExceeded(budget['tripped'])
 
 class KFactorFailed(Exception):
     """Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to the end (nothing saved); the text starts with
@@ -168,40 +183,276 @@ class NotScripted(Exception):
 
 class TemplateError(RuntimeError):
     pass
+BUILTIN_TEMPLATES = ('<NewPart>', '<NewAssembly>', '<Empty>', '<EmptyDrawing>')
+TEMPLATE_SEARCH_DEPTH = 8
+TEMPLATE_SEARCH_BUDGET = 20000
+template_cache = {}
+template_pending = []
+template_root = []
+
+def template_say(text):
+    if run_folder:
+        log_line(run_folder[0], 'template', text)
+    else:
+        template_pending.append(text)
+
+def find_by_ext(path, ext, standard, depth, budget, first):
+    """A recursive, case-insensitive search of path for files named *.ext (depth 8, a shared budget of entries): the file named `standard` wins
+    wherever it is; else the first other file is left in `first`."""
+    if depth > TEMPLATE_SEARCH_DEPTH or budget[0] <= 0:
+        return ''
+    try:
+        entries = sorted(pathlib.Path(path).iterdir())
+    except OSError:
+        return ''
+    for item in entries:
+        budget[0] -= 1
+        try:
+            hit = item.is_file() and item.suffix.lower() == '.' + ext
+        except OSError:
+            continue
+        if hit:
+            if item.name.lower() == standard.lower():
+                return str(item)
+            if not first:
+                first.append(str(item))
+    for item in entries:
+        if budget[0] <= 0:
+            break
+        budget[0] -= 1
+        try:
+            folder = item.is_dir() and (not item.is_symlink())
+        except OSError:
+            continue
+        if folder:
+            hit = find_by_ext(item, ext, standard, depth + 1, budget, first)
+            if hit:
+                return hit
+    return ''
+
+def program_roots():
+    """Where SolidWorks keeps what it ships: every %ProgramData%\\SOLIDWORKS* folder and %ProgramFiles%\\SOLIDWORKS Corp."""
+    roots = []
+    data = environment_value('PROGRAMDATA')
+    if data:
+        try:
+            roots += [str(p) for p in sorted(pathlib.Path(data).iterdir()) if p.name.upper().startswith('SOLIDWORKS') and p.is_dir()]
+        except OSError:
+            pass
+    files = environment_value('PROGRAMFILES')
+    if files:
+        roots.append(str(pathlib.Path(files) / 'SOLIDWORKS Corp'))
+    return roots
+
+def search_roots(app):
+    """The folders searched when the usual places hold no template: the File Locations template folders, every %ProgramData%\\SOLIDWORKS* folder,
+    %ProgramFiles%\\SOLIDWORKS Corp and %PUBLIC%."""
+    set_step('GetUserPreferenceStringValue', 'search_roots')
+    roots = [p.strip() for p in str(app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)).split(';') if p.strip()]
+    roots += program_roots()
+    if environment_value('PUBLIC'):
+        roots.append(environment_value('PUBLIC'))
+    return roots
+
+def shipped_part():
+    """A .sldprt that ships with SolidWorks (Program Files\\SOLIDWORKS Corp, or a ProgramData\\SOLIDWORKS* folder), or ''."""
+    budget, first = ([2 * TEMPLATE_SEARCH_BUDGET], [])
+    for root in program_roots():
+        hit = find_by_ext(root, 'sldprt', '', 0, budget, first)
+        if first:
+            return first[0]
+    return ''
+
+def make_part_template(app):
+    """Last route for a part: open a part that ships with SolidWorks read-only, delete every feature after the origin so no body is left and save it
+    as FixtureBuilder-Part.prtdot in a template folder under the neutral output root (never under the user's folder). Returns the path or ''."""
+    import pythoncom
+    from win32com.client import VARIANT
+    source = shipped_part()
+    if not source:
+        template_say('part template: no part shipped with SolidWorks was found to make a template from')
+        return ''
+    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    set_step('OpenDoc6', 'make_part_template')
+    part = app.OpenDoc6(source, swDocPART, 3, '', errors, warnings)
+    if part is None:
+        template_say('part template: could not open %s (error %s)' % (pathlib.Path(source).name, errors.value))
+        return ''
+    set_step('GetTitle', 'make_part_template')
+    title = part.GetTitle()
+    try:
+        set_step('ClearSelection2', 'make_part_template')
+        part.ClearSelection2(True)
+        set_step('FirstFeature', 'make_part_template')
+        feature, after_origin = (part.FirstFeature(), False)
+        while feature is not None:
+            if after_origin:
+                set_step('Select2', 'make_part_template')
+                feature.Select2(True, -1)
+            set_step('GetTypeName2', 'make_part_template')
+            if feature.GetTypeName2() == 'OriginProfileFeature':
+                after_origin = True
+            set_step('GetNextFeature', 'make_part_template')
+            feature = feature.GetNextFeature()
+        try:
+            set_step('DeleteSelection2', 'make_part_template')
+            deleted = part.Extension.DeleteSelection2(3)
+        except Exception:
+            deleted = False
+        if not deleted:
+            set_step('EditDelete', 'make_part_template')
+            part.EditDelete()
+        set_step('ForceRebuild3', 'make_part_template')
+        part.ForceRebuild3(False)
+        set_step('GetBodies2', 'make_part_template')
+        if part.GetBodies2(0, False):
+            template_say('part template: %s still has a body after its features were deleted; not used' % pathlib.Path(source).name)
+            return ''
+        folder = pathlib.Path(template_root[0]) / 'template' if template_root else None
+        if folder is None or personal_why(str(folder)):
+            template_say('part template: no neutral folder to save the made template in')
+            return ''
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / 'FixtureBuilder-Part.prtdot'
+        set_step('SaveAs', 'make_part_template')
+        if not part.Extension.SaveAs(str(out), 0, 1, None, errors, warnings) or not out.is_file():
+            template_say('part template: saving the made template failed (error %s)' % errors.value)
+            return ''
+        template_say('part template: made FixtureBuilder-Part.prtdot from %s (features deleted, no body)' % pathlib.Path(source).name)
+        return str(out)
+    finally:
+        try:
+            set_step('CloseDoc', 'make_part_template')
+            app.CloseDoc(title)
+        except Exception:
+            pass
+
+def built_in_document(app, kind):
+    """One test document from SolidWorks' own new-document calls, closed again; the stand-in that works, or ''."""
+    if kind == 'part':
+        set_step('NewPart', 'built_in_document')
+        tries = [('<NewPart>', lambda: app.NewPart()), ('<Empty>', lambda: app.NewDocument('', 0, 0.0, 0.0))]
+    elif kind == 'assembly':
+        set_step('NewAssembly', 'built_in_document')
+        tries = [('<NewAssembly>', lambda: app.NewAssembly()), ('<Empty>', lambda: app.NewDocument('', 0, 0.0, 0.0))]
+    else:
+        set_step('NewDocument', 'built_in_document')
+        tries = [('<EmptyDrawing>', lambda: app.NewDocument('', 12, 0.2794, 0.4318))]
+    for name, make in tries:
+        try:
+            test = make()
+        except Exception as exc:
+            template_say('%s template: %s gave nothing (%s)' % (kind, name, safe_error(exc)))
+            continue
+        if test is None:
+            template_say('%s template: %s gave nothing' % (kind, name))
+            continue
+        try:
+            set_step('CloseDoc', 'built_in_document')
+            app.CloseDoc(test.GetTitle())
+        except Exception:
+            pass
+        template_say("%s template: SolidWorks' own %s made one test document: used for every recipe" % (kind, name))
+        return name
+    return ''
+
+def new_document(app, template):
+    """app.NewDocument for a resolved template: a file path, or one of the built-in stand-ins."""
+    if template == '<NewPart>':
+        set_step('NewPart', 'new_document')
+        return app.NewPart()
+    if template == '<NewAssembly>':
+        set_step('NewAssembly', 'new_document')
+        return app.NewAssembly()
+    if template == '<Empty>':
+        set_step('NewDocument', 'new_document')
+        return app.NewDocument('', 0, 0.0, 0.0)
+    if template == '<EmptyDrawing>':
+        set_step('NewDocument', 'new_document')
+        return app.NewDocument('', 12, 0.2794, 0.4318)
+    set_step('NewDocument', 'new_document')
+    return app.NewDocument(template, 0, 0.0, 0.0)
 
 def resolve_template(app, kind):
-    override, preference, filename = {'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot'), 'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot'), 'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot')}[kind]
+    """The template for a kind, once per run: the override, the default preference, GetDocumentTemplate, the File Locations folders (the standard
+    name, then any template of the kind, then the install's language folders), a recursive search, then SolidWorks' own new document (and, for a
+    part, a template made from a part that ships with SolidWorks). The log says what was used and where it looked."""
+    if kind in template_cache:
+        if isinstance(template_cache[kind], Exception):
+            raise template_cache[kind]
+        return template_cache[kind]
+    try:
+        found = find_template(app, kind)
+    except TemplateError as exc:
+        template_cache[kind] = exc
+        raise
+    template_cache[kind] = found
+    return found
+
+def find_template(app, kind):
+    override, preference, filename, mode = {'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot', 1), 'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot', 2), 'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot', 3)}[kind]
     tried = []
 
-    def existing(path):
+    def existing(path, how):
         tried.append(str(path))
-        return pathlib.Path(path).is_file()
+        if pathlib.Path(path).is_file():
+            template_say('%s template: %s (%s)' % (kind, pathlib.Path(path).name, how))
+            return True
+        return False
     if override:
-        if existing(override):
+        if existing(override, 'the override in the macro'):
             return override
-    set_step('GetUserPreferenceStringValue', 'resolve_template')
+    set_step('GetUserPreferenceStringValue', 'find_template')
     default = app.GetUserPreferenceStringValue(preference)
-    if default and existing(default):
+    if default and existing(default, 'the default template'):
         return default
-    set_step('GetUserPreferenceStringValue', 'resolve_template')
+    try:
+        set_step('GetDocumentTemplate', 'find_template')
+        asked = str(app.GetDocumentTemplate(mode, '', 0, 0.0, 0.0) or '')
+    except Exception:
+        asked = ''
+    tried.append('GetDocumentTemplate')
+    if asked and existing(asked, 'GetDocumentTemplate'):
+        return asked
+    set_step('GetUserPreferenceStringValue', 'find_template')
     folders = [p.strip() for p in app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates).split(';') if p.strip()]
     install = pathlib.Path(app.GetExecutablePath())
     if install.suffix.lower() == '.exe':
         install = install.parent
-    set_step('GetCurrentLanguage', 'resolve_template')
+    set_step('GetCurrentLanguage', 'find_template')
     language = install / 'lang' / app.GetCurrentLanguage()
     folders += [language, language / 'Tutorial']
     for folder in folders:
         folder = pathlib.Path(folder)
         canonical = folder / filename
-        if existing(canonical):
+        if existing(canonical, 'in a template folder'):
             return str(canonical)
         pattern = '*' + pathlib.Path(filename).suffix
         tried.append(str(folder / pattern))
         for path in sorted(folder.glob(pattern)):
-            if path != canonical and existing(path):
+            if path != canonical and existing(path, 'in a template folder'):
                 return str(path)
-    raise TemplateError(kind.capitalize() + ' template unavailable. Paths tried: ' + '; '.join(tried))
+    roots = search_roots(app)
+    budget, first, hit = ([TEMPLATE_SEARCH_BUDGET], [], '')
+    for root in roots:
+        tried.append(root + ' (and below)')
+        hit = find_by_ext(root, pathlib.Path(filename).suffix[1:], filename, 0, budget, first)
+        if hit:
+            break
+    hit = hit or (first[0] if first else '')
+    if hit:
+        template_say('%s template: %s (found by searching below %s)' % (kind, pathlib.Path(hit).name, '; '.join(roots)))
+        return hit
+    template_say("%s template: none found (looked in: %s); trying SolidWorks' own new document" % (kind, '; '.join(tried)))
+    built_in = built_in_document(app, kind)
+    if built_in:
+        return built_in
+    if kind == 'part':
+        made = make_part_template(app)
+        if made:
+            return made
+    raise TemplateError('SolidWorks has no %s template installed: run the SolidWorks installer > Modify and add templates' % kind)
 
 def check(value, message):
     if value is None or value is False:
@@ -321,6 +572,7 @@ def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
         stream.write(dump_json(entry) + '\n')
+ATTACH_LINE = 'Attach this file in the DM:'
 
 def emptied_line():
     """'' unless the sweep had to empty or delete a text file it could not clean: then the volunteer is told the zip is incomplete."""
@@ -432,6 +684,64 @@ def reveal_file(path):
         subprocess.Popen(['explorer', '/select,' + str(path)])
     except Exception:
         pass
+
+def desktop_folder():
+    """The Desktop as Windows resolves it: WScript.Shell SpecialFolders('Desktop'), then Shell.Application's Desktop namespace when that is empty.
+    Never a typed or USERPROFILE-built path. '' when neither answers."""
+    import win32com.client
+    asks = (lambda: win32com.client.Dispatch('WScript.Shell').SpecialFolders('Desktop'), lambda: win32com.client.Dispatch('Shell.Application').Namespace(0).Self.Path)
+    for ask in asks:
+        try:
+            found = str(ask() or '').strip()
+        except Exception:
+            found = ''
+        if found:
+            return found
+    return ''
+
+def copy_to_desktop(folder, archive):
+    """Copy the run's checked zip, and nothing else, to the Desktop. Returns the copy's path, or None (the zip stays where it is; the reason is
+    logged without a path). Only a zip that exists, holds something and that no check held back is ever copied. Never raises."""
+    archive = pathlib.Path(archive)
+    try:
+        if sweep_failed or private_stuck or archive.suffix.lower() != '.zip' or (not zip_ready(archive)):
+            log_line(folder, 'desktop', 'Desktop copy: not made (no checked zip to copy)')
+            return None
+        desktop = desktop_folder()
+        if not desktop:
+            log_line(folder, 'desktop', 'Desktop copy: not made (Windows names no Desktop folder); the zip stays in the output folder')
+            return None
+        if not pathlib.Path(desktop).is_dir():
+            log_line(folder, 'desktop', 'Desktop copy: not made (the Desktop folder is missing); the zip stays in the output folder')
+            return None
+        target = pathlib.Path(desktop) / archive.name
+        import win32com.client
+        try:
+            win32com.client.Dispatch('Scripting.FileSystemObject').CopyFile(str(archive), str(target), True)
+            same = target.is_file() and target.stat().st_size == archive.stat().st_size
+        except Exception as exc:
+            same = False
+            log_line(folder, 'desktop', 'Desktop copy: not made (%s); the zip stays in the output folder' % safe_error(exc))
+        else:
+            if not same:
+                log_line(folder, 'desktop', 'Desktop copy: not made (the copy is not the same size); the zip stays in the output folder')
+        if not same:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            return None
+        log_line(folder, 'desktop', 'copied to the Desktop')
+        return target
+    except Exception as exc:
+        log_line(folder, 'desktop', 'Desktop copy: not made (%s); the zip stays in the output folder' % safe_error(exc))
+        return None
+
+def finish_log_text(text, send, copied, archive):
+    """The finish text for the log: the Desktop path is never written; <Desktop>\\<zip name> stands in for it."""
+    if copied:
+        return text.replace(str(send), '<Desktop>\\' + pathlib.Path(str(archive)).name)
+    return text
 
 def drawing_axis(matrix):
     """The model axis a drawing view looks along (0, 1, 2), from IView.ModelToViewTransform.ArrayData.
@@ -1803,6 +2113,77 @@ def confirm_user_name_notice():
     if answer is None:
         return (True, 'user name notice: not shown (unattended run)')
     return (bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel'))
+
+class PreflightStop(RuntimeError):
+    """A precondition that would fail every recipe (no template at all, an output folder that cannot be written): the run stops once, with the fix."""
+
+def error_hex(exc):
+    return '0x%X' % ((getattr(exc, 'hresult', None) or getattr(exc, 'errno', None) or 0) & 4294967295)
+
+def writable_probe(folder):
+    """Makes and deletes one small file in folder; the exception when that cannot be done, else None."""
+    try:
+        probe = pathlib.Path(folder) / '.fixture-write-test'
+        probe.write_text('x', encoding='ascii')
+        probe.unlink()
+    except Exception as exc:
+        return exc
+    return None
+
+def preflight_output(output):
+    """Before the run folder is made: the neutral output folder must be writable, else the run stops once with what to do."""
+    try:
+        pathlib.Path(output).mkdir(parents=True, exist_ok=True)
+        failure = writable_probe(output)
+    except Exception as exc:
+        failure = exc
+    if failure is not None:
+        raise PreflightStop("The output folder cannot be written (%s, error %s). Fix: choose a folder this Windows account can write to (the launcher's settings, or OUTPUT_FOLDER at the top of the macro), but not one in your user profile or OneDrive. Nothing was built." % (safe_error(failure), error_hex(failure)))
+
+def preflight_run(app, folder, kinds, wants_desktop=True):
+    """The short check before the first recipe (about 5 s), one `preflight` log line each: the templates resolve, one throw-away part is made and closed
+    without saving, STEP AP214 is set, the output folder and the Desktop are writable. Anything wrong is logged and the recipes still run: a broken
+    precondition that would fail every recipe has already stopped the run (preflight_output, the template check)."""
+    global current_identity
+    saved, current_identity = (current_identity, 'preflight')
+
+    def say(name, failure=None, detail=''):
+        if failure is None:
+            log_line(folder, 'preflight', 'preflight: %s: ok%s' % (name, ' (%s)' % detail if detail else ''))
+        else:
+            log_line(folder, 'preflight', 'preflight: %s: error %s %s' % (name, error_hex(failure), safe_error(failure)))
+    try:
+        for kind in ('part', 'assembly', 'drawing'):
+            if kind in kinds:
+                try:
+                    found = resolve_template(app, kind)
+                    say(kind + ' template', None, found if found in BUILTIN_TEMPLATES else 'a template file')
+                except Exception as exc:
+                    say(kind + ' template', exc)
+        if 'part' in kinds:
+            try:
+                test = check(new_document(app, resolve_template(app, 'part')), 'no part was made')
+                set_step('CloseDoc', 'preflight_run')
+                app.CloseDoc(test.GetTitle())
+                say('throw-away part')
+            except Exception as exc:
+                say('throw-away part', exc)
+        if 'part' in kinds or 'assembly' in kinds:
+            try:
+                set_step('GetUserPreferenceIntegerValue', 'preflight_run')
+                check(app.GetUserPreferenceIntegerValue(78) == 214, 'STEP AP214 is not set')
+                say('STEP AP214')
+            except Exception as exc:
+                say('STEP AP214', exc)
+        say('output folder', writable_probe(folder))
+        if wants_desktop:
+            desktop = desktop_folder()
+            if not desktop or not pathlib.Path(desktop).is_dir():
+                say('Desktop', RuntimeError('no Desktop folder: the zip will stay in the output folder'))
+            else:
+                say('Desktop', writable_probe(desktop))
+    finally:
+        current_identity = saved
 SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
 READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
 readback_state = {}
@@ -1963,7 +2344,11 @@ def check_drawing_template(app):
     """The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format)."""
     try:
         path = resolve_template(app, 'drawing')
+    except TemplateError:
+        raise
     except Exception:
+        return
+    if path in BUILTIN_TEMPLATES:
         return
     reason = personal_template_reason('drawing', path)
     if reason:
@@ -1992,13 +2377,13 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
         counts = counts.replace('(the run folder is personal, as you agreed)', '(see the privacy option lines)')
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
     if private_stuck:
-        return counts + '\nThe zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): %s; nothing was sent.' % ', '.join(private_stuck)
+        return counts + '\nThe zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): %s; nothing was sent.' % ', '.join(private_stuck) + ' There is no file to attach: tell Dutchy what this box says.'
     if sweep_failed:
-        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent. There is no file to attach: tell Dutchy what this box says.'
     if zip_made and kept and (not any((row['status'] == 'ok' and (not row.get('private')) for row in rows))):
-        return counts + '\nNothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send:\n' + str(zip_path)
+        return counts + '\nNothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send.\n' + ATTACH_LINE + '\n' + str(zip_path)
     if zip_made:
-        return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
+        return counts + '\n' + ATTACH_LINE + '\n' + str(zip_path)
     return counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:\n%s' % (folder, folder)
 
 def sheet_properties(sheet):
@@ -2644,6 +3029,9 @@ def run(app, run_dir, output=None):
     if not go:
         raise UserCancelled('Canceled at the run folder notice (%s). Nothing was drawn.' % personal_note)
     private_run[:] = [True] if personal_note.endswith('drawing anyway on OK') else []
+    template_cache.clear()
+    template_pending.clear()
+    template_root[:] = [str(root)]
     check_drawing_template(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
@@ -2683,11 +3071,16 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
+    preflight_output(root)
     folder = new_output_folder(root)
     run_folder[:] = [folder]
     swept.clear()
     current_identity = 'setup'
     log_setup(folder, run_dir.name, revision, bool(personal_note))
+    for note in template_pending:
+        log_line(folder, 'template', note)
+    template_pending.clear()
+    preflight_run(app, folder, {'drawing'})
     log_line(folder, 'setup', 'template path: neutral')
     if descend_note:
         log_line(folder, 'option', descend_note)
@@ -2731,11 +3124,10 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     set_step('GetTitle', 'run_quiet')
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
-                    set_step('NewDocument', 'run_quiet')
-                    doc = app.NewDocument(template, 0, 0.0, 0.0)
+                    doc = new_document(app, template)
                     if doc is None:
                         raise TemplateError('Template could not be opened. Paths tried: ' + template)
-                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
+                    log_line(folder, 'option', 'drawing template: ' + (template if template in BUILTIN_TEMPLATES else pathlib.Path(template).name))
                     set_step('ShowFeatureErrorDialog', 'run_quiet')
                     old_feature_errors = doc.ShowFeatureErrorDialog
                     set_step('ShowFeatureErrorDialog', 'run_quiet')
@@ -2805,10 +3197,13 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)
+        desktop_copy = copy_to_desktop(folder, archive) if zip_made else None
+        send = desktop_copy or (archive if zip_made else None)
         LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_SEND[:] = [send] if send else []
         LAST_FOLDER[:] = [folder]
-        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
-        log_line(folder, 'summary', safe_error(Exception(LAST_FINISH[0])))
+        LAST_FINISH[:] = [finish_message(results, send or archive, zip_made, folder)]
+        log_line(folder, 'summary', safe_error(Exception(finish_log_text(LAST_FINISH[0], send, desktop_copy, archive))))
     except Exception as exc:
         swept.clear()
         log_error(folder, exc)
@@ -2832,4 +3227,4 @@ if __name__ == '__main__':
         if LAST_FINISH:
             print(LAST_FINISH[0])
             if not unattended():
-                reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])
+                reveal_file(LAST_SEND[0] if LAST_SEND else LAST_FOLDER[0])

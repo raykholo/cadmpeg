@@ -292,4 +292,16 @@ Private Function PrivacyScrub(ByVal text As String) As String
     result = regex.Replace(result, "$1<share>")
     PrivacyScrub = result
 End Function
+
+Private Function BoxText(ByVal text As String, ByVal keepPath As String) As String
+    ' The text of a finish box: everything goes through PrivacyScrub except the one path to the file to attach, which is shown whole because only
+    ' this computer sees the box (the Desktop path carries the user name). Logs never use this: they get PrivacyScrub's text.
+    Dim p As Long
+    If Len(keepPath) > 0 Then p = InStr(1, text, keepPath, vbBinaryCompare)
+    If p = 0 Then
+        BoxText = PrivacyScrub(text)
+    Else
+        BoxText = PrivacyScrub(Left$(text, p - 1)) & keepPath & PrivacyScrub(Mid$(text, p + Len(keepPath)))
+    End If
+End Function
 '''

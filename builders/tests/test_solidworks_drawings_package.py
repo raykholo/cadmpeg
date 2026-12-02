@@ -406,7 +406,7 @@ class HappyPathTests(PackageBase):
             self.assertEqual(json.loads(bundle.read(OUT_NAME + '/results.json')), rows)
         finish = self.finish
         self.assertEqual(finish.splitlines()[0], '1 drawing: 1 made, 0 failed, 0 not scripted, 0 skipped (details in FixtureDrawings.log).')
-        self.assertIn('post this zip in your builder thread, or send it to Dutchy in a Discord direct message:', finish)
+        self.assertIn('\nAttach this file in the DM:\n', finish)
         self.assertTrue(finish.endswith(str(archive)))
         self.assertNotIn('licen', finish.lower())
         # Nothing private: no drive path, no user name, anywhere in what is zipped.
@@ -689,7 +689,7 @@ class ReuseTests(unittest.TestCase):
             return '\n'.join(l for l in body.splitlines() if not l.strip().startswith('stepLabel = currentIdentity'))
         for name in ('DrawingEdges', 'DimensionPlan', 'PlanSingle', 'PlanDiameter', 'PlanReference', 'RotateToModel', 'AddDrawingDimension', 'DrawingReadBack', 'ExportDrawing', 'ViewDrop',
                      'ViewToModel', 'FlatPoint', 'MatrixPoint', 'MatrixUsable', 'ResolveTemplate', 'BlankProperties', 'SaveFile', 'MakeZip', 'Pick', 'Quote',
-                     'RecordMitigation', 'MitigationJson', 'CleanError', 'WriteUtf8', 'ZipPowerShell', 'ZipWithShell'):
+                     'RecordMitigation', 'MitigationJson', 'CleanError', 'WriteUtf8', 'ZipInMacro', 'ZipWithShell'):
             with self.subTest(procedure=name):
                 self.assertEqual(procedure(vb, name), procedure(builder, name))
         # The builder's own drawing recipe is not in the package, and the builder's log name is not either.

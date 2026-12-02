@@ -46,6 +46,8 @@ METHODS = {
         'GetUserPreferenceStringValue': 'I', 'GetUserPreferenceIntegerValue': 'I',
         'SetUserPreferenceIntegerValue': 'II', 'GetExecutablePath': '',
         'GetCurrentLanguage': '', 'NewDocument': 'SIDD', 'RevisionNumber': '',
+        # 2026.12.02.1: the built-in ways to a document when no template file exists, and the template the user's SolidWorks names.
+        'NewPart': '', 'NewAssembly': '', 'GetDocumentTemplate': 'ISIDD',
         'GetMathUtility': '', 'OpenDoc6': 'SIISLL', 'ActivateDoc3': 'SBIL', 'CloseDoc': 'S',
         # Round 20: ISldWorks.CloseAllDocuments(IncludeUnsaved As Boolean) closes every open document (the zip retry, so no file is held open).
         'CloseAllDocuments': 'B',

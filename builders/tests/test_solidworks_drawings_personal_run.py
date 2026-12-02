@@ -126,7 +126,7 @@ class PrivateDrawings(PersonalRun):
         self.assertEqual(row['files'], rows[0]['files'])
         finish = self.scope['LAST_FINISH'][0]
         self.assertIn('1 drawing (D11a) is in the folder %s, %s; it is not in the zip and not published. It carries a personal name or path (the run folder is personal, as you agreed).' % (private, SHARED), finish)
-        self.assertNotIn('post this zip', finish)          # nothing publishable is left
+        self.assertNotIn('Next: post this zip', finish)          # nothing publishable is left
         self.assertIn('Nothing else needs posting: the zip holds only results.json and the log, which hold no path', finish)
         self.assertNotIn('jdoe', finish)
 
@@ -191,7 +191,7 @@ class PrivateDrawings(PersonalRun):
         self.assertFalse((base / (OUT_NAME + '.zip')).exists())              # a private file is still in the folder: no zip
         finish = self.scope['LAST_FINISH'][0]
         self.assertIn('kept in place, not zipped: could not move to the -private folder', finish)
-        self.assertNotIn('post this zip', finish)
+        self.assertNotIn('Attach this file in the DM', finish)
 
     def test_the_log_never_names_a_personal_run_folder(self):
         leaf = 'OneDrive - Acme'
@@ -214,7 +214,7 @@ class PrivateDrawings(PersonalRun):
         scope = self.twin()
         message = scope['finish_message']([dict(id='D11a', status='ok', files=['x'], private=True), dict(id='D12a', status='ok', files=['D12a.pdf'])],
                                           Path('C:/out') / (OUT_NAME + '.zip'))
-        self.assertIn('Next: post this zip', message)
+        self.assertIn('Attach this file in the DM:', message)
         self.assertIn('1 drawing (D11a) is in the folder %s-private' % OUT_NAME, message)
 
     def test_a_dxf_failure_leaves_no_file_anywhere_and_no_private_row(self):
@@ -269,7 +269,7 @@ class PersonalRunMacro(PackageBase):
         make = vba_body(vb, 'Function MakeZip')
         self.assertIn('If Len(privateStuck) > 0 Then Exit Function', make)
         self.assertIn('If privateRun And Not namesAllowed Then', make)
-        self.assertLess(make.index('extra = PrivateRunExtra(folder)'), make.index('If ZipPowerShell(folder, errorFile)'))
+        self.assertLess(make.index('extra = PrivateRunExtra(folder)'), make.index('If ZipInMacro(folder, errorFile)'))
 
     def test_a_close_failure_is_added_after_the_original_error_in_the_macro(self):
         vb = re.sub(r'^\d+ ', '', self.emitted()[BAS], flags=re.M)

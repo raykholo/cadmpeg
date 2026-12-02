@@ -7,6 +7,7 @@ import copy
 import math
 import pathlib
 import sys
+import time
 import types
 try:
     from builders.mock.solidworks_signatures import METHODS, PROPERTIES, VOID_METHODS, validate_call
@@ -292,8 +293,98 @@ class Variant:
         self.kind, self.value = kind, value
 
 
+class Clock:
+    """A stand-in for the twin's `time` module (scope['time'] = Clock()) whose perf_counter() moves only when a test moves it: clock.now += 130 is a
+    recipe that took 130 s. Everything else (strftime, ...) is the real time module's."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def perf_counter(self):
+        return self.now
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+class MockDesktop:
+    """The Windows Desktop as the COM objects the builder asks (2026.12.02.1). `folder` is where it is (a real directory of the test, or None for a
+    computer that has no Desktop); `special_folders_empty`: WScript.Shell SpecialFolders('Desktop') answers '' so Shell.Application's Desktop
+    namespace (`namespace_path`, default the same folder) is asked; `writable`: False makes Scripting.FileSystemObject.CopyFile refuse (permission
+    denied); `partial_copy`: CopyFile writes only part of the file. `asked` lists what the builder asked, in order."""
+
+    def __init__(self, folder=None):
+        self.folder = folder
+        self.special_folders_empty = False
+        self.namespace_path = None
+        self.writable = True
+        self.partial_copy = False
+        self.asked, self.copies = [], []
+
+    def where(self):
+        return str(self.folder) if self.folder is not None else ''
+
+    def path_via_namespace(self):
+        return str(self.namespace_path) if self.namespace_path is not None else self.where()
+
+
+class _DesktopShell:
+    def __init__(self, desktop):
+        self.desktop = desktop
+
+    def SpecialFolders(self, name):
+        self.desktop.asked.append('WScript.Shell.SpecialFolders(%s)' % name)
+        return '' if self.desktop.special_folders_empty else self.desktop.where()
+
+
+class _DesktopNamespace:
+    def __init__(self, desktop):
+        self.desktop = desktop
+
+    @property
+    def Self(self):
+        return types.SimpleNamespace(Path=self.desktop.path_via_namespace())
+
+
+class _DesktopShellApplication:
+    def __init__(self, desktop):
+        self.desktop = desktop
+
+    def Namespace(self, number):
+        self.desktop.asked.append('Shell.Application.Namespace(%s)' % number)
+        if number != 0:
+            raise ValueError('only the Desktop namespace (0) is modelled')
+        return _DesktopNamespace(self.desktop)
+
+
+class _DesktopFileSystem:
+    def __init__(self, desktop):
+        self.desktop = desktop
+
+    def CopyFile(self, source, destination, overwrite=True):
+        self.desktop.asked.append('FileSystemObject.CopyFile')
+        if not self.desktop.writable:
+            raise PermissionError(13, 'Permission denied')
+        data = pathlib.Path(source).read_bytes()
+        if self.desktop.partial_copy:
+            data = data[:max(1, len(data) // 2)]
+        pathlib.Path(destination).write_bytes(data)
+        self.desktop.copies.append((str(source), str(destination)))
+
+
+desktop = MockDesktop()
+
+
 def install_pywin32():
-    """No pywin32 import is needed on the test host."""
+    """No pywin32 import is needed on the test host. A fresh MockDesktop (no Desktop folder at all) is installed as `desktop`; a test sets
+    desktop.folder (and the knobs) before the run."""
+    global desktop
+    desktop = MockDesktop()
+    answers = {'WScript.Shell': lambda: _DesktopShell(desktop), 'Shell.Application': lambda: _DesktopShellApplication(desktop),
+               'Scripting.FileSystemObject': lambda: _DesktopFileSystem(desktop)}
+
+    def dispatch(obj):
+        return answers[obj]() if isinstance(obj, str) and obj in answers else obj
     pythoncom = types.ModuleType('pythoncom')
     pythoncom.VT_BYREF, pythoncom.VT_I4 = 16384, 3
     pythoncom.IID_IDispatch = 'IDispatch'
@@ -306,11 +397,11 @@ def install_pywin32():
     pythoncom.Empty = EMPTY_VARIANT
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
-    client.Dispatch = lambda obj: obj
+    client.Dispatch = dispatch
     parent = types.ModuleType('win32com')
     parent.client = client
     dynamic = types.ModuleType('win32com.client.dynamic')
-    dynamic.Dispatch = lambda obj: obj
+    dynamic.Dispatch = dispatch
     client.dynamic = dynamic
     modules = {'pythoncom': pythoncom, 'win32com': parent, 'win32com.client': client, 'win32com.client.dynamic': dynamic}
     return modules
@@ -4747,6 +4838,15 @@ class Application:
         self.string_preferences[10] = self.drawing_template
         self.install_path = str(pathlib.Path(__file__).parent)
         self.language = 'english'
+        # 2026.12.02.1 (a fresh SolidWorks 2026 with no template file anywhere): no_builtin_documents makes NewPart, NewAssembly and NewDocument with an
+        # empty template answer Nothing; document_template is what GetDocumentTemplate(mode) answers ('' = nothing); new_part_raises makes NewPart raise.
+        # shipped_part_names are files OpenDoc6 opens as a part that ships with SolidWorks (an origin, a plane and a boss), which the builder may turn
+        # into a template: shipped_part_keeps_body (the boss cannot be deleted), delete_selection_fails (DeleteSelection2 answers False).
+        self.preflight_calls = []
+        self.no_builtin_documents = self.new_part_raises = False
+        self.document_template = {}
+        self.shipped_part_names = set()
+        self.shipped_part_keeps_body = self.delete_selection_fails = False
 
     def record(self, name, *args):
         for position, group in ENUM_ARGUMENTS.get(name, {}).items():
@@ -4755,6 +4855,11 @@ class Application:
             validate_enum('swDxfFormat_e', args[1])
         if name == 'SetUserPreferenceIntegerValue' and args[0] == 78 and args[1] not in (203, 214, 242):
             raise ValueError('unknown STEP application protocol')
+        scope = getattr(self, 'scope', None)
+        if scope is not None and scope.get('current_identity') == 'preflight':
+            # 2026.12.02.1: the preflight before recipe 1 makes a throw-away part and closes it; those calls are kept apart, so the call sequence of a recipe is its own.
+            self.preflight_calls.append((name,) + args)
+            return
         self.calls.append((name,) + args)
         # Round 9 probe mode: per-candidate failure injection. candidate_failures maps a candidate name to {call name: error text};
         # the call raises while that candidate runs (current_candidate is bound to the builder's probe_candidate by prepare_topology).
@@ -4804,7 +4909,12 @@ class Application:
         if crash_on and scope is not None and (scope['current_identity'], scope['probe_candidate'] or '-') == tuple(crash_on):
             # Round 12 crash guard: SolidWorks dies here. Nothing after this runs, no cleanup, no zip.
             raise ProcessDied('SolidWorks crashed in %s %s' % tuple(crash_on))
-        self.currentdoc = DrawingDocument(self) if template == self.drawing_template else Document(self)
+        if template == '' and self.no_builtin_documents:
+            return None
+        return self._new_document(template == self.drawing_template or (template == '' and size == 12))
+
+    def _new_document(self, drawing):
+        self.currentdoc = DrawingDocument(self) if drawing else Document(self)
         # Round 19: a second new document (a subassembly built while the top assembly is open) has its own title.
         if any(d.GetTitle() == 'mock-document' for d in self.open_docs):
             self.currentdoc.title = 'mock-document-%d' % (len(self.open_docs) + 2)
@@ -4812,11 +4922,29 @@ class Application:
         self.chamfer_model = None
         return self.currentdoc
 
+    def NewPart(self):
+        self.record('NewPart')
+        if self.new_part_raises:
+            raise RuntimeError('NewPart is not available')
+        return None if self.no_builtin_documents else self._new_document(False)
+
+    def NewAssembly(self):
+        self.record('NewAssembly')
+        return None if self.no_builtin_documents else self._new_document(False)
+
+    def GetDocumentTemplate(self, mode, name, kind, width, height):
+        self.record('GetDocumentTemplate', mode, name, kind, width, height)
+        return self.document_template.get(mode, '')
+
     def OpenDoc6(self, path, typ, options, config, errors, warnings):
         self.record('OpenDoc6', pathlib.Path(path).name, typ, options, config)
         if not pathlib.Path(path).is_file():
             errors.value = 2
             return None
+        if pathlib.Path(path).name in self.shipped_part_names:
+            shipped = ShippedPart(self, path)
+            self.file_docs.append(shipped)
+            return shipped
         # Round 19c: a document that is already open is the one OpenDoc6 returns (SolidWorks does not read the file a second time).
         already = next((d for d in self.file_docs if d.GetTitle() == pathlib.Path(path).name), None)
         if already is not None:
@@ -4869,6 +4997,76 @@ class Application:
         self.record('CloseAllDocuments', include_unsaved)
         for doc in list(self.open_docs) + list(self.file_docs):
             self.CloseDoc(doc.GetTitle())
+
+
+class _ShippedFeature:
+    def __init__(self, name, type_name, nxt=None):
+        self.name, self.type_name, self.next, self.selected = name, type_name, nxt, False
+
+    def GetTypeName2(self):
+        return self.type_name
+
+    def GetNextFeature(self):
+        return self.next
+
+    def Select2(self, append, mark):
+        self.selected = True
+        return True
+
+
+class ShippedPart:
+    """A part that ships with SolidWorks (a sample), opened read-only: the origin, a plane and a boss. The builder deletes the features after the
+    origin and saves what is left as a template; the body goes with the boss."""
+
+    def __init__(self, app, path):
+        self.app, self.path = app, path
+        self.title = pathlib.Path(path).name
+        self.features = [_ShippedFeature('Origin', 'OriginProfileFeature'), _ShippedFeature('Plane1', 'RefPlane'), _ShippedFeature('Boss-Extrude1', 'Extrusion')]
+        for here, after in zip(self.features, self.features[1:]):
+            here.next = after
+        self.state = types.SimpleNamespace(dirty=False, closed=False)
+        self.Extension = types.SimpleNamespace(DeleteSelection2=self.DeleteSelection2, SaveAs=self.SaveAs)
+        self.saved = []
+
+    def GetTitle(self):
+        return self.title
+
+    def ClearSelection2(self, all_):
+        for feature in self.features:
+            feature.selected = False
+        return True
+
+    def FirstFeature(self):
+        return self.features[0] if self.features else None
+
+    def DeleteSelection2(self, options):
+        self.app.calls.append(('DeleteSelection2', options))
+        if self.app.delete_selection_fails:
+            return False
+        self._delete()
+        return True
+
+    def EditDelete(self):
+        self.app.calls.append(('EditDelete',))
+        self._delete()
+
+    def _delete(self):
+        for feature in [f for f in self.features if f.selected]:
+            if feature.type_name == 'Extrusion' and self.app.shipped_part_keeps_body:
+                continue
+            self.features.remove(feature)
+
+    def ForceRebuild3(self, top_only):
+        return True
+
+    def GetBodies2(self, kind, visible):
+        return ('body',) if any(f.type_name == 'Extrusion' for f in self.features) else None
+
+    def SaveAs(self, path, version, options, export, errors, warnings):
+        self.app.calls.append(('SaveAs', pathlib.Path(path).name))
+        pathlib.Path(path).write_text('template made from %s' % self.title)
+        self.saved.append(str(path))
+        return True
 
 
 class ProcessDied(BaseException):
