@@ -348,7 +348,7 @@ class InventorContractTests(unittest.TestCase):
 
     def test_ilogic_rule_uses_new_folders_and_deletes_only_a_leaking_rows_files(self):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
-        self.assertIn('NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)', vb)
+        self.assertIn('NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion & If(partK > 0, "-part-" & CStr(partK) & "-of-" & CStr(partN), ""))', vb)
         self.assertOnlyPrivacyDeletes(vb)
         self.assertIn('Const ScriptName As String = "build_inventor"', vb)
         self.assertIn('File.WriteAllText(logPath, root & vbCrLf', vb)
@@ -1382,8 +1382,9 @@ class InventorDrawingTests(unittest.TestCase):
                         self.assertEqual(len(target.read_bytes()), len(text.encode(encoding)) + 4)
 
     def test_a_missing_pdf_translator_and_a_missing_templates_folder_fail_with_their_reason(self):
-        app, row, root = self.run_drawing('D13a', configure=lambda a: setattr(a, 'pdf_translator_missing', True))
-        self.assertEqual((row['status'], row['error']), ('failed', 'PDF translator add-in not available'))
+        # a missing add-in is a precondition: one stop before recipe 1 that names the menu, not a failure per drawing
+        with self.assertRaisesRegex(self.module.PreflightStop, r'PDF translator add-in is off.*Tools > Add-Ins'):
+            self.run_drawing('D13a', configure=lambda a: setattr(a, 'pdf_translator_missing', True))
         def no_templates(a):
             a.DesignProjectManager.ActiveDesignProject.TemplatesPath = ''
         app, row, root = self.run_drawing('D13a', configure=no_templates)
