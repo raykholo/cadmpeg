@@ -7058,6 +7058,206 @@
       "scripted": true
     },
     {
+      "id": "F48",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Revolve one of two touching regions",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    20,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    10
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    30
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    40
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    40
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    40
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    20,
+                    0,
+                    40
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    36,
+                    0,
+                    10
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    36,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    36,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    36,
+                    0,
+                    30
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    0,
+                    40
+                  ],
+                  "construction": true
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "revolve",
+              "profile": {
+                "area": 400,
+                "centroid": [
+                  25,
+                  0,
+                  20
+                ]
+              },
+              "axis": {
+                "line": [
+                  [
+                    40,
+                    0,
+                    0
+                  ],
+                  [
+                    40,
+                    0,
+                    40
+                  ]
+                ]
+              },
+              "angle": 360,
+              "extent": "full",
+              "op": "new"
+            }
+          ],
+          "source_text": "High priorityFusion onlyOn XZ (world coordinates in mm, y = 0), two closed rectangular loops: A x 20–30, z 0–40; B x 30–36, z 10–30. They share the segment x = 30, z 10–30. Add that segment only once; split A’s right edge at z = 10 and 30. Add a construction line from (40, 0, 0) to (40, 0, 40). Fully dimension every endpoint from the origin. Revolve only region A (area 400 mm², centroid (25, 0, 20)), 360° about that sketch line, New Body. Leave B unselected. Expected: one solid, four faces (two cylinders and two annular planes), volume 12000π mm³ ≈ 37699.11 mm³, bounding box (20, −20, 0) to (60, 20, 40).How: New design with history on. Sketch on XZ, draw the shared-edge loops with Lines and dimension them. Finish Sketch. Create → Revolve: select only the interior of A at (25, 0, 20); Axis the construction sketch line; Type Full (360°), New Body. Check only one region is highlighted, then save as F48a."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 37699.11,
+          "bbox": [
+            [
+              20,
+              -20,
+              0
+            ],
+            [
+              60,
+              20,
+              40
+            ]
+          ],
+          "manual": "One solid, four faces: two cylinders and two annular planes. Volume = π(20² − 10²) × 40 = 12000π mm³. Only region A is revolved; B remains sketch geometry."
+        }
+      },
+      "scripted": true,
+      "source_text": "High priorityFusion onlyOn XZ (world coordinates in mm, y = 0), two closed rectangular loops: A x 20–30, z 0–40; B x 30–36, z 10–30. They share the segment x = 30, z 10–30. Add that segment only once; split A’s right edge at z = 10 and 30. Add a construction line from (40, 0, 0) to (40, 0, 40). Fully dimension every endpoint from the origin. Revolve only region A (area 400 mm², centroid (25, 0, 20)), 360° about that sketch line, New Body. Leave B unselected. Expected: one solid, four faces (two cylinders and two annular planes), volume 12000π mm³ ≈ 37699.11 mm³, bounding box (20, −20, 0) to (60, 20, 40).How: New design with history on. Sketch on XZ, draw the shared-edge loops with Lines and dimension them. Finish Sketch. Create → Revolve: select only the interior of A at (25, 0, 20); Axis the construction sketch line; Type Full (360°), New Body. Check only one region is highlighted, then save as F48a."
+    },
+    {
       "base": null,
       "variants": {
         "a": {
