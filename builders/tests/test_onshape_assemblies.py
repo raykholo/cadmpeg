@@ -200,10 +200,63 @@ class PlacementTest(unittest.TestCase):
             self.assertTrue(row['placements'].startswith('pass ('), (design_id, row['placements']))
             self.assertEqual(client.deleted, [], design_id)
 
+    def test_empty_insert_response_is_followed_by_definition_read(self):
+        row, client, _ = build('A11a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        calls = kinds(client)
+        for index, kind in enumerate(calls):
+            if kind == 'instances':
+                self.assertEqual(calls[index + 1], 'read')
+        self.assertEqual(len(top_instances(client)), 2)
+
+    def test_empty_success_is_only_accepted_for_insert(self):
+        from types import SimpleNamespace
+        run = SimpleNamespace(did='D', wid='W', log=[], call=lambda *args: (200, ''))
+        info = SimpleNamespace(eid='E')
+        self.assertEqual(runtime.AssemblyRun.post(run, info, runtime.ASM_INSTANCES, {}, 'insert'), '')
+        for suffix in (runtime.ASM_FEATURES, runtime.ASM_OCCURRENCES, runtime.ASM_TRANSFORMS):
+            with self.assertRaisesRegex(RuntimeError, r'failed \(200\)'):
+                runtime.AssemblyRun.post(run, info, suffix, {}, 'other')
+
+    def test_insert_still_accepts_a_response_id(self):
+        client = mock_for(['A11a'])
+        original = client.call
+
+        def call(method, path, query=None, body=None):
+            status, out = original(method, path, query, body)
+            if method == 'POST' and path.endswith('/instances'):
+                instances = next(iter(client.assemblies.values()))['instances']
+                out = {'instanceId': list(instances)[-1]}
+            return status, out
+
+        client.call = call
+        row, _, _ = build('A11a', client)
+        self.assertEqual(row['status'], 'ok', row['error'])
+
+    def test_insert_definition_requires_exactly_one_new_id(self):
+        for count in (0, 2):
+            client = mock_for(['A11a'])
+            original = client.call
+
+            def call(method, path, query=None, body=None):
+                status, out = original(method, path, query, body)
+                if method == 'POST' and path.endswith('/instances'):
+                    instances = next(iter(client.assemblies.values()))['instances']
+                    if count == 0:
+                        instances.clear()
+                    else:
+                        instances['extra'] = dict(next(iter(instances.values())), id='extra')
+                return status, out
+
+            client.call = call
+            row, _, _ = build('A11a', client)
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('expected exactly one new rootAssembly.instances id, found %d' % count, row['error'])
+
     def test_the_call_sequence_of_a_row_with_no_mate(self):
         row, client, _ = build('A11a')
         # block at the origin is not posted; block2 is turned and moved; block is fixed, block2 is not; then the read-back
-        self.assertEqual(kinds(client), ['create_assembly', 'instances', 'instances', 'transforms', 'occurrences', 'occurrences', 'read'])
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences', 'read'])
         [(move)] = bodies(client, 'transforms')
         self.assertEqual(move['isRelative'], False)
         rot, t = runtime.transform_parts(move['transform'])
@@ -216,8 +269,8 @@ class PlacementTest(unittest.TestCase):
 
     def test_a_subassembly_is_an_assembly_element_inserted_as_an_instance(self):
         row, client, _ = build('A12a')
-        self.assertEqual(kinds(client), ['create_assembly', 'instances', 'instances', 'transforms', 'occurrences',  # A12-sub
-                                         'create_assembly', 'instances', 'instances', 'transforms', 'occurrences', 'occurrences',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences',  # A12-sub
+                                         'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences',
                                          'read'])
         inserts = bodies(client, 'instances')
         self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
@@ -417,7 +470,7 @@ class JointTest(unittest.TestCase):
     def test_a_joint_is_built_at_its_home_pose_then_moved_to_the_pose(self):
         # A15b: the block sits turned 30 degrees about Z; both parts start at the origin, the revolute mate is added, then it turns
         row, client, _ = build('A15b')
-        self.assertEqual(kinds(client), ['create_assembly', 'instances', 'instances', 'occurrences', 'occurrences', 'connector',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'occurrences', 'occurrences', 'connector',
                                          'connector', 'mate', 'transforms', 'read'])
         [(t, rot)] = [(t, r) for r, t in self.posed(client)]
         self.assertEqual([round(c, 9) for c in t], [0.0, 0.0, 0.0])
