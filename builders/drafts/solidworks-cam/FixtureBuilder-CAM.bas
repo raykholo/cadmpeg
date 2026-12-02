@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.5-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.6-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -646,8 +646,77 @@ Private Function BuiltInPart() As String
     End If
     AppendLog "setup", "part template", "NewDocument with an empty template gave nothing (" & Err.Description & ")"
     Err.Clear
+    BuiltInPart = MakeTemplate()
+    If Len(BuiltInPart) > 0 Then Exit Function
     On Error GoTo 0
     Err.Raise 5, , "SolidWorks has no part template installed: run the SolidWorks installer > Modify and add templates"
+End Function
+
+Private Function MakeTemplate() As String
+    ' Last route (owner: "make its own template"): open a part that ships with SolidWorks (samples, tutorial) read-only,
+    ' delete every feature after the origin so no body is left, and save it as a part template in the neutral output
+    ' root (never under the user's folder). Its units are the sample's; the builder gives every dimension in metres.
+    Dim fs As Object, root As String, src As String, budget As Long, part As Object, feat As Object, afterOrigin As Boolean
+    Dim e As Long, w As Long, folder As String, out As String, bodies As Variant, sub1 As Object, pd As String
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    root = fs.GetParentFolderName(runFolder)
+    budget = 40000
+    If Len(Environ$("ProgramFiles")) > 0 Then src = FindByExt(fs, Environ$("ProgramFiles") & "\SOLIDWORKS Corp", "sldprt", 0, budget)
+    pd = Environ$("ProgramData")
+    If Len(src) = 0 And Len(pd) > 0 Then
+        For Each sub1 In fs.GetFolder(pd).SubFolders
+            If Len(src) = 0 And UCase$(Left$(sub1.Name, 10)) = "SOLIDWORKS" Then src = FindByExt(fs, sub1.Path, "sldprt", 0, budget)
+        Next sub1
+    End If
+    If Len(src) = 0 Then AppendLog "setup", "part template", "no part shipped with SolidWorks was found to make a template from": Exit Function
+    Set part = app.OpenDoc6(src, 1, 3, "", e, w)
+    If part Is Nothing Then AppendLog "setup", "part template", "could not open " & fs.GetFileName(src) & " (error " & CStr(e) & ")": Exit Function
+    part.ClearSelection2 True
+    Set feat = part.FirstFeature
+    Do While Not feat Is Nothing
+        If afterOrigin Then feat.Select2 True, -1
+        If feat.GetTypeName2 = "OriginProfileFeature" Then afterOrigin = True
+        Set feat = feat.GetNextFeature
+    Loop
+    If Not part.Extension.DeleteSelection2(3) Then part.EditDelete
+    Err.Clear
+    part.ForceRebuild3 False
+    bodies = part.GetBodies2(0, False)
+    If Not IsEmpty(bodies) Then
+        AppendLog "setup", "part template", fs.GetFileName(src) & " still has a body after its features were deleted; not used"
+        app.CloseDoc part.GetTitle()
+        Exit Function
+    End If
+    folder = root & "\template"
+    If Not fs.FolderExists(folder) Then fs.CreateFolder folder
+    out = folder & "\FixtureCAM-Part.prtdot"
+    If Not part.Extension.SaveAs(folder & "\FixtureCAM-Part.prtdot", 0, 1, Nothing, e, w) Then out = ""
+    app.CloseDoc part.GetTitle()
+    Err.Clear
+    If Len(out) > 0 And fs.FileExists(out) Then
+        AppendLog "setup", "part template", "made FixtureCAM-Part.prtdot from " & fs.GetFileName(src) & " (features deleted, no body)"
+        MakeTemplate = out
+    Else
+        AppendLog "setup", "part template", "saving the made template failed (error " & CStr(e) & ")"
+    End If
+End Function
+
+Private Function FindByExt(ByVal fs As Object, ByVal path As String, ByVal ext As String, ByVal depth As Long, ByRef budget As Long) As String
+    Dim fileItem As Object, dirItem As Object, hit As String
+    On Error Resume Next
+    If depth > 8 Or budget <= 0 Then Exit Function
+    If Not fs.FolderExists(path) Then Exit Function
+    For Each fileItem In fs.GetFolder(path).Files
+        budget = budget - 1
+        If LCase$(fs.GetExtensionName(fileItem.Name)) = ext Then FindByExt = fileItem.Path: Exit Function
+    Next fileItem
+    For Each dirItem In fs.GetFolder(path).SubFolders
+        budget = budget - 1
+        hit = FindByExt(fs, dirItem.Path, ext, depth + 1, budget)
+        If Len(hit) > 0 Then FindByExt = hit: Exit Function
+        If budget <= 0 Then Exit Function
+    Next dirItem
 End Function
 
 Private Function FindPrtdot(ByVal fs As Object, ByVal path As String, ByVal depth As Long, ByRef budget As Long) As String
