@@ -248,6 +248,11 @@ impl FaceAdmission<'_, '_> {
         {
             inputs.profile(id, scope, profile, losses)?;
         }
+        if let FeatureOperation::Revolve { construction, .. } = operation {
+            if let Some(profile) = construction.profile_mut() {
+                inputs.profile(id, None, profile, losses)?;
+            }
+        }
         let mut requires_native = |selection: &FaceSelection| -> Result<bool, CodecError> {
             let (state, selected) = match selection {
                 FaceSelection::Historical { state, faces, .. } => (state, faces.as_slice()),

@@ -1336,6 +1336,20 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             &mut model.features,
         )?,
     );
+    crate::history::revolve_profile::bind_face_profiles(
+        &mut model.features,
+        &crate::history::revolve_profile::FaceProfileInputs {
+            scopes: &design.design_parameter_scopes,
+            groups: &design.design_construction_operand_groups,
+            operands: &design.design_face_operands,
+            histories: &design.asm_histories,
+            scope_histories: &scope_histories,
+            tolerances: (
+                geometry.tolerances.linear.get(),
+                geometry.tolerances.angular.get(),
+            ),
+        },
+    )?;
     crate::design::feature_project::revolve::orient_revolve_axes(
         &mut model.features,
         &design.design_parameter_scopes,

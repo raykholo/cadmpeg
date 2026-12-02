@@ -312,7 +312,7 @@ pub(super) fn resolved_body_recipe_shape(
     resolved_body_recipe_selection(scope, group, operands)
 }
 
-pub(super) fn resolved_profile_face_group(
+pub(crate) fn resolved_profile_face_group(
     scope: &DesignParameterScope,
     group: &DesignConstructionOperandGroup,
     operands: &[DesignFaceOperand],
