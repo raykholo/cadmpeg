@@ -10,7 +10,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Fusion | 401 | 318 | 83 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 160 | 51 |
+| Onshape | 211 | 161 | 50 |
 | Solid Edge | 252 | 244 | 8 |
 | SolidWorks | 170 | 149 | 21 |
 
@@ -359,13 +359,13 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | X07b | — | scripted | scripted | — | scripted | scripted | — |
 | X08a | — | scripted | scripted | — | scripted | scripted | — |
 | X08b | — | scripted | scripted | — | scripted | scripted | — |
-| X09a | — | scripted | scripted | — | not yet: interpolation_spline_sketch: the builder lacks the interpolated spline entity serialization; the cached feature specs… | scripted | — |
+| X09a | — | scripted | scripted | — | scripted | scripted | — |
 | X10a | — | scripted | scripted | — | scripted | scripted | — |
 | X10b | — | scripted | scripted | — | scripted | scripted | — |
 | X10c | — | scripted | scripted | — | scripted | scripted | — |
 | X10d | — | scripted | scripted | — | scripted | scripted | — |
 | X10e | — | scripted | scripted | — | scripted | scripted | — |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not… | scripted | — |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURN… | scripted | — |
 | X10g | — | scripted | scripted | — | scripted | scripted | — |
 | X11a | — | scripted | scripted | — | scripted | scripted | — |
 | X11b | — | scripted | scripted | — | scripted | scripted | — |
