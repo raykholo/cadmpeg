@@ -15,8 +15,10 @@ Option Explicit
 Private Const RECIPE_BUDGET_S As Double = 120
 Private recipeStart As Double
 Private overBudget As String
+' The part template, found once per run (PartTemplate).
+Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.2-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.3-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -27,6 +29,7 @@ Private Const CAM_APP_CLSID As String = "{6015E885-0B0D-11D6-2012-2018CE99E55F}"
 Private Const CAM_ADDIN_PROGID As String = "CAMWorksAddin.MWAddin"
 Private Const CAM_APP_PROGID As String = "CAMWorks.CWApp"
 Private Const swDefaultTemplatePart As Long = 8
+Private Const swFileLocationsDocumentTemplates As Long = 6
 Private Const swSelFACES As Long = 2
 Private Const swEndCondBlind As Long = 0
 Private Const swEndCondThroughAll As Long = 1
@@ -154,6 +157,9 @@ Public Sub main()
     stepLabel = "main CamQuiet"
     CamQuiet True
     ids = Split(RecipeList(), ",")
+    ' The part template is found once, before any recipe: without one nothing can be built, so the run stops with the reason.
+    stepLabel = "main PartTemplate"
+    foundTemplate = PartTemplate()
     For i = 0 To UBound(ids)
         RunRecipe CStr(ids(i))
     Next i
@@ -541,12 +547,54 @@ Private Function ExpectedJson(ByVal id As String) As String
     ExpectedJson = s
 End Function
 
+' ---------------------------------------------------------------- the part template
+' A fresh SolidWorks can have no default part template set (field run 2026-12-01: every recipe stopped there). Found once
+' per run, in this order: the default part template; Part.prtdot, then any .prtdot, in the document-template folders
+' (Tools > Options > File Locations); the same in SolidWorks' own ProgramData templates folder for this version; and in
+' the install's language folder. The template's own path still goes through the personal-folder check.
+Private Function PartTemplate() As String
+    Dim fs As Object, folders As String, folder As Variant, tried As String, found As String, install As String, swYear As String
+    If Len(foundTemplate) > 0 Then PartTemplate = foundTemplate: Exit Function
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    found = app.GetUserPreferenceStringValue(swDefaultTemplatePart)
+    If Len(found) > 0 Then
+        tried = found
+        If Not fs.FileExists(found) Then found = ""
+    End If
+    If Len(found) = 0 Then
+        folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
+        swYear = CStr(CLng(Split(app.RevisionNumber(), ".")(0)) + 1992)
+        If Len(Environ$("ProgramData")) > 0 Then folders = folders & ";" & Environ$("ProgramData") & "\SOLIDWORKS\SOLIDWORKS " & swYear & "\templates"
+        install = app.GetExecutablePath()
+        If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+        If Len(install) > 0 Then folders = folders & ";" & fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+        Err.Clear
+        For Each folder In Split(folders, ";")
+            folder = Trim$(CStr(folder))
+            If Len(folder) > 0 And Len(found) = 0 Then
+                tried = tried & IIf(Len(tried) > 0, "; ", "") & folder
+                If fs.FileExists(fs.BuildPath(folder, "Part.prtdot")) Then
+                    found = fs.BuildPath(folder, "Part.prtdot")
+                ElseIf fs.FolderExists(folder) Then
+                    If Len(Dir$(fs.BuildPath(folder, "*.prtdot"))) > 0 Then found = fs.BuildPath(folder, Dir$(fs.BuildPath(folder, "*.prtdot")))
+                End If
+            End If
+        Next folder
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If Len(found) = 0 Then Err.Raise 5, , "No part template found (looked in: " & tried & "). Set one under Tools > Options > Default Templates."
+    AppendLog "setup", "part template", "using " & fs.GetFileName(found)
+    foundTemplate = found
+    PartTemplate = found
+End Function
+
 ' ---------------------------------------------------------------- the part (regular SolidWorks API only)
 Private Sub BuildPart(ByVal id As String)
     Dim template As String, why As String
-    stepLabel = id & ": GetUserPreferenceStringValue"
-    template = app.GetUserPreferenceStringValue(swDefaultTemplatePart)
-    If Len(template) = 0 Then Err.Raise 5, , "No default part template is set (Tools > Options > Default Templates)"
+    stepLabel = id & ": PartTemplate"
+    template = PartTemplate()
     why = PersonalWhy(template)
     If Len(why) > 0 Then Err.Raise 5, , "The part template was refused because " & why & ". Pick a template in a neutral folder under Tools > Options > Default Templates. Nothing was built."
     stepLabel = id & ": NewDocument"
