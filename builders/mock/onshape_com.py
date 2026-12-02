@@ -478,7 +478,7 @@ class Application:
             iid = self.next_id("I")
             asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
                                      "fixed": False, "hidden": False, "transform": IDENTITY_16}
-            return 200, {"instanceId": iid}
+            return 200, ""
         if suffix in ("/occurrencetransforms", "/occurrences"):
             name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
             self.asm_log.append((name, body))
