@@ -1,0 +1,9 @@
+Add inch and metric thread layout recipe P17
+
+Add cosmetic inch, modeled metric and internal thread variants with explicit
+standard-table settings and analytic starting geometry. Extend the Fusion
+adapter and retain Inventor cosmetic support with an explicit modeled skip.
+Add regression tests, coverage reasons and builder version updates.
+
+Generated output and runtime validation remain pending worker availability.
+The booklet PDF and the remaining native thread adapters need follow-up.

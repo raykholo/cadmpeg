@@ -15,8 +15,8 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.26.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
@@ -40,6 +40,7 @@ SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fi
                            'pattern_rect', 'pattern_circ', 'shell', 'loft', 'sweep', 'assembly', 'app_specific',
                            'sheetmetal'))
 UNSUPPORTED_OPS = {
+    'thread': 'No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction.',
 }
 # app_specific operations: name -> None (built) or the reason it is not.
 APP_OPS = {

@@ -2003,6 +2003,248 @@
    "app_notes": "Alibre Design API (AlibreX); lengths are centimeters in the API, millimeters here. See builders/docs/alibre.md.",
    "why_not": ""
   },
+    {
+      "id": "P17",
+      "rev": 1,
+      "app": "nx",
+      "title": "Standard-table inch and metric threads",
+      "base": null,
+      "scripted": true,
+      "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3.175
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    3.175,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ANSI Unified Screw Threads",
+                "size": 0.25,
+                "designation": "1/4-20 UNC",
+                "pitch": 1.27,
+                "class": "2A",
+                "modeled": false,
+                "hand": "right",
+                "internal": false,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    3,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ISO Metric profile",
+                "size": 6,
+                "designation": "M6x1",
+                "pitch": 1,
+                "class": "6g",
+                "modeled": true,
+                "hand": "right",
+                "internal": false,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: circle Ø6 centered at the origin on XY, Extrude 20 in +Z. Thread the outside face (3,0,10): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6g, right hand, full length 20, offset 0, Modeled on. Select the standard-table entry; do not sketch a thread profile. Inventor Thread is cosmetic only: skip b there."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "hole_type": "simple",
+              "dia": 5,
+              "through_all": true,
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              }
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    2.5,
+                    0,
+                    5
+                  ],
+                  "normal": "-X"
+                }
+              },
+              "spec": {
+                "profile": "ISO Metric profile",
+                "size": 6,
+                "designation": "M6x1",
+                "pitch": 1,
+                "class": "6H",
+                "modeled": false,
+                "hand": "right",
+                "internal": true,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: rectangle 20 × 30 centered on XY, Extrude 10 in +Z. Simple Hole Ø5 through all at (0,0,10). Thread the inner cylindrical face (2.5,0,5): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6H, right hand, full length 10, offset 0, Modeled off. Select the hole wall, not the outer faces."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic: 3 faces; standard-table diameter adjustment is checked by hand."
+        },
+        "b": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 180*pi, 3 faces, bbox [-3,-3,0] to [3,3,20]. Final volume, XY bounds and face count depend on the installed standard-table profile. Check modeled helical faces, M6x1, pitch 1 mm by hand."
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "Before Thread: volume 6000-62.5*pi, 7 faces. Cosmetic: 7 faces; standard-table minor-diameter adjustment is checked by hand. Thread must reference the inner cylindrical face, M6x1 class 6H."
+        }
+      }
+    },
   {
    "base": null,
    "variants": {

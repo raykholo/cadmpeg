@@ -31,6 +31,54 @@
     ]
    ]
   },
+  "P17a": {
+     "volume": null,
+     "bbox": [
+        [
+           null,
+           null,
+           0
+        ],
+        [
+           null,
+           null,
+           20
+        ]
+     ],
+     "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic: 3 faces; standard-table diameter adjustment is checked by hand."
+  },
+  "P17b": {
+     "volume": null,
+     "bbox": [
+        [
+           null,
+           null,
+           0
+        ],
+        [
+           null,
+           null,
+           20
+        ]
+     ],
+     "manual": "Before Thread: volume 180*pi, 3 faces, bbox [-3,-3,0] to [3,3,20]. Final volume, XY bounds and face count depend on the installed standard-table profile. Check modeled helical faces, M6x1, pitch 1 mm by hand."
+  },
+  "P17c": {
+     "volume": null,
+     "bbox": [
+        [
+           -10,
+           -15,
+           0
+        ],
+        [
+           10,
+           15,
+           10
+        ]
+     ],
+     "manual": "Before Thread: volume 6000-62.5*pi, 7 faces. Cosmetic: 7 faces; standard-table minor-diameter adjustment is checked by hand. Thread must reference the inner cylindrical face, M6x1 class 6H."
+  },
   "P02a": {
    "volume": 62831.85,
    "bbox": [

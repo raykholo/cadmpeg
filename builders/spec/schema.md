@@ -159,3 +159,19 @@ A companion's drawing op has exactly:
 A companion is in the spec of the programs whose spec has the model recipe: Inventor and SolidWorks for the P and D04 models
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
+
+## Standard-table threads
+
+P17 uses `thread.face` to select the cylindrical support by point and outward
+normal (the hole wall has a radially inward normal). `spec.designation` selects
+the standard-table entry; `pitch` is its nominal pitch in mm, including inch
+threads (20 TPI = 1.27 mm). We retain this metadata rather than synthesizing a
+helical profile. Fusion uses `profile`, nominal `size` (inches for ANSI Unified,
+mm for ISO Metric), `class`, `hand`, `internal`, `modeled`, and `full_length`.
+Inventor uses `family`, `right_handed`, and a geometric `start_edge` instead;
+its ThreadFeatures.Add creates a cosmetic feature, so modeled P17b is declined.
+The Fusion common-recipe adapter translates those fields and enables P17b.
+
+We check the initial solids analytically. Standard tables may resize cosmetic
+thread faces, and modeled profile topology varies by installed table, so the
+final volume and face-count checks are manual, following F17.

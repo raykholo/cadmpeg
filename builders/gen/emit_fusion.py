@@ -23,8 +23,8 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.27.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -53,7 +53,7 @@ DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a
             "to the cloud, which this builder never does")
 COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
-    **dict.fromkeys('P%02d' % n for n in range(1, 17)),
+    **dict.fromkeys('P%02d' % n for n in range(1, 18)),
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
@@ -113,7 +113,18 @@ def common_rows(spec, common=True):
         return []
     own = {r['id'] for r in spec['recipes']}
     shared = core.load_spec(COMMON_SOURCE)
-    return [r for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+    rows = [copy.deepcopy(r) for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+    for recipe in rows:
+        if recipe['id'] == 'P17':
+            for variant in recipe['variants'].values():
+                variant.pop('scripted', None)
+                variant.pop('why_not', None)
+                settings = variant['ops'][-1]['spec']
+                settings['profile'] = settings.pop('family')
+                settings['size'] = 0.25 if settings['designation'] == '1/4-20 UNC' else 6
+                settings['hand'] = 'right' if settings.pop('right_handed') else 'left'
+                settings.pop('start_edge')
+    return rows
 
 
 MIRROR_POINTS = ('c', 'p', 'p1', 'p2', 'a', 'b', 'through', 'contains', 'at', 'pick', 'tangent')
@@ -2716,7 +2727,7 @@ def translate(ops):
         elif kind == 'thread':
             face(op['face'])
             settings = op['spec']
-            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal'}:
+            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal','pitch'}:
                 reject('Thread settings are not implemented')
             if settings.get('hand','right') not in ('right','left'):
                 reject('Thread hand is not implemented')
