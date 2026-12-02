@@ -6169,6 +6169,7 @@ pub(crate) mod tests {
         selections: &[u32],
         policy: DecodePolicy,
     ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
+        let raw_length = raw_parameter(70);
         let raw_taper = raw_parameter(71);
         let neutral_parameters = vec![
             neutral_parameter(
