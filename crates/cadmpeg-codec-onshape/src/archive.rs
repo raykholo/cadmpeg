@@ -713,6 +713,8 @@ fn schema_response(name: &str, prefix: &str) -> bool {
             | "sketches.json"
             | "configuration.json"
             | "variables.json"
+            | "final-state.json"
+            | "featurescript-final.json"
             | "bodydetails/index.json"
     ) {
         return true;

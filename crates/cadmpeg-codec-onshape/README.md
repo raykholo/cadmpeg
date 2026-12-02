@@ -83,6 +83,14 @@ with empty history and unreadable final geometry remains a decode error.
 Each model decode states one root product definition, including a decode
 that retains history after a STEP member failure.
 
+A `final-state.json` or `featurescript-final.json` reply stands in for an absent rollback snapshot. A selected
+id that the reply lacks refuses the feature and carries
+`onshape/snapshot.final-state-missing-id`. Features that need body scopes,
+tangent propagation, `UP_TO_NEXT` or part naming keep their snapshot
+requirement. The reply must contain structured topology and geometry. Array IDs
+and stringified geometry do not meet this requirement and carry
+`onshape/record.malformed`.
+
 Rollback edges with unsupported curves or incomplete geometric fields retain their
 ids and carry `onshape/topology.edge-geometry-unsampled`. The loss names the edge
 and the sampling failure. Stored-value proofs that need its geometry refuse.

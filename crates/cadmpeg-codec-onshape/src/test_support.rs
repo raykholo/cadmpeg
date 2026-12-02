@@ -6,6 +6,7 @@ use cadmpeg_ir::codec::write::{target::TargetRequest, EncodeInput, Encoder};
 use cadmpeg_ir::codec::{Codec, CodecBackend, DecodeOptions};
 use std::io::{Cursor, Write};
 use std::path::Path;
+pub(crate) mod final_state;
 mod fixtures;
 pub(crate) mod projection;
 pub(crate) mod regions;

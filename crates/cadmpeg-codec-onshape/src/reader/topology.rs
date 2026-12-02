@@ -6,6 +6,7 @@ use std::rc::Rc;
 use cadmpeg_core::json;
 use serde_json::Value;
 
+mod final_state;
 mod next;
 
 use super::refusal::{Cause, Reading, Refusal};
@@ -87,6 +88,7 @@ pub(crate) struct State {
     live_faces: BTreeSet<String>,
     edges: BTreeMap<String, Value>,
     complete_vertices: bool,
+    from_final: bool,
 }
 pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
@@ -94,6 +96,7 @@ pub(crate) struct Inputs<'a> {
     mid: &'a str,
     sketch_planes: Mapping<BTreeMap<&'a str, Option<&'a Value>>>,
     indices: BTreeSet<usize>,
+    final_state: Option<final_state::FinalState>,
     features: &'a [Value],
     body_features: Vec<usize>,
     provenance: std::cell::RefCell<Provenance<'a>>,
@@ -177,11 +180,23 @@ impl<'a> Inputs<'a> {
             );
             BTreeSet::new()
         });
+        let final_state = ["final-state.json", "featurescript-final.json"]
+            .into_iter()
+            .find_map(|name| {
+                let response = bundle.json(&format!("{prefix}/{name}")).ok()?;
+                final_state::FinalState::parse(response, mid)
+                    .map_err(|reason| report.push_coded(
+                        name,
+                        crate::loss::OnshapeLossCode::RecordMalformed,
+                        format!("{reason}; features without a rollback snapshot keep the final STEP geometry"),
+                    )).ok()
+            });
         Self {
             bundle,
             prefix,
             mid,
             indices,
+            final_state,
             sketch_planes: sketch_planes(bundle, prefix),
             features,
             body_features: features
@@ -231,10 +246,30 @@ impl<'a> Inputs<'a> {
     }
 
     pub(crate) fn load(&self, ordinal: usize, feature: &Value) -> Mapping<State> {
+        let missing = || format!("bodydetails for rollback index {ordinal} is missing");
         if !self.indices.contains(&ordinal) {
-            return Err(format!(
-                "bodydetails for rollback index {ordinal} is missing"
-            ));
+            let final_state = self.final_state.as_ref().ok_or_else(missing)?;
+            let mut report = self
+                .sampling_report
+                .try_borrow_mut()
+                .map_err(|_| "edge sampling report is already in use")?;
+            return match final_state
+                .resolve(ordinal, feature, &mut report)
+                .map_err(|_| missing())?
+            {
+                Ok(state) => Ok(state),
+                Err(ids) => {
+                    report.push_coded(
+                        text(feature, "featureId").unwrap_or("feature"),
+                        crate::loss::OnshapeLossCode::FinalStateMissingId,
+                        format!(
+                            "rollback index {ordinal}: the final state lacks selected id {}",
+                            ids.join(", ")
+                        ),
+                    );
+                    Err(missing())
+                }
+            };
         }
         let mut report = self
             .sampling_report
@@ -279,6 +314,11 @@ impl<'a> Inputs<'a> {
         native: &str,
         kind: OperandKind,
     ) -> Mapping<String> {
+        if !self.indices.contains(&ordinal) {
+            if let Some(final_state) = &self.final_state {
+                return final_state.producer(native, ordinal, self.features);
+            }
+        }
         let mut provenance = self
             .provenance
             .try_borrow_mut()
@@ -635,7 +675,6 @@ fn load(
     let mut bodies = BTreeSet::new();
     let mut vertices = BTreeSet::new();
     let mut complete_vertices = true;
-    let mut samples = Vec::new();
     for body in rows(response, "bodies")? {
         if !bodies.insert(text(body, "id")?.to_owned()) {
             return Err("bodydetails repeats a body id".into());
@@ -682,8 +721,32 @@ fn load(
             return Err("bodydetails exceeds the topology limit".into());
         }
     }
+    let samples = edge_samples(ordinal, &faces, &edges, None, report)?;
+    text(feature, "featureId")?;
+    Ok(State {
+        input: InputState {
+            bodies: bodies.into_iter().collect(),
+            samples,
+        },
+        faces,
+        live_faces,
+        edges,
+        complete_vertices,
+        from_final: false,
+    })
+}
+
+/// Samples the input edges (all, or the `only` subset) with their adjacent
+/// faces. `ordinal` names the rollback state in loss text.
+fn edge_samples(
+    ordinal: usize,
+    faces: &BTreeMap<String, Value>,
+    edges: &BTreeMap<String, Value>,
+    only: Option<&BTreeSet<String>>,
+    report: &mut super::Report,
+) -> Mapping<Vec<EdgeSample>> {
     let mut adjacency: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for (face_id, face) in &faces {
+    for (face_id, face) in faces {
         for lp in rows(face, "loops")? {
             for coedge in rows(lp, "coedges")? {
                 let edge = text(coedge, "edgeId")?;
@@ -700,7 +763,11 @@ fn load(
             }
         }
     }
-    for (edge_id, edge) in &edges {
+    let mut samples = Vec::new();
+    for (edge_id, edge) in edges {
+        if only.is_some_and(|only| !only.contains(edge_id)) {
+            continue;
+        }
         match sample(edge) {
             Ok(sample) => samples.push(sample),
             Err(reason) => report.push_coded(
@@ -710,17 +777,7 @@ fn load(
             ),
         }
     }
-    text(feature, "featureId")?;
-    Ok(State {
-        input: InputState {
-            bodies: bodies.into_iter().collect(),
-            samples,
-        },
-        faces,
-        live_faces,
-        edges,
-        complete_vertices,
-    })
+    Ok(samples)
 }
 
 fn sample(edge: &Value) -> Mapping<EdgeSample> {
@@ -778,6 +835,9 @@ impl State {
     }
 
     pub(crate) fn whole_body_scope_key(&self, feature: &Value, key: &str) -> Mapping<()> {
+        if self.from_final {
+            return Err("a body scope needs the bodies of its rollback snapshot".into());
+        }
         let bodies = &self.input.bodies;
         if bodies.len() != 1 {
             return Err("Boolean scopes with multiple input bodies are not supported yet".into());
@@ -843,7 +903,7 @@ impl State {
     }
     pub(in crate::reader) fn tangent_chain(&self, selection: &Picked) -> Mapping<Picked> {
         let reason = "tangent propagation needs complete input vertices and endpoint tangents; this edge set is not supported yet";
-        if !self.complete_vertices {
+        if self.from_final || !self.complete_vertices {
             return Err(reason.into());
         }
         let mut incident: BTreeMap<&str, Vec<(&str, [f64; 3])>> = BTreeMap::new();
@@ -912,6 +972,9 @@ impl State {
         profile: &super::selection::Profile,
         sketches: &[super::sketch::SolvedSketch],
     ) -> Mapping<Picked> {
+        if self.from_final {
+            return Err("UP_TO_NEXT needs the faces of its rollback snapshot".into());
+        }
         next::prove(self, feature, profile, sketches).map_err(|reason| {
             format!(
                 "UP_TO_NEXT needs exact coverage and first intersection over the complete profile: {reason}"
@@ -987,6 +1050,7 @@ impl State {
             faces: BTreeMap::new(),
             live_faces: BTreeSet::new(),
             complete_vertices: true,
+            from_final: false,
             edges: edges
                 .into_iter()
                 .filter_map(|edge| Some((edge.get("id")?.as_str()?.to_owned(), edge)))
