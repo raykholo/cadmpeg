@@ -49,11 +49,28 @@ class NXTests(unittest.TestCase):
         with patch.dict(sys.modules, modules), patch.dict(os.environ, {'FIXTURE_UNATTENDED': '1', 'FIXTURE_OUTPUT': cls.folder.name}):
             cls.out, cls.rows = scope['main']()
             cls.second, _ = scope['main']()
+        # The finish step a person sees: the zip is copied to a stand-in Desktop and the text goes to NX's windows.
+        cls.desktop = tempfile.TemporaryDirectory(dir=TMP)
+        scope['ho_desktop'] = lambda: Path(cls.desktop.name)
+        scope['ho_reveal'] = lambda path: None
+        cls.finish_text = scope['finish'](cls.session, modules['NXOpen'], cls.rows)
+        # A NX that cannot make a part stops once, with one box (the Error dialog), before any folder is made.
+        bad_modules, bad = nx_api.install()
+        bad.Parts.NewDisplay = lambda *a: (_ for _ in ()).throw(RuntimeError('no licence /home/PrivateName/x'))
+        cls.stop_dir = tempfile.TemporaryDirectory(dir=TMP)
+        with patch.dict(sys.modules, bad_modules), patch.dict(os.environ, {'FIXTURE_OUTPUT': cls.stop_dir.name}):
+            try:
+                scope['main']()
+            except scope['PreflightStop'] as exc:
+                cls.stop_message = str(exc)
+        cls.stop_session = bad
         cls.by_id = {r['id']: r for r in cls.rows}
 
     @classmethod
     def tearDownClass(cls):
         cls.folder.cleanup()
+        cls.desktop.cleanup()
+        cls.stop_dir.cleanup()
 
     def test_generated_file_is_current(self):
         self.assertEqual((core.BUILDERS/'dist/nx/FixtureBuilderNX.py').read_text(), source())
@@ -88,6 +105,26 @@ class NXTests(unittest.TestCase):
             self.assertIn(ident + '.stp', names)
         self.assertIn('results.json', names)
         self.assertIn('FixtureBuilder.log', names)
+
+    def test_the_zip_is_handed_over_on_the_desktop_and_ends_with_the_attach_line(self):
+        zips = list(Path(self.desktop.name).glob('*.zip'))
+        self.assertEqual(len(zips), 1)
+        with zipfile.ZipFile(zips[0]) as z:
+            self.assertIsNone(z.testzip())          # every member's CRC-32 is right
+            self.assertIn('results.json', z.namelist())
+        lines = self.finish_text.splitlines()
+        self.assertEqual(lines[-2], 'Attach this file in the DM:')
+        self.assertEqual(lines[-1], str(zips[0]))
+        self.assertIn(self.finish_text, self.session.shown)   # the Information window and the box both got it
+        self.assertFalse(list(Path(self.desktop.name).glob('*.json')))   # only the zip, nothing else, reaches the Desktop
+        self.assertNotIn(self.desktop.name, (self.out / 'FixtureBuilder.log').read_text())
+        self.assertNotIn(self.desktop.name, (self.out / 'results.json').read_text())
+
+    def test_preflight_stops_once_with_one_message_and_makes_no_folder(self):
+        self.assertIn('licence for the Modeling application', self.stop_message)
+        self.assertNotIn('PrivateName', self.stop_message)
+        self.assertEqual(list(Path(self.stop_dir.name).iterdir()), [])
+        self.assertTrue(any('Modeling' in t for t in self.stop_session.shown))
 
     def test_each_part_measures_what_the_booklet_says(self):
         for ident in SCRIPTED:
@@ -215,7 +252,14 @@ class PrivacyTests(unittest.TestCase):
     def test_unexpected_failures_carry_no_detail(self):
         scope = load()
         modules, session = nx_api.install()
-        session.Parts.NewDisplay = lambda *a: (_ for _ in ()).throw(RuntimeError('/home/PrivateName/secret.prt'))
+        real, made = session.Parts.NewDisplay, []
+
+        def new_display(name, units):
+            made.append(name)
+            if len(made) == 1:   # the preflight probe works; every design then fails with a message that holds a path
+                return real(name, units)
+            raise RuntimeError('/home/PrivateName/secret.prt')
+        session.Parts.NewDisplay = new_display
         ident = dict(home='/home/PrivateName', roots=[], user='PrivateName', names=['PrivateName'], host='M', windows=False)
         with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
             out, rows = scope['run'](session, Path(folder), ident)

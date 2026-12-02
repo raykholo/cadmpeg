@@ -53,19 +53,28 @@ class FusionFinish(unittest.TestCase):
         if dialog:
             ns['SHOW_RESULT_DIALOG'] = True
         exec(compile(outputs[key], key, 'exec'), ns)
+        self.desktop = Path(self.tmp.name) / 'a-desktop'
+        self.desktop.mkdir()
+        ns['ho_desktop'] = lambda: self.desktop    # the stand-in Desktop: a test never writes to the real one
+        self.ns = ns
         with umock.patch.dict(os.environ, env or {}), umock.patch('subprocess.Popen', lambda cmd, *a, **k: revealed.append(cmd)):
             rows = ns['main'](app, api)
-        zip_path = next(Path(self.tmp.name).rglob('*.zip'))
+        zip_path = next(p for p in Path(self.tmp.name).rglob('*.zip') if p.parent != self.desktop)
         return rows, shown, revealed, zip_path
 
-    def test_dialog_says_outcome_next_step_and_path_and_reveals_the_zip(self):
+    def test_dialog_says_outcome_attach_line_and_full_desktop_path_and_shows_the_zip(self):
         rows, shown, revealed, zip_path = self.run_main(dialog=True)
-        text = expected(len(rows), len(rows), 0, 0, 'FixtureBuilder.log', zip_path, tilde=True)
-        self.assertIn(text, shown)
-        self.assertIn('LOG ' + text, shown)
-        self.assertEqual(len(revealed), 1 if sys.platform in ('darwin',) or sys.platform.startswith('win') else 0)
-        for command in revealed:
-            self.assertIn(str(zip_path), ' '.join(command))
+        on_desktop = self.desktop / zip_path.name
+        self.assertTrue(on_desktop.is_file())
+        text = self.ns['ho_finish_message'](rows, on_desktop, 0, 1, '', 'FixtureBuilder.log')
+        self.assertTrue(text.startswith('%d recipe' % len(rows)))
+        self.assertTrue(text.endswith('Attach this file in the DM:\n' + str(on_desktop)))
+        self.assertIn(text, shown)                                           # the box has the full path
+        logged = self.ns['ho_finish_message'](rows, on_desktop.name, 0, 1, '', 'FixtureBuilder.log')
+        self.assertIn('LOG ' + logged, shown)                                # Fusion's log has the file name, not the Desktop path
+        self.assertNotIn(str(self.desktop), logged)
+        self.assertEqual(len(revealed), 1)
+        self.assertIn(str(on_desktop.parent if sys.platform.startswith('linux') else on_desktop), ' '.join(revealed[0]))
 
     def test_unattended_run_logs_only_and_never_reveals_or_shows_a_box(self):
         rows, shown, revealed, zip_path = self.run_main(dialog=False)
@@ -177,8 +186,9 @@ class FreeCADFinish(unittest.TestCase):
         rows = [{'status': 'ok'}] * 9 + [{'status': 'failed'}]
         self.assertEqual(scope['finish_message'](rows, Path('/o/FreeCAD-1-2.zip')),
                          expected(10, 9, 1, 0, 'run.log', '/o/FreeCAD-1-2.zip'))
-        self.assertIn("finish_message(results, out / (folder_name + '.zip'))", source)
-        self.assertNotRegex(source, r'explorer|open -R|Popen')
+        # A person who ran it gets the Desktop hand-off; an unattended run only the plain message (see test_handoff_python).
+        self.assertIn("finish_message(results, zip_path)", source)
+        self.assertIn("Attach this file in the DM:", source)
 
 
 class OnshapeFinish(unittest.TestCase):
