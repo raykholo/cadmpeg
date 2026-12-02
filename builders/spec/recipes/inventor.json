@@ -1897,12 +1897,12 @@
     },
     {
       "id": "P17",
-      "rev": 1,
+      "rev": 2,
       "app": "inventor",
       "title": "Standard-table inch and metric threads",
       "base": null,
       "scripted": true,
-      "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter.",
+      "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
       "variants": {
         "a": {
           "ops": [
@@ -1958,13 +1958,17 @@
                       0,
                       20
                     ],
-                    "tangent": [0, 1, 0]
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
                   }
                 }
               }
             }
           ],
-          "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter."
+          "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment."
         },
         "b": {
           "ops": [
@@ -2020,7 +2024,11 @@
                       0,
                       20
                     ],
-                    "tangent": [0, 1, 0]
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
                   }
                 }
               }
@@ -2106,13 +2114,232 @@
                       0,
                       10
                     ],
-                    "tangent": [0, 1, 0]
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
                   }
                 }
               }
             }
           ],
           "source_text": "New design: rectangle 20 × 30 centered on XY, Extrude 10 in +Z. Simple Hole Ø5 through all at (0,0,10). Thread the inner cylindrical face (2.5,0,5): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6H, right hand, full length 10, offset 0, Modeled off. Select the hole wall, not the outer faces."
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 2.413
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    2.413,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "designation": "#10-32 UNF",
+                "pitch": 0.79375,
+                "class": "2A",
+                "modeled": true,
+                "internal": false,
+                "full_length": true,
+                "family": "ANSI Unified Screw Threads",
+                "right_handed": true,
+                "start_edge": {
+                  "edge": {
+                    "through": [
+                      2.413,
+                      0,
+                      20
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  }
+                },
+                "size": 0.19
+              }
+            }
+          ],
+          "source_text": "New design: on XY, fully constrained circle Ø4.826 (0.190 inch) centered at (0,0,0), Extrude 20 in +Z. Thread the outside cylindrical face (2.413,0,10): ANSI Unified Screw Threads, numbered size #10, designation #10-32 UNF, pitch 0.79375 mm (32 TPI), class 2A, right hand, full length 20, offset 0, Modeled on. Use the native standard table, not a helix or sweep.",
+          "scripted": false,
+          "why_not": "Inventor ThreadFeatures.Add creates cosmetic threads; modeled threads are not supported"
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 2.413
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    2.413,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "designation": "#10-32 UNF",
+                "pitch": 0.79375,
+                "class": "2A",
+                "modeled": false,
+                "internal": false,
+                "full_length": true,
+                "family": "ANSI Unified Screw Threads",
+                "right_handed": true,
+                "start_edge": {
+                  "edge": {
+                    "through": [
+                      2.413,
+                      0,
+                      20
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  }
+                },
+                "size": 0.19
+              }
+            }
+          ],
+          "source_text": "New design as d, with Modeled off (cosmetic); keep #10-32 UNF, class 2A, right hand, full length 20, offset 0."
+        },
+        "f": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "parameter",
+              "params": {
+                "name": "thread_len",
+                "value": 8,
+                "units": "mm"
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3.175
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    3.175,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "designation": "1/4-20 UNC",
+                "pitch": 1.27,
+                "class": "2A",
+                "modeled": false,
+                "internal": false,
+                "full_length": false,
+                "family": "ANSI Unified Screw Threads",
+                "right_handed": true,
+                "start_edge": {
+                  "edge": {
+                    "through": [
+                      3.175,
+                      0,
+                      20
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  }
+                },
+                "length": 8,
+                "offset": 0,
+                "length_expression": "thread_len"
+              }
+            }
+          ],
+          "source_text": "New design as a (Ø6.35 × 20 rod, 1/4-20 UNC class 2A, right hand, cosmetic). Parameters: thread_len = 8 mm. Create this standalone user parameter first; untick Full Length and enter thread_len as the thread Length expression, Offset 0 from the top edge at z = 20. Change thread_len temporarily to 6 mm and check that the thread length follows, then restore 8 mm before saving."
         }
       },
       "expect": {
@@ -2163,6 +2390,54 @@
             ]
           ],
           "manual": "Before Thread: volume 6000-62.5*pi, 7 faces. Cosmetic: 7 faces; standard-table minor-diameter adjustment is checked by hand. Thread must reference the inner cylindrical face, M6x1 class 6H."
+        },
+        "d": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 116.45138*pi, 3 faces, bbox [-2.413,-2.413,0] to [2.413,2.413,20]. Modeled #10-32 UNF, pitch 0.79375 mm: final volume, XY bounds and face count depend on the installed table; check helical faces by hand."
+        },
+        "e": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 116.45138*pi, 3 faces, bbox [-2.413,-2.413,0] to [2.413,2.413,20]. Cosmetic #10-32 UNF: 3 faces; check standard-table diameter adjustment by hand."
+        },
+        "f": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic 1/4-20 UNC: 3 faces; check standard-table diameter adjustment and live thread Length expression thread_len, standalone user parameter 8 mm, offset 0 from z=20. Changing thread_len to 6 mm must change length; restore 8 mm."
         }
       }
     },

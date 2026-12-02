@@ -175,3 +175,12 @@ The Fusion common-recipe adapter translates those fields and enables P17b.
 We check the initial solids analytically. Standard tables may resize cosmetic
 thread faces, and modeled profile topology varies by installed table, so the
 final volume and face-count checks are manual, following F17.
+
+P17d/e use numbered inch size #10 (0.190 inch = 4.826 mm), #10-32 UNF,
+pitch 25.4/32 = 0.79375 mm, modeled/cosmetic respectively. P17f adds an
+`app_specific` parameter operation (`thread_len`, 8, `mm`) before threading.
+Its thread spec carries `length: 8` and `length_expression: "thread_len"`,
+`full_length: false`, `offset: 0`. The expression is passed as a native length
+expression, not evaluated to a number: Fusion uses ValueInput.createByString;
+Inventor ThreadFeatures.Add accepts a string expression for ThreadLength.
+Inventor declines modeled d for the same reason as b.

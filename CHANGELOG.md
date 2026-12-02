@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.85 — 2026-12-02
+- We extend P17 to r2 with modeled and cosmetic #10-32 UNF rods (d/e), and a cosmetic thread driven by the standalone thread_len = 8 mm user parameter (f). Fusion scripts d/e/f; Inventor scripts e/f and reports its cosmetic-only limitation for d.
+- The booklet PDF has not been rebuilt.
+
 ## v1.84 — 2026-12-02
 - New P17a/b/c: cosmetic 1/4-20 UNC, modeled standard-table M6x1, and cosmetic M6x1 on a hole wall. We record the selected table and keep table-dependent geometry checks manual, as for F17. Fusion scripts all three; Inventor scripts a/c. Other adapters report precise not-yet reasons.
 - The booklet PDF has not been rebuilt.

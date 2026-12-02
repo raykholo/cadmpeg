@@ -23,8 +23,8 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.02.1'
-LAST_PUBLISHED = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.02.2'
+LAST_PUBLISHED = '2026.12.02.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -121,7 +121,7 @@ def common_rows(spec, common=True):
                 variant.pop('why_not', None)
                 settings = variant['ops'][-1]['spec']
                 settings['profile'] = settings.pop('family')
-                settings['size'] = 0.25 if settings['designation'] == '1/4-20 UNC' else 6
+                settings['size'] = {'1/4-20 UNC': 0.25, '#10-32 UNF': 0.190}.get(settings['designation'], 6)
                 settings['hand'] = 'right' if settings.pop('right_handed') else 'left'
                 settings.pop('start_edge')
     return rows
@@ -1819,7 +1819,8 @@ def build(design, recipe, adsk, component=None):
                 inp.isRightHanded = settings.get('hand','right') == 'right'
             inp.isFullLength = settings.get('full_length', True)
             if not inp.isFullLength:
-                inp.threadLength = V(settings['length'])
+                inp.threadLength = (core.ValueInput.createByString(settings['length_expression'])
+                                    if 'length_expression' in settings else V(settings['length']))
                 inp.threadOffset = V(settings.get('offset', 0))
             obj = features.add(inp)
         else:
@@ -2727,7 +2728,7 @@ def translate(ops):
         elif kind == 'thread':
             face(op['face'])
             settings = op['spec']
-            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal','pitch'}:
+            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal','pitch','length_expression'}:
                 reject('Thread settings are not implemented')
             if settings.get('hand','right') not in ('right','left'):
                 reject('Thread hand is not implemented')

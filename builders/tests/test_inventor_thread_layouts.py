@@ -19,3 +19,19 @@ class ThreadLayouts(unittest.TestCase):
             self.assertTrue(any(c[0] == 'ThreadFeatures.Add' for c in app.calls))
         self.assertFalse(rows['P17b']['scripted'])
         self.assertIn('cosmetic', rows['P17b']['why_not'])
+
+    def test_numbered_inch_and_parameter_length(self):
+        module = base.generated(json.loads(base.REAL.read_text()))
+        rows = {r['id']: r for r in module.DESIGNS}
+        self.assertFalse(rows['P17d']['scripted'])
+        self.assertIn('cosmetic', rows['P17d']['why_not'])
+        for letter in 'ef':
+            app, result = base.InventorContractTests().execute(module, rows['P17' + letter])
+            self.assertEqual(result['status'], 'ok', result)
+            if letter == 'e':
+                self.assertIn(('ThreadFeatures.CreateStandardThreadInfo', False, True,
+                               'ANSI Unified Screw Threads', '#10-32 UNF', '2A'), app.calls)
+            else:
+                call = next(c for c in app.calls if c[0] == 'ThreadFeatures.Add')
+                self.assertEqual(call[-2], 'thread_len')
+                self.assertTrue(any(c[0] == 'UserParameters.AddByExpression' and c[1:] == ('thread_len', '8 mm', 'mm') for c in app.calls))
