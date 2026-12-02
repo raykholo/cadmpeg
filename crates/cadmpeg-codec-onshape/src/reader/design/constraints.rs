@@ -53,7 +53,13 @@ pub(super) fn project(
     };
     let mut out = Projected::default();
     for constraint in constraints {
-        let wire = json::to_value(&constraint.definition).unwrap_or(Value::Null);
+        let mut wire = json::to_value(&constraint.definition).unwrap_or(Value::Null);
+        if wire["native_kind"] == "onshape:aligned" {
+            wire = wire["native_properties"]["relation"]
+                .as_str()
+                .and_then(|value| serde_json::from_str(value).ok())
+                .unwrap_or(Value::Null);
+        }
         let relation = relation(&wire, &mut points).unwrap_or_else(|reason| {
             out.native.push((constraint.id.clone(), reason.to_owned()));
             SketchRelation::Native {
@@ -178,6 +184,28 @@ impl Points<'_> {
             .ok_or("a constraint entity is not stated in the design")
     }
 
+    fn is_line_operand(&self, operand: &Operand<Planar>) -> bool {
+        matches!(operand, Operand::Entity(id) if self.is_line(id))
+    }
+
+    fn is_point_operand(&self, operand: &Operand<Planar>) -> bool {
+        match operand {
+            Operand::Entity(id) => self
+                .curves
+                .get(id.as_str())
+                .copied()
+                .or_else(|| self.minted.values().find(|point| point.id == *id))
+                .is_some_and(|entity| {
+                    matches!(
+                        entity.definition,
+                        EntityDefinition::Free(PlanarCurve::Point(_))
+                    )
+                }),
+            Operand::Frame(PrincipalEntity::Origin) => true,
+            _ => false,
+        }
+    }
+
     fn is_line(&self, id: &SketchEntityId) -> bool {
         self.curves.get(id.as_str()).is_some_and(|entity| {
             matches!(
@@ -265,14 +293,37 @@ fn relation(wire: &Value, points: &mut Points<'_>) -> Result<SketchRelation<Plan
         "fixed" => SketchRelation::Fixed {
             of: entity(points, "entity")?,
         },
-        "horizontal" => SketchRelation::Horizontal {
-            a: entity(points, "entity")?,
-            b: None,
-        },
-        "vertical" => SketchRelation::Vertical {
-            a: entity(points, "entity")?,
-            b: None,
-        },
+        "horizontal" | "vertical" => {
+            let first = if let Some(first) = wire.get("first") {
+                points.operand(first)?
+            } else {
+                entity(points, "entity")?
+            };
+            let second = wire.get("second").filter(|second| !second.is_null());
+            let (a, b) = if let Some(second) = second {
+                let second = if second["kind"] == "origin" {
+                    Operand::Frame(PrincipalEntity::Origin)
+                } else {
+                    points.operand(second)?
+                };
+                if !points.is_point_operand(&first) || !points.is_point_operand(&second) {
+                    return Err(
+                        "a horizontal or vertical constraint on two entities needs two points",
+                    );
+                }
+                (first, Some(second))
+            } else {
+                if !points.is_line_operand(&first) {
+                    return Err("a horizontal or vertical constraint on one entity needs a line");
+                }
+                (first, None)
+            };
+            if kind == "horizontal" {
+                SketchRelation::Horizontal { a, b }
+            } else {
+                SketchRelation::Vertical { a, b }
+            }
+        }
         "parallel" | "perpendicular" | "tangent" | "equal" | "concentric" => {
             let (a, b) = (entity(points, "first")?, entity(points, "second")?);
             match kind {

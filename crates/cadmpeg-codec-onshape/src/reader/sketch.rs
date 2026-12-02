@@ -630,9 +630,31 @@ fn constraint_row(
             .ok_or("constraint entity is missing".into())
     };
     let definition = match kind {
-        "HORIZONTAL" | "VERTICAL" | "FIX" => {
-            json!({"kind": if kind == "FIX" { "fixed" } else if kind == "HORIZONTAL" { "horizontal" } else { "vertical" }, "entity": entity("localFirst")?})
+        "HORIZONTAL" | "VERTICAL" => {
+            let first = locus("localFirst")?;
+            let second = if parameter(constraint, "localSecond").is_ok() {
+                Some(locus("localSecond")?)
+            } else if parameter(constraint, "externalSecond").is_ok() {
+                let [query] = queries(constraint, "externalSecond")? else {
+                    return Err(
+                        "multiple external constraint references are not supported yet".into(),
+                    );
+                };
+                if !names_origin(query) {
+                    return Err("the external point of a horizontal or vertical constraint does not identify the sketch origin".into());
+                }
+                Some(json!({"kind":"origin"}))
+            } else {
+                if first.get("kind").and_then(Value::as_str) != Some("entity") {
+                    return Err("an endpoint constraint needs explicit loci".into());
+                }
+                None
+            };
+            json!({"kind":"native", "native_kind":"onshape:aligned",
+                "native_properties":{"relation":json!({"kind":kind.to_ascii_lowercase(),"first":first,"second":second}).to_string()},
+                "entities":[first["value"]],"operands":[]})
         }
+        "FIX" => json!({"kind":"fixed","entity":entity("localFirst")?}),
         "PARALLEL" | "PERPENDICULAR" | "TANGENT" | "EQUAL" | "CONCENTRIC" => {
             json!({"kind": kind.to_ascii_lowercase(), "first": entity("localFirst")?, "second": entity("localSecond")?})
         }
