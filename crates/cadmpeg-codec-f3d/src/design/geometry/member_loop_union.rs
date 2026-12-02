@@ -55,9 +55,39 @@ pub(in crate::design) fn resolve_rings(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
+    for ring in rings {
+        eprintln!(
+            "REGION2 {} resolve_rings ring members={}",
+            line!(),
+            ring.len()
+        );
+        for (use_, _) in ring {
+            eprintln!(
+                "REGION2 {} resolve_rings member incidence_values_some={} reversed={}",
+                line!(),
+                true,
+                use_.reversed
+            );
+        }
+    }
+
+    eprintln!(
+        "REGION2 {} resolve_rings entry rings={} entities={}",
+        line!(),
+        rings.len(),
+        entities.len()
+    );
+
     use crate::design::profiles::SketchProfileRegion;
     if !supports_entities(sketch, entities) {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} resolve_rings reject count={}",
+                line!(),
+                rings.len()
+            );
+            return Ok(None);
+        };
     }
     if let [program] = rings {
         return resolve(sketch, entities, program, tolerance, work, ctx);
@@ -74,16 +104,39 @@ pub(in crate::design) fn resolve_rings(
             .cloned()
             .collect::<Vec<_>>();
         let Some(regions) = resolve(sketch, &selected, program, tolerance, work, ctx)? else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} resolve_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
         };
         if regions.len() != 1 {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} resolve_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
         }
-        let faces = geometric!(curve_arrangement_faces(
-            sketch, &selected, tolerance, work, ctx, true
-        )?);
+        let faces = region2_geometric!(
+            "resolve_rings",
+            rings.len(),
+            curve_arrangement_faces(sketch, &selected, tolerance, work, ctx, true)?
+        );
         if faces.len() != 1 {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} resolve_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
         }
         ring_faces.extend(faces);
     }
@@ -94,7 +147,14 @@ pub(in crate::design) fn resolve_rings(
         .and_then(|count| count.checked_mul(4));
     if !cost.is_some_and(|cost| work.arrangement.charge_by(cost)) {
         work.arrangement_skipped.set(true);
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} resolve_rings reject count={}",
+                line!(),
+                rings.len()
+            );
+            return Ok(None);
+        };
     }
     let exteriors = ring_faces
         .iter()
@@ -108,7 +168,14 @@ pub(in crate::design) fn resolve_rings(
         .map(|(index, _)| index)
         .collect::<Vec<_>>();
     let [exterior] = exteriors.as_slice() else {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} resolve_rings reject count={}",
+                line!(),
+                rings.len()
+            );
+            return Ok(None);
+        };
     };
     let holes = ring_faces
         .iter()
@@ -122,7 +189,14 @@ pub(in crate::design) fn resolve_rings(
             }) || super::polygon_strictly_contains(&left.polyline, &right.polyline)
                 || super::polygon_strictly_contains(&right.polyline, &left.polyline)
             {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} resolve_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
             }
         }
     }
@@ -146,27 +220,45 @@ pub(in crate::design) fn resolve_rings(
         ctx,
     )?
     else {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} resolve_rings reject count={}",
+                line!(),
+                rings.len()
+            );
+            return Ok(None);
+        };
     };
-    let faces = geometric!(curve_arrangement_faces(
-        sketch,
-        &exterior_entities,
-        tolerance,
-        work,
-        ctx,
-        true
-    )?);
+    let faces = region2_geometric!(
+        "resolve_rings",
+        rings.len(),
+        curve_arrangement_faces(sketch, &exterior_entities, tolerance, work, ctx, true)?
+    );
     for (_, hole) in holes {
         let mut owners = Vec::new();
         for (index, region) in regions.iter().enumerate() {
             let SketchProfileRegion::Trimmed { outer_boundary, .. } = region else {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} resolve_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
             };
             let Some(face) = faces
                 .iter()
                 .find(|face| face.ring.boundary.as_slice() == outer_boundary.as_slice())
             else {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} resolve_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
             };
             if !face
                 .polyline
@@ -175,7 +267,14 @@ pub(in crate::design) fn resolve_rings(
                 .is_some_and(|cost| work.arrangement.charge_by(cost))
             {
                 work.arrangement_skipped.set(true);
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} resolve_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
             }
             if super::polygon_strictly_contains(&face.polyline, &hole.polyline)
                 && hole
@@ -187,16 +286,37 @@ pub(in crate::design) fn resolve_rings(
             }
         }
         let [owner] = owners.as_slice() else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} resolve_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
         };
         let SketchProfileRegion::Trimmed {
             hole_boundaries, ..
         } = &mut regions[*owner]
         else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} resolve_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
         };
         let Ok(boundary) = hole.ring.boundary.clone().try_into() else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} resolve_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
         };
         hole_boundaries.push(boundary);
     }
@@ -211,8 +331,18 @@ pub(in crate::design) fn resolve(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
+    eprintln!(
+        "REGION2 {} resolve entry members={} entities={}",
+        line!(),
+        program.len(),
+        entities.len()
+    );
+
     if !supports_entities(sketch, entities) {
-        return Ok(None);
+        {
+            eprintln!("REGION2 {} resolve reject count={}", line!(), program.len());
+            return Ok(None);
+        };
     }
     let members = program
         .iter()
@@ -228,15 +358,20 @@ pub(in crate::design) fn resolve(
         .cloned()
         .collect::<Vec<_>>();
     if selected.len() != named.len() {
-        return Ok(None);
+        {
+            eprintln!("REGION2 {} resolve reject count={}", line!(), program.len());
+            return Ok(None);
+        };
     }
-    let selected_faces = geometric!(curve_arrangement_faces(
-        sketch, &selected, tolerance, work, ctx, true
-    )?);
+    let selected_faces = region2_geometric!(
+        "resolve",
+        program.len(),
+        curve_arrangement_faces(sketch, &selected, tolerance, work, ctx, true)?
+    );
     let mut matching = selected_faces
         .iter()
         .filter(|face| face.ring.has_curves(&members));
-    let selection = geometric!(matching.next());
+    let selection = region2_geometric!("resolve", program.len(), matching.next());
     if matching.next().is_some()
         || !selection.ring.matches_members(&members)
         || selection
@@ -245,7 +380,10 @@ pub(in crate::design) fn resolve(
             .is_none_or(|holes| !holes.is_empty())
         || selection.excluded_island != ExcludedIsland::Absent
     {
-        return Ok(None);
+        {
+            eprintln!("REGION2 {} resolve reject count={}", line!(), program.len());
+            return Ok(None);
+        };
     }
     if !incidence::validate(
         &selected,
@@ -255,26 +393,55 @@ pub(in crate::design) fn resolve(
         work,
         ctx,
     )? {
-        return Ok(None);
+        {
+            eprintln!("REGION2 {} resolve reject count={}", line!(), program.len());
+            return Ok(None);
+        };
     }
-    let faces = geometric!(curve_arrangement_faces(
-        sketch, entities, tolerance, work, ctx, true
-    )?);
+    let faces = region2_geometric!(
+        "resolve",
+        program.len(),
+        curve_arrangement_faces(sketch, entities, tolerance, work, ctx, true)?
+    );
     let mut regions = Vec::new();
     for face in &faces {
         if !bounds_meet(face.bounds, selection.bounds, tolerance) {
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} resolve continue members={} entities={}",
+                    line!(),
+                    program.len(),
+                    entities.len()
+                );
+                continue;
+            }
         }
         if face.holes.as_ref().is_none_or(|holes| !holes.is_empty())
             || face.excluded_island != ExcludedIsland::Absent
         {
-            return Ok(None);
+            {
+                eprintln!("REGION2 {} resolve reject count={}", line!(), program.len());
+                return Ok(None);
+            };
         }
         let Some(inside) = interior_side(face, selection, tolerance, work) else {
-            return Ok(None);
+            {
+                eprintln!("REGION2 {} resolve reject count={}", line!(), program.len());
+                return Ok(None);
+            };
         };
+        if !inside {
+            eprintln!(
+                "REGION2 {} resolve outside candidates={} matched={}",
+                line!(),
+                faces.len(),
+                regions.len()
+            );
+        }
         if inside {
-            regions.push(geometric!(
+            regions.push(region2_geometric!(
+                "resolve",
+                program.len(),
                 crate::design::profiles::SketchProfileRegion::trimmed(
                     face.ring.boundary.clone(),
                     Vec::new(),
@@ -283,6 +450,12 @@ pub(in crate::design) fn resolve(
             ));
         }
     }
+    eprintln!(
+        "REGION2 {} resolve matched={} candidates={}",
+        line!(),
+        regions.len(),
+        faces.len()
+    );
     Ok((!regions.is_empty()).then_some(regions))
 }
 
@@ -290,6 +463,12 @@ fn supports_entities(
     sketch: &crate::design::sketches::Sketch,
     entities: &[crate::design::sketches::SketchEntity],
 ) -> bool {
+    eprintln!(
+        "REGION2 {} supports_entities entry entities={}",
+        line!(),
+        entities.len()
+    );
+
     entities.iter().all(|entity| {
         entity.sketch != sketch.id
             || entity.construction
@@ -306,9 +485,24 @@ fn interior_side(
     tolerance: f64,
     work: &ProfileGeometryWork,
 ) -> Option<bool> {
+    eprintln!(
+        "REGION2 {} interior_side entry points={} selection_points={}",
+        line!(),
+        face.polyline.len(),
+        selection.polyline.len()
+    );
+
     let n = face.polyline.len();
     if n < 3 {
-        return None;
+        {
+            eprintln!(
+                "REGION2 {} interior_side reject points={} selection_points={}",
+                line!(),
+                face.polyline.len(),
+                selection.polyline.len()
+            );
+            return None;
+        };
     }
     for index in 0..n {
         if !face
@@ -318,7 +512,15 @@ fn interior_side(
             .is_some_and(|count| work.arrangement.charge_by(count))
         {
             work.arrangement_skipped.set(true);
-            return None;
+            {
+                eprintln!(
+                    "REGION2 {} interior_side reject points={} selection_points={}",
+                    line!(),
+                    face.polyline.len(),
+                    selection.polyline.len()
+                );
+                return None;
+            };
         }
         let [a, b, c] = [
             face.polyline[index],
@@ -336,6 +538,7 @@ fn interior_side(
             }
         }
     }
+    eprintln!("REGION2 {} interior_side exhausted points={}", line!(), n);
     None
 }
 

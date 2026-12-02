@@ -37,6 +37,18 @@ macro_rules! geometric {
     };
 }
 
+macro_rules! region2_geometric {
+    ($name:expr, $count:expr, $value:expr) => {
+        match $value {
+            Some(value) => value,
+            None => {
+                eprintln!("REGION2 {} {} missing count={}", line!(), $name, $count);
+                return Ok(None);
+            }
+        }
+    };
+}
+
 mod counted_incidence;
 pub(super) mod member_loop_union;
 
@@ -848,8 +860,21 @@ struct ArrangementRing {
 
 impl ArrangementRing {
     fn crossing_runs(&self, work: &ProfileGeometryWork) -> Option<Self> {
+        eprintln!(
+            "REGION2 {} crossing_runs entry fragments={}",
+            line!(),
+            self.fragments.len()
+        );
+
         if !self.fragments.iter().any(|fragment| fragment.crossing_join) {
-            return None;
+            {
+                eprintln!(
+                    "REGION2 {} crossing_runs reject fragments={}",
+                    line!(),
+                    self.fragments.len()
+                );
+                return None;
+            };
         }
         let charged = self
             .boundary
@@ -858,7 +883,14 @@ impl ArrangementRing {
             .is_some_and(|count| work.crossing_run_matches.charge_by(count));
         if !charged {
             work.crossing_run_skipped.set(true);
-            return None;
+            {
+                eprintln!(
+                    "REGION2 {} crossing_runs reject fragments={}",
+                    line!(),
+                    self.fragments.len()
+                );
+                return None;
+            };
         }
         let mut fragments = Vec::<ArrangementFragment>::new();
         for fragment in &self.fragments {
@@ -868,7 +900,14 @@ impl ArrangementRing {
                 {
                     for other in &fragment.coincident {
                         if !merge_coincident(&mut previous.coincident, other.clone()) {
-                            return None;
+                            {
+                                eprintln!(
+                                    "REGION2 {} crossing_runs reject fragments={}",
+                                    line!(),
+                                    self.fragments.len()
+                                );
+                                return None;
+                            };
                         }
                     }
                 }
@@ -879,14 +918,46 @@ impl ArrangementRing {
                 }
             }
         }
-        if self.fragments.first()?.crossing_join
+        if self
+            .fragments
+            .first()
+            .or_else(|| {
+                eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                None
+            })?
+            .crossing_join
             && fragments.len() > 1
-            && fragments.first()?.curve.entity == fragments.last()?.curve.entity
+            && fragments
+                .first()
+                .or_else(|| {
+                    eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                    None
+                })?
+                .curve
+                .entity
+                == fragments
+                    .last()
+                    .or_else(|| {
+                        eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                        None
+                    })?
+                    .curve
+                    .entity
         {
-            let last = fragments.pop()?;
+            let last = fragments.pop().or_else(|| {
+                eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                None
+            })?;
             for other in last.coincident {
                 if !merge_coincident(&mut fragments[0].coincident, other) {
-                    return None;
+                    {
+                        eprintln!(
+                            "REGION2 {} crossing_runs reject fragments={}",
+                            line!(),
+                            self.fragments.len()
+                        );
+                        return None;
+                    };
                 }
             }
         }
@@ -907,9 +978,24 @@ impl ArrangementRing {
     /// Whether `members` name the ring's fragment and coincident curves with
     /// their multiplicities.
     fn has_curves(&self, members: &[crate::design::sketches::SketchEntityUse]) -> bool {
+        eprintln!(
+            "REGION2 {} has_curves entry members={} fragments={}",
+            line!(),
+            members.len(),
+            self.fragments.len()
+        );
+
         let mut curves = self.curves().collect::<Vec<_>>();
         if curves.len() != members.len() {
-            return false;
+            {
+                eprintln!(
+                    "REGION2 {} has_curves reject members={} fragments={}",
+                    line!(),
+                    members.len(),
+                    self.fragments.len()
+                );
+                return false;
+            };
         }
         curves.sort_unstable();
         let mut named = members.iter().map(|use_| &use_.entity).collect::<Vec<_>>();
@@ -921,18 +1007,49 @@ impl ArrangementRing {
     /// distinct member that names one of its curves with that curve's
     /// traversal direction.
     fn matches_members(&self, members: &[crate::design::sketches::SketchEntityUse]) -> bool {
+        eprintln!(
+            "REGION2 {} matches_members entry members={} fragments={}",
+            line!(),
+            members.len(),
+            self.fragments.len()
+        );
+
         if !self.has_curves(members) {
-            return false;
+            {
+                eprintln!(
+                    "REGION2 {} matches_members reject members={} fragments={}",
+                    line!(),
+                    members.len(),
+                    self.fragments.len()
+                );
+                return false;
+            };
         }
         let mut free = members.iter().collect::<Vec<_>>();
         let mut shared = Vec::new();
         for fragment in &self.fragments {
             if !fragment.coincident.is_empty() {
                 shared.push(fragment);
-                continue;
+                {
+                    eprintln!(
+                        "REGION2 {} matches_members continue members={} fragments={}",
+                        line!(),
+                        members.len(),
+                        self.fragments.len()
+                    );
+                    continue;
+                }
             }
             let Some(index) = free.iter().position(|member| **member == fragment.curve) else {
-                return false;
+                {
+                    eprintln!(
+                        "REGION2 {} matches_members reject members={} fragments={}",
+                        line!(),
+                        members.len(),
+                        self.fragments.len()
+                    );
+                    return false;
+                };
             };
             free.swap_remove(index);
         }
@@ -951,6 +1068,13 @@ impl ArrangementRing {
         &self,
         unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
     ) -> Option<std::borrow::Cow<'_, Self>> {
+        eprintln!(
+            "REGION2 {} without_unnamed entry fragments={} unnamed={}",
+            line!(),
+            self.fragments.len(),
+            unnamed.len()
+        );
+
         if unnamed.is_empty() || !self.curves().any(|entity| unnamed.contains(entity)) {
             return Some(std::borrow::Cow::Borrowed(self));
         }
@@ -960,7 +1084,10 @@ impl ArrangementRing {
                 .chain(&fragment.coincident)
                 .filter(|use_| !unnamed.contains(&use_.entity))
                 .cloned();
-            let curve = named.next()?;
+            let curve = named.next().or_else(|| {
+                eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                None
+            })?;
             let range = fragment.range.filter(|_| curve == fragment.curve);
             fragments.push(ArrangementFragment {
                 crossing_join: fragment.crossing_join,
@@ -980,6 +1107,12 @@ impl ArrangementRing {
     /// join where only curves outside the ring meet that curve. `None` when
     /// no fragments join.
     fn joined_at_foreign_nodes(&self) -> Option<Self> {
+        eprintln!(
+            "REGION2 {} joined_at_foreign_nodes entry fragments={}",
+            line!(),
+            self.fragments.len()
+        );
+
         let ring_curves = self.curves().collect::<HashSet<_>>();
         let joins = |previous: &ArrangementFragment, fragment: &ArrangementFragment| {
             let own = &fragment.curve.entity;
@@ -1016,7 +1149,10 @@ impl ArrangementRing {
         };
         if wraps {
             if let Some(last) = fragments.pop() {
-                let first = fragments.first_mut()?;
+                let first = fragments.first_mut().or_else(|| {
+                    eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                    None
+                })?;
                 first.range =
                     ArrangementFragment::joined_range(last.range, first.range, last.curve.reversed);
                 first.joint_curves = last.joint_curves;
@@ -1505,6 +1641,23 @@ pub(super) fn arrangement_regions_matching_counted_rings(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<MemberRingRegions>, CodecError> {
+    for ring in rings {
+        eprintln!(
+            "REGION2 {} arrangement_regions_matching_counted_rings ring members={}",
+            line!(),
+            ring.len()
+        );
+        for (use_, _) in ring {
+            eprintln!("REGION2 {} arrangement_regions_matching_counted_rings member incidence_values_some={} reversed={}", line!(), true, use_.reversed);
+        }
+    }
+
+    eprintln!(
+        "REGION2 {} arrangement_regions_matching_counted_rings entry rings={}",
+        line!(),
+        rings.len()
+    );
+
     let uses = rings
         .iter()
         .map(|ring| {
@@ -1539,8 +1692,29 @@ fn member_ring_regions(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<MemberRingRegions>, CodecError> {
+    eprintln!(
+        "REGION2 {} member_ring_regions reject rings={} faces_or_entities={}",
+        line!(),
+        rings.len(),
+        entities.len()
+    );
     if rings.is_empty() {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} member_ring_regions reject rings={} faces_or_entities={}",
+                line!(),
+                rings.len(),
+                entities.len()
+            );
+            {
+                eprintln!(
+                    "REGION2 {} member_ring_regions reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
+        };
     }
     let focus = rings
         .iter()
@@ -1553,14 +1727,18 @@ fn member_ring_regions(
         Some((sketch, entities)) => (sketch, entities.as_slice()),
         None => (sketch, entities),
     };
-    let faces = geometric!(curve_arrangement_faces_with_mode(
-        sketch,
-        entities,
-        tolerance,
-        work,
-        ctx,
-        ArrangementMode::CrossingRuns
-    )?);
+    let faces = region2_geometric!(
+        "member_ring_regions",
+        rings.len(),
+        curve_arrangement_faces_with_mode(
+            sketch,
+            entities,
+            tolerance,
+            work,
+            ctx,
+            ArrangementMode::CrossingRuns
+        )?
+    );
     let rings = MemberRings {
         uses: rings,
         counted,
@@ -1577,7 +1755,22 @@ fn member_ring_regions(
                 .any(|ring| ring.fragments.iter().any(|fragment| fragment.crossing_join))
         })
     {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} member_ring_regions reject rings={} faces_or_entities={}",
+                line!(),
+                rings.uses.len(),
+                entities.len()
+            );
+            {
+                eprintln!(
+                    "REGION2 {} member_ring_regions reject count={}",
+                    line!(),
+                    rings.uses.len()
+                );
+                return Ok(None);
+            };
+        };
     }
     match_member_rings(&faces, rings, unnamed, entities, tolerance, work, true)
 }
@@ -1597,6 +1790,12 @@ fn member_ring_candidates<'a>(
     crossing: bool,
     counted: bool,
 ) -> Option<Vec<MemberRingCandidate<'a>>> {
+    eprintln!(
+        "REGION2 {} member_ring_candidates entry faces={}",
+        line!(),
+        faces.len()
+    );
+
     let mut candidates = Vec::new();
     for (index, face) in faces.iter().enumerate() {
         for (hole, ring) in std::iter::once((None, &face.ring)).chain(
@@ -1608,16 +1807,43 @@ fn member_ring_candidates<'a>(
         ) {
             let ring = if crossing {
                 if !ring.fragments.iter().any(|fragment| fragment.crossing_join) {
-                    continue;
+                    {
+                        eprintln!(
+                            "REGION2 {} member_ring_candidates continue faces={} candidates={}",
+                            line!(),
+                            faces.len(),
+                            candidates.len()
+                        );
+                        continue;
+                    }
                 }
-                let alternative = ring.crossing_runs(work)?;
+                let alternative = ring.crossing_runs(work).or_else(|| {
+                    eprintln!("REGION2 {} ring_helper missing items={}", line!(), 0usize);
+                    None
+                })?;
                 let Some(filtered) = alternative.without_unnamed(unnamed) else {
-                    continue;
+                    {
+                        eprintln!(
+                            "REGION2 {} member_ring_candidates continue faces={} candidates={}",
+                            line!(),
+                            faces.len(),
+                            candidates.len()
+                        );
+                        continue;
+                    }
                 };
                 std::borrow::Cow::Owned(filtered.into_owned())
             } else {
                 let Some(filtered) = ring.without_unnamed(unnamed) else {
-                    continue;
+                    {
+                        eprintln!(
+                            "REGION2 {} member_ring_candidates continue faces={} candidates={}",
+                            line!(),
+                            faces.len(),
+                            candidates.len()
+                        );
+                        continue;
+                    }
                 };
                 filtered
             };
@@ -1644,6 +1870,12 @@ fn member_ring_candidates<'a>(
             }
         }
     }
+    eprintln!(
+        "REGION2 {} member_ring_candidates candidates={} faces={}",
+        line!(),
+        candidates.len(),
+        faces.len()
+    );
     Some(candidates)
 }
 
@@ -1659,6 +1891,12 @@ fn match_member_rings(
     work: &ProfileGeometryWork,
     fallback: bool,
 ) -> Result<Option<MemberRingRegions>, CodecError> {
+    eprintln!(
+        "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+        line!(),
+        rings.len(),
+        faces.len()
+    );
     if fallback {
         let count = faces
             .iter()
@@ -1670,16 +1908,29 @@ fn match_member_rings(
             });
         if !count.is_some_and(|count| work.crossing_run_matches.charge_by(count)) {
             work.crossing_run_skipped.set(true);
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                    line!(),
+                    rings.len(),
+                    faces.len()
+                );
+                {
+                    eprintln!(
+                        "REGION2 {} match_member_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
+            };
         }
     }
-    let candidates = geometric!(member_ring_candidates(
-        faces,
-        unnamed,
-        work,
-        false,
-        counted.is_some()
-    ));
+    let candidates = region2_geometric!(
+        "match_member_rings",
+        rings.len(),
+        member_ring_candidates(faces, unnamed, work, false, counted.is_some())
+    );
     let mut alternatives = None;
     let mut outers = Vec::new();
     let mut holes = Vec::new();
@@ -1694,11 +1945,15 @@ fn match_member_rings(
                 break;
             }
             let source: &[MemberRingCandidate<'_>] = if crossing {
-                geometric!(alternatives
-                    .get_or_insert_with(|| member_ring_candidates(
-                        faces, unnamed, work, true, false
-                    ))
-                    .as_deref())
+                region2_geometric!(
+                    "match_member_rings",
+                    rings.len(),
+                    alternatives
+                        .get_or_insert_with(|| member_ring_candidates(
+                            faces, unnamed, work, true, false
+                        ))
+                        .as_deref()
+                )
             } else {
                 &candidates
             };
@@ -1712,7 +1967,15 @@ fn match_member_rings(
             } in source
             {
                 if *curves != members.len() {
-                    continue;
+                    {
+                        eprintln!(
+                            "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                            line!(),
+                            rings.len(),
+                            faces.len()
+                        );
+                        continue;
+                    }
                 }
                 let charged = members
                     .len()
@@ -1731,22 +1994,67 @@ fn match_member_rings(
                     } else {
                         work.arrangement_skipped.set(true);
                     }
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                            line!(),
+                            rings.len(),
+                            faces.len()
+                        );
+                        {
+                            eprintln!(
+                                "REGION2 {} match_member_rings reject count={}",
+                                line!(),
+                                rings.len()
+                            );
+                            return Ok(None);
+                        };
+                    };
                 }
                 let has_curves = ring.has_curves(members);
                 identity_matches += usize::from(has_curves);
                 coincident |= ring.shared_fragments() != 0 && has_curves;
                 if !ring.matches_members(members) {
-                    continue;
-                }
-                if *joined {
-                    let program = geometric!(counted.and_then(|counted| counted.get(ring_index)));
-                    if !counted_incidence::ring_holds(ring, program, entities, tolerance, work)? {
+                    {
+                        eprintln!(
+                            "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                            line!(),
+                            rings.len(),
+                            faces.len()
+                        );
                         continue;
                     }
                 }
+                if *joined {
+                    let program = region2_geometric!(
+                        "match_member_rings",
+                        rings.len(),
+                        counted.and_then(|counted| counted.get(ring_index))
+                    );
+                    if !counted_incidence::ring_holds(ring, program, entities, tolerance, work)? {
+                        {
+                            eprintln!("REGION2 {} match_member_rings reject rings={} faces_or_entities={}", line!(), rings.len(), faces.len());
+                            continue;
+                        }
+                    }
+                }
                 if found.is_some() {
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                            line!(),
+                            rings.len(),
+                            faces.len()
+                        );
+                        {
+                            eprintln!(
+                                "REGION2 {} match_member_rings reject count={}",
+                                line!(),
+                                rings.len()
+                            );
+                            return Ok(None);
+                        };
+                    };
                 }
                 found = Some((*index, *hole, *joined));
             }
@@ -1756,36 +2064,98 @@ fn match_member_rings(
                 break;
             }
         }
-        let (face, hole, joined) = geometric!(found);
+        let (face, hole, joined) = region2_geometric!("match_member_rings", rings.len(), found);
         joined_rings += usize::from(joined);
         match hole {
             None if !outers.contains(&face) => outers.push(face),
             Some(hole) if !holes.contains(&(face, hole)) => holes.push((face, hole)),
-            _ => return Ok(None),
+            _ => {
+                eprintln!(
+                    "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                    line!(),
+                    rings.len(),
+                    faces.len()
+                );
+                {
+                    eprintln!(
+                        "REGION2 {} match_member_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
+            }
         }
     }
     if holes.iter().any(|(face, _)| !outers.contains(face)) {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                line!(),
+                rings.len(),
+                faces.len()
+            );
+            {
+                eprintln!(
+                    "REGION2 {} match_member_rings reject count={}",
+                    line!(),
+                    rings.len()
+                );
+                return Ok(None);
+            };
+        };
     }
     let mut regions = Vec::new();
     let mut island_absence = false;
     for face_index in outers {
         let face = &faces[face_index];
         match face.excluded_island {
-            ExcludedIsland::Present => return Ok(None),
+            ExcludedIsland::Present => {
+                eprintln!(
+                    "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                    line!(),
+                    rings.len(),
+                    faces.len()
+                );
+                {
+                    eprintln!(
+                        "REGION2 {} match_member_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
+            }
             ExcludedIsland::Possible => island_absence = true,
             ExcludedIsland::Absent => {}
         }
-        let islands = geometric!(face.holes.as_ref());
+        let islands = region2_geometric!("match_member_rings", rings.len(), face.holes.as_ref());
         let named = holes
             .iter()
             .filter(|(face, _)| *face == face_index)
             .map(|(_, hole)| islands[*hole].boundary.clone())
             .collect::<Vec<_>>();
         if named.len() != islands.len() {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} match_member_rings reject rings={} faces_or_entities={}",
+                    line!(),
+                    rings.len(),
+                    faces.len()
+                );
+                {
+                    eprintln!(
+                        "REGION2 {} match_member_rings reject count={}",
+                        line!(),
+                        rings.len()
+                    );
+                    return Ok(None);
+                };
+            };
         }
-        regions.push(geometric!(
+        regions.push(region2_geometric!(
+            "match_member_rings",
+            rings.len(),
             crate::design::profiles::SketchProfileRegion::trimmed(
                 face.ring.boundary.clone(),
                 named
@@ -2010,6 +2380,12 @@ fn curve_arrangement_faces_with_mode(
     ctx: &DecodeContext<'_>,
     mode: ArrangementMode,
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
+    eprintln!(
+        "REGION2 {} curve_arrangement_faces_with_mode entry entities={}",
+        line!(),
+        entities.len()
+    );
+
     let segments = entities
         .iter()
         .filter(|entity| entity.sketch == sketch.id && !entity.construction)
@@ -2032,13 +2408,27 @@ fn curve_arrangement_faces_with_mode(
         .is_some_and(|count| work.arrangement.charge_by(count));
     if !charged {
         work.arrangement_skipped.set(true);
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} curve_arrangement_faces_with_mode reject count={}",
+                line!(),
+                entities.len()
+            );
+            return Ok(None);
+        };
     }
     let mut nodes = Vec::new();
     for (index, left) in segments.iter().enumerate() {
         for right in segments.iter().skip(index + 1) {
             if collinear_line_segments(left, right, tolerance).is_some() {
-                continue;
+                {
+                    eprintln!(
+                        "REGION2 {} curve_arrangement_faces_with_mode continue entities={}",
+                        line!(),
+                        entities.len()
+                    );
+                    continue;
+                }
             }
             if let Some(points) = analytic_segment_intersections(left, right) {
                 for point in points.into_iter().flatten() {
@@ -2312,6 +2702,13 @@ fn sketch_arrangement_faces_with_nodes(
     mut nodes: Vec<Point2>,
     mode: ArrangementMode,
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
+    eprintln!(
+        "REGION2 {} sketch_arrangement_faces_with_nodes entry entities={} nodes={}",
+        line!(),
+        entities.len(),
+        nodes.len()
+    );
+
     use crate::design::profiles::SketchProfileBoundaryUse;
 
     let all_curves = !matches!(mode, ArrangementMode::ProfileLoops);
@@ -2347,22 +2744,48 @@ fn sketch_arrangement_faces_with_nodes(
         }
     }
     for use_ in candidate_uses {
-        let entity = geometric!(entities.iter().find(|entity| entity.id() == &use_.entity));
+        let entity = region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            entities.iter().find(|entity| entity.id() == &use_.entity)
+        );
         if let SketchGeometry::Curve(PlanarCurve::Circle { center, radius }) = entity.geometry {
             circles.push((use_, center.get(), radius));
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}",
+                    line!(),
+                    entities.len(),
+                    nodes.len()
+                );
+                continue;
+            }
         }
-        let range = geometric!(sketch_geometry_parameter_range(&entity.geometry));
+        let range = region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            sketch_geometry_parameter_range(&entity.geometry)
+        );
         for point in [
-            geometric!(sketch_geometry_point(&entity.geometry, range[0], ctx)?),
-            geometric!(sketch_geometry_point(&entity.geometry, range[1], ctx)?),
+            region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
+                sketch_geometry_point(&entity.geometry, range[0], ctx)?
+            ),
+            region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
+                sketch_geometry_point(&entity.geometry, range[1], ctx)?
+            ),
         ] {
             endpoint_nodes.insert(arrangement_node(&mut nodes, point, tolerance));
         }
         let id = entity.id().clone();
         pending.push(SketchProfileBoundaryUse {
             entity: id,
-            parameter_range: geometric!(
+            parameter_range: region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
                 cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange::new(range).ok()
             ),
             reversed: use_.reversed,
@@ -2371,7 +2794,14 @@ fn sketch_arrangement_faces_with_nodes(
     let mut synthetic_nodes = Vec::new();
     for (use_, center, radius) in circles {
         if radius.get() <= tolerance {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                    line!(),
+                    entities.len()
+                );
+                return Ok(None);
+            };
         }
         let mut angles = arrangement_circle_angles(&nodes, center, radius, tolerance);
         if angles.len() < 2 {
@@ -2397,7 +2827,14 @@ fn sketch_arrangement_faces_with_nodes(
             angles = arrangement_circle_angles(&nodes, center, radius, tolerance);
         }
         if angles.len() < 2 {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                    line!(),
+                    entities.len()
+                );
+                return Ok(None);
+            };
         }
         for index in 0..angles.len() {
             let start = angles[index];
@@ -2409,7 +2846,9 @@ fn sketch_arrangement_faces_with_nodes(
             let id = use_.entity.clone();
             pending.push(SketchProfileBoundaryUse {
                 entity: id,
-                parameter_range: geometric!(
+                parameter_range: region2_geometric!(
+                    "sketch_arrangement_faces_with_nodes",
+                    entities.len(),
                     cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange::new(range)
                         .ok()
                 ),
@@ -2419,28 +2858,36 @@ fn sketch_arrangement_faces_with_nodes(
     }
     let mut split_pending = Vec::new();
     for boundary in pending {
-        let entity = geometric!(entities
-            .iter()
-            .find(|entity| entity.id() == &boundary.entity));
-        let parameters = geometric!(arrangement_split_parameters(
-            &entity.geometry,
-            boundary.parameter_range.endpoints(),
-            &nodes,
-            tolerance
-        )?);
+        let entity = region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            entities
+                .iter()
+                .find(|entity| entity.id() == &boundary.entity)
+        );
+        let parameters = region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            arrangement_split_parameters(
+                &entity.geometry,
+                boundary.parameter_range.endpoints(),
+                &nodes,
+                tolerance
+            )?
+        );
         for parameters in parameters.windows(2) {
             let range = [parameters[0], parameters[1]];
             let id = boundary.entity.clone();
-            let parameter_range = geometric!(
+            let parameter_range = region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
                 cadmpeg_ir::geometry::procedural_curves::DirectedParameterRange::new(range).ok()
             );
-            let polyline = geometric!(profile_use_polyline(
-                entity,
-                range,
-                boundary.reversed,
-                tolerance,
-                ctx,
-            )?);
+            let polyline = region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
+                profile_use_polyline(entity, range, boundary.reversed, tolerance, ctx,)?
+            );
             split_pending.push((
                 SketchProfileBoundaryUse {
                     entity: id,
@@ -2455,15 +2902,38 @@ fn sketch_arrangement_faces_with_nodes(
     for (boundary, polyline) in split_pending {
         let edge = SketchArrangementEdge {
             nodes: [
-                arrangement_node(&mut nodes, *geometric!(polyline.first()), tolerance),
-                arrangement_node(&mut nodes, *geometric!(polyline.last()), tolerance),
+                arrangement_node(
+                    &mut nodes,
+                    *region2_geometric!(
+                        "sketch_arrangement_faces_with_nodes",
+                        entities.len(),
+                        polyline.first()
+                    ),
+                    tolerance,
+                ),
+                arrangement_node(
+                    &mut nodes,
+                    *region2_geometric!(
+                        "sketch_arrangement_faces_with_nodes",
+                        entities.len(),
+                        polyline.last()
+                    ),
+                    tolerance,
+                ),
             ],
             boundary,
             polyline,
             coincident: Vec::new(),
         };
         if edge.nodes[0] == edge.nodes[1] {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                    line!(),
+                    entities.len()
+                );
+                return Ok(None);
+            };
         }
         let mut coincident = false;
         for candidate in &mut edges {
@@ -2476,7 +2946,14 @@ fn sketch_arrangement_faces_with_nodes(
                         .iter()
                         .any(|use_| use_.entity == edge.boundary.entity)
                 {
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                            line!(),
+                            entities.len()
+                        );
+                        return Ok(None);
+                    };
                 }
                 candidate
                     .coincident
@@ -2489,7 +2966,15 @@ fn sketch_arrangement_faces_with_nodes(
             }
         }
         if coincident {
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}",
+                    line!(),
+                    entities.len(),
+                    nodes.len()
+                );
+                continue;
+            }
         }
         edges.push(edge);
     }
@@ -2513,22 +2998,47 @@ fn sketch_arrangement_faces_with_nodes(
     }
     if work.arrangement.exhausted() {
         work.arrangement_skipped.set(true);
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                line!(),
+                entities.len()
+            );
+            return Ok(None);
+        };
     }
     // Two edges close a face: a circle split at two nodes, or a lens.
     if edges.len() < 2 {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                line!(),
+                entities.len()
+            );
+            return Ok(None);
+        };
     }
     let mut edge_pieces = Vec::new();
     for edge in &edges {
         let Some(pieces) = arrangement_edge_pieces(edge, entities, tolerance, work, ctx)? else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                    line!(),
+                    entities.len()
+                );
+                return Ok(None);
+            };
         };
         edge_pieces.push(pieces);
     }
     let mut edge_bounds = Vec::new();
     for pieces in &edge_pieces {
-        let bounds = geometric!(certified_pieces_bounds(pieces));
+        let bounds = region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            certified_pieces_bounds(pieces)
+        );
         edge_bounds.push(bounds);
     }
     for left_index in 0..edges.len() {
@@ -2552,9 +3062,19 @@ fn sketch_arrangement_faces_with_nodes(
                     &shared_nodes[..shared_count],
                     tolerance,
                 ) {
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                            line!(),
+                            entities.len()
+                        );
+                        return Ok(None);
+                    };
                 }
-                continue;
+                {
+                    eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}", line!(), entities.len(), nodes.len());
+                    continue;
+                }
             }
             let left_bounds = edge_bounds[left_index];
             let right_bounds = edge_bounds[right_index];
@@ -2563,10 +3083,20 @@ fn sketch_arrangement_faces_with_nodes(
                 || left_bounds[1].v < right_bounds[0].v
                 || right_bounds[1].v < left_bounds[0].v
             {
-                continue;
+                {
+                    eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}", line!(), entities.len(), nodes.len());
+                    continue;
+                }
             }
             if !certified_pieces_separated(&edge_pieces[left_index], &edge_pieces[right_index]) {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                        line!(),
+                        entities.len()
+                    );
+                    return Ok(None);
+                };
             }
         }
     }
@@ -2583,7 +3113,11 @@ fn sketch_arrangement_faces_with_nodes(
     for (edge_index, edge) in edges.iter().enumerate() {
         for reverse in [false, true] {
             let node = edge.nodes[usize::from(reverse)];
-            let departure = geometric!(arrangement_departure(edge, reverse, entities));
+            let departure = region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
+                arrangement_departure(edge, reverse, entities)
+            );
             outgoing[node].push((edge_index, reverse, departure.angle));
             departures[node].push(departure);
         }
@@ -2592,12 +3126,26 @@ fn sketch_arrangement_faces_with_nodes(
         .iter()
         .any(|edge| edge.nodes.iter().any(|node| outgoing[*node].len() < 2))
     {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                line!(),
+                entities.len()
+            );
+            return Ok(None);
+        };
     }
     for (uses, departures) in outgoing.iter_mut().zip(departures.iter()) {
         let mut order = (0..uses.len()).collect::<Vec<_>>();
         if !order_departures(&mut order, departures, tolerance) {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                    line!(),
+                    entities.len()
+                );
+                return Ok(None);
+            };
         }
         let sorted = order.iter().map(|index| uses[*index]).collect::<Vec<_>>();
         *uses = sorted;
@@ -2606,7 +3154,15 @@ fn sketch_arrangement_faces_with_nodes(
     let mut component_roots = Vec::new();
     for root in 0..nodes.len() {
         if component[root] != usize::MAX || outgoing[root].is_empty() {
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}",
+                    line!(),
+                    entities.len(),
+                    nodes.len()
+                );
+                continue;
+            }
         }
         component[root] = root;
         component_roots.push(root);
@@ -2623,7 +3179,11 @@ fn sketch_arrangement_faces_with_nodes(
     }
     let mut edge_boxes = Vec::new();
     for (edge, certified) in edges.iter().zip(&edge_bounds) {
-        edge_boxes.push(geometric!(arrangement_edge_box(edge, entities, *certified)));
+        edge_boxes.push(region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            arrangement_edge_box(edge, entities, *certified)
+        ));
     }
     let mut visited = ctx.alloc_filled(edges.len(), [false; 2], "f3d arrangement edge visits")?;
     let mut faces = Vec::new();
@@ -2632,7 +3192,10 @@ fn sketch_arrangement_faces_with_nodes(
     for edge_index in 0..edges.len() {
         for reversed in [false, true] {
             if visited[edge_index][usize::from(reversed)] {
-                continue;
+                {
+                    eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}", line!(), entities.len(), nodes.len());
+                    continue;
+                }
             }
             let start = (edge_index, reversed);
             let mut current = start;
@@ -2645,7 +3208,14 @@ fn sketch_arrangement_faces_with_nodes(
                 let (index, reverse) = current;
                 if visited[index][usize::from(reverse)] {
                     if current != start {
-                        return Ok(None);
+                        {
+                            eprintln!(
+                                "REGION2 {} sketch_arrangement_faces_with_nodes reject count={}",
+                                line!(),
+                                entities.len()
+                            );
+                            return Ok(None);
+                        };
                     }
                     break;
                 }
@@ -2677,7 +3247,10 @@ fn sketch_arrangement_faces_with_nodes(
                     {
                         for other in coincident {
                             if !merge_coincident(&mut run.coincident, other) {
-                                return Ok(None);
+                                {
+                                    eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes reject count={}", line!(), entities.len());
+                                    return Ok(None);
+                                };
                             }
                         }
                         run.range =
@@ -2721,9 +3294,13 @@ fn sketch_arrangement_faces_with_nodes(
                 }
                 let destination = edge.nodes[usize::from(!reverse)];
                 let uses = &outgoing[destination];
-                let twin = geometric!(uses.iter().position(|(candidate, candidate_reverse, _)| {
-                    *candidate == index && *candidate_reverse != reverse
-                }));
+                let twin = region2_geometric!(
+                    "sketch_arrangement_faces_with_nodes",
+                    entities.len(),
+                    uses.iter().position(|(candidate, candidate_reverse, _)| {
+                        *candidate == index && *candidate_reverse != reverse
+                    })
+                );
                 let next = uses[(twin + uses.len() - 1) % uses.len()];
                 current = (next.0, next.1);
             }
@@ -2736,7 +3313,10 @@ fn sketch_arrangement_faces_with_nodes(
                     runs[0].crossing_join = last.crossing_join;
                     for other in last.coincident {
                         if !merge_coincident(&mut runs[0].coincident, other) {
-                            return Ok(None);
+                            {
+                                eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes reject count={}", line!(), entities.len());
+                                return Ok(None);
+                            };
                         }
                     }
                     runs[0].range = ArrangementFragment::joined_range(
@@ -2752,7 +3332,10 @@ fn sketch_arrangement_faces_with_nodes(
                 fragments: runs,
             };
             if polyline.len() < 3 {
-                continue;
+                {
+                    eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}", line!(), entities.len(), nodes.len());
+                    continue;
+                }
             }
             let own = component[edges[edge_index].nodes[0]];
             let area = signed_polygon_area(&polyline);
@@ -2763,7 +3346,11 @@ fn sketch_arrangement_faces_with_nodes(
                     holes: Some(Vec::new()),
                     excluded_island: ExcludedIsland::Absent,
                     pieces,
-                    bounds: geometric!(bounds),
+                    bounds: region2_geometric!(
+                        "sketch_arrangement_faces_with_nodes",
+                        entities.len(),
+                        bounds
+                    ),
                 });
                 face_components.push(own);
             } else if area < -(tolerance * tolerance) {
@@ -2778,12 +3365,19 @@ fn sketch_arrangement_faces_with_nodes(
         }
     }
     for root in &component_roots {
-        let members = geometric!(component_nodes.get(root));
+        let members = region2_geometric!(
+            "sketch_arrangement_faces_with_nodes",
+            entities.len(),
+            component_nodes.get(root)
+        );
         let mut containers = Vec::new();
         let mut undecided = Vec::new();
         for (index, face) in faces.iter().enumerate() {
             if face_components[index] == *root {
-                continue;
+                {
+                    eprintln!("REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}", line!(), entities.len(), nodes.len());
+                    continue;
+                }
             }
             match face.holds_component(members, tolerance) {
                 Some(true) => containers.push(index),
@@ -2794,7 +3388,11 @@ fn sketch_arrangement_faces_with_nodes(
         // Containers nest, and the innermost lies inside every other one.
         let mut innermost = Vec::new();
         for candidate in &containers {
-            let inner = geometric!(component_nodes.get(&face_components[*candidate]));
+            let inner = region2_geometric!(
+                "sketch_arrangement_faces_with_nodes",
+                entities.len(),
+                component_nodes.get(&face_components[*candidate])
+            );
             let mut inside_every = Some(true);
             for other in containers.iter().filter(|other| *other != candidate) {
                 match faces[*other].holds_component(inner, tolerance) {
@@ -2817,7 +3415,15 @@ fn sketch_arrangement_faces_with_nodes(
             _ => None,
         };
         if containers.is_empty() && undecided.is_empty() {
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} sketch_arrangement_faces_with_nodes continue entities={} nodes={}",
+                    line!(),
+                    entities.len(),
+                    nodes.len()
+                );
+                continue;
+            }
         }
         let mut walks = outer_walks.iter().filter(|(own, _)| own == root);
         let walk = walks

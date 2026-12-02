@@ -27,10 +27,26 @@ pub(super) fn resolve(
     let Some(regions) = selection.resolution_regions() else {
         return Ok(None);
     };
+    eprintln!(
+        "REGION2 {} region_members::resolve rings={}",
+        line!(),
+        regions.len()
+    );
     let mut rings = Vec::new();
     for region in regions {
+        eprintln!(
+            "REGION2 {} region_members::resolve members={}",
+            line!(),
+            region.members.len()
+        );
         let mut members = Vec::new();
         for member in &region.members {
+            eprintln!(
+                "REGION2 {} region_members::resolve incidence_values_some={} reversed={}",
+                line!(),
+                member.incidence_values.is_some(),
+                member.incidence_flag
+            );
             let Some(entity) =
                 sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
             else {
@@ -148,6 +164,12 @@ pub(super) fn resolve_certified(
     let mut named = Vec::new();
     for region in regions {
         for member in &region.members {
+            eprintln!(
+                "REGION2 {} region_members::resolve incidence_values_some={} reversed={}",
+                line!(),
+                member.incidence_values.is_some(),
+                member.incidence_flag
+            );
             let has_identity = curves.iter().any(|curve| {
                 crate::ids::native_stream(&curve.id) == Some(stream)
                     && curve.owner_reference == Some(owner)
@@ -200,8 +222,19 @@ pub(super) fn resolve_stale(
     };
     let mut owned = Vec::new();
     for region in regions {
+        eprintln!(
+            "REGION2 {} region_members::resolve members={}",
+            line!(),
+            region.members.len()
+        );
         let mut members = Vec::new();
         for member in &region.members {
+            eprintln!(
+                "REGION2 {} region_members::resolve incidence_values_some={} reversed={}",
+                line!(),
+                member.incidence_values.is_some(),
+                member.incidence_flag
+            );
             let has_identity = curves.iter().any(|curve| {
                 crate::ids::native_stream(&curve.id) == Some(stream)
                     && curve.owner_reference == Some(owner)

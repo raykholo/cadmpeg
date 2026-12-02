@@ -21,28 +21,72 @@ pub(super) fn validate(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<bool, CodecError> {
+    eprintln!(
+        "REGION2 {} validate entry members={} boundary={}",
+        line!(),
+        members.len(),
+        boundary.len()
+    );
+
     if entities.iter().any(|entity| {
         !matches!(
             &entity.geometry,
             SketchGeometry::Curve(PlanarCurve::Line { .. })
         )
     }) {
-        return Ok(false);
+        {
+            eprintln!(
+                "REGION2 {} validate reject count={}",
+                line!(),
+                members.len()
+            );
+            return Ok(false);
+        };
     }
     let Some(pieces) = member_pieces(entities, members, boundary.len(), tolerance, work, ctx)?
     else {
-        return Ok(false);
+        {
+            eprintln!(
+                "REGION2 {} validate reject count={}",
+                line!(),
+                members.len()
+            );
+            return Ok(false);
+        };
     };
     let Some(edges) = boundary_edges(entities, boundary, ctx)? else {
-        return Ok(false);
+        {
+            eprintln!(
+                "REGION2 {} validate reject count={}",
+                line!(),
+                members.len()
+            );
+            return Ok(false);
+        };
     };
     Ok(pieces.iter().all(|piece| {
         let ProfileBoundarySegment::Line { start: a, end: b } = piece else {
-            return false;
+            {
+                eprintln!(
+                    "REGION2 {} validate reject members={} boundary={}",
+                    line!(),
+                    members.len(),
+                    boundary.len()
+                );
+                return false;
+            };
         };
         edges.iter().any(|edge| {
             let ProfileBoundarySegment::Line { start: c, end: d } = edge else {
-                return false;
+                {
+                    eprintln!(
+                        "REGION2 {} validate reject members={} boundary={}",
+                        line!(),
+                        members.len(),
+                        boundary.len()
+                    );
+                    return false;
+                };
             };
             (point_distance(*a, *c) <= tolerance && point_distance(*b, *d) <= tolerance)
                 || (point_distance(*a, *d) <= tolerance && point_distance(*b, *c) <= tolerance)
@@ -172,19 +216,47 @@ fn boundary_edges(
     boundary: &[SketchProfileBoundaryUse],
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<Vec<ProfileBoundarySegment>>, CodecError> {
+    eprintln!(
+        "REGION2 {} boundary_edges entry boundary={} entities={}",
+        line!(),
+        boundary.len(),
+        entities.len()
+    );
+
     let mut edges = Vec::new();
     for use_ in boundary {
         let Some(entity) = entities.iter().find(|entity| entity.id() == &use_.entity) else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} boundary_edges reject count={}",
+                    line!(),
+                    boundary.len()
+                );
+                return Ok(None);
+            };
         };
         let [a, b] = use_.parameter_range.endpoints();
         let edge = match &entity.geometry {
             SketchGeometry::Curve(PlanarCurve::Line { .. }) => {
                 let Some(a) = sketch_geometry_point(&entity.geometry, a, ctx)? else {
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} boundary_edges reject count={}",
+                            line!(),
+                            boundary.len()
+                        );
+                        return Ok(None);
+                    };
                 };
                 let Some(b) = sketch_geometry_point(&entity.geometry, b, ctx)? else {
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} boundary_edges reject count={}",
+                            line!(),
+                            boundary.len()
+                        );
+                        return Ok(None);
+                    };
                 };
                 ProfileBoundarySegment::Line { start: a, end: b }
             }
@@ -196,7 +268,14 @@ fn boundary_edges(
                 start_angle: a,
                 end_angle: b,
             },
-            _ => return Ok(None),
+            _ => {
+                eprintln!(
+                    "REGION2 {} boundary_edges reject count={}",
+                    line!(),
+                    boundary.len()
+                );
+                return Ok(None);
+            }
         };
         edges.push(edge);
     }
@@ -208,14 +287,40 @@ fn boundary_edges(
 /// in ascending angle from the piece that holds angle 0, which ends at the
 /// first node; a circle with no node is one piece.
 fn circle_piece(angles: &[f64], ordinal: u32, count: u32, tolerance: f64) -> Option<[f64; 2]> {
+    eprintln!(
+        "REGION2 {} circle_piece entry nodes={} ordinal={} count={}",
+        line!(),
+        angles.len(),
+        ordinal,
+        count
+    );
+
     use std::f64::consts::TAU;
     let nodes = angles.len().max(1);
     if usize::try_from(count).ok() != Some(nodes) {
-        return None;
+        {
+            eprintln!(
+                "REGION2 {} circle_piece reject nodes={} ordinal={} count={}",
+                line!(),
+                angles.len(),
+                ordinal,
+                count
+            );
+            return None;
+        };
     }
     let index = usize::try_from(ordinal).ok()?.checked_sub(1)?;
     if index >= nodes {
-        return None;
+        {
+            eprintln!(
+                "REGION2 {} circle_piece reject nodes={} ordinal={} count={}",
+                line!(),
+                angles.len(),
+                ordinal,
+                count
+            );
+            return None;
+        };
     }
     let Some((&first, &last)) = angles.first().zip(angles.last()) else {
         return Some([0.0, TAU]);
@@ -248,6 +353,14 @@ fn member_pieces(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<Vec<ProfileBoundarySegment>>, CodecError> {
+    eprintln!(
+        "REGION2 {} member_pieces entry members={} entities={} boundary={}",
+        line!(),
+        members.len(),
+        entities.len(),
+        boundary_len
+    );
+
     if !entities
         .len()
         .checked_mul(entities.len())
@@ -255,7 +368,14 @@ fn member_pieces(
         .is_some_and(|count| work.arrangement.charge_by(count))
     {
         work.arrangement_skipped.set(true);
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} member_pieces reject count={}",
+                line!(),
+                members.len()
+            );
+            return Ok(None);
+        };
     }
     let mut nodes = Vec::new();
     let mut segments = Vec::new();
@@ -271,7 +391,14 @@ fn member_pieces(
             }
             _ => {
                 let Some(segment) = profile_use_segment(entity, false) else {
-                    return Ok(None);
+                    {
+                        eprintln!(
+                            "REGION2 {} member_pieces reject count={}",
+                            line!(),
+                            members.len()
+                        );
+                        return Ok(None);
+                    };
                 };
                 segment
             }
@@ -303,17 +430,38 @@ fn member_pieces(
     let mut used = HashSet::new();
     for (member, [ordinal, count]) in members {
         if !used.insert((&member.entity, ordinal)) {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         }
         let Some(entity) = entities.iter().find(|entity| entity.id() == &member.entity) else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         };
         if let SketchGeometry::Curve(PlanarCurve::Circle { center, radius }) = &entity.geometry {
             let angles = arrangement_circle_angles(&nodes, center.get(), *radius, tolerance);
             let Some([start_angle, end_angle]) =
                 circle_piece(&angles, *ordinal, *count, tolerance / radius.get())
             else {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} member_pieces reject count={}",
+                        line!(),
+                        members.len()
+                    );
+                    return Ok(None);
+                };
             };
             pieces.push(ProfileBoundarySegment::Arc {
                 center: center.get(),
@@ -321,27 +469,71 @@ fn member_pieces(
                 start_angle,
                 end_angle,
             });
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces continue members={} entities={} boundary={}",
+                    line!(),
+                    members.len(),
+                    entities.len(),
+                    boundary_len
+                );
+                continue;
+            }
         }
         let Some(range) = sketch_geometry_parameter_range(&entity.geometry) else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         };
         let Some(parameters) =
             arrangement_split_parameters(&entity.geometry, range, &nodes, tolerance)?
         else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         };
         if u32::try_from(parameters.len() - 1).ok() != Some(*count) {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         }
         let Some(index) = usize::try_from(*ordinal)
             .ok()
             .and_then(|i| i.checked_sub(1))
         else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         };
         let Some(span) = parameters.get(index..).and_then(|tail| tail.get(..2)) else {
-            return Ok(None);
+            {
+                eprintln!(
+                    "REGION2 {} member_pieces reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(None);
+            };
         };
         if let SketchGeometry::Curve(PlanarCurve::Arc { center, radius, .. }) = &entity.geometry {
             pieces.push(ProfileBoundarySegment::Arc {
@@ -352,10 +544,24 @@ fn member_pieces(
             });
         } else {
             let Some(a) = sketch_geometry_point(&entity.geometry, span[0], ctx)? else {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} member_pieces reject count={}",
+                        line!(),
+                        members.len()
+                    );
+                    return Ok(None);
+                };
             };
             let Some(b) = sketch_geometry_point(&entity.geometry, span[1], ctx)? else {
-                return Ok(None);
+                {
+                    eprintln!(
+                        "REGION2 {} member_pieces reject count={}",
+                        line!(),
+                        members.len()
+                    );
+                    return Ok(None);
+                };
             };
             pieces.push(ProfileBoundarySegment::Line { start: a, end: b });
         }

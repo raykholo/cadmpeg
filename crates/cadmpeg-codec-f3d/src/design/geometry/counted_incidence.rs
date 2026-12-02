@@ -23,13 +23,27 @@ pub(super) fn ring_holds(
     tolerance: f64,
     work: &ProfileGeometryWork,
 ) -> Result<bool, CodecError> {
+    eprintln!(
+        "REGION2 {} ring_holds entry members={} fragments={}",
+        line!(),
+        members.len(),
+        ring.fragments.len()
+    );
+
     if ring.fragments.len() != members.len()
         || ring
             .fragments
             .iter()
             .any(|fragment| !fragment.coincident.is_empty())
     {
-        return Ok(false);
+        {
+            eprintln!(
+                "REGION2 {} ring_holds reject count={}",
+                line!(),
+                members.len()
+            );
+            return Ok(false);
+        };
     }
     let mut curves = Vec::<&SketchEntity>::new();
     for fragment in &ring.fragments {
@@ -37,13 +51,28 @@ pub(super) fn ring_holds(
             .iter()
             .any(|curve| curve.id() == &fragment.curve.entity)
         {
-            continue;
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds continue members={} fragments={}",
+                    line!(),
+                    members.len(),
+                    ring.fragments.len()
+                );
+                continue;
+            }
         }
         let Some(entity) = entities
             .iter()
             .find(|entity| entity.id() == &fragment.curve.entity)
         else {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         };
         curves.push(entity);
     }
@@ -54,24 +83,53 @@ pub(super) fn ring_holds(
         .is_some_and(|count| work.arrangement.charge_by(count))
     {
         work.arrangement_skipped.set(true);
-        return Ok(false);
+        {
+            eprintln!(
+                "REGION2 {} ring_holds reject count={}",
+                line!(),
+                members.len()
+            );
+            return Ok(false);
+        };
     }
     let mut segments = Vec::new();
     for curve in &curves {
         let Some(segment) = full_segment(curve) else {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         };
         segments.push(segment);
     }
     let mut claimed = vec![false; ring.fragments.len()];
     for (member, [ordinal, count]) in members {
         let Some(curve_index) = curves.iter().position(|curve| curve.id() == &member.entity) else {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         };
         let mut cuts = Vec::new();
         for (other_index, other) in segments.iter().enumerate() {
             if other_index == curve_index {
-                continue;
+                {
+                    eprintln!(
+                        "REGION2 {} ring_holds continue members={} fragments={}",
+                        line!(),
+                        members.len(),
+                        ring.fragments.len()
+                    );
+                    continue;
+                }
             }
             if let Some(points) = analytic_segment_intersections(&segments[curve_index], other) {
                 cuts.extend(points.into_iter().flatten());
@@ -83,17 +141,38 @@ pub(super) fn ring_holds(
             periodic,
         }) = curve_pieces(curves[curve_index], &cuts, tolerance)?
         else {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         };
         let Some(piece) = usize::try_from(*ordinal)
             .ok()
             .and_then(|ordinal| ordinal.checked_sub(1))
             .and_then(|index| pieces.get(index))
         else {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         };
         if usize::try_from(*count).ok() != Some(pieces.len()) {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         }
         let same = |left: f64, right: f64| {
             if periodic {
@@ -115,7 +194,14 @@ pub(super) fn ring_holds(
                         .is_some_and(|[low, high]| same(low, piece[0]) && same(high, piece[1]))
             })
         else {
-            return Ok(false);
+            {
+                eprintln!(
+                    "REGION2 {} ring_holds reject count={}",
+                    line!(),
+                    members.len()
+                );
+                return Ok(false);
+            };
         };
         claimed[fragment] = true;
     }
@@ -124,6 +210,8 @@ pub(super) fn ring_holds(
 
 /// The segment of a whole line, circular arc, or circle.
 fn full_segment(entity: &SketchEntity) -> Option<ProfileBoundarySegment> {
+    eprintln!("REGION2 {} full_segment entry entities={}", line!(), 1usize);
+
     match entity.geometry {
         SketchGeometry::Curve(PlanarCurve::Circle { center, radius }) => {
             Some(ProfileBoundarySegment::Arc {
@@ -154,6 +242,8 @@ fn curve_pieces(
     cuts: &[Point2],
     tolerance: f64,
 ) -> Result<Option<CurvePieces>, CodecError> {
+    eprintln!("REGION2 {} curve_pieces entry cuts={}", line!(), cuts.len());
+
     if let SketchGeometry::Curve(PlanarCurve::Circle { center, radius }) = entity.geometry {
         let center = center.get();
         let parameter_tolerance = tolerance / radius.get().max(tolerance);
@@ -190,14 +280,35 @@ fn curve_pieces(
         }));
     }
     let Some(range) = sketch_geometry_parameter_range(&entity.geometry) else {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} curve_pieces reject count={}",
+                line!(),
+                cuts.len()
+            );
+            return Ok(None);
+        };
     };
     let Some(speed) = sketch_geometry_speed_bound(&entity.geometry, range) else {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} curve_pieces reject count={}",
+                line!(),
+                cuts.len()
+            );
+            return Ok(None);
+        };
     };
     let Some(parameters) = arrangement_split_parameters(&entity.geometry, range, cuts, tolerance)?
     else {
-        return Ok(None);
+        {
+            eprintln!(
+                "REGION2 {} curve_pieces reject count={}",
+                line!(),
+                cuts.len()
+            );
+            return Ok(None);
+        };
     };
     let pieces = parameters
         .windows(2)
