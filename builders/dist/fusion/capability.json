@@ -1388,12 +1388,12 @@
   "why_not": ""
  },
  "S08a": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S08b": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S09a": {
   "scripted": false,
@@ -1436,16 +1436,16 @@
   "why_not": ""
  },
  "S14a": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S15a": {
   "scripted": true,
   "why_not": ""
  },
  "S15b": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "X01a": {
   "scripted": true,

@@ -23,8 +23,8 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.27.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -94,10 +94,10 @@ COMMON = {
     # D10 and D19 are in Fusion's own spec; D11 to D18 are the drawing companions of the P and D recipes (the drawing is not made).
     **{'D%d' % n: DRAWINGS for n in range(11, 19)},
 }
-COMMON.update({'S%02d' % n: None for n in (1, 2, 3, 4, 5, 6, 7, 13)})
-COMMON.update({'S%02d' % n: SHEET_NOT_YET for n in (8, 9, 10, 11, 12, 14)})
+COMMON.update({'S%02d' % n: None for n in (1, 2, 3, 4, 5, 6, 7, 8, 13, 14)})
+COMMON.update({'S%02d' % n: SHEET_NOT_YET for n in (9, 10, 11, 12)})
 # S15a is a corner round on two corners (mapped); S15b cuts the corner away after it.
-COMMON.update({'S15': SHEET_NOT_YET, 'S15a': None})
+COMMON.update({'S15': None})
 COMMON['S02i'] = BEND_TRANSITION
 COMMON['S03f'] = ("Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part "
                   "identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3); Fusion cuts a "
@@ -188,6 +188,11 @@ def _rows(spec, common=True):
                 op.pop('insert')
                 op['component'] = dict(name=insert.get('name', insert['recipe']), ops=copy.deepcopy(ops_of[insert['recipe']]),
                                        grounded=insert.get('grounded', False))
+        if recipe_id == 'S14':
+            # The shared mirror names its preceding flange implicitly.
+            for op in row['ops']:
+                if op.get('type') == 'sheetmetal' and op.get('action') == 'flange':
+                    op['name'] = 'flange'
         reason = COMMON.get(row['id'], COMMON.get(recipe_id))
         if recipe_id not in COMMON and row['id'] not in COMMON:
             reason = 'Not yet assessed for Fusion'
@@ -2318,7 +2323,15 @@ def translate(ops):
             sheet['rule'] = rule
             return dict(type='SheetBase', rule=rule)
         if action == 'contour_flange':
-            if set(a) - {'thickness', 'bend_radius', 'gap', 'k_factor', 'profile', 'width', 'direction'}:
+            a = dict(a)
+            if a.get('axis') == 'Y' and a.get('thickness_side') == 'default':
+                a.pop('axis')
+                a.pop('thickness_side')
+                a['direction'] = '+Y'
+            if a.get('bend_relief') == 'default':
+                a.pop('bend_relief')
+            if set(a) - {'thickness', 'bend_radius', 'gap', 'k_factor', 'profile', 'width', 'direction',
+                         'corner_relief', 'corner_relief_size', 'corner_gap'}:
                 reject('Sheet-metal contour flange settings are not implemented')
             if a.get('profile') != 'last' or a.get('direction') != '+Y' or last_support != 'XZ':
                 reject('A contour flange is made from the last sketch on the XZ plane, going +Y')
@@ -2326,8 +2339,10 @@ def translate(ops):
             if k != 'default' and not (isinstance(k, (int, float)) and 0 < k < 1):
                 reject('Sheet-metal K-factor must be default or a number between 0 and 1')
             rule = dict(thickness=number(a['thickness'], 'thickness'), bend_radius=number(a['bend_radius'], 'bend radius'),
-                        k_factor=None if k == 'default' else k, gap=a.get('gap'), corner_relief=None,
-                        corner_relief_size=None)
+                        k_factor=None if k == 'default' else k, gap=a.get('gap', a.get('corner_gap')),
+                        corner_relief=a.get('corner_relief'), corner_relief_size=a.get('corner_relief_size'))
+            if rule['corner_relief'] is not None and rule['corner_relief'] not in corner_shapes:
+                reject('Sheet-metal contour flange corner relief is not implemented')
             sheet['rule'] = rule
             return dict(type='SheetContour', rule=rule, width=number(a['width'], 'contour flange width'))
         if 'rule' not in sheet:
@@ -2432,6 +2447,10 @@ def translate(ops):
                 reject('A corner round needs its corner points and a radius')
             return dict(type='SheetCornerRound', radius=number(a['r'], 'corner radius'),
                         edges=[dict(edge=dict(through=[c[0], c[1], rule['thickness'] / 2], dir='Z')) for c in a['corners']])
+        if action == 'cut':
+            if a != {'profile': 'last', 'extent': 'through_all'}:
+                reject('Sheet-metal cut requires the last profile and through-all extent')
+            return dict(type='Extrude', profile='last', extent='through_all', direction='-', op='cut')
         if action == 'flat_pattern':
             if a != {'save_state': 'folded'}:
                 reject('Only a flat pattern saved folded is mapped')

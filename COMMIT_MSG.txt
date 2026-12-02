@@ -1,0 +1,11 @@
+Map four shared Fusion sheet-metal designs to existing features
+
+Support contour flange widths and shared rule settings for S08a and S08b,
+mirror the flange for S14a, and cut the rounded sheet for S15b. Add regression
+coverage, regenerate the Fusion distribution and coverage, and advance the
+builder version to 2026.12.02.1.
+
+Fusion scripted coverage increases from 318 to 322 of 401 designs, reducing
+not-yet coverage from 83 to 79. Keep unverified API mappings unchanged.
+
+Validation: regeneration and all 140 Fusion tests pass.
