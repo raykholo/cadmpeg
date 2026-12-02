@@ -242,11 +242,11 @@ fn a_base_feature_takes_the_history_of_its_own_body_entities_before_later_body_b
             pair_count: 1,
             pair_ordinal: 0,
             asm_body_key: 1,
-            asm_body_key_offset: 0,
+            asm_body_key_offset: entity_suffix,
             entity_suffix,
-            entity_suffix_offset: 8,
+            entity_suffix_offset: entity_suffix + 8,
             blob_name: format!("BREP.{source}.smbh"),
-            blob_name_offset: 16,
+            blob_name_offset: entity_suffix + 16,
             body: None,
         })
         .unwrap()
