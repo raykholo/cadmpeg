@@ -104,6 +104,9 @@ Private Const VBA_HRESULT_BASE As Long = -2146828288
 ' C04 measures what one CAM length unit is from the stock read-back (60 mm part + 2 x side offset), and every length and feed
 ' the macro gives CAM goes through Cu(mm) with that scale: CAM units per mm (1 = mm, 0.0393701 = inch, 0.001 = metre).
 Private bboxScale As Double
+' The recipe's operations came from SOLIDWORKS CAM's own plan (CamPlanFallback), and its toolpaths were generated.
+Private planUsed As Boolean
+Private toolpathsOk As Boolean
 Private camScale As Double
 Private unitOld As Boolean
 Private unitSet As Boolean
@@ -232,7 +235,7 @@ Public Sub main()
     For i = 0 To UBound(ids)
         RunRecipe CStr(ids(i))
     Next i
-    AppendLog "setup", "summary", "ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & " not_scripted=" & CStr(CountStatus("not_scripted"))
+    AppendLog "setup", "summary", "ok=" & CStr(CountStatus("ok")) & " ok-cam-plan=" & CStr(CountStatus("ok-cam-plan")) & " failed=" & CStr(CountStatus("failed")) & " not_scripted=" & CStr(CountStatus("not_scripted"))
     AppendLog "setup", "summary info", "SolidWorks stamps the saving user's name in each .sldprt; the STEP files and text files are scrubbed of the user name, the .sldprt files cannot be."
     CamQuiet False
     SolidWorksQuiet False
@@ -546,6 +549,7 @@ Private Sub RunRecipe(ByVal id As String)
     currentId = id
     started = Timer
     recipeStart = started
+    planUsed = False: toolpathsOk = False
     stepJson = "": failedStep = "": softFailed = "": holeNote = "": readbackJson = "": files = "[]": geometryJson = "": geometryProblem = "": rowNotes = ""
     camScale = 1
     status = "failed"
@@ -560,7 +564,12 @@ Private Sub RunRecipe(ByVal id As String)
     BuildPart id
     stepLabel = id & ": Cam"
     RunCam id
-    If Len(failedStep) > 0 Then
+    If planUsed And toolpathsOk And (Len(failedStep) = 0 Or InStr(failedStep, "time budget") > 0) Then
+        ' Owner (2026-12-01): a part with SOLIDWORKS CAM's own operations and real toolpaths is a good part, with its own
+        ' status, not a failure; the row says the operations are CAM's plan, not the recipe's.
+        status = "ok-cam-plan"
+        message = "operations: SOLIDWORKS CAM's own plan, not the recipe's; toolpaths generated" & IIf(Len(failedStep) > 0, "; stopped after the toolpaths by the 2-minute budget", "")
+    ElseIf Len(failedStep) > 0 Then
         status = "failed"
         message = "CAM step " & failedStep & " failed (the part and STEP were still saved)"
     ElseIf Len(softFailed) > 0 Then
@@ -2857,6 +2866,7 @@ Private Sub CamPlanFallback()
     End If
     On Error GoTo Bad
     NoteText CStr(opObjs.Count) & " operation(s) from the operation plan"
+    planUsed = True
     StepOk
     Exit Sub
 Bad:
@@ -2917,6 +2927,7 @@ Private Sub CamToolpaths()
     On Error GoTo Bad
     If Len(missing) > 0 Then Err.Raise CHECK_ERR, , "no toolpath for " & missing & " after " & route
     NoteText "by " & route
+    toolpathsOk = True
     StepOk
     Exit Sub
 Bad:
@@ -3733,8 +3744,8 @@ End Function
 
 Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean) As String
     Dim total As Long, counts As String
-    total = CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted")
-    counts = CStr(total) & " recipes: " & CStr(CountStatus("ok")) & " built with CAM, " & CStr(CountStatus("failed")) & " failed, " & _
+    total = CountStatus("ok") + CountStatus("ok-cam-plan") + CountStatus("failed") + CountStatus("not_scripted")
+    counts = CStr(total) & " recipes: " & CStr(CountStatus("ok")) & " built with CAM, " & CStr(CountStatus("ok-cam-plan")) & " built with SOLIDWORKS CAM's own operation plan, " & CStr(CountStatus("failed")) & " failed, " & _
         CStr(CountStatus("not_scripted")) & " not scripted (details in FixtureBuilder-CAM.log)."
     If Len(overBudget) > 0 Then counts = counts & vbLf & "Stopped after 2 minutes and skipped: " & overBudget & "."
     counts = counts & vbLf & "The .sldprt files carry your SolidWorks user name; they are shared privately with us only."
