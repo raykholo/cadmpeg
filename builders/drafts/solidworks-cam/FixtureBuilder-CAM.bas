@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.12-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.13-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -2365,7 +2365,20 @@ Private Sub CamPost(ByVal id As String)
             If Len(chosen) = 0 And InStr(LCase$(nm), word) > 0 Then chosen = nm
         Next i
     End If
-    If Len(chosen) = 0 Then Err.Raise CHECK_ERR, , "no post processor named like " & PostName(id) & " (list: " & IIf(Len(all) > 0, all, "empty") & ")"
+    If Len(chosen) = 0 Then
+        ' Owner (2026-12-01): a real post beats a failure. With no Fanuc/Haas post installed, the 3-axis tutorial post that
+        ' ships with SOLIDWORKS CAM is used and recorded as what it is, never as Fanuc/Haas.
+        If IsArray(list) Then
+            For i = LBound(list) To UBound(list)
+                If Len(chosen) = 0 And InStr(LCase$(CStr(list(i))), "m3axis") > 0 Then chosen = CStr(list(i))
+            Next i
+            If Len(chosen) = 0 And UBound(list) >= LBound(list) Then chosen = CStr(list(LBound(list)))
+        End If
+        If Len(chosen) = 0 Then Err.Raise CHECK_ERR, , "no post processor installed (list: empty)"
+        word = LCase$(chosen)
+        rowNotes = rowNotes & IIf(Len(rowNotes) > 0, "; ", "") & "post: " & chosen & "; " & PostName(id) & " not installed"
+        NoteText "substitute post " & chosen & " (" & PostName(id) & " not installed; posts: " & all & ")"
+    End If
     On Error Resume Next
     setOk = False
     Called "ICWMachine5.SetController2": setOk = Q(cwMach, "ICWMachine5").SetController2(False, chosen, "")
