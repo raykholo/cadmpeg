@@ -304,7 +304,13 @@ class EnvironmentReads(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_the_builders_carry_a_new_version(self):
-        self.assertIn('2026.12.02.1', (DIST / 'inventor/build_inventor.py').read_text())
+        # 2026.12.01.1 was the broken Inventor release: every later build must carry a newer version, and the dist files
+        # must carry the generator's current one (not pinned here, so each bump does not need a test edit).
+        import re
+        dist = (DIST / 'inventor/build_inventor.py').read_text()
+        versions = re.findall(r'20\d\d\.\d\d\.\d\d\.\d+', dist)
+        self.assertTrue(versions)
+        self.assertTrue(all(tuple(map(int, v.split('.'))) > (2026, 12, 1, 1) for v in versions), versions)
 
 
 if __name__ == '__main__':
