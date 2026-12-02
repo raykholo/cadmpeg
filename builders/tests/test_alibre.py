@@ -208,7 +208,7 @@ class AlibreBuilderTest(unittest.TestCase):
             self.assertFalse(open(p, 'rb').read().startswith(b'\xef\xbb\xbf'))
             B.append_text_utf8(p, '\n')
             self.assertFalse(open(p, 'rb').read().startswith(b'\xef\xbb\xbf'))
-        self.assertIn("write_text_utf8(os.path.join(RUN['folder'], 'results.json'), scrub(json.dumps(rows, indent=2)))", SCRIPT)
+        self.assertIn("write_text_utf8(os.path.join(RUN['folder'], 'results.json'), json.dumps(scrub_obj(rows), indent=2))", SCRIPT)
 
     def test_skipped_twins_of_a11_to_a26_name_the_api_fact(self):
         for i in ('A21a', 'A21b', 'A21c', 'A22a', 'A22b'):
@@ -455,7 +455,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # everything printed or logged is scrubbed, and an uncaught error is printed scrubbed by main (never a raw traceback)
         self.assertIn("scrub(u'%s' % m)", SCRIPT)
         self.assertLess(SCRIPT.index('def scrub('), SCRIPT.index('def main('))
-        self.assertIn("text = scrub('The Alibre Fixture Builder stopped: %s' % exc_text(e))", SCRIPT)
+        self.assertIn("msg = scrub(u'The Alibre Fixture Builder stopped: %s' % exc_text(e))", SCRIPT)
         self.assertNotIn('traceback.print_exc', SCRIPT)
         # the self-test plants every case (run in Alibre with FIXTURE_SELFTEST=1)
         for case in ('removes an unlisted leftover file', "removes a file naming a user's 8.3 folder and fails its row",
@@ -638,7 +638,7 @@ class VolunteerChecklistTest(unittest.TestCase):
         self.assertEqual(re.findall(r"Process\.Start\(([^,)]*)", SCRIPT), ["'explorer.exe'"])
         self.assertIn("'/select,\"' + path + '\"'", SCRIPT)
         # the zip is made in-process
-        self.assertIn("zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED)", SCRIPT)
+        self.assertIn("zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, True)", SCRIPT)
         self.assertNotIn('ZipFile]::', SCRIPT)
         self.assertEqual(sorted(p.name for p in (ROOT / 'dist' / 'alibre').iterdir()), ['README.md', 'build_alibre.py', 'capability.json'])
         self.assertEqual(emit_alibre.SCRIPT_FILE, 'build_alibre.py')

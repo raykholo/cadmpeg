@@ -50,6 +50,14 @@ RECIPE_KEY = re.compile(r'"(?:recipe|base)":"([A-Za-z0-9]+)"')
 
 # ---------------------------------------------------------------------------------------------------------------- environment
 
+def text(x):
+    """A value as text that never raises (IronPython: str() of non-ASCII .NET text can)."""
+    try:
+        return unicode(x)
+    except Exception:
+        return repr(x)
+
+
 def env(name):
     v = os.environ.get(name)
     return v if v else ''
@@ -59,7 +67,7 @@ def net_folder(special):   # a special folder as the operating system resolves i
     if not HAVE_NET:
         return ''
     try:
-        return str(System.Environment.GetFolderPath(getattr(System.Environment.SpecialFolder, special)))
+        return text(System.Environment.GetFolderPath(getattr(System.Environment.SpecialFolder, special)))
     except Exception:
         return ''
 
@@ -397,10 +405,10 @@ def exc_text(e):
             x = x.InnerException
         m = getattr(x, 'Message', None)
         if m is not None:
-            return str(m).split('\n')[0]
+            return text(m).split('\n')[0]
     except Exception:
         pass
-    return str(e).split('\n')[0]
+    return text(e).split('\n')[0]
 
 
 def exc_hresult(e):
@@ -439,7 +447,7 @@ def append_text_utf8(path, text):
         f.write(text.encode('utf-8'))
 
 
-def purge(path):
+def purge(path, must_remove=False):
     """A file that may carry a private path never stays readable: delete it (retried, read-only cleared), else empty it."""
     for i in range(3):
         if not os.path.exists(path):
@@ -455,6 +463,8 @@ def purge(path):
             time.sleep(0.3)
     if not os.path.exists(path):
         return True
+    if must_remove:   # a private name is the file's own name: emptying it is not enough
+        return False
     try:
         with open(path, 'wb') as f:
             f.truncate(0)
@@ -491,7 +501,13 @@ def sweep_folder(folder, rows):
         if re.search(r'(?i)\.(log|json|txt|csv|xml)$', f):
             try:
                 tx = read_text_utf8(f)
-                sx = scrub(tx)
+                if f.lower().endswith('.json'):
+                    try:
+                        sx = json.dumps(scrub_obj(json.loads(tx)), indent=2) if '\n' in tx else json.dumps(scrub_obj(json.loads(tx)))
+                    except ValueError:
+                        sx = scrub(tx)
+                else:
+                    sx = scrub(tx)
                 if sx != tx:
                     write_text_utf8(f, sx)
             except Exception:
@@ -508,7 +524,7 @@ def sweep_folder(folder, rows):
             if r.get('status') == 'ok' and (r.get('id') == base or fname in (r.get('files') or [])):
                 r['status'] = 'failed'
                 r['error'] = 'privacy sweep: ' + fname + ' contains ' + hit + '; it was removed'
-        if purge(f):
+        if purge(f, bool(name_hits[i])):
             res['removed'].append(fname + ' (' + hit + ')')
         else:
             res['stuck'].append(fname)
@@ -583,11 +599,12 @@ def box(text, title='Alibre Fixture Builder', kind='info'):
     print(scrub(text))
     if UNATTENDED or not HAVE_NET:
         return
+    shown = text if kind == 'final' else scrub(text)   # the final box alone shows a real path
     try:
         clr.AddReference('System.Windows.Forms')
         from System.Windows.Forms import MessageBox, MessageBoxButtons, MessageBoxIcon
         icon = MessageBoxIcon.Information if kind in ('info', 'final') else MessageBoxIcon.Warning
-        MessageBox.Show(text, title, MessageBoxButtons.OK, icon)
+        MessageBox.Show(shown, title, MessageBoxButtons.OK, icon)
     except Exception:
         pass
 
@@ -616,8 +633,19 @@ def ask_text(text, default, title='Alibre Fixture Builder'):
 
 # ---------------------------------------------------------------------------------------------------------------- results, zip, hand-off
 
+def scrub_obj(o):
+    """Every string inside a JSON value scrubbed (scrubbing the JSON text itself can break an escaped quote)."""
+    if isinstance(o, basestring):
+        return scrub(o)
+    if isinstance(o, dict):
+        return OrderedDict((scrub_obj(k), scrub_obj(v)) for k, v in o.items())
+    if isinstance(o, (list, tuple)):
+        return [scrub_obj(x) for x in o]
+    return o
+
+
 def write_results(rows):
-    write_text_utf8(os.path.join(RUN['folder'], 'results.json'), scrub(json.dumps(rows, indent=2)))
+    write_text_utf8(os.path.join(RUN['folder'], 'results.json'), json.dumps(scrub_obj(rows), indent=2))
 
 
 def count_status(rows, s):
@@ -633,15 +661,22 @@ def make_zip(run_folder):
         raise RuntimeError('the zip ' + ntpath.basename(zpath) + ' already exists')
     top = ntpath.basename(run) if '\\' in run else os.path.basename(run)
     names = {}
-    za = zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED)
     try:
-        for f in all_files(run):
-            rel = f[len(run) + 1:].replace('\\', '/')
-            za.write(f, top + '/' + rel)
-            names[top + '/' + rel] = f
-    finally:
-        za.close()
-    check_zip(zpath, names)
+        za = zipfile.ZipFile(zpath, 'w', zipfile.ZIP_DEFLATED, True)
+        try:
+            for f in all_files(run):
+                rel = f[len(run) + 1:].replace('\\', '/')
+                za.write(f, top + '/' + rel)
+                names[top + '/' + rel] = f
+        finally:
+            za.close()
+        check_zip(zpath, names)
+    except Exception:
+        try:
+            os.remove(zpath)   # a damaged zip never stays under the real name
+        except Exception:
+            pass
+        raise
     return zpath
 
 
@@ -677,7 +712,7 @@ def desktop_folder():
                 d = sh.Namespace(0).Self.Path
             else:
                 d = net_folder('DesktopDirectory')
-            d = str(d) if d else ''
+            d = text(d) if d else ''
             if d and os.path.isdir(d):
                 return d
         except Exception:
@@ -692,6 +727,7 @@ def desktop_copy(zpath, desk=None):
         say('  the Desktop could not be found; the zip stays in the output folder')
         return zpath, False
     dest = os.path.join(desk, os.path.basename(zpath.replace('\\', '/')))
+    existed = os.path.exists(dest)
     try:
         data = read_bytes(zpath)
         write_bytes(dest, data)
@@ -702,7 +738,7 @@ def desktop_copy(zpath, desk=None):
     except Exception as e:
         say('  the Desktop could not be written (' + exc_text(e) + '); the zip stays in the output folder')
         try:
-            if os.path.exists(dest):
+            if os.path.exists(dest) and not existed:
                 os.remove(dest)
         except Exception:
             pass
@@ -2369,11 +2405,11 @@ def alibre_version():
     try:
         p = System.Diagnostics.Process.GetCurrentProcess()
         if 'alibre' in str(p.ProcessName).lower():
-            return str(p.MainModule.FileVersionInfo.FileVersion)
+            return text(p.MainModule.FileVersionInfo.FileVersion)
     except Exception:
         pass
     try:
-        return str(root().Version)
+        return text(root().Version)
     except Exception:
         return ''
 
@@ -2408,7 +2444,7 @@ def check_preconditions(designs):
         raise Stop('The output folder %s cannot be written (%s).\n\nCheck that this folder exists and that your account may write to it, then run again.\n\nNothing was built.' % (OUT_ROOT, scrub(why)))
     names = all_names(designs)
     ss = root().Sessions
-    clash = sorted(set(str(ss.Item(i).Name) for i in range(ss.Count) if str(ss.Item(i).Identifier) in RUN['baseline'] and str(ss.Item(i).Name).lower() in names))
+    clash = sorted(set(text(ss.Item(i).Name) for i in range(ss.Count) if str(ss.Item(i).Identifier) in RUN['baseline'] and text(ss.Item(i).Name).lower() in names))
     if clash:
         raise Stop('A document of yours is open with the name %s, which is also the name of a recipe.\n\nSave and close it, then run again.\n\nNothing was built.' % ', '.join(clash))
     test_dir = os.path.join(OUT_ROOT, 'check-' + time.strftime('%Y%m%d-%H%M%S'))
@@ -2483,6 +2519,10 @@ def crash_sweep():
     return 'The run stopped before the end. Every file left in the output folder was checked (%d removed); no zip was made.' % len(r['removed'])
 
 
+def crash_note():
+    return ('\n\n' + RUN['crash_msg']) if RUN.get('crash_msg') else ''
+
+
 def select_designs(designs):
     """(the designs to build, the part number or 0, the number of parts, the ids added from other parts)."""
     only = env('FIXTURE_ONLY').strip()
@@ -2555,6 +2595,8 @@ def run():
         say('done: %d ok, %d failed, %d not scripted; documents open before/after: %d/%d' % (count_status(results, 'ok'), count_status(results, 'failed'), count_status(results, 'not_scripted'), sessions0, root().Sessions.Count))
         # and once more after the last log line, so the log and results.json are checked as they will be zipped
         last = sweep_folder(RUN['folder'], results)
+        if last['removed']:
+            write_results(results)
         RUN['swept'] = True
         stuck = list(sweep['stuck']) + [x for x in last['stuck'] if x not in sweep['stuck']]
         if stuck:
@@ -2579,23 +2621,28 @@ def run():
     finally:
         msg = crash_sweep()
         if msg:
+            RUN['crash_msg'] = msg
             print(msg)
+            try:
+                append_text_utf8(RUN['log'], msg + '\r\n')
+            except Exception:
+                pass
 
 
 def main():
     try:
         return run()
     except Stop as e:
-        box(str(e), kind='warn')
+        box(text(e) + crash_note(), kind='warn')
         return 1
     except BaseException as e:   # an uncaught error: printed and logged scrubbed, never as a raw traceback (it names the script's own folder)
-        text = scrub('The Alibre Fixture Builder stopped: %s' % exc_text(e))
+        msg = scrub(u'The Alibre Fixture Builder stopped: %s' % exc_text(e))
         try:
             if RUN['log']:
-                append_text_utf8(RUN['log'], text + '\r\n')
+                append_text_utf8(RUN['log'], msg + '\r\n')
         except Exception:
             pass
-        box(text + '\n\nNo zip was made. Nothing was sent.', kind='warn')
+        box(msg + '\n\nNo zip was made. Nothing was sent.' + crash_note(), kind='warn')
         return 1
 
 
