@@ -304,6 +304,8 @@ class Session(Rec):
         self.planted, self.closed, self.saved = b'', 0, {}
         self.Parts = ns(NewDisplay=lambda name, units: Part(self, name), OpenBase=self.open_base)
         self.DexManager = ns(CreateStepCreator=lambda: Step())
+        self.shown = []
+        self.ListingWindow = ns(Open=lambda: None, WriteLine=self.shown.append)
     def open_base(self, path):
         assert Path(path).exists()
         return Base(Path(path).stem), Disposable()
@@ -325,6 +327,8 @@ def install():
     nx.Session = ns(GetSession=lambda: session)
     uf.UFSession = ns(GetUFSession=lambda: ns(Modl=ns(AskBoundingBox=lambda tag: tag, AskFaceData=lambda tag: FACES[tag])))
     nx.UF = uf
+    nx.NXMessageBox = ns(DialogType=ns(Information='info', Error='error'))
+    nx.UI = ns(GetUI=lambda: ns(NXMessageBox=ns(Show=lambda title, kind, text: session.shown.append(text))))
     return {'NXOpen': nx, 'NXOpen.UF': uf}, session
 
 

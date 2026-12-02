@@ -549,7 +549,8 @@ class ContractTests(unittest.TestCase):
                 return recipe['id'] + '.FCStd', recipe['id'] + '.step', []
             rt['build_design'] = build_design
             rt['main'].__globals__['build_design'] = build_design
-            env = {'FIXTURE_OUTPUT': d, 'FIXTURE_FILTER': 'P01a,P02a,S10a,D05a'}
+            rt['find_template'] = lambda *a: pathlib.Path('stock-template.svg')   # the double has no FreeCAD resource folder
+            env = {'FIXTURE_OUTPUT': d, 'FIXTURE_FILTER': 'P01a,P02a,S10a,D05a', 'FIXTURE_DESKTOP': 'off'}
             mods = {'FreeCAD': fake, 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
             with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules, mods):
                 results = rt['main']()
