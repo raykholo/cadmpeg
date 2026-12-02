@@ -5,15 +5,15 @@ site. Download these into one folder:
 [KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md),
 [creo_fixtures.json](https://fixtures.dutchmancad.xyz/builders/creo/creo_fixtures.json),
 [build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
-[creo_recipes.creojs](https://fixtures.dutchmancad.xyz/builders/creo/creo_recipes.creojs),
-[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1).
+[creo_recipes.creojs](https://fixtures.dutchmancad.xyz/builders/creo/creo_recipes.creojs).
+Everything runs inside Creo: no PowerShell, no terminal, nothing to install.
 
 | File | What it is | Yours to edit? |
 |---|---|---|
-| `creo_fixtures.json` | Every Creo design (97): file name, template, booklet steps, the Creo tools, the expected values, and for a twin the one number that changes | no (generated) |
-| `build_creo.html` | The builder: a Creo.JS page that makes or opens each design, checks it against the answer key, blanks personal parameters, saves, exports STEP, and writes `results.json` and `FixtureBuilder.log` | no (generated) |
+| `creo_fixtures.json` | Every Creo design (141, in 8 parts): file name, template, booklet steps, the Creo tools, the expected values, and for a twin the one number that changes | no (generated) |
+| `build_creo.html` | The builder: a Creo.JS page that checks your setup once, makes or opens each design, checks it against the answer key, blanks personal parameters, saves, exports STEP, writes `results.json` and `FixtureBuilder.log`, and makes the zip for us | no (generated) |
 | `creo_recipes.creojs` | One function per design. This is where your code goes | **yes** |
-| `pack_creo.ps1` | Zips a run folder for us, with a privacy scan, and prints the finish line | no (generated) |
+| `pack_creo.ps1` | Optional: the same zip from Windows PowerShell, only if the page can't save files on your PC | no (generated) |
 | `probe_creo.html`, `probe_creo.ps1` | What your Creo can script (Creo.JS, VB API) | no |
 
 The answer key is the recipe booklet (<https://fixtures.dutchmancad.xyz/booklet.pdf>, Creo section and tool table) and
@@ -21,25 +21,44 @@ its expected values; `creo_fixtures.json` carries both, so you need nothing else
 
 ## Run it
 
-1. Make a new, empty folder outside your user folder: `C:\Users\Public\FixtureOut\creo-1` (the next run gets
-   `creo-2`, and so on). Creo writes the folder it saves in into every file, so the builder refuses a folder inside
-   your user folder, OneDrive or a network share.
-2. Put `build_creo.html`, `creo_recipes.creojs` and `pack_creo.ps1` in it, and copy `creojs.js` from your Creo.JS
-   setup next to them (we don't ship PTC's files).
+The kit is split into 8 parts of about 20 designs each. Run one part, send its zip, then run the next. A short
+run loses little if Creo or the PC stops, and you never have to start over.
+
+1. Make a new, empty folder outside your user folder: `C:\Users\Public\FixtureOut\creo-1`. Creo writes the folder
+   it saves in into every file, so the builder refuses a folder inside your user folder, OneDrive or a network
+   share. Use the same folder for every part: a twin finds its base there.
+2. Put `build_creo.html` and `creo_recipes.creojs` in it, and copy `creojs.js` from your Creo.JS setup next to them
+   (we don't ship PTC's files).
 3. Start Creo. **File → Manage Session → Select Working Directory**, and pick that folder.
 4. Open `build_creo.html` in Creo's browser, the way you open your other Creo.JS pages.
-5. Type your Creo release (for example `10.0.3.0`) and click **Run**. Leave Creo alone until the line under the
-   buttons changes. To build only some designs, list them in **Only these designs** (`P01a P01b`).
-6. If the page says Creo didn't let it write files, click **Save results** and **Save log** and put both files in
-   the folder. (Creo.JS writes files only when `config.pro` has `web_link_file_read yes`.)
-7. Open Windows PowerShell and run:
+5. Type your Creo release (for example `10.0.3.0`). **Run** shows the next part to do (`Part 1 of 8: P01a to …`).
+   Click **Run** and leave Creo alone until the line under the buttons changes.
+6. Under **Make the zip**, click the file picker, choose the working folder (all of it), and click **Make the
+   zip**. When Creo asks where to save it, pick your **Desktop**.
+7. The page says `Attach this file in the DM to Dutchy: Creo-10.0.3.0-…-part-1-of-8.zip`. Attach that file in a
+   Discord direct message to **Dutchy**, and say which Creo release you used. Then run the next part.
 
-   ```powershell
-   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Public\FixtureOut\creo-1\pack_creo.ps1" -Folder "C:\Users\Public\FixtureOut\creo-1"
-   ```
+The page remembers which parts are done (in Creo's browser, so a reset PC starts again at part 1). To run only some
+designs, list them in **Only these designs** (`P01a P01b`) instead of a part.
 
-8. It ends with `N recipes: X built, Y failed, Z not scripted` and the zip's path. Send that zip to **Dutchy** in a
-   Discord direct message, and say which Creo release you used.
+**Before the first design**, the builder checks once that Creo can make a part in millimeters, save it in your
+folder and export STEP (it uses a throwaway `fixture_precheck` part). If one of those can't work, it stops there
+with a single message saying what to change, instead of failing every design the same way. Likewise, if three
+designs in a row fail with the same error, it stops and says so: that is your setup, not the designs.
+
+**Millimeters:** a new part uses Creo's default part template (`template_solidpart`). If that is an inch template
+or missing, the builder tries, in order: the template you typed in **Part template**, its millimeter sibling
+(`mmns_part_solid_abs.prt`), Creo's own templates folder, and a `mmns_part_solid_abs.prt` in the working folder.
+Failing those, it makes the part from any template and switches it to millimeters, keeping its numbers. Your
+setting is put back when the run ends. If Creo has no templates at all, the message says how to add them (Creo
+installer → Modify).
+
+**Time budget:** each design gets 120 seconds, checked between its steps. A design over it is stopped, marked
+`failed` with the step it reached, and skipped in later runs (tick **Retry slow designs** to try it again). A
+call that hangs inside Creo itself can't be cut short from a page; running in parts is what limits that.
+
+If **Make the zip** saves nothing on your PC, tell Dutchy. Meanwhile, if your PC allows PowerShell: click **Save
+results** and **Save log**, put both in the folder, and run `pack_creo.ps1` there, which makes the same zip.
 
 ## What the builder does with each design
 
@@ -49,7 +68,7 @@ In booklet order, for each design in `creo_fixtures.json`:
    opens it. Untick **Use files already in the folder** to skip this.
 2. **Your function:** otherwise it calls `RECIPES.P01a(ctx)` from `creo_recipes.creojs`, if you wrote one.
 3. **A twin with one number changed:** otherwise, if the design's `single_change` is set (P01b: the extrude depth
-   10 → 12) and its base was built in this run, it copies the base and changes the one dimension whose value is
+   10 → 12) and its base was built in this run or is in the folder, it copies the base and changes the one dimension whose value is
    `from` (it refuses when none or several match).
 4. Otherwise the design is `not_scripted`, with the reason, never skipped silently.
 
@@ -71,8 +90,8 @@ Creo cannot make (A19c, A23b) is `not_scripted` with that reason. Then it blanks
 
 `results.json` rows: `{"id": "P01a", "status": "ok" | "failed" | "not_scripted", "error": "<Creo's exact error
 text>", "files": ["p01a.prt", "p01a.step"], "app": "Creo", "version": "10.0.3.0", "build": "", "builder":
-"<builder version>", "seconds": 1.2, "made": "scripted" | "opened" | "twin of P01a", "measured": {...}}`. File names
-only, never a path.
+"<builder version>", "part": "1/8", "seconds": 1.2, "made": "scripted" | "opened" | "twin of P01a", "measured":
+{...}}`. File names only, never a path.
 
 ## Writing a design function
 
@@ -94,12 +113,14 @@ gets `ctx`:
 | `session` | the Creo session (`pfcGetCurrentSession()`) |
 | `built` | the models already built in this run, by design id (`ctx.built.P01a`) |
 | `open(file)` | retrieves a file from the working folder, or returns null |
+| `newPart(name?)`, `newAssembly(name?)` | a new, empty part or assembly in millimeters (named after the design unless you give a name) |
 | `copyAs(model)` | a copy of `model` under this design's name |
 | `setDimension(model, from, to)` | changes the one dimension whose value is `from`, then regenerates |
 | `setParameter(model, name, value)` | sets or creates a parameter |
 | `fromTemplate(file, [[from, to], ...])` | copies a template part and changes its dimensions |
 | `mapkey(text)` | runs a mapkey (Creo runs it after control returns to it, so it is not finished when the call returns) |
-| `log(step)` | a line in `FixtureBuilder.log` |
+| `log(step)` | a line in `FixtureBuilder.log`; also where the time budget is checked |
+| `check(step)` | checks the time budget without logging |
 | `notScripted(reason)` | stops this design as `not_scripted` with your reason |
 
 What Creo.JS can and can't do (PTC's public Creo.JS reference): `Solid.CreateFeature` is listed as "Not implemented
@@ -127,18 +148,19 @@ name, and run the builder. It opens your file, checks it against the answer key,
 
 Nothing in `results.json` or the log is a path or a name. The builder runs only in a folder outside your user
 folder (Creo writes the folder it saves in into every file), and blanks personal parameters before each save.
-`pack_creo.ps1` refuses a folder inside your user folder or OneDrive. It scans every file, raw and inside its
-compressed streams, for your user folder, OneDrive, user name and PC name. A design whose file has one is marked
-`failed` in the zipped `results.json`, and its files are left out (it names them). The log and `results.json` go in
-with those replaced by `%USERPROFILE%`, `%USERNAME%` and `%COMPUTERNAME%`. Each STEP copy in the zip carries only its bare file
-name in its header, `Fixture Builder` as author and no organization; the copy in your folder is unchanged. Your files stay private unless you tell us they may join the public test collection
-(CC0).
+**Make the zip** scans every file before it goes in, raw and inside its compressed streams, for a user folder,
+OneDrive, network share, and your user and PC name where Creo can tell the page. A design whose file has one is
+marked `failed` in the zipped `results.json`, and its files are left out (the page names them). The log and
+`results.json` go in with those replaced by `%USERPROFILE%`, `%USERNAME%` and `%COMPUTERNAME%`. Each STEP copy in
+the zip carries only its bare file name in its header, `Fixture Builder` as author and no organization; the copy in
+your folder is unchanged. The zip is made in the page and saved where you choose; nothing is uploaded. Your files
+stay private unless you tell us they may join the public test collection (CC0).
 
 ## Sending work back
 
 Native CAD files (.prt, .asm…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
 
-- **Fixtures:** the zip `pack_creo.ps1` made, to **Dutchy** in a Discord direct message.
+- **Fixtures:** each part's zip from **Make the zip**, attached in a Discord direct message to **Dutchy**.
 - **Code:** your `creo_recipes.creojs`, zipped, to Dutchy in a Discord direct message or in your Creo thread.
   Contributions are CC0 (public domain). Original code only: no PTC sample code, no `creojs.js`, no other PTC
   files. We fold your functions into the published kit, so the next person with another Creo release runs the
@@ -161,11 +183,13 @@ relative, bounding box within 0.01 mm). Creo.JS cannot create features (Solid.Cr
 use the routes KIT.md lists: template parts I make once by hand, dimension and parameter changes, feature
 suppress/resume, UDFs, mapkeys, assembling components. Start with P01a and its twin P01b, then the other P designs,
 then S (sheet metal), then A (assemblies). Each round: write a few functions, I run build_creo.html in Creo and
-give you results.json and FixtureBuilder.log; fix the failures from Creo's exact error text. A design you cannot
+give you results.json and FixtureBuilder.log; fix the failures from Creo's exact error text. New parts come from
+ctx.newPart() (millimeters guaranteed). A design you cannot
 build must call ctx.notScripted with the Creo fact that stops it, never a vague reason. If you need a template part
 or a mapkey recorded, give me numbered click-by-click steps. Original code only: never copy PTC sample code or
-files. Never write my name, my PC name or a path into any file. When a round is done, run pack_creo.ps1 and I send
-the zip, and creo_recipes.creojs, to Dutchy in a Discord direct message.
+files. Never write my name, my PC name or a path into any file. Keep everything inside Creo: no PowerShell or
+other scripts outside the page. When a round is done, I click Make the zip on the page and send the zip, and
+creo_recipes.creojs, to Dutchy in a Discord direct message.
 ```
 
 **2. Make the designs by hand, with the builder as the checker**
@@ -178,6 +202,6 @@ then A), give me numbered click-by-click steps for my Creo release from its "ste
 a twin, which one value to change from its base. Keep each design to one short list. After every few designs I
 run build_creo.html with "Use files already in the folder" ticked and give you results.json; for a failed row,
 tell me what to fix from the measured numbers. Twins with a "single_change" are made by the builder itself, so
-skip those once their base passes. At the end I run pack_creo.ps1 and send the zip to Dutchy in a Discord direct
-message.
+skip those once their base passes. After each part I click Make the zip on the page and send the zip to Dutchy in
+a Discord direct message.
 ```

@@ -46,6 +46,7 @@ function creoProbe(version) {
     report.checks[name] = row;
     return row.status === 'ok';
   }
+  const BUILDER_CALLS = ["CopyAndRetrieve", "Create", "CreateAssembly", "CreateComponentPath", "CreateFromFileName", "CreateParam", "CreatePart", "Delete", "Erase", "ExportIntf3D", "GetConfigOption", "GetCurrentDirectory", "GetMassProperty", "GetModelFromDescr", "GetParam", "GetPrincipalUnits", "GetUnit", "ListFeaturesByType", "ListItems", "ListParams", "ListUnitSystems", "Regenerate", "RetrieveModel", "RunMacro", "Save", "SetConfigOption", "SetPrincipalUnits"];
   const keep = {};
   check('globals', () => ({
     pfcGetCurrentSession: typeof pfcGetCurrentSession, pfcCreate: typeof pfcCreate,
@@ -101,6 +102,32 @@ function creoProbe(version) {
       check('save_assembly', () => { keep.a.Save(); return 'saved'; });
       check('export_step_assembly', () => { keep.a.ExportIntf3D('cfprobe_a', pfcExportType.EXPORT_STEP, void 0); return 'exported'; });
     }
+    // Millimeters: the unit a new part gets here, and the unit systems the builder can switch a part to.
+    check('units', () => ({
+      length: p.GetPrincipalUnits().GetUnit(pfcUnitType.UNIT_LENGTH).Name,
+      systems: (function (l) { const o = []; for (let i = 0; i < l.Count; i++) o.push(l.Item(i).Name); return o; })(p.ListUnitSystems())
+    }));
+    // Every Creo.JS call the builder makes, looked up on this Creo's own objects: a name missing here is a call
+    // that fails on this release.
+    check('builder_api', () => {
+      const have = new Set();
+      const add = (o) => { for (let x = o; x && x !== Object.prototype; x = Object.getPrototypeOf(x)) Object.getOwnPropertyNames(x).forEach((n) => have.add(n)); };
+      [s, p, keep.a, keep.q].forEach((o) => { if (o) add(o); });
+      try { add(p.GetPrincipalUnits()); } catch (e) { }
+      try { add(p.GetMassProperty(void 0)); } catch (e) { }
+      try { const d = p.ListItems(pfcModelItemType.ITEM_DIMENSION); if (d.Count) add(d.Item(0)); } catch (e) { }
+      try { const f = p.ListFeaturesByType(false, void 0); if (f.Count) add(f.Item(0)); } catch (e) { }
+      for (const g of ['MpfcAssembly', 'pfcUnitConversionOptions', 'pfcModelDescriptor']) {
+        try { if (typeof globalThis[g] !== 'undefined') add(globalThis[g]); } catch (e) { }
+      }
+      const calls = BUILDER_CALLS;
+      return { checked: calls.length, missing: calls.filter((n) => !have.has(n)) };
+    });
+    // Whether the builder can learn which names to keep out of the zip (only whether; never the names).
+    check('who_access', () => ({
+      process_env: typeof process !== 'undefined' && !!process.env,
+      GetEnvironmentVariable: typeof s.GetEnvironmentVariable === 'function'
+    }));
     check('erase_probe_models', () => {
       for (const m of [keep.a, keep.q, p]) { if (m) { try { m.Erase(); } catch (e) { } } }
       return 'erased';
@@ -116,13 +143,13 @@ function creoProbe(version) {
 }
 </script>
 <script>
-  const PROBE_VERSION = '2026.11.26.2';
+  const PROBE_VERSION = '2026.12.01.1';
   function show(text) {
     document.getElementById('out').value = text;
     try {
       const r = JSON.parse(text);
       document.getElementById('summary').textContent = 'Creo probe: ' + r.passed + ' of ' + r.total +
-        ' checks passed. Next: click Download (or copy the text) and send it to Dutchy in a Discord direct message.';
+        ' checks passed. Next: click Download, save it on your Desktop, and attach creo_probe_js.json in a Discord direct message to Dutchy.';
     } catch (e) { document.getElementById('summary').textContent = 'The probe returned text that is not a report; send it as it is.'; }
   }
   function run() {
