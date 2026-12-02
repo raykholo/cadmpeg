@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.85 — 2026-12-02
+- F50 r2 preserves F50a and adds F50b: an XY sketch drawn with history off, then extruded after enabling history. We specify exact geometry and distinguish the absent sketch timeline entry from F50a’s inserted entry. Fusion scripts both variants; FreeCAD reports the history limitation. The PDF awaits rebuilding.
+
 ## v1.84 — 2026-12-02
 - New Fusion-only F50: a top-face sketch created at Current before an existing fillet, then extruded after restoring the timeline to the end. We specify the creation order, final timeline order and analytic geometry. The Fusion builder scripts the marker moves; FreeCAD reports why it cannot preserve this Fusion history context. The PDF awaits rebuilding.
 

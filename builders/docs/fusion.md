@@ -76,3 +76,14 @@ and [TimelineObject.index](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-AP
 The index locates the fillet in the current timeline rather than assuming its creation number.
 We check the marker position after each write. Native Fusion validation must confirm
 the sketch support, final feature order and healthy recomputation.
+
+### Sketch without a timeline entry (F50b)
+
+We set the documented read/write [Design.designType](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Design_designType.htm)
+to `adsk.fusion.DesignTypes.DirectDesignType` before drawing the XY rectangle,
+then to `ParametricDesignType` before extruding its named profile. This property
+supports switching programmatically; no confirmation dialog is required by the API.
+We read the property back after both writes and fail if the mode did not hold.
+Native Fusion validation must confirm that the saved sketch has no timeline entry,
+the Extrude does, and the profile remains usable after the switch. F50a still has
+a timeline entry for its inserted sketch.

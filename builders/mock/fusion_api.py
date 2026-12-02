@@ -1522,7 +1522,10 @@ def make_root(log):
     def sketch_add(plane):
         log.append(('sketch',plane if isinstance(plane,str) else 'face'))
         sketch = Sketch(log,plane)
-        root.timeline.insert(sketch)
+        if getattr(root, "design", None) is None or getattr(root.design, "designType", 1) != 0:
+            root.timeline.insert(sketch)
+        else:
+            sketch.timelineObject = None
         return sketch
     root.sketches = NS(add=sketch_add)
     root.features = NS(**{k+'Features':FeatureCollection(log,k) for k in
@@ -1977,6 +1980,7 @@ def make_api():
                 appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
     design.timeline = root.timeline
+    root.design = design
     def set_suppressed(entities, flag):
         log.append(('suppress', len(entities), flag))
         for entity in entities:

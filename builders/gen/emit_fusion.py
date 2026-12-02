@@ -23,8 +23,8 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.02.1'
-LAST_PUBLISHED = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.02.2'
+LAST_PUBLISHED = '2026.12.02.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -426,6 +426,14 @@ def asm_expected_pose(motion, r0, t0):
     return r, [at[i]+shift[i]-moved[i] for i in range(3)]
 
 
+def set_design_type(design, mode, fusion):
+    target = (fusion.DesignTypes.DirectDesignType if mode == 'direct'
+              else fusion.DesignTypes.ParametricDesignType)
+    design.designType = target
+    if design.designType != target:
+        raise RuntimeError('Design history mode did not take: ' + mode)
+
+
 def move_timeline_marker(design, settings, named):
     # Timeline.markerPosition counts items before the marker; TimelineObject.index is zero-based.
     timeline = design.timeline
@@ -788,6 +796,10 @@ def build(design, recipe, adsk, component=None):
                 if obj.timelineObject.isSuppressed != bool(spec['suppressed']):
                     raise RuntimeError('The component did not take the suppressed state')
                 observations['suppressed'] = bool(obj.timelineObject.isSuppressed)
+        elif kind == 'DesignType':
+            set_design_type(design, spec['params']['mode'], fusion)
+            records.append({'type':kind, 'recipe':spec, 'observations':{'design_type':spec['params']['mode']}})
+            continue
         elif kind == 'TimelineMarker':
             position = move_timeline_marker(design, spec['params'], named)
             records.append({'type':kind, 'recipe':spec, 'observations':{'marker_position':position}})
@@ -2858,7 +2870,11 @@ def translate(ops):
             # The shared recipes were written against Inventor; these actions mean the same in Fusion.
             if op.get('app') != 'fusion' and not (op.get('app') == COMMON_SOURCE and action in COMMON_ACTIONS):
                 reject('App-specific operation is for another app')
-            if action == 'timeline_marker':
+            if action == 'design_type':
+                if set(params) != {'mode'} or params['mode'] not in ('direct', 'parametric'):
+                    reject('Design type needs mode direct or parametric')
+                result = dict(type='DesignType', params=params)
+            elif action == 'timeline_marker':
                 if not ((set(params) == {'before'} and isinstance(params['before'], str)
                          and params['before'] in names)
                         or (set(params) == {'end'} and params['end'] is True)):

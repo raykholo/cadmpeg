@@ -164,3 +164,8 @@ Fusion `app_specific` action `timeline_marker` takes exactly `params: {before: <
 or `{end: true}`. It sets the marker before that feature's current timeline index or after all items,
 respectively. Operations remain in creation order in the spec; a sketch created while rolled back
 is inserted at the marker, so final timeline order can differ. F50 exercises this distinction.
+
+Fusion `app_specific` action `design_type` takes exactly `params: {mode: "direct"}`
+or `{mode: "parametric"}`. F50b switches to direct before creating its XY sketch
+and back to parametric before extruding that existing sketch's named profile.
+The sketch has no timeline entry; the subsequent Extrude does.

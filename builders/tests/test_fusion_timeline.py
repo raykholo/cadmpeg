@@ -57,13 +57,40 @@ class TimelineTests(unittest.TestCase):
 
     def test_f50_preserves_creation_order_and_named_profile(self):
         ops = core.resolve_variant(core.load_spec('fusion'), 'F50', 'a')
-        translated = fusion_scope()['translate'](ops)
+        translated = fusion_scope()['translate'](ops)['features']
         self.assertEqual([o['type'] for o in translated],
                          ['Sketch', 'Extrude', 'Fillet', 'TimelineMarker',
                           'Sketch', 'TimelineMarker', 'Extrude'])
         self.assertEqual(translated[-1]['profile']['sketch'], 'boss_profile')
         self.assertEqual(translated[3]['params'], {'before': 'corner'})
         self.assertEqual(translated[5]['params'], {'end': True})
+
+
+    def test_f50b_history_switch_retains_sketch_without_timeline_entry(self):
+        scope = fusion_scope()
+        ops = core.resolve_variant(core.load_spec('fusion'), 'F50', 'b')
+        translated = scope['translate'](ops)
+        self.assertEqual([op['type'] for op in translated['features']],
+                         ['DesignType', 'Sketch', 'DesignType', 'Extrude'])
+        self.assertEqual(translated['features'][-1]['profile']['sketch'], 'direct_profile')
+        api, app, design, log = mock.make_api()
+        scope['budget_step'] = lambda *args: None
+        scope['build'](design, translated, api)
+        self.assertEqual(design.designType, api.fusion.DesignTypes.ParametricDesignType)
+        self.assertEqual(design.timeline.count, 1)
+        self.assertEqual(design.timeline.items[0].name, 'extrude')
+
+    def test_refused_design_type_write_fails(self):
+        class FrozenDesign:
+            @property
+            def designType(self):
+                return 1
+            @designType.setter
+            def designType(self, value):
+                pass
+        api, _, _, _ = mock.make_api()
+        with self.assertRaisesRegex(RuntimeError, 'did not take'):
+            fusion_scope()['set_design_type'](FrozenDesign(), 'direct', api.fusion)
 
 
 def fusion_scope():
