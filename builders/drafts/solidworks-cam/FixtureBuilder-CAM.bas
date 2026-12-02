@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.11-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.12-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -1749,11 +1749,15 @@ Private Sub CamDoc()
     Called "ICWDoc3.GetDocType": t = Q(cwDoc, "ICWDoc3").GetDocType()
     Soft
     If t <> 0 And t <> CW_DOCUMENT_PART Then NoteText "document type " & CStr(t) & " (1 = part expected)"
-    On Error GoTo Bad
-    Called "ICWDoc3.SetDocUnits": Q(cwDoc, "ICWDoc3").SetDocUnits CW_MM
-    Called "ICWDoc3.IGetDocUnits": u = Q(cwDoc, "ICWDoc3").IGetDocUnits()
-    If u <> CW_MM Then Err.Raise CHECK_ERR, , "the CAM document units read back as " & CStr(u) & ", not mm (0)"
+    ' Field run 2026-12-01: SetDocUnits / IGetDocUnits answered "Object doesn't support this action" while the API
+    ' worked in metres. Both are tried and noted; the length unit is measured from the stock (C04), never assumed.
     On Error Resume Next
+    Called "ICWDoc3.SetDocUnits": Q(cwDoc, "ICWDoc3").SetDocUnits CW_MM
+    Soft
+    u = -1
+    Called "ICWDoc3.IGetDocUnits": u = Q(cwDoc, "ICWDoc3").IGetDocUnits()
+    Soft
+    If u >= 0 Then NoteText "document units read back as " & CStr(u) & " (0 = mm)"
     Called "ICWApp5.GetUseDocumentUnit": useDoc = Q(cwApp, "ICWApp5").GetUseDocumentUnit()
     If Err.Number = 0 Then NoteText "API lengths in document units: " & IIf(useDoc, "yes", "no")
     Soft
@@ -1815,6 +1819,23 @@ Private Sub CamStock(ByVal id As String)
     top = TopOffset(id)
     want = PartHeight(id) + top
     If Not StepBegin("C04", "stock = bounding box, side 2, top " & Trim$(Str$(top)) & ", bottom 0") Then Exit Sub
+    ' The CAM length unit first, from the stock CAM already has (the part's own box, 60 wide; field run 2026-12-01 read
+    ' -0.03..0.03, so metres), so the offsets below are given in the right unit the first time.
+    On Error Resume Next
+    Called "ICWMachine5.IGetWorkpiece": Set wp = Q(cwMach, "ICWMachine5").IGetWorkpiece()
+    If Not wp Is Nothing Then
+        Called "ICWMillWorkpiece.GetBoundingBoxSize": ok = Q(wp, "ICWMillWorkpiece").GetBoundingBoxSize(x0, y0, z0, x1, y1, z1)
+        If ok Then
+            found = ScaleFrom((x1 - x0) / 60#)
+            If found = 0 Then found = ScaleFrom(((x1 - x0) - 2 * Cu(2)) / 60#)
+            If found > 0 Then
+                If Abs(found - camScale) > found * 0.01 Then NoteText "CAM lengths are " & UnitName(found) & " (part box width " & Num(x1 - x0, "0.####") & ")"
+                camScale = found
+            End If
+        End If
+    End If
+    Soft
+    Set wp = Nothing
     For pass = 1 To 2
         On Error Resume Next
         ok = False
@@ -2414,47 +2435,73 @@ Private Function OpWord(ByVal opKind As String) As String
     End Select
 End Function
 
-Private Function InsertOp(ByVal opSetup As Object, ByVal opKind As String, ByVal feats As Collection, ByVal tool As Object) As Object
-    ' Routes, for each operation type candidate: ICWOpSetup3.InsertOperationWithTool2 (with the tool), ICWOpSetup3.InsertOperation,
-    ' ICWFeature.InsertOperation (one feature; the others are added with ICWOperation.AddFeature). An operation whose name does not
-    ' carry the expected word is deleted again. Last route: the feature's own operation plan (ICWFeature.GenerateOpPlan), keeping
-    ' the planned operation of the wanted kind and deleting the rest. The tool is then set with ICWMillOperation3.SetTool and read back.
-    Dim types As Variant, t As Long, r As Long, op As Object, nm As String, featset() As Variant, i As Long, word As String
-    Dim planned As Collection, p As Variant
-    word = OpWord(opKind)
-    types = OpTypes(opKind)
-    ReDim featset(0 To feats.Count - 1)
+Private Function TryInsert(ByVal opSetup As Object, ByVal feats As Collection, ByVal typeVal As Long, ByVal route As Long, ByVal tool As Object) As Object
+    ' One way of adding an operation of one type on the features (field run 2026-12-01: InsertOperation with a Variant
+    ' array of features gave nothing, so the feature set is also passed as an Object array and as one feature):
+    ' 1 ICWOpSetup3.InsertOperationWithTool2, 2 InsertOperation (Variant array), 3 InsertOperation (Object array),
+    ' 4 InsertOperation (one feature), 5 ICWOpSetup3.InsertOperation2 with the TechDB's default operation id,
+    ' 6 ICWFeature.InsertOperation on the first feature.
+    Dim fv() As Variant, fo() As Object, i As Long, defs As Variant, defId As Long
+    ReDim fv(0 To feats.Count - 1)
+    ReDim fo(0 To feats.Count - 1)
     For i = 1 To feats.Count
-        Set featset(i - 1) = feats(i)
+        Set fv(i - 1) = feats(i)
+        Set fo(i - 1) = feats(i)
     Next i
+    Select Case route
+        Case 1
+            If tool Is Nothing Then Exit Function
+            Called "ICWOpSetup3.InsertOperationWithTool2": Set TryInsert = Q(opSetup, "ICWOpSetup3").InsertOperationWithTool2(typeVal, Nothing, tool, fv, True)
+        Case 2: Called "ICWOpSetup3.InsertOperation": Set TryInsert = Q(opSetup, "ICWOpSetup3").InsertOperation(typeVal, Nothing, fv)
+        Case 3: Called "ICWOpSetup3.InsertOperation": Set TryInsert = Q(opSetup, "ICWOpSetup3").InsertOperation(typeVal, Nothing, fo)
+        Case 4: Called "ICWOpSetup3.InsertOperation": Set TryInsert = Q(opSetup, "ICWOpSetup3").InsertOperation(typeVal, Nothing, feats(1))
+        Case 5
+            Called "ICWOpSetup3.IGetAllDefaultOperations": defs = Q(opSetup, "ICWOpSetup3").IGetAllDefaultOperations(typeVal)
+            defId = 0
+            If IsArray(defs) Then
+                If UBound(defs) >= LBound(defs) Then
+                    Called "ICWOpSetup3.GetTdbIdForDefaultOperation": defId = Q(opSetup, "ICWOpSetup3").GetTdbIdForDefaultOperation(typeVal, CStr(defs(LBound(defs))))
+                End If
+            End If
+            Called "ICWOpSetup3.InsertOperation2": Set TryInsert = Q(opSetup, "ICWOpSetup3").InsertOperation2(typeVal, defId, Nothing, fo)
+        Case 6: Called "ICWFeature.InsertOperation": Set TryInsert = Q(feats(1), "ICWFeature").InsertOperation(typeVal, Nothing)
+    End Select
+End Function
+
+Private Function InsertOp(ByVal opSetup As Object, ByVal opKind As String, ByVal feats As Collection, ByVal tool As Object) As Object
+    ' Every type candidate by every route (TryInsert). An operation whose name does not carry the expected word is deleted
+    ' again. Last route: the feature's own operation plan (ICWFeature.GenerateOpPlan), keeping the planned operation of the
+    ' wanted kind and deleting the rest. The tool is then set with ICWMillOperation3.SetTool and read back.
+    Dim types As Variant, t As Long, r As Long, op As Object, nm As String, tried As String
+    Dim planned As Collection, p As Variant
+    types = OpTypes(opKind)
     On Error Resume Next
     For t = 0 To UBound(types)
-        For r = 1 To 3
+        For r = 1 To 6
             Set op = Nothing
             Err.Clear
-            Select Case r
-                Case 1: Called "ICWOpSetup3.InsertOperationWithTool2": Set op = Q(opSetup, "ICWOpSetup3").InsertOperationWithTool2(CLng(types(t)), Nothing, tool, featset, True)
-                Case 2: Called "ICWOpSetup3.InsertOperation": Set op = Q(opSetup, "ICWOpSetup3").InsertOperation(CLng(types(t)), Nothing, featset)
-                Case Else: Called "ICWFeature.InsertOperation": Set op = Q(feats(1), "ICWFeature").InsertOperation(CLng(types(t)), Nothing)
-            End Select
+            Set op = TryInsert(opSetup, feats, CLng(types(t)), r, tool)
             If Err.Number <> 0 Then
-                NoteText "type " & CStr(types(t)) & " route " & CStr(r) & " refused (" & ErrText(Err.Number, Err.Description) & ")"
+                tried = tried & IIf(Len(tried) > 0, ", ", "") & CStr(types(t)) & "/" & CStr(r) & " refused " & Hex$(Err.Number)
                 Err.Clear
-            ElseIf Not op Is Nothing Then
+            ElseIf op Is Nothing Then
+                tried = tried & IIf(Len(tried) > 0, ", ", "") & CStr(types(t)) & "/" & CStr(r) & " nothing"
+            Else
                 Called "ICWOperation.GetName": nm = NameOf(op)
                 If WordMatches(nm, opKind) Then
-                    NoteText "operation " & nm & " = type " & CStr(types(t)) & " by route " & CStr(r)
-                    If r = 3 Then AddOtherFeatures op, feats
+                    NoteText "operation " & nm & " = type " & CStr(types(t)) & " by route " & CStr(r) & IIf(Len(tried) > 0, " (before: " & tried & ")", "")
+                    If r >= 4 Then AddOtherFeatures op, feats
                     FitTool op, tool
                     Set InsertOp = op
                     Exit Function
                 End If
-                NoteText "type " & CStr(types(t)) & " gave " & nm & ", deleted"
+                NoteText "type " & CStr(types(t)) & " route " & CStr(r) & " gave " & nm & ", deleted"
                 Called "ICWMachine5.DeleteOperationByName": Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
                 Soft
             End If
         Next r
     Next t
+    NoteText "type/route tried: " & tried
     ' The operation plan for this feature, from the TechDB (the same as Generate Operation Plan on it).
     Set op = Nothing
     Called "ICWFeature.GenerateOpPlan": Q(feats(1), "ICWFeature").GenerateOpPlan CW_GOP_REGENERATE
@@ -3090,11 +3137,11 @@ Private Sub PreflightCam()
                     PfLine "ICWFaceMillOp", "not reached", "no face feature on the plate (M10a's Setup2 makes one)"
                 End If
                 Err.Clear
-                If Timer - t0 < 12 Then
+                If Timer - t0 < 90 Then
                     Q(cwDoc, "ICWPartDoc2").GenerateToolpath
                     PfLine "ICWPartDoc2.GenerateToolpath", IIf(Err.Number = 0, "ok", "error"), "the operations above, with the TechDB's tools" & PfErr()
                 Else
-                    PfLine "ICWPartDoc2.GenerateToolpath", "not reached", "the self-test is past 12 s"
+                    PfLine "ICWPartDoc2.GenerateToolpath", "not reached", "the self-test is past 90 s"
                 End If
             End If
         End If
@@ -3118,23 +3165,41 @@ Broke:
 End Sub
 
 Private Function PfOperation(ByVal os As Object, ByVal feat As Object, ByVal opKind As String, ByVal types As Variant) As Object
-    ' Inserts one operation of a kind on one feature (ICWOpSetup3.InsertOperation) with each type candidate, logs which
-    ' value gave which operation, and keeps the first of the wanted kind.
-    Dim t As Variant, op As Object, nm As String, featset(0 To 0) As Variant
+    ' Each type candidate by each route of TryInsert on one feature, one log line each; keeps the first operation of the
+    ' wanted kind, and the feature's operation plan (GenerateOpPlan) as the last check.
+    Dim t As Variant, r As Long, op As Object, nm As String, fs As Collection, planned As Collection, p As Variant
     On Error Resume Next
     If feat Is Nothing Then PfLine "ICWOpSetup3.InsertOperation", "not reached", "no " & FeatureFor(opKind) & " feature for a " & opKind & " operation": Exit Function
-    Set featset(0) = feat
+    Set fs = New Collection
+    fs.Add feat
     For Each t In types
-        Set op = Nothing
-        Err.Clear
-        Set op = Q(os, "ICWOpSetup3").InsertOperation(CLng(t), Nothing, featset)
-        nm = ""
-        If Not op Is Nothing Then nm = NameOf(op)
-        PfLine "ICWOpSetup3.InsertOperation(" & CStr(t) & ")", IIf(op Is Nothing, "error", "ok"), opKind & " on " & NameOf(feat) & ": " & IIf(Len(nm) > 0, "gave " & nm, "gave nothing") & PfErr()
-        If Not op Is Nothing Then
-            If WordMatches(nm, opKind) And PfOperation Is Nothing Then Set PfOperation = op
-        End If
+        For r = 2 To 6
+            Set op = Nothing
+            Err.Clear
+            Set op = TryInsert(os, fs, CLng(t), r, Nothing)
+            nm = ""
+            If Not op Is Nothing Then nm = NameOf(op)
+            PfLine "insert " & opKind & " type " & CStr(t) & " route " & CStr(r), IIf(op Is Nothing, "error", "ok"), "on " & NameOf(feat) & ": " & IIf(Len(nm) > 0, "gave " & nm, "gave nothing") & PfErr()
+            If Not op Is Nothing Then
+                If WordMatches(nm, opKind) And PfOperation Is Nothing Then Set PfOperation = op
+                If PfOperation Is Nothing Or Not (PfOperation Is op) Then Q(cwMach, "ICWMachine5").DeleteOperationByName nm, False
+                Err.Clear
+            End If
+            If Not PfOperation Is Nothing Then Exit Function
+        Next r
     Next t
+    Err.Clear
+    Q(feat, "ICWFeature").GenerateOpPlan CW_GOP_REGENERATE
+    PfLine "ICWFeature.GenerateOpPlan", IIf(Err.Number = 0, "ok", "error"), "on " & NameOf(feat) & PfErr()
+    Set planned = CamItems(Q(feat, "ICWFeature").GetOperationList())
+    nm = ""
+    If Not planned Is Nothing Then
+        For Each p In planned
+            nm = nm & IIf(Len(nm) > 0, ", ", "") & NameOf(p)
+            If PfOperation Is Nothing And WordMatches(NameOf(p), opKind) Then Set PfOperation = p
+        Next p
+    End If
+    PfLine "ICWFeature.GetOperationList", IIf(Len(nm) > 0, "ok", "error"), "planned: " & IIf(Len(nm) > 0, nm, "none") & PfErr()
     Err.Clear
 End Function
 
@@ -3201,7 +3266,7 @@ Private Function PfMembers(ByVal iface As String) As String
         Case "ICWMillWorkpiece": PfMembers = "DefineWorkpieceAsBoundingBox=4,GetBoundingBoxSize=10"
         Case "ICWNCParam4": PfMembers = "GetSpndlSpeed=7,GetZFeedrate2=50,SetLinkSFStatus=6,SetSpeedFeedMethod=49,SetSpndlSpeed=8,SetZFeedrate=2,XYFeed=23"
         Case "ICWObject": PfMembers = "GetName=1"
-        Case "ICWOpSetup3": PfMembers = "GenerateToolpath=3,GetReferencePosition=6,InsertOperation=1,InsertOperationWithTool2=37,PostProcess=4,SetMillSetUpOrigin=34,SetWorkpieceCornerAsOrigin=36"
+        Case "ICWOpSetup3": PfMembers = "GenerateToolpath=3,GetReferencePosition=6,GetTdbIdForDefaultOperation=39,IGetAllDefaultOperations=38,InsertOperation=1,InsertOperation2=40,InsertOperationWithTool2=37,PostProcess=4,SetMillSetUpOrigin=34,SetWorkpieceCornerAsOrigin=36"
         Case "ICWOperation": PfMembers = "AddFeature=3,AddTipLength=45,GetIsToolpathGenerated=28,GetName=16,IGetTool=2"
         Case "ICWPartDoc2": PfMembers = "GenerateToolpath=2,IGetMachine=1,PostProcess=3"
         Case "ICWRghMillOp": PfMembers = "DepthAllow=13,FirstDepthAmt=14,PocketMethod=1,SbsqDepthAmt=15,SetStepover=21,SideAllow=19"
