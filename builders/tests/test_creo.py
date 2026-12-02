@@ -141,7 +141,9 @@ class CreoKitTest(unittest.TestCase):
         literal = re.search(r'^var KIT = (.*);$', blocks[0], re.M).group(1)
         self.assertEqual(json.loads(literal.replace('<\\/', '</')), KIT)
         self.assertIn("' recipe' + (rows.length === 1 ? '' : 's') + ': '", BUILDER)
-        self.assertIn("' not scripted (details in FixtureBuilder.log).\\n'", BUILDER)
+        self.assertIn("' not scripted (details in FixtureBuilder.log).'", BUILDER)
+        self.assertIn('Next: click "Make the zip" below, pick this working folder, and save the zip on your Desktop.', BUILDER)
+        self.assertNotIn('pack_creo.ps1', blocks[0])
         self.assertIn('<script type="text/creojs" src="creo_recipes.creojs"></script>', BUILDER)
         self.assertIn("'MODELED_BY'", BUILDER)
 
@@ -370,6 +372,10 @@ class CreoBuilderLogicTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         out = json.loads(done.stdout)
         out['rows'] = {r['id']: r for r in json.loads(out['result']['results'])}
+        # The check before the first design works on its own throwaway part; the designs' calls are the rest.
+        pre = lambda c: len(c) > 1 and str(c[1]).startswith('fixture_precheck')
+        out['precheck'] = [c for c in out['calls'] if pre(c)]
+        out['calls'] = [c for c in out['calls'] if not pre(c)]
         return out
 
     def test_hand_made_base_is_opened_checked_and_its_twin_made_by_the_parent(self):
@@ -551,3 +557,228 @@ class CreoPowerShellParses(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+INCH = 'C:\\PTC\\Creo 10.0.3.0\\Common Files\\templates\\inlbs_part_solid_abs.prt'
+MMNS = 'C:\\PTC\\Creo 10.0.3.0\\Common Files\\templates\\mmns_part_solid_abs.prt'
+HAND = {'p01a.prt': {'dims': [20, 30, 10]}}
+
+
+@unittest.skipUnless(NODE, 'node not installed')
+class CreoRunRulesTest(CreoBuilderLogicTest):
+    """The volunteer checklist (fresh, locked-down PCs): one check before the first design that stops the whole run
+    with what to do, millimeter templates found or made, a time budget per design, short resumable parts."""
+
+    def test_an_inch_default_template_is_swapped_for_its_millimeter_sibling_and_restored(self):
+        out = self.run_builder({'config': {'template_solidpart': INCH}, 'templates': {INCH: 'in', MMNS: 'mm'},
+                                'options': {'only': 'P01a'}, 'hand': HAND})
+        self.assertEqual(out['rows']['P01a']['status'], 'ok')
+        sets = [c for c in out['calls'] if c[0] == 'SetConfigOption' and c[1] == 'template_solidpart']
+        self.assertIn(MMNS, [c[2] for c in sets])
+        self.assertEqual(sets[-1][2], INCH)  # the person's own setting is back at the end
+        self.assertIn('preflight part template: mmns_part_solid_abs.prt', out['result']['log'])
+
+    def test_with_only_inch_templates_new_parts_are_switched_to_millimeters(self):
+        recipes = "var RECIPES = { P01a: (ctx) => { var p = ctx.newPart(); ctx.log('unit ' + p.unit); return ctx.open('p01a.prt'); } };"
+        out = self.run_builder({'config': {'template_solidpart': INCH}, 'templates': {INCH: 'in'}, 'recipes': recipes,
+                                'options': {'only': 'P01a', 'useExisting': False}, 'hand': HAND})
+        self.assertEqual(out['rows']['P01a']['status'], 'ok')
+        self.assertIn('switched to millimeters on each new part', out['result']['log'])
+        self.assertIn('recipe=P01a step=unit mm', out['result']['log'])
+        self.assertIn(['SetPrincipalUnits', 'p01a.prt', 'millimeter Newton Second (mmNs)', 'SAME_DIMS'], out['calls'])
+
+    def assertStoppedBeforeTheFirstDesign(self, out, *needles):
+        self.assertTrue(out['result']['stopped'])
+        self.assertEqual(json.loads(out['result']['results']), [])
+        self.assertEqual([c for c in out['calls'] if c[0] in ('RetrieveModel', 'Save', 'ExportIntf3D')], [])
+        for needle in needles:
+            self.assertIn(needle, out['result']['finish'])
+        self.assertIn('Run again', out['result']['finish'])
+        self.assertNotRegex(json.dumps(out['result']), 'bob')
+
+    def test_no_template_at_all_stops_once_with_what_to_do(self):
+        out = self.run_builder({'templates': {}, 'options': {'only': 'P01a P01b P02a'}, 'hand': HAND})
+        self.assertStoppedBeforeTheFirstDesign(out, 'Creo could not make a new part', 'Configuration Editor',
+                                               'template_solidpart', 'installer > Modify')
+
+    def test_inch_templates_that_cannot_switch_stop_once(self):
+        out = self.run_builder({'config': {'template_solidpart': INCH}, 'templates': {INCH: 'in'}, 'convert': False,
+                                'options': {'only': 'P01a'}, 'hand': HAND})
+        self.assertStoppedBeforeTheFirstDesign(out, 'in inches', 'mmns_part_solid_abs.prt')
+
+    def test_a_folder_creo_cannot_save_in_stops_once(self):
+        out = self.run_builder({'save_fails': True, 'options': {'only': 'P01a'}, 'hand': HAND})
+        self.assertStoppedBeforeTheFirstDesign(out, 'could not save a test part', 'C:\\Users\\Public\\FixtureOut\\creo-1')
+
+    def test_no_step_export_stops_once(self):
+        out = self.run_builder({'step_fails': True, 'options': {'only': 'P01a'}, 'hand': HAND})
+        self.assertStoppedBeforeTheFirstDesign(out, 'Creo could not export STEP', 'licence')
+
+    def test_the_precheck_part_is_blanked_saved_exported_and_deleted(self):
+        out = self.run_builder({'options': {'only': 'P01a'}, 'hand': HAND})
+        names = [c[0] for c in out['precheck']]
+        for call in ('CreatePart', 'Save', 'ExportIntf3D', 'Delete'):
+            self.assertIn(call, names)
+        saved = [c for c in out['precheck'] if c[0] == 'Save']
+        self.assertTrue(saved and all(c[2] == '{"s":""}' for c in saved))
+
+    def test_three_designs_failing_the_same_way_stop_the_run(self):
+        recipes = "var RECIPES = { P01a: (ctx) => { throw new Error('no licence for X'); }, P01b: (ctx) => { throw new Error('no licence for X'); }," \
+                  " P02a: (ctx) => { throw new Error('no licence for X'); }, P02b: (ctx) => ctx.notScripted('later') };"
+        out = self.run_builder({'recipes': recipes, 'options': {'only': 'P01a P01b P02a P02b', 'useExisting': False}})
+        self.assertEqual(list(out['rows']), ['P01a', 'P01b', 'P02a'])
+        self.assertIn('Stopped: 3 designs in a row failed the same way', out['result']['finish'])
+        self.assertIn('no licence for X', out['result']['finish'])
+
+    def test_a_design_over_its_time_budget_is_stopped_skipped_and_remembered(self):
+        out = self.run_builder({'tick': 1000, 'options': {'only': 'P01a P02a', 'budget': 3}, 'hand': HAND,
+                                'recipes': "var RECIPES = { P02a: (ctx) => ctx.notScripted('later') };"})
+        row = out['rows']['P01a']
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('over the 3 s budget', row['error'])
+        self.assertEqual(out['result']['slow'], ['P01a'])
+        self.assertEqual(out['rows']['P02a']['error'], 'later')  # the run carries on
+        again = self.run_builder({'options': {'only': 'P01a', 'skip': ['P01a']}, 'hand': HAND})
+        self.assertEqual(again['rows']['P01a']['status'], 'not_scripted')
+        self.assertIn('Retry slow designs', again['rows']['P01a']['error'])
+        self.assertFalse([c for c in again['calls'] if c[0] == 'RetrieveModel'])
+
+    def test_a_part_runs_only_its_designs_and_says_which_part(self):
+        out = self.run_builder({'options': {'part': 1}, 'hand': HAND})
+        n = len(KIT['parts'])
+        self.assertEqual(list(out['rows']), KIT['parts'][0])
+        self.assertTrue(all(r['part'] == '1/%d' % n for r in out['rows'].values()))
+        self.assertTrue(out['result']['finish'].startswith('Part 1 of %d: ' % n))
+        self.assertEqual((out['result']['part'], out['result']['parts']), (1, n))
+
+    def test_a_twin_finds_its_base_in_the_folder_when_an_earlier_part_built_it(self):
+        out = self.run_builder({'options': {'only': 'P01b', 'useExisting': False}, 'hand': HAND})
+        self.assertEqual((out['rows']['P01b']['status'], out['rows']['P01b']['made']), ('ok', 'twin of P01a'))
+        out = self.run_builder({'options': {'only': 'P01b', 'useExisting': False}})
+        self.assertIn('its base P01a is not built', out['rows']['P01b']['error'])
+
+    def test_a_model_in_inches_fails_with_the_template_to_use(self):
+        out = self.run_builder({'options': {'only': 'P01a'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10], 'unit': 'in'}}})
+        self.assertEqual(out['rows']['P01a']['status'], 'failed')
+        self.assertIn('not millimeters', out['rows']['P01a']['error'])
+        self.assertIn('mmns_part_solid_abs', out['rows']['P01a']['error'])
+
+    def test_names_for_the_zip_scan_reach_the_page_and_nothing_else(self):
+        out = self.run_builder({'env': {'USERNAME': 'jsmith', 'COMPUTERNAME': 'DESK-77'}, 'options': {'only': 'P01a'}, 'hand': HAND})
+        self.assertEqual(out['result']['who'], {'USERNAME': 'jsmith', 'COMPUTERNAME': 'DESK-77'})
+        for text in (out['result']['results'], out['result']['log'], out['result']['finish'], json.dumps(out['files'])):
+            self.assertNotIn('jsmith', text)
+
+
+class CreoPartsTest(unittest.TestCase):
+    def test_parts_cover_the_kit_in_order_never_split_a_family_or_mix_kinds(self):
+        parts = KIT['parts']
+        self.assertEqual([i for p in parts for i in p], [d['id'] for d in KIT['designs']])
+        family = lambda i: re.match(r'[A-Z]+\d+', i).group(0)
+        for p in parts:
+            self.assertEqual(len({i[0] for i in p}), 1, p)
+            self.assertLessEqual(len(p), max(emit_creo.PART_SIZE, max(sum(family(j) == family(i) for j in p) for i in p)))
+        for a, b in zip(parts, parts[1:]):
+            self.assertNotEqual(family(a[-1]), family(b[0]))
+        self.assertIn('var PARTS = %s;' % json.dumps(parts), BUILDER)
+
+    def test_the_probe_checks_every_call_the_builder_makes(self):
+        calls = emit_creo.builder_calls()
+        self.assertIn('const BUILDER_CALLS = %s;' % json.dumps(calls), PAGE)
+        for name in ('GetPrincipalUnits', 'SetPrincipalUnits', 'CreatePart', 'CreateFromFileName', 'ExportIntf3D', 'RetrieveModel'):
+            self.assertIn(name, calls)
+        for name in ('units', 'builder_api', 'who_access'):
+            self.assertIn("check('%s'" % name, PAGE)
+
+
+@unittest.skipUnless(NODE, 'node not installed')
+class CreoPageZipTest(unittest.TestCase):
+    """The zip made in the page (creo_pack.js): no PowerShell anywhere in the run."""
+    WHO = {'USERNAME': 'jsmith', 'COMPUTERNAME': 'DESK-77', 'USERPROFILE': 'C:\\Users\\jsmith.ACME'}
+
+    def job(self, **job):
+        import base64
+        with tempfile.TemporaryDirectory(prefix='creo-pack-', dir=os.environ.get('TMPDIR')) as folder:
+            path = Path(folder) / 'job.json'
+            path.write_text(json.dumps(job), encoding='utf-8')
+            done = subprocess.run([NODE, str(ROOT / 'mock' / 'creo_pack_run.js'), str(DIST / 'build_creo.html'), str(path)],
+                                  capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    @staticmethod
+    def b64(data):
+        import base64
+        return base64.b64encode(data).decode()
+
+    def test_patterns_are_the_powershell_ones(self):
+        block = (ROOT / 'gen' / 'creo_privacy.ps1').read_text(encoding='utf-8')
+        ps = lambda name: re.search(r"^\$%s = '((?:[^']|'')+)'$" % name, block, re.M).group(1).replace("''", "'")
+        got = self.job(op='patterns')
+        self.assertEqual(got['profile'], ps('ProfilePattern'))
+        self.assertEqual(got['home'], ps('HomePattern'))
+        self.assertEqual(got['unc'], ps('UncPattern'))
+        self.assertEqual(got['tail'], ps('Tail'))
+        for word in got['common']:
+            self.assertIn("'%s'" % word, block)
+
+    def test_inflate_matches_zlib_at_every_level(self):
+        import zlib
+        raw = (b'saved in C:\\Public\\x ' * 3000) + os.urandom(2000)
+        for level in (0, 1, 6, 9):
+            c = zlib.compressobj(level, zlib.DEFLATED, -15)
+            data = c.compress(raw) + c.flush()
+            self.assertEqual(self.job(op='inflate', data=self.b64(data)), self.b64(raw), level)
+
+    def test_names_are_found_raw_compressed_and_in_utf16_at_odd_offsets(self):
+        import zlib
+        hits = [b'x C:\\Users\\jsmith.ACME\\p.prt', b'junk' + zlib.compress(b'saved in D:\\jsmith-work\\parts, more text') + b'tail' * 20,
+                b'\x01' + 'C:\\Users\\jsmith.ACME\\a'.encode('utf-16-le'), b'host DESK-77 ok', b'\\\\fs01\\share\\x']
+        for data in hits:
+            self.assertTrue(self.job(op='leaks', who=self.WHO, data=self.b64(data)), data[:30])
+        for data in (b'an array of numbers ' * 20, b'C:\\Users\\Public\\FixtureOut\\creo-1\\p01a.prt'):
+            self.assertFalse(self.job(op='leaks', who=self.WHO, data=self.b64(data)), data[:30])
+
+    def test_text_is_scrubbed_whole(self):
+        got = self.job(op='scrub', who=self.WHO, text='at C:\\Users\\jsmith.ACME\\Dropbox (Acme)\\x.prt" on DESK-77')
+        self.assertEqual(got, 'at %USERPROFILE%" on %COMPUTERNAME%')
+
+    def test_step_header_carries_only_the_bare_name(self):
+        step = ("ISO-10303-21;\nHEADER;\nFILE_NAME('C:\\\\Users\\\\Public\\\\FixtureOut\\\\creo-1\\\\p01a.stp','2026-12-01T10:00:00',"
+                "('jsmith'),('ACME'),'pre','sys','auth');\nENDSEC;").encode('latin-1')
+        got = self.job(op='cleanStep', data=self.b64(step), name='p01a.step')
+        self.assertIn("FILE_NAME('p01a.step','2026-12-01T10:00:00',('Fixture Builder'),(''),'pre','sys','')", got)
+
+    def test_the_zip_holds_the_newest_saves_and_leaves_out_what_names_the_person(self):
+        import base64, io, zipfile
+        step = b"HEADER;\nFILE_NAME('x.stp','t',('jsmith'),('ACME'),'p','s','a');\nENDSEC;"
+        files = {'p01a.prt.1': b'old 0123456789abcdef', 'p01a.prt.2': b'new 0123456789abcdef', 'p01a.stp': step,
+                 'p02a.prt.1': b'saved at C:\\Users\\jsmith.ACME\\stuff'}
+        rows = [{'id': 'P01a', 'status': 'ok', 'files': ['p01a.prt', 'p01a.step'], 'error': ''},
+                {'id': 'P02a', 'status': 'ok', 'files': ['p02a.prt'], 'error': ''},
+                {'id': 'P03a', 'status': 'ok', 'files': ['p03a.prt'], 'error': ''},
+                {'id': 'P04a', 'status': 'not_scripted', 'files': [], 'error': 'later'}]
+        got = self.job(op='pack', rows=rows, log='on DESK-77 in C:\\Users\\jsmith.ACME\\x\n', who=self.WHO, label='Creo-10-part-1-of-8',
+                       files={k: self.b64(v) for k, v in files.items()})
+        z = zipfile.ZipFile(io.BytesIO(base64.b64decode(got['zip'])))
+        self.assertIsNone(z.testzip())
+        self.assertEqual(sorted(z.namelist()), ['Creo-10-part-1-of-8/FixtureBuilder.log', 'Creo-10-part-1-of-8/p01a.prt',
+                                                'Creo-10-part-1-of-8/p01a.step', 'Creo-10-part-1-of-8/results.json'])
+        self.assertEqual(z.read('Creo-10-part-1-of-8/p01a.prt'), b'new 0123456789abcdef')
+        self.assertIn(b"('Fixture Builder')", z.read('Creo-10-part-1-of-8/p01a.step'))
+        self.assertEqual(z.read('Creo-10-part-1-of-8/FixtureBuilder.log'), b'on %COMPUTERNAME% in %USERPROFILE%\n')
+        packed = {r['id']: r for r in json.loads(z.read('Creo-10-part-1-of-8/results.json'))}
+        self.assertEqual(packed['P02a']['status'], 'failed')
+        self.assertIn('privacy: p02a.prt', packed['P02a']['error'])
+        self.assertEqual(packed['P03a']['status'], 'failed')
+        self.assertIn('missing from the files you picked: p03a.prt', packed['P03a']['error'])
+        self.assertEqual((got['left'], got['missing']), (['p02a.prt'], ['p03a.prt']))
+        self.assertNotIn(b'jsmith', b''.join(z.read(n) for n in z.namelist()))
+
+    def test_no_powershell_in_the_run_path(self):
+        script = '\n'.join(re.findall(r'<script>([\s\S]*?)</script>', BUILDER) + creojs_blocks(BUILDER))
+        script = re.sub(r'(?m)^\s*//.*$', '', script)  # the code, not its comments
+        for word in ('powershell', 'pack_creo.ps1', 'cmd.exe', 'Compress-Archive'):
+            self.assertNotIn(word, script.lower() if word == 'powershell' else script)
+        self.assertIn('<input id="pick" type="file" webkitdirectory multiple>', BUILDER)
+        self.assertIn('Attach this file in the DM to Dutchy: ', BUILDER)
