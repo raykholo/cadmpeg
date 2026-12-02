@@ -20,7 +20,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.19-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.20-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -1470,7 +1470,13 @@ Private Sub SelectDomeFaces()
 End Sub
 
 Private Function Num(ByVal value As Double, ByVal fmt As String) As String
-    Num = Replace(Format$(value, fmt), ",", ".")
+    ' Format$ with "0.###" leaves a trailing dot on whole numbers ("16."), which is not a JSON number (field run
+    ' 2026-12-01: results.json did not parse). The dot is dropped, and "-0" becomes "0".
+    Dim s As String
+    s = Replace(Format$(value, fmt), ",", ".")
+    If Right$(s, 1) = "." Then s = Left$(s, Len(s) - 1)
+    If s = "-0" Then s = "0"
+    Num = s
 End Function
 
 Private Sub GeometryCheck(ByVal id As String)

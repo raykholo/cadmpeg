@@ -187,7 +187,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.19-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.20-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
@@ -522,6 +522,15 @@ class CrashGuardTests(unittest.TestCase):
         src = macro_text()
         names = set(re.findall(r'(cam-crash-[a-z]+\.txt)"', src))
         self.assertEqual(names, {'cam-crash-marker.txt', 'cam-crash-skips.txt'})
+
+
+class JsonNumberTests(unittest.TestCase):
+    def test_num_drops_the_trailing_dot_vba_format_leaves(self):
+        # Field run 2026-12-01: "origin":[0.,0.,16.] made results.json invalid.
+        body = macro_text()
+        num = body[body.index('Private Function Num('):]
+        num = num[:num.index('End Function')]
+        self.assertIn('If Right$(s, 1) = "." Then s = Left$(s, Len(s) - 1)', num)
 
 
 if __name__ == '__main__':
