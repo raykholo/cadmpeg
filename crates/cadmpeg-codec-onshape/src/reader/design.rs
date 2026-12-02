@@ -164,6 +164,10 @@ impl<'a> Source<'a> {
                         | "shell"
                         | "hole"
                         | "booleanBodies"
+                        | "circularPattern"
+                        | "split"
+                        | "splitPart"
+                        | "deleteFace"
                 )
             )
     }
@@ -310,6 +314,10 @@ fn quantity_roles(record: &Value) -> &'static [QuantityRole] {
             ("tipAngle", "TipAngle", Angle),
         ],
         Some("shell") => &[("thickness", "Thickness", Length)],
+        Some("circularPattern") => &[
+            ("angle", "PatternAngle", Angle),
+            ("instanceCount", "PatternCount", Scalar),
+        ],
         Some("sweep") => &[
             ("angle", "TwistAngle", Angle),
             ("turns", "TwistTurns", Scalar),

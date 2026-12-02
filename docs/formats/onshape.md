@@ -484,3 +484,22 @@ record is ignored and the earlier record defines the reference, and the
 later record charges `assembly.record-repeated` (Warning). A repeated
 record does not change the count of parts in a Part Studio or the count of
 parts with one name.
+
+### Pattern, split and face deletion parameters
+
+Feature records identify circular patterns with `circularPattern`, splits with
+`split`, and face deletion with `deleteFace`. Their query parameters use the
+same `queries` array and `deterministicIds` selection form as other features.
+A circular pattern carries an `axis` query, an `angle` quantity and an
+`instanceCount` scalar. `oppositeDirection` reverses the angular direction.
+`equalSpace` distributes the instances across the angle. A complete turn
+includes the seed once. A partial turn includes both angular endpoints.
+
+For `split`, `splitType` selects the target class. `PART` cuts bodies selected
+by `targets` with the `tool` query. `keepTools` retains the tool, and
+`extendToCompletion` extends the tool through the targets.
+
+For `deleteFace`, `entities` selects the faces. `deleteFaceType` selects gap
+closure: `HEAL` extends adjacent faces, `CAP` adds a closing face, and
+`LEAVE_OPEN` leaves an open sheet. `includeFillet` expands the selection to
+adjacent fillets.

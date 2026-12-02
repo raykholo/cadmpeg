@@ -40,6 +40,7 @@ use crate::reader::thin::Thin;
 use crate::reader::topology::InputState;
 
 mod dressup;
+mod pattern_split;
 pub(in crate::reader::design) mod picks;
 
 use picks::{pick, selection};
@@ -116,7 +117,7 @@ fn family(kind: &str) -> Option<OperationFamily> {
         "hole" => OperationFamily::Hole,
         "linearPattern" | "circularPattern" | "curvePattern" | "mirror" => OperationFamily::Pattern,
         "booleanBodies" => OperationFamily::Combine,
-        "splitPart" => OperationFamily::Split,
+        "split" | "splitPart" => OperationFamily::Split,
         "deleteBodies" => OperationFamily::DeleteBodies,
         "transform" => OperationFamily::TransformBodies,
         "moveFace" => OperationFamily::MoveFaces,
@@ -207,6 +208,9 @@ pub(super) fn project(
             Some("sweep") => Some(sweep(source, context)),
             Some("shell") => Some(dressup::shell(source, context)),
             Some("booleanBodies") => Some(combine(source, context)),
+            Some("circularPattern" | "split" | "splitPart" | "deleteFace") => {
+                Some(pattern_split::project(source, context))
+            }
             Some("importDerived") => Some(linked(source)),
             _ => None,
         };
@@ -293,7 +297,12 @@ fn unresolved(source: &Source<'_>, refusal: Refusal) -> Fallback {
 
 fn refused(source: &Source<'_>, family: Option<OperationFamily>, refusal: Refusal) -> Fallback {
     let operation = family_operation(source, family);
-    let code = if matches!(operation, FeatureOperation::Unresolved { .. }) {
+    let code = if matches!(
+        source.kind(),
+        Some("circularPattern" | "split" | "splitPart" | "deleteFace")
+    ) {
+        OnshapeLossCode::PatternSplitFormUnsupported
+    } else if matches!(operation, FeatureOperation::Unresolved { .. }) {
         OnshapeLossCode::DesignOperationUnresolved
     } else {
         OnshapeLossCode::DesignOperationNative
