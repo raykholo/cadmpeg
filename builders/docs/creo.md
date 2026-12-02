@@ -5,7 +5,7 @@ Downloads: [probe_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/probe
 [KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md),
 [creo_fixtures.json](https://fixtures.dutchmancad.xyz/builders/creo/creo_fixtures.json),
 [build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
-[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1),
+[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1) (optional),
 [creo_recipes.creojs](https://fixtures.dutchmancad.xyz/builders/creo/creo_recipes.creojs) (the file your code goes in).
 
 Creo's free scripting (Creo.JS, the VB API and free J-Link, which share one API) can open, copy, change, assemble,
@@ -15,9 +15,30 @@ packs it, around one function per design that a contributor writes (template par
 made by hand that it opens and checks. Twins whose only change is one number it makes itself. **Start with
 [KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md).**
 
-The probes below tell us what a given Creo install can script. Each takes about 3 minutes.
+The probes below tell us what a given Creo install can script. Each takes about 3 minutes. Start with the Creo.JS
+probe: it runs inside Creo, so it works on a PC that blocks PowerShell and terminals. The PowerShell probe reads
+more (the VB API's full type library), so run it too if your PC allows PowerShell.
 
-## Run the probe
+## Run the Creo.JS probe (inside Creo)
+
+It needs the `creojs.js` file from your own Creo.JS setup (we don't ship PTC's files).
+
+1. Make a new empty folder outside your user folder: `C:\Users\Public\FixtureOut\creo-probe`. The probe saves
+   nothing in a folder inside your user folder, OneDrive or a network share.
+2. Download `probe_creo.html` into it, and copy `creojs.js` from your Creo.JS setup next to it (the same file your
+   own Creo.JS pages load).
+3. Start Creo. Set the working directory to that folder: **File → Manage Session → Select Working Directory**.
+4. Open `probe_creo.html` in Creo's built-in browser, the way you open your own Creo.JS pages.
+5. Click **Run**. After about a minute the page says `Creo probe: N of M checks passed`.
+6. Click **Download**. When Creo asks where to save it, pick your **Desktop**. (Or select the text in the box and
+   copy it.) Attach that file in a Discord direct message to **Dutchy**.
+
+The page makes `cfprobe_p`, `cfprobe_q` and `cfprobe_a` in that folder, saves them and exports STEP, then erases
+them from the session again. Your own models are not opened or changed. Home folder names in the report are
+replaced by `%USERPROFILE%`. Its `builder_api` check looks up every Creo.JS call the Fixture Builder makes on your
+Creo's own objects, so we know before your first run whether any is missing on your release.
+
+## Run the PowerShell probe (optional, if your PC allows PowerShell)
 
 1. Save your work and close Creo. The probe starts a Creo session of its own in the background, and some licenses
    allow only one session at a time.
@@ -37,26 +58,8 @@ The probes below tell us what a given Creo install can script. Each takes about 
 
 If several Creo releases are installed, the probe uses the newest. To probe another one, add its program, for
 example `-CreoExe "C:\Program Files\PTC\Creo 9.0.4.0\Parametric\bin\parametric.exe"` at the end of the line in
-step 4. To read the install without starting Creo at all, add `-NoStart`.
-
-## Run the Creo.JS probe too (if you use Creo.JS)
-
-The same checks, through Creo.JS instead of the VB API. It needs the `creojs.js` file from your own Creo.JS setup
-(we don't ship PTC's files).
-
-1. Make a new empty folder outside your user folder: `C:\Users\Public\FixtureOut\creo-probe`. The probe saves
-   nothing in a folder inside your user folder, OneDrive or a network share.
-2. Download `probe_creo.html` into it, and copy `creojs.js` from your Creo.JS setup next to it (the same file your
-   own Creo.JS pages load).
-3. Start Creo. Set the working directory to that folder: **File → Manage Session → Select Working Directory**.
-4. Open `probe_creo.html` in Creo's built-in browser, the way you open your own Creo.JS pages.
-5. Click **Run**. After about a minute the page says `Creo probe: N of M checks passed`.
-6. Click **Download** (or select the text in the box and copy it) and send it to **Dutchy** in a Discord direct
-   message.
-
-The page makes `cfprobe_p`, `cfprobe_q` and `cfprobe_a` in that folder, saves them and exports STEP, then erases
-them from the session again. Your own models are not opened or changed. Home folder names in the report are
-replaced by `%USERPROFILE%`.
+step 4. To read the install without starting Creo at all, add `-NoStart`. If Windows says scripts are blocked on
+this PC, skip this probe: the Creo.JS one is enough.
 
 ## What it checks
 
@@ -92,7 +95,7 @@ do it if the PC is yours to change:
    (in some releases it is under **Creo Parametric → Customization**).
 3. Finish the installer.
 4. Open the release's `Parametric\bin` folder, right-click `vb_api_register.bat` and choose **Run as administrator**.
-5. Run the probe again (steps 3 to 6 above).
+5. Run the PowerShell probe again (its steps 3 to 6 above).
 
 ## Source
 
