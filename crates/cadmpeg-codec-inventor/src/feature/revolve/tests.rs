@@ -507,9 +507,15 @@ mod body_form {
         let source = test_feature_at(10, 101, 13, &SLOTS);
         assert!(is_body_form(&source));
         let operands = read(&source, &properties(REVOLVE_EXTENT_FULL)).expect("body form");
-        assert!((operands.angle.get() - std::f64::consts::TAU).abs() < f64::EPSILON);
+        let RevolveExtent::OneSided {
+            termination: AngularTermination::Angle { angle },
+        } = operands.extent
+        else {
+            panic!("a one-sided angular extent");
+        };
+        assert!((angle.get() - std::f64::consts::TAU).abs() < f64::EPSILON);
         assert!(!operands.unresolved_control);
-        assert!(matches!(operands.op, BodyBoolean::NewBody));
+        assert!(matches!(operands.op, BooleanOp::NewBody));
     }
 
     #[test]
