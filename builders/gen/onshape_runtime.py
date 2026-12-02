@@ -537,11 +537,8 @@ NO_APP_OP = {
     "interpolation_spline_sketch": "a spline sketch entity (interpolated-spline geometry with its through points) is stored in the "
                                    "sketch's own entity list, which the feature specs do not describe",
 }
-SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round")
-NO_SHEET = {
-    "flat_pattern": "the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded face ids, which are "
-                    "not fixed offline",
-}
+SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
+NO_SHEET = {}
 
 
 def parse_plane(plane):
@@ -798,8 +795,13 @@ def analyse(ops, components=None):
                                       "feature whose query cannot be fixed offline")
                 if app.get("bend_radius") not in (None, sheet.get("bend_radius")):
                     raise NotScripted("a flange bend radius that differs from the model's is not scripted")
+            elif action == "flat_pattern":
+                if app.get("save_state") != "folded":
+                    raise NotScripted("flat pattern must be saved folded")
             elif action == "hem":
-                if app.get("hem_type") != "single" or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
+                if app.get("hem_type") == "double":
+                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem")
+                if app.get("hem_type") not in ("single", "teardrop", "rolled") or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
                     raise NotScripted("sheet metal hem type or direction is not scripted")
         elif t == "drawing":
             if len(ops) != 1:
@@ -1470,9 +1472,32 @@ class Builder:
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
-        return self.add(feature("sheetMetalHem", self.name(op, "Hem"), [
-            qlist("edges", [ids_query(edge["ids"])]), enum("hemType", "SMHemType", "STRAIGHT"),
-            boolean("useMinimalGapForTipGap", False), qty("tipGap", mm(app["gap"])), qty("length", mm(app["length"]))]))
+        hem_type = {"single": "STRAIGHT", "teardrop": "TEAR_DROP", "rolled": "ROLLED"}[app["hem_type"]]
+        parameters = [qlist("edges", [ids_query(edge["ids"])]), enum("hemType", "SMHemType", hem_type),
+                      boolean("oppositeDirection", app["direction"].startswith("+")),
+                      enum("hemAlignment", "SMHemAlignment", "OUTER"),
+                      enum("hemCornerType", "SMHemCornerType", "SIMPLE")]
+        # Straight hems use an inner radius, not the tear-drop-only tipGap. The clear gap is twice that radius.
+        if hem_type == "STRAIGHT":
+            parameters += [boolean("useMinimalGapForStraight", False), qty("innerRadius", mm(app["gap"] / 2.0)),
+                           qty("length", mm(app["length"]))]
+        else:
+            # Library 3132 millimeter defaults, pinned from the featurespec response.
+            parameters += [qty("innerRadius", "2.3 mm")]
+            if hem_type == "TEAR_DROP":
+                parameters += [boolean("useMinimalGapForTipGap", True), qty("length", "12.5 mm")]
+            else:
+                parameters += [qty("angle", "270.0 deg")]
+        return self.add(feature("sheetMetalHem", self.name(op, "Hem"), parameters))
+
+    def sheet_flat_pattern(self, op, app):
+        bodies = self.resolve([("bodies", {})])[0]["ids"]
+        hold = self.resolve([("face", {"contains": [50, 30, 0], "normal": "-Z"})])[0]["ids"]
+        self.add(feature("sheetMetalUnfold", self.name(op, "Unfold"), [
+            boolean("unfoldAll", True), qlist("partToUnfold", [ids_query(bodies)]), qlist("holdEntity", [ids_query(hold)])]))
+        # Refold accepts active sheet-metal bodies as well as bend definition edges. Resolve again after Unfold.
+        bodies = self.resolve([("bodies", {})])[0]["ids"]
+        return self.add(feature("sheetMetalRefold", self.name(op, "Refold"), [qlist("toRefold", [ids_query(bodies)])]))
 
     def sheet_corner_round(self, op, app):
         thickness = self.sheet["thickness"]
