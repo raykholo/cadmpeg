@@ -386,6 +386,87 @@ impl AssemblyOccurrenceRecord {
     }
 }
 
+/// One entry of the reference table in a schema-26 `RSeDb` band extension.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct DatabaseReferenceRecord {
+    pub(crate) id: String,
+    pub(crate) band: u32,
+    pub(crate) ordinal: u32,
+    /// The one-based index that component reference records select.
+    pub(crate) index: u32,
+    pub(crate) database_id: String,
+    pub(crate) path: String,
+    pub(crate) band_label: String,
+    pub(crate) name: String,
+    pub(crate) values: [u32; 3],
+}
+
+impl DatabaseReferenceRecord {
+    pub(crate) fn from_reference(
+        ctx: &DecodeContext<'_>,
+        band: u32,
+        ordinal: usize,
+        reference: &crate::database::DatabaseReference,
+        database_id: String,
+    ) -> Result<Self, CodecError> {
+        ctx.charge_entities(1, "admit Inventor native database reference")?;
+        let ordinal = u32::try_from(ordinal).map_err(|_| {
+            CodecError::malformed("Inventor database reference ordinal exceeds u32")
+        })?;
+        Ok(Self {
+            id: format!("inventor:rse:database-reference#v{band}-{ordinal}"),
+            band,
+            ordinal,
+            index: reference.index,
+            database_id,
+            path: reference.path.clone(),
+            band_label: reference.label.clone(),
+            name: reference.name.clone(),
+            values: reference.values,
+        })
+    }
+}
+
+/// One `AmRx` component instance record: an occurrence of a schema-26
+/// assembly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ComponentInstanceRecord {
+    pub(crate) id: String,
+    pub(crate) segment_token: String,
+    pub(crate) record_ordinal: u32,
+    pub(crate) header_id: u16,
+    pub(crate) component_reference: u32,
+    /// The database-reference index of the component reference record that
+    /// `component_reference` selects, when it selects one.
+    pub(crate) reference_index: Option<u32>,
+    pub(crate) occurrence_id: u32,
+    pub(crate) occurrence_key: u32,
+    pub(crate) instance_number: u32,
+}
+
+impl ComponentInstanceRecord {
+    pub(crate) fn from_instance(
+        ctx: &DecodeContext<'_>,
+        instance: &crate::assembly::ComponentInstance,
+    ) -> Result<Self, CodecError> {
+        ctx.charge_entities(1, "admit Inventor native component instance")?;
+        Ok(Self {
+            id: format!(
+                "inventor:assembly:component-instance#{}-{}",
+                instance.segment_token, instance.record_ordinal
+            ),
+            segment_token: instance.segment_token.clone(),
+            record_ordinal: instance.record_ordinal,
+            header_id: instance.header_id,
+            component_reference: instance.component_reference,
+            reference_index: instance.reference_index,
+            occurrence_id: instance.occurrence_id,
+            occurrence_key: instance.occurrence_key,
+            instance_number: instance.instance_number,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "AssemblyPlacementRecordWire")]
 pub(crate) struct AssemblyPlacementRecord {
@@ -1381,7 +1462,9 @@ pub(crate) enum ActiveCarrierRecord {
         carrier_offset: u64,
         carrier_sha256: String,
         selected_key: u32,
-        enabled: bool,
+        /// The footer's Boolean byte. It is absent exactly when `schema` is
+        /// 29, whose footer stores none.
+        enabled: Option<bool>,
         delta_state: i32,
         history_reference: u32,
     },
@@ -1520,7 +1603,7 @@ impl<'a> From<&'a ActiveCarrierRecord> for ActiveCarrierRecordView<'a> {
                 carrier_offset: Some(*carrier_offset),
                 carrier_sha256: Some(carrier_sha256),
                 selected_key: Some(*selected_key),
-                enabled: Some(*enabled),
+                enabled: *enabled,
                 delta_state: Some(*delta_state),
                 history_reference: Some(*history_reference),
                 detail: None,
@@ -1577,6 +1660,23 @@ impl TryFrom<ActiveCarrierRecordWire> for ActiveCarrierRecord {
                 };
                 let carrier_len = std::num::NonZeroU64::new(wire.carrier_len.unwrap_or(0))
                     .ok_or_else(|| "selected active carrier_len must be nonzero".to_owned())?;
+                let schema = wire
+                    .schema
+                    .ok_or_else(|| "selected active carrier requires schema".to_owned())?;
+                // The schema-29 footer stores no Boolean byte; every other
+                // carrier footer stores one.
+                let enabled = match (crate::kernel::footer_stores_enabled(schema), wire.enabled) {
+                    (true, Some(enabled)) => Some(enabled),
+                    (false, None) => None,
+                    (true, None) => {
+                        return Err("selected active carrier requires enabled".to_owned());
+                    }
+                    (false, Some(_)) => {
+                        return Err(
+                            "selected active carrier of schema 29 has no enabled byte".to_owned()
+                        );
+                    }
+                };
                 Ok(Self::Selected {
                     id: wire.id,
                     segment_token: wire.segment_token.ok_or_else(|| {
@@ -1598,9 +1698,7 @@ impl TryFrom<ActiveCarrierRecordWire> for ActiveCarrierRecord {
                     header_value: wire.header_value.ok_or_else(|| {
                         "selected active carrier requires header_value".to_owned()
                     })?,
-                    schema: wire
-                        .schema
-                        .ok_or_else(|| "selected active carrier requires schema".to_owned())?,
+                    schema,
                     carrier_len,
                     carrier_offset: wire.carrier_offset.ok_or_else(|| {
                         "selected active carrier requires carrier_offset".to_owned()
@@ -1611,9 +1709,7 @@ impl TryFrom<ActiveCarrierRecordWire> for ActiveCarrierRecord {
                     selected_key: wire.selected_key.ok_or_else(|| {
                         "selected active carrier requires selected_key".to_owned()
                     })?,
-                    enabled: wire
-                        .enabled
-                        .ok_or_else(|| "selected active carrier requires enabled".to_owned())?,
+                    enabled,
                     delta_state: wire
                         .delta_state
                         .ok_or_else(|| "selected active carrier requires delta_state".to_owned())?,
@@ -2142,5 +2238,29 @@ mod tests {
         assert!(json::from_value::<super::AssemblyPlacementRecord>(wire.clone()).is_err());
         wire["transform_encoding"] = cadmpeg_core::json!([0, 0]);
         assert!(json::from_value::<super::AssemblyPlacementRecord>(wire).is_ok());
+    }
+
+    #[test]
+    fn selected_carrier_enabled_is_absent_exactly_in_schema_29() {
+        let selected = |schema: u32, enabled: Option<bool>| {
+            cadmpeg_core::json!({
+                "id": "inventor:kernel:active-carrier#root", "state": "selected",
+                "segment_token": "brep", "record_ordinal": 1,
+                "segment_version_major": 13, "family": "acis",
+                "header_state": 0, "header_kind": 0, "header_value": 0,
+                "schema": schema, "carrier_len": 4, "carrier_offset": 22,
+                "carrier_sha256": "0".repeat(64), "selected_key": 1,
+                "enabled": enabled, "delta_state": 0,
+                "history_reference": 0, "detail": null
+            })
+        };
+        for wire in [selected(31, Some(true)), selected(29, None)] {
+            let record: ActiveCarrierRecord =
+                json::from_value(wire.clone()).expect("valid selected carrier");
+            assert_eq!(json::to_value(&record).expect("wire"), wire);
+        }
+        for wire in [selected(31, None), selected(29, Some(false))] {
+            assert!(json::from_value::<ActiveCarrierRecord>(wire).is_err());
+        }
     }
 }
