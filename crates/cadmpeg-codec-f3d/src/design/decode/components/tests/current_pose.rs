@@ -133,7 +133,7 @@ fn a_local_component_path_carrier_supplies_a_local_occurrence_pose() {
         magic,
     )
     .unwrap();
-    let ambiguous = super::super::bind_current_poses(&mut occurrences, &[pose.clone(), other], &[]);
+    let ambiguous = super::super::bind_current_poses(&mut occurrences, &[pose.clone(), other]);
     assert_eq!(ambiguous, 0);
     let current = occurrences[0].current_pose.as_ref().expect("current pose");
     assert_eq!(current.carrier_record_index, 11);
@@ -156,35 +156,10 @@ fn a_local_component_path_carrier_supplies_a_local_occurrence_pose() {
     )
     .unwrap();
     assert_eq!(
-        super::super::bind_current_poses(&mut twice, &[pose.clone(), second], &[]),
+        super::super::bind_current_poses(&mut twice, &[pose, second]),
         1
     );
     assert!(twice[0].current_pose.is_none());
-
-    // A second carrier that names the occurrence under another instance
-    // discriminator leaves it unposed; one under the same discriminator, and
-    // one that names another record, do not.
-    let carrier = |index: u64, record: u64, discriminator: u32| crate::xref::ComponentPathCarrier {
-        carrier_record_index: index,
-        elements: vec![(159, 1), (record, discriminator)],
-        inline_types: vec![None, None],
-        transform: None,
-        frame_bytes: Vec::new(),
-    };
-    let mut instanced = [occurrence(10)];
-    let carriers = [carrier(11, 10, 2), carrier(14, 10, 3)];
-    assert_eq!(
-        super::super::bind_current_poses(&mut instanced, &[pose.clone()], &carriers),
-        1
-    );
-    assert!(instanced[0].current_pose.is_none());
-    let mut single = [occurrence(10)];
-    let carriers = [carrier(11, 10, 2), carrier(14, 10, 2), carrier(15, 20, 5)];
-    assert_eq!(
-        super::super::bind_current_poses(&mut single, &[pose], &carriers),
-        0
-    );
-    assert!(single[0].current_pose.is_some());
 }
 
 #[test]
