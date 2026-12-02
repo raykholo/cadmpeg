@@ -867,8 +867,9 @@ class Preflight(Base):
     def test_an_output_folder_that_cannot_be_written_stops_the_run_once_with_the_fix(self):
         locked = self.parent / 'locked'
         locked.mkdir()
-        locked.chmod(0o500)
-        self.addCleanup(lambda: locked.chmod(0o700))
+        # Not chmod: CI runs as root in a container, where a read-only folder is still writable. A directory where the
+        # probe file goes makes the write fail for every user.
+        (locked / '.fixture-write-test').mkdir()
         self.scope['DESIGNS'] = [d for d in self.designs if d['id'] == 'P01a']
         app = sw.Application(REVISION)
         sw.prepare_topology(self.scope, app)
@@ -878,7 +879,7 @@ class Preflight(Base):
         self.assertIn('The output folder cannot be written (', message)
         self.assertIn('Fix: choose a folder this Windows account can write to', message)
         self.assertIn('Nothing was built.', message)
-        self.assertEqual(list(locked.iterdir()), [])
+        self.assertEqual(list(locked.iterdir()), [locked / '.fixture-write-test'])
         self.assertEqual([c for c in app.calls if c[0] == 'NewDocument'], [])
 
     def test_a_throw_away_part_that_cannot_be_made_is_logged_and_the_recipes_still_run(self):
@@ -907,8 +908,9 @@ class Preflight(Base):
         self.assertIn('preflight: STEP AP214: error 0x0 STEP AP214 is not set', self.lines())
 
     def test_a_desktop_that_cannot_be_written_is_logged_and_the_zip_stays(self):
-        self.desktop.chmod(0o500)
-        self.addCleanup(lambda: self.desktop.chmod(0o700))
+        # Root-proof (CI runs as root): the probe file's place is a directory, and the mock refuses the Desktop copy.
+        (self.desktop / '.fixture-write-test').mkdir()
+        sw.desktop.writable = False
         rows = self.go(['P01a'])
         self.assertEqual(rows[0]['status'], 'ok')
         self.assertTrue(any(l.startswith('preflight: Desktop: error 0x') for l in self.lines()), self.lines())
