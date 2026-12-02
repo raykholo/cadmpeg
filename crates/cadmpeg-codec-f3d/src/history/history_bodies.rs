@@ -347,11 +347,11 @@ pub(crate) fn fill(
 
 /// The wants that capture the current body of a feature output, apart from
 /// the others.
-fn split_captures<'a>(
-    wants: BTreeMap<usize, Vec<Want<'a>>>,
+fn split_captures(
+    wants: BTreeMap<usize, Vec<Want<'_>>>,
 ) -> (
-    BTreeMap<usize, Vec<Want<'a>>>,
-    BTreeMap<usize, Vec<Want<'a>>>,
+    BTreeMap<usize, Vec<Want<'_>>>,
+    BTreeMap<usize, Vec<Want<'_>>>,
 ) {
     let mut others = BTreeMap::new();
     let mut captured = BTreeMap::new();

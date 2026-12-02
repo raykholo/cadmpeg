@@ -1521,8 +1521,10 @@ pub(super) fn arrangement_regions_matching_counted_rings(
     sketch: &cadmpeg_ir::sketches::Sketch,
     entities: &[cadmpeg_ir::sketches::SketchEntity],
     rings: &CountedMemberRings,
-    unnamed: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
-    later: &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+    (unnamed, later): (
+        &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+        &HashSet<cadmpeg_ir::sketches::SketchEntityId>,
+    ),
     tolerance: f64,
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,

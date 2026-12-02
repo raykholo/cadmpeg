@@ -1409,9 +1409,7 @@ fn an_unlisted_sketch_owner_precedes_an_extrude_profile_pick() {
         placement: None,
     });
     let mut feature = unresolved_sketch(consumer.as_str());
-    feature.definition.operation = FeatureOperation::Unresolved {
-        family: OperationFamily::Extrude,
-    };
+    feature.definition.operation = FeatureOperation::unresolved(OperationFamily::Extrude);
     projected.features.push(feature);
     crate::test_support::with_decode_context(|ctx| {
         super::hold(
@@ -1438,6 +1436,7 @@ fn an_unlisted_sketch_owner_precedes_an_extrude_profile_pick() {
         &sketches,
         &[],
         &[],
+        &|_| None,
         &mut Vec::new(),
     );
     assert!(projected.features.iter().any(|feature| matches!(&feature.definition.operation,
@@ -1457,6 +1456,7 @@ fn an_unlisted_sketch_owner_precedes_an_extrude_profile_pick() {
             occurrences: BTreeMap::new(),
             current: Vec::new(),
             unproduced: BTreeSet::new(),
+            unstated: None,
         });
     let mut unordered = ir.clone();
     let Container::Ordered { members, .. } = &mut unordered.design.containers[0] else {

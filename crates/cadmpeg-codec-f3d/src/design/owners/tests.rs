@@ -625,7 +625,6 @@ fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
         .bodies
         .remove(0);
     x.id = "test:history:body#x".try_into().unwrap();
-    x.regions.clear();
     let mut y = x.clone();
     y.id = "test:model:body#y".try_into().unwrap();
     model.product_definitions[0].bodies = vec![y.id.clone()];
@@ -640,7 +639,7 @@ fn extrude_keeps_its_historical_output_and_owner_after_join_consumption() {
             ordinal: 0,
             identifier: 1,
         },
-        topology: BodyTopology::new(x.clone()),
+        topology: Box::new(BodyTopology::new(x.clone())),
     });
     model.features[0]
         .evaluation

@@ -3,7 +3,9 @@
 
 use super::{sketch_profile_member_entity, ScopedExtrudeProfileResolution};
 use crate::records::sketch_geometry::SketchCurveIdentity;
-use crate::records::topology::sketch_profile::DesignSketchProfileOperand;
+use crate::records::topology::sketch_profile::{
+    DesignSketchProfileOperand, DesignSketchProfileRegionSelection,
+};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::features::profiles::PlanarProfileRef;
 use cadmpeg_ir::sketches::{Sketch, SketchEntity, SketchEntityUse};
@@ -59,8 +61,7 @@ pub(super) fn resolve(
             sketch,
             entities,
             &rings,
-            &unnamed,
-            &later,
+            (&unnamed, &later),
             resolution.linear_tolerance,
             resolution.profile_work,
             resolution.ctx,
@@ -120,7 +121,7 @@ fn later_curves(
 ) -> std::collections::HashSet<cadmpeg_ir::sketches::SketchEntityId> {
     let Some(regions) = profile
         .planar_region_selection()
-        .and_then(|selection| selection.resolution_regions())
+        .and_then(DesignSketchProfileRegionSelection::resolution_regions)
     else {
         return std::collections::HashSet::new();
     };

@@ -77,9 +77,7 @@ fn a_group_scope_excludes_unreachable_member_bodies() {
         name: None,
         suppressed: None,
         definition: FeatureDefinition {
-            operation: FeatureOperation::Unresolved {
-                family: OperationFamily::Sketch,
-            },
+            operation: FeatureOperation::unresolved(OperationFamily::Sketch),
             assembly: None,
             refine: None,
             fuzzy_tolerance: None,
@@ -88,10 +86,21 @@ fn a_group_scope_excludes_unreachable_member_bodies() {
         component: None,
         driven_by: None,
         native_ref: None,
+        unstated: None,
     };
     let mut projected = super::super::timeline::Projected::default();
     crate::test_support::with_decode_context(|ctx| {
-        super::super::sketch::hold(ctx, "member.f3d@", vec![feature], &mut projected)
+        super::super::sketch::hold(
+            ctx,
+            "member.f3d@",
+            vec![feature],
+            (
+                &super::super::sketch::ScopeKeys::new(),
+                &super::super::states::Tails::new(),
+            ),
+            &mut projected,
+            &mut Vec::new(),
+        )
     })
     .unwrap();
     let scopes = BTreeMap::from([(
@@ -123,7 +132,17 @@ fn a_group_scope_with_its_own_bodies_is_retained() {
     )];
     let mut projected = super::super::timeline::Projected::default();
     crate::test_support::with_decode_context(|ctx| {
-        super::super::sketch::hold(ctx, "", Vec::new(), &mut projected)
+        super::super::sketch::hold(
+            ctx,
+            "",
+            Vec::new(),
+            (
+                &super::super::sketch::ScopeKeys::new(),
+                &super::super::states::Tails::new(),
+            ),
+            &mut projected,
+            &mut Vec::new(),
+        )
     })
     .unwrap();
     let scopes = BTreeMap::from([(String::new(), (root, projected))]);
@@ -152,7 +171,17 @@ fn a_root_group_excludes_unplaced_member_bodies() {
     ];
     let mut projected = super::super::timeline::Projected::default();
     crate::test_support::with_decode_context(|ctx| {
-        super::super::sketch::hold(ctx, "", Vec::new(), &mut projected)
+        super::super::sketch::hold(
+            ctx,
+            "",
+            Vec::new(),
+            (
+                &super::super::sketch::ScopeKeys::new(),
+                &super::super::states::Tails::new(),
+            ),
+            &mut projected,
+            &mut Vec::new(),
+        )
     })
     .unwrap();
     let scopes = BTreeMap::from([(String::new(), (root, projected))]);
