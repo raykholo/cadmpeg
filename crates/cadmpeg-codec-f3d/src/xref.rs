@@ -8,6 +8,7 @@
 //! a BREP-less placement assembly.
 
 pub(crate) mod api_export;
+pub(crate) mod lineage;
 pub(crate) mod operation_pose;
 
 use cadmpeg_core::container::ContainerRole;
@@ -403,7 +404,18 @@ fn reference_data(
         Err(_) => {
             let source = XrefSource::ManifestReferences;
             api_export::decode(ctx, scan)
-                .map(|table| table.map(|table| (table, source.clone())))
+                .map(|table| {
+                    table.map(|mut table| {
+                        // Only an absent table is replaced by identity; a listed but
+                        // unreadable table keeps the manifest paths.
+                        if !scan.lists_entry(REDIRECTIONS_ENTRY) {
+                            if let Some(index) = &scan.lineage_members {
+                                lineage::resolve(&mut table, index);
+                            }
+                        }
+                        (table, source.clone())
+                    })
+                })
                 .map_err(XrefFailure::of(source))
         }
     }
