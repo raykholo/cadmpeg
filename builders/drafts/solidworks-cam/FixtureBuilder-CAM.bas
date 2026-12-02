@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.4-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.5-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -176,6 +176,7 @@ Public Sub main()
     GoTo Cleanup
 Fatal:
     finalMessage = stepLabel & ": " & Err.Description
+    If Left$(Err.Description, 32) = "SolidWorks has no part template " Then finalMessage = Err.Description
     On Error Resume Next
     If Len(runFolder) > 0 Then AppendLog currentId, stepLabel, "fatal " & CStr(Err.Number) & " " & Err.Description
     Resume Cleanup
@@ -584,6 +585,9 @@ Private Function PartTemplate() As String
         install = app.GetExecutablePath()
         If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
         If Len(install) > 0 Then folders = folders & ";" & install
+        If Len(Environ$("ProgramFiles")) > 0 Then folders = folders & ";" & Environ$("ProgramFiles") & "\SOLIDWORKS Corp"
+        If Len(Environ$("PUBLIC")) > 0 Then folders = folders & ";" & Environ$("PUBLIC")
+        If Len(pd) > 0 Then folders = folders & ";" & pd
         Err.Clear
         budget = 20000
         For Each folder In Split(folders, ";")
@@ -609,13 +613,41 @@ Private Function PartTemplate() As String
     Err.Clear
     On Error GoTo 0
     If Len(found) = 0 Then
-        AppendLog "setup", "part template", "none found (looked in: " & tried & "); using ISldWorks.NewPart"
-        found = "<NewPart>"
+        AppendLog "setup", "part template", "none found (looked in: " & tried & "); trying SolidWorks' built-in part"
+        found = BuiltInPart()
     Else
         AppendLog "setup", "part template", "using " & fs.GetFileName(found) & " (" & tried & ")"
     End If
     foundTemplate = found
     PartTemplate = found
+End Function
+
+Private Function BuiltInPart() As String
+    ' No template file anywhere (Default Templates empty and greyed out, 2026-12-01): try ISldWorks.NewPart, then
+    ' NewDocument with an empty template; one test part is made and closed. If neither gives a part, the run stops with
+    ' what to do, since nothing can be built.
+    Dim test As Object
+    On Error Resume Next
+    Set test = app.NewPart()
+    If Not test Is Nothing Then
+        AppendLog "setup", "part template", "ISldWorks.NewPart made a part: used for every recipe"
+        app.CloseDoc test.GetTitle()
+        BuiltInPart = "<NewPart>"
+        Exit Function
+    End If
+    AppendLog "setup", "part template", "ISldWorks.NewPart gave nothing (" & Err.Description & ")"
+    Err.Clear
+    Set test = app.NewDocument("", 0, 0#, 0#)
+    If Not test Is Nothing Then
+        AppendLog "setup", "part template", "NewDocument with an empty template made a part: used for every recipe"
+        app.CloseDoc test.GetTitle()
+        BuiltInPart = "<Empty>"
+        Exit Function
+    End If
+    AppendLog "setup", "part template", "NewDocument with an empty template gave nothing (" & Err.Description & ")"
+    Err.Clear
+    On Error GoTo 0
+    Err.Raise 5, , "SolidWorks has no part template installed: run the SolidWorks installer > Modify and add templates"
 End Function
 
 Private Function FindPrtdot(ByVal fs As Object, ByVal path As String, ByVal depth As Long, ByRef budget As Long) As String
@@ -666,6 +698,9 @@ Private Sub BuildPart(ByVal id As String)
     If template = "<NewPart>" Then
         stepLabel = id & ": NewPart"
         Set doc = app.NewPart()
+    ElseIf template = "<Empty>" Then
+        stepLabel = id & ": NewDocument (empty template)"
+        Set doc = app.NewDocument("", 0, 0#, 0#)
     Else
         why = PersonalWhy(template)
         If Len(why) > 0 Then Err.Raise 5, , "The part template was refused because " & why & ". Pick a template in a neutral folder under Tools > Options > Default Templates. Nothing was built."
