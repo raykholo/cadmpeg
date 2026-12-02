@@ -475,8 +475,12 @@ def check_drawing_template(app):
     """The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format)."""
     try:
         path = resolve_template(app, 'drawing')
+    except TemplateError:
+        raise                 # no template and no built-in way to make a document: the run stops at once, with what to do
     except Exception:
-        return                # a template that cannot be found is reported by the drawing that needs it, as before
+        return                # any other failure is reported by the drawing that needs it, as before
+    if path in BUILTIN_TEMPLATES:
+        return
     reason = personal_template_reason('drawing', path)
     if reason:
         raise PersonalPathError(reason)
@@ -507,13 +511,13 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     counts += '\nThe drawings package reads the builder run folder, so keep that folder.'
     if private_stuck:
         return counts + ('\nThe zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): %s; nothing was sent.'
-                         % ', '.join(private_stuck))
+                         % ', '.join(private_stuck)) + ' There is no file to attach: tell Dutchy what this box says.'
     if sweep_failed:
-        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent. There is no file to attach: tell Dutchy what this box says.'
     if zip_made and kept and not any(row['status'] == 'ok' and not row.get('private') for row in rows):
-        return counts + '\nNothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send:\n' + str(zip_path)
+        return counts + '\nNothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send.\n' + ATTACH_LINE + '\n' + str(zip_path)
     if zip_made:
-        return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
+        return counts + '\n' + ATTACH_LINE + '\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\n'
             'Next: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:\n%s'
             % (folder, folder))
@@ -1065,6 +1069,9 @@ def run(app, run_dir, output=None):
     if not go:
         raise UserCancelled('Canceled at the run folder notice (%s). Nothing was drawn.' % personal_note)
     private_run[:] = [True] if personal_note.endswith('drawing anyway on OK') else []
+    template_cache.clear()
+    template_pending.clear()
+    template_root[:] = [str(root)]
     check_drawing_template(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
@@ -1098,11 +1105,16 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
+    preflight_output(root)
     folder = new_output_folder(root)
     run_folder[:] = [folder]
     swept.clear()
     current_identity = 'setup'
     log_setup(folder, run_dir.name, revision, bool(personal_note))
+    for note in template_pending:
+        log_line(folder, 'template', note)
+    template_pending.clear()
+    preflight_run(app, folder, {'drawing'})
     log_line(folder, 'setup', 'template path: neutral')
     if descend_note:
         log_line(folder, 'option', descend_note)
@@ -1146,10 +1158,10 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
                     if errors.value:
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
-                    doc = app.NewDocument(template, 0, 0.0, 0.0)
+                    doc = new_document(app, template)
                     if doc is None:
                         raise TemplateError('Template could not be opened. Paths tried: ' + template)
-                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
+                    log_line(folder, 'option', 'drawing template: ' + (template if template in BUILTIN_TEMPLATES else pathlib.Path(template).name))
                     old_feature_errors = doc.ShowFeatureErrorDialog
                     doc.ShowFeatureErrorDialog = False
                     builder = PackageBuilder(app, doc, folder, part_file, plan['box'])
@@ -1219,11 +1231,16 @@ def run_quiet(app, run_dir, root, descend_note='', personal_note=''):
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)
+        # Only the zip that passed every check above is copied to the Desktop (a personal run's zip holds only results.json and the log; the
+        # -private files, the drawings and the PDFs are never copied).
+        desktop_copy = copy_to_desktop(folder, archive) if zip_made else None
+        send = desktop_copy or (archive if zip_made else None)
         LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_SEND[:] = [send] if send else []
         LAST_FOLDER[:] = [folder]
-        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
-        # The log is zipped: the finish message names the zip's folder, which can carry a person's name.
-        log_line(folder, 'summary', safe_error(Exception(LAST_FINISH[0])))
+        LAST_FINISH[:] = [finish_message(results, send or archive, zip_made, folder)]
+        # The log is zipped: the finish message names the zip's folder, which can carry a person's name; the Desktop path is never written.
+        log_line(folder, 'summary', safe_error(Exception(finish_log_text(LAST_FINISH[0], send, desktop_copy, archive))))
     except Exception as exc:
         swept.clear()            # an error after the sweep (in the zip step): the folder is swept again on the way out
         log_error(folder, exc)
@@ -1247,7 +1264,7 @@ if __name__ == '__main__':
         if LAST_FINISH:
             print(LAST_FINISH[0])
             if not unattended():
-                reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])
+                reveal_file(LAST_SEND[0] if LAST_SEND else LAST_FOLDER[0])
 '''
 
 PY_METHODS = (('Builder', 'drawing_dimension'), ('Builder', 'export_drawing'))
@@ -1255,7 +1272,7 @@ PY_METHODS = (('Builder', 'drawing_dimension'), ('Builder', 'export_drawing'))
 PY_ROOTS = ('check', 'set_step', 'record_mitigation', 'log_mitigations', 'log_line', 'log_error', 'write_results', 'make_zip', 'release_documents',
             'resolve_template', 'privacy', 'save', 'property_manager', 'safe_error', 'diagnostic_error', 'api_interface', 'drawing_axis', 'drawing_edges', 'drawing_miss',
             'dimension_plan', 'drawing_dimension_values', 'flat', 'matrix_point', 'matrix_usable', 'unattended', 'reveal_file', 'TemplateError',
-            'MM', 'LAST_ZIP', 'LAST_FINISH', 'LAST_FOLDER', 'BUILDER_VERSION', 'sw_major', 'api_inputs', 'call_inputs', 'mitigations', 'current_identity',
+            'MM', 'preflight_run', 'preflight_output', 'LAST_ZIP', 'LAST_FINISH', 'LAST_FOLDER', 'LAST_SEND', 'ATTACH_LINE', 'copy_to_desktop', 'finish_log_text', 'BUILDER_VERSION', 'sw_major', 'api_inputs', 'call_inputs', 'mitigations', 'current_identity',
             'step')
 
 
@@ -1333,7 +1350,7 @@ Option Explicit
 ' Privacy: the drawings go into a new folder in the builder's neutral output root (Public, Documents, FixtureBuilder), never beside a run in a personal
 ' folder, and the run folder it reads must itself be neutral, because a part keeps its own save path and a drawing keeps the part's. Same checks,
 ' notice, neutral summary fields, scrub and sweep as the builder (one text: PersonalPathReason, NoticeStep, PrivacyScrub, PrivacySweep).
-' Requires Windows PowerShell for zip.
+' No PowerShell, no terminal: the zip is written by the macro itself.
 Private Const PACKAGE_TEXT_STEP As Double = 0.012
 Private Const SECTION_MARGIN As Double = 0.01
 Private Const SECTION_TOLERANCE As Double = 0.005
@@ -1374,6 +1391,10 @@ Public Sub main()
     ' First of all, before SolidWorks is touched or a folder made: the output root (the builder's, in Public\Documents unless the settings say
     ' otherwise) must carry no personal path; the run folder is checked next, then the drawing template.
     target = PackageOutputRoot()
+    templateRoot = target
+    templateLogFolder = ""
+    templateNotes = ""
+    Set templateCache = CreateObject("Scripting.Dictionary")
     finalMessage = PersonalPathReason(target)
     If Len(finalMessage) > 0 Then GoTo Cleanup
     Set app = Application.SldWorks
@@ -1414,6 +1435,8 @@ Public Sub main()
     finalMessage = PackageRunFolderNotice(runFolder, personalNote)
     If Len(finalMessage) > 0 Then GoTo Cleanup
     finalMessage = PackageTemplateRefusal()
+    If Len(finalMessage) > 0 Then GoTo Cleanup
+    finalMessage = PackageTemplateMissing()
     If Len(finalMessage) > 0 Then GoTo Cleanup
     ' The up-front notice, once per run: Cancel draws nothing.
     noticeNote = NoticeStep(False)
@@ -1460,8 +1483,10 @@ Public Sub main()
             build = build & "-" & pieces(i)
         Next i
     End If
+    ' The output folder is made when missing and must be writable (one small file made and deleted); if not, the run stops once with the fix.
+    finalMessage = PreflightOutput(fs, target)
+    If Len(finalMessage) > 0 Then GoTo Cleanup
     ' Always a NEW folder in the output root: FixtureDrawings-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
-    EnsureFolder fs, target
     outName = "FixtureDrawings-SolidWorks-" & BUILDER_VERSION
     folder = fs.BuildPath(target, outName)
     attempt = 1
@@ -1475,6 +1500,8 @@ Public Sub main()
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     AppendLog folder, "setup", "Fixture Drawings " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; run folder " & IIf(Len(personalNote) > 0, "(personal, name not logged)", fs.GetFileName(runFolder)) & "; output folder " & outName & "; personal-path check: passed (" & PackageCheckScope(personalNote) & ")"
     AppendLog folder, "setup", "template path", 0, 0, "template path: neutral"
+    TemplateFlush folder
+    PreflightRun folder, "drawing"
     If Len(descendNote) > 0 Then AppendLog folder, "setup", "option", 0, 0, descendNote
     If Len(personalNote) > 0 Then AppendLog folder, "setup", "option", 0, 0, personalNote
     AppendLog folder, "setup", "user name notice", 0, 0, noticeNote
@@ -1498,9 +1525,13 @@ Public Sub main()
     zipError = folder & "-zip-error.txt"
     If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
+    ' Only the zip that passed every check above is copied to the Desktop (a personal run's zip holds only results.json and the log; the -private files,
+    ' the drawings and the PDFs are never copied); the file the person must send is that copy, else the zip where it is.
+    sendPath = ""
+    If zipMade Then sendPath = PlaceOnDesktop(folder)
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped"), _
-        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped"), folder & ".zip", zipMade, folder)
-    AppendLog folder, "setup", "finish", 0, 0, finishText
+        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped"), sendPath, zipMade, folder)
+    AppendLog folder, "setup", "finish", 0, 0, FinishLogText(finishText, sendPath, folder & ".zip")
     GoTo Cleanup
 Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
@@ -1534,15 +1565,18 @@ Cleanup:
     Err.Clear
     ' FIXTURE_UNATTENDED=1: no Explorer window and no message box, only the log line written above.
     If Len(finalMessage) > 0 Then
+        ' The run stopped: say so, that nothing is zipped or sent, and where the log is (the folder is in the neutral root, never a personal one).
+        If Len(folder) > 0 Then finalMessage = finalMessage & vbLf & "The run stopped; there is no file to attach. The log is FixtureDrawings.log in " & folder
         If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage), vbExclamation, "SolidWorks fixtures"
     ElseIf Len(finishText) > 0 And Not IsUnattended() Then
-        If zipMade Then
-            CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        ' Select the file to send (the Desktop copy, else the zip; the folder when no zip was made); its path is shown whole, the rest is scrubbed.
+        If Len(sendPath) > 0 Then
+            CreateObject("WScript.Shell").Run "explorer.exe /select,""" & sendPath & """", 1, False
         Else
             CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
         End If
         Err.Clear
-        MsgBox PrivacyScrub(finishText), vbInformation, "SolidWorks fixtures"
+        MsgBox BoxText(finishText, sendPath), vbInformation, "SolidWorks fixtures"
     End If
 End Sub
 
@@ -1690,7 +1724,20 @@ Private Function PackageTemplateRefusal() As String
     path = ResolveTemplate("drawing")
     Err.Clear
     On Error GoTo 0
-    If Len(path) > 0 Then PackageTemplateRefusal = PersonalTemplateReason("drawing", path)
+    If Len(path) > 0 Then
+        If Left$(path, 1) <> "<" Then PackageTemplateRefusal = PersonalTemplateReason("drawing", path)
+    End If
+End Function
+
+Private Function PackageTemplateMissing() As String
+    ' "" or the message that stops the run at once: the drawing template is missing and SolidWorks' own new document cannot make one either.
+    Dim path As String
+    needKinds = "drawing"
+    On Error Resume Next
+    path = ResolveTemplate("drawing")
+    If Err.Number <> 0 Then PackageTemplateMissing = Err.Description
+    Err.Clear
+    On Error GoTo 0
 End Function
 
 Private Function PackageNewestRun(ByVal rootFolder As String) As String
@@ -1724,13 +1771,13 @@ Private Function FinishMessage(ByVal total As Long, ByVal made As Long, ByVal fa
     If Not privateRun Then counts = Replace(counts, "(the run folder is personal, as you agreed)", "(see the privacy option lines)")
     counts = counts & vbLf & "The drawings package reads the builder run folder, so keep that folder."
     If Len(privateStuck) > 0 Then
-        FinishMessage = counts & vbLf & "The zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): " & privateStuck & "; nothing was sent."
+        FinishMessage = counts & vbLf & "The zip was not made because kept in place, not zipped: could not move to the -private folder (see the row error): " & privateStuck & "; nothing was sent. There is no file to attach: tell Dutchy what this box says."
     ElseIf sweepListFailed Then
-        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
+        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent. There is no file to attach: tell Dutchy what this box says."
     ElseIf zipMade And privateCount > 0 And made = privateCount Then
-        FinishMessage = counts & vbLf & "Nothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send:" & vbLf & zipPath
+        FinishMessage = counts & vbLf & "Nothing else needs posting: the zip holds only results.json and the log, which hold no path, and it is the only file to send." & vbLf & "Attach this file in the DM:" & vbLf & zipPath
     ElseIf zipMade Then
-        FinishMessage = counts & vbLf & "Next: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:" & vbLf & zipPath
+        FinishMessage = counts & vbLf & "Attach this file in the DM:" & vbLf & zipPath
     Else
         FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureDrawings.log and " & folder & "-zip-error.txt)." & vbLf & _
             "Next: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:" & vbLf & folder
@@ -1904,7 +1951,7 @@ Private Sub AttemptPackage(ByVal index As Long, ByVal folder As String)
     Require model, "The drawing model could not be opened"
     Set packageModelDoc = model
     loadedDocs.Add model.GetTitle()
-    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    Set doc = NewFromTemplate(template)
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
     AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & fs.GetFileName(template)
     attemptOldErrors = doc.ShowFeatureErrorDialog
@@ -2668,7 +2715,7 @@ End Sub
 VBA_ROOT_WORDS = ('EmptiedLine', 'PersonalPathReason', 'PersonalWhy', 'PersonalTemplateReason', 'DefaultOutputRoot', 'NoticeStep', 'PrivacyScrub', 'PrivacySweep', 'SweepFile',
                   'ReadbackText', 'RecordReadback', 'EnsureFolder', 'IsUnattended', 'Require', 'RecordMitigation', 'MitigationText', 'MitigationJson', 'CleanError', 'Quote', 'WriteUtf8', 'MakeZip', 'ResolveTemplate',
                   'SaveFile', 'BlankProperties', 'ExportDrawing', 'DrawingReadBack', 'AddDrawingDimension', 'DrawingEdges', 'DrawingMiss', 'DimensionPlan', 'FlatPoint',
-                  'ViewDrop', 'MatrixPoint', 'MatrixUsable', 'NumberList', 'DrawingDocument', 'CountStatus', 'ReportCleanupError')
+                  'ViewDrop', 'MatrixPoint', 'MatrixUsable', 'NumberList', 'DrawingDocument', 'CountStatus', 'ReportCleanupError', 'BudgetCheck')
 
 
 def _vba_call(name, args):
@@ -2725,7 +2772,6 @@ def vba_macro(table):
     own = {m.group(2).lower() for m in subset.PROCEDURE.finditer(body)} | {n.lower() for n, _ in subset.vba_declarations(mine.split('\n'))}
     words = set(re.findall(r'[A-Za-z_]\w*', '\n'.join(subset._code(line) for line in (mine + body).split('\n'))))
     source = sw.VB_RUNTIME.replace('@@BUILDER_VERSION@@', version).replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
-    source = source.replace('PDF_SCAN_SCRIPT', '\n'.join('    script = script & ' + sw._vb(line) + ' & vbCrLf' for line in sw.PDF_SCAN_PS.splitlines()))
     declarations, procedures, _ = subset.vba_subset(source, sorted(words | set(VBA_ROOT_WORDS)), skip=own)
     code = '\n'.join(declarations + list(procedures.values()) + [mine, body])
     used = {w.lower() for w in re.findall(r'[A-Za-z_]\w*', '\n'.join(subset._code(line) for line in code.split('\n')))}

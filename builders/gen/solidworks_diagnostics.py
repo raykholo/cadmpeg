@@ -7,9 +7,11 @@ import re
 # logged (the privacy scrub and sweep, the log writers, the zip error head, the environment reads they make) sets no step label at all.
 REPORTING_HELPERS = ('BytesAsLatin1|AnsiAsLatin1|ReadLatin1|StrayHasNeedle|NeedleInBytes|AsciiLower|Pdf\\w*|Name\\w*|AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|'
                      'SelectionSummary|RecoverLocalPoint|TransformValues|NumberList|NoteOption|PrivacyScrub|ScrubNeedle|RootPattern|EnvText|LeafOf|'
-                     'PrivacySweep|SweepText|SweepReencodes|SweepRead|SweepWrite|SweepDelete|SweepTruncate|SweepNote|SweepStray|SweepFile|SweepListFailure|SweepFolder|ZipErrorHead|PersonalPath\\w*|NoticeStep|EmptiedLine')
+                     'PrivacySweep|SweepText|SweepReencodes|SweepRead|SweepWrite|SweepDelete|SweepTruncate|SweepNote|SweepStray|SweepFile|SweepListFailure|SweepFolder|ZipErrorHead|PersonalPath\\w*|NoticeStep|EmptiedLine|'
+                     'Zlib\\w*|Budget\\w*|RecordOverBudget|ScanOverBudget|BoxText|FinishLogText|PlaceOnDesktop|CopyToDesktop|DesktopFolder')
 REPORTING_PYTHON = frozenset(('pdf_guard', 'pdf_inspect', 'pdf_kind', 'pdf_spot', 'pdf_class', 'pdf_kind_region', 'pdf_fault_text', 'pdf_dictionary_before', 'scrub_text', 'scrub_value', 'scrub_needle', 'root_pattern', 'environment_value', 'identity_roots', 'identity_names',
-                              'identity_machines', 'safe_error', 'dump_json', 'log_line', 'scrubbed_traceback', 'diagnostic_error', 'note_option'))
+                              'identity_machines', 'safe_error', 'dump_json', 'log_line', 'scrubbed_traceback', 'diagnostic_error', 'note_option',
+                              'budget_begin', 'budget_end', 'budget_check', 'desktop_folder', 'copy_to_desktop', 'finish_log_text', 'over_budget_write', 'scan_over_budget'))
 
 
 def instrument_python(source):
@@ -86,6 +88,8 @@ def instrument_vba(source):
                 details = ' & " " & apiInputs & " " & callInputs' if geometric_call else ''
                 # Round 22: the label carries the procedure it is in (the same label is set in many procedures).
                 output.append('    step = currentIdentity & ": ' + procedure + ' ' + label + '"' + details)
+                # 2026.12.02.1: the recipe's time budget is checked after every step label (a recipe over its budget stops at its next step).
+                output.append('    BudgetCheck')
             # Snapshot the original Erl before any numbered handler statement can
             # obscure it. Diagnostic code also must not replace the failing step.
             if re.match(r'(failureLine|fatalLine|lineNumber) = Erl:', clean):

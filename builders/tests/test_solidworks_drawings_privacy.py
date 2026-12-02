@@ -107,7 +107,7 @@ class OutputFolder(PackageBase):
         main = main_body(self.emitted()[BAS])
         self.assertIn('target = PackageOutputRoot()', main)
         self.assertIn('folder = fs.BuildPath(target, outName)', main)
-        self.assertIn('EnsureFolder fs, target', main)
+        self.assertIn('PreflightOutput(fs, target)', main)          # makes the output folder when missing and checks that it can be written
         self.assertNotIn('GetParentFolderName(runFolder)', main)
 
 
@@ -286,8 +286,8 @@ class ScrubAndSweep(PackageBase):
         cleanup = main.split('Cleanup:', 1)[1]
         self.assertIn('If Len(folder) > 0 And Not swept Then', cleanup)
         self.assertIn('MsgBox PrivacyScrub(finalMessage)', cleanup)
-        self.assertIn('MsgBox PrivacyScrub(finishText)', cleanup)
-        self.assertEqual(re.findall(r'MsgBox [^P"\n]', main), [])           # every MsgBox that shows a variable goes through the scrub
+        self.assertIn('MsgBox BoxText(finishText, sendPath)', cleanup)           # the scrub, but for the one path to attach (2026.12.02.1)
+        self.assertEqual(re.findall(r'MsgBox [^PB"\n]', main), [])           # every MsgBox that shows a variable goes through the scrub
         self.assertIn('If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes', main)
         for name in ('PrivacyScrub', 'PrivacySweep', 'NoticeStep', 'PersonalPathReason', 'PersonalWhy', 'ReadbackText', 'EmptiedLine'):
             self.assertIn('Function %s(' % name, vb)

@@ -491,8 +491,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.30.2'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 
 
 def next_version(last_published=None, today=None):
@@ -523,7 +523,16 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
+LAST_SEND = []        # the file the person must send: the Desktop copy of the zip when there is one, else the zip itself
+LAST_PART = []        # [k, N] after a part run
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
+# Running in parts (2026.12.02.1): the recipe list, in its own order, is cut into chunks of about this many recipes; a part builds one chunk
+# in its own output folder, so a computer that resets between parts loses only the part in progress.
+PART_SIZE = 20
+# Time budget (2026.12.02.1): a recipe that has run this long is stopped at its next step. Python and VBA are single-threaded, so a call that
+# hangs inside SolidWorks cannot be interrupted; the crash guard (inprogress.txt) still covers a hang that kills SolidWorks.
+BUDGET_SECONDS = 120
+BUDGET_FILE = 'overbudget.txt'
 sw_major = 26
 # Round 23: IBaseFlangeFeatureData.Initialize, GetCustomBendAllowance and the D1/D2 end conditions are in the Help from SOLIDWORKS 2022 FCS (revision
 # 30). On an older revision (the field's 29.5.1 is SolidWorks 2021) the base flange data has the earlier members (KFactor, OverrideKFactor, ...).
@@ -707,6 +716,31 @@ def set_step(label, procedure=''):
         step += ' inputs(mm)=' + api_inputs
     if call_inputs and geometric_call:
         step += ' call(m)=' + call_inputs
+    budget_check()
+
+
+class BudgetExceeded(Exception):
+    """The recipe has used its time budget; raised at the next step, and again at every later step of that recipe (a ladder that swallows it is stopped at its next call)."""
+
+
+budget = dict(start=0.0, on=False, tripped='')
+
+
+def budget_begin():
+    budget.update(start=time.perf_counter(), on=True, tripped='')
+
+
+def budget_end():
+    budget['on'] = False
+
+
+def budget_check():
+    """Stop the recipe at this step when it has run over BUDGET_SECONDS: no further candidates or retries."""
+    if not budget['on'] or time.perf_counter() - budget['start'] <= BUDGET_SECONDS:
+        return
+    if not budget['tripped']:
+        budget['tripped'] = 'time budget: over %d s at %s' % (BUDGET_SECONDS, step)
+    raise BudgetExceeded(budget['tripped'])
 
 
 def create_entity(sm, method, *args):
@@ -746,24 +780,230 @@ class TemplateError(RuntimeError):
     pass
 
 
+# Templates (2026.12.02.1). A fresh SolidWorks 2026 can have Default Templates empty and no .prtdot anywhere: the builder then makes its own. The
+# answer for a kind is a file path, or one of these stand-ins that new_document() understands.
+BUILTIN_TEMPLATES = ('<NewPart>', '<NewAssembly>', '<Empty>', '<EmptyDrawing>')
+TEMPLATE_SEARCH_DEPTH = 8
+TEMPLATE_SEARCH_BUDGET = 20000
+template_cache = {}          # kind -> the answer, once per run
+template_pending = []        # notes made before the run folder exists
+template_root = []           # the neutral output root, where a template the builder made goes
+
+
+def template_say(text):
+    if run_folder:
+        log_line(run_folder[0], 'template', text)
+    else:
+        template_pending.append(text)
+
+
+def find_by_ext(path, ext, standard, depth, budget, first):
+    """A recursive, case-insensitive search of path for files named *.ext (depth 8, a shared budget of entries): the file named `standard` wins
+    wherever it is; else the first other file is left in `first`."""
+    if depth > TEMPLATE_SEARCH_DEPTH or budget[0] <= 0:
+        return ''
+    try:
+        entries = sorted(pathlib.Path(path).iterdir())
+    except OSError:
+        return ''
+    for item in entries:
+        budget[0] -= 1
+        try:
+            hit = item.is_file() and item.suffix.lower() == '.' + ext
+        except OSError:
+            continue
+        if hit:
+            if item.name.lower() == standard.lower():
+                return str(item)
+            if not first:
+                first.append(str(item))
+    for item in entries:
+        if budget[0] <= 0:
+            break
+        budget[0] -= 1
+        try:
+            folder = item.is_dir() and not item.is_symlink()
+        except OSError:
+            continue
+        if folder:
+            hit = find_by_ext(item, ext, standard, depth + 1, budget, first)
+            if hit:
+                return hit
+    return ''
+
+
+def program_roots():
+    """Where SolidWorks keeps what it ships: every %ProgramData%\\SOLIDWORKS* folder and %ProgramFiles%\\SOLIDWORKS Corp."""
+    roots = []
+    data = environment_value('PROGRAMDATA')
+    if data:
+        try:
+            roots += [str(p) for p in sorted(pathlib.Path(data).iterdir()) if p.name.upper().startswith('SOLIDWORKS') and p.is_dir()]
+        except OSError:
+            pass
+    files = environment_value('PROGRAMFILES')
+    if files:
+        roots.append(str(pathlib.Path(files) / 'SOLIDWORKS Corp'))
+    return roots
+
+
+def search_roots(app):
+    """The folders searched when the usual places hold no template: the File Locations template folders, every %ProgramData%\\SOLIDWORKS* folder,
+    %ProgramFiles%\\SOLIDWORKS Corp and %PUBLIC%."""
+    roots = [p.strip() for p in str(app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)).split(';') if p.strip()]
+    roots += program_roots()
+    if environment_value('PUBLIC'):
+        roots.append(environment_value('PUBLIC'))
+    return roots
+
+
+def shipped_part():
+    """A .sldprt that ships with SolidWorks (Program Files\\SOLIDWORKS Corp, or a ProgramData\\SOLIDWORKS* folder), or ''."""
+    budget, first = [2 * TEMPLATE_SEARCH_BUDGET], []
+    for root in program_roots():
+        hit = find_by_ext(root, 'sldprt', '', 0, budget, first)
+        if first:
+            return first[0]
+    return ''
+
+
+def make_part_template(app):
+    """Last route for a part: open a part that ships with SolidWorks read-only, delete every feature after the origin so no body is left and save it
+    as FixtureBuilder-Part.prtdot in a template folder under the neutral output root (never under the user's folder). Returns the path or ''."""
+    import pythoncom
+    from win32com.client import VARIANT
+    source = shipped_part()
+    if not source:
+        template_say('part template: no part shipped with SolidWorks was found to make a template from')
+        return ''
+    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    part = app.OpenDoc6(source, swDocPART, 3, '', errors, warnings)
+    if part is None:
+        template_say('part template: could not open %s (error %s)' % (pathlib.Path(source).name, errors.value))
+        return ''
+    title = part.GetTitle()
+    try:
+        part.ClearSelection2(True)
+        feature, after_origin = part.FirstFeature(), False
+        while feature is not None:
+            if after_origin:
+                feature.Select2(True, -1)
+            if feature.GetTypeName2() == 'OriginProfileFeature':
+                after_origin = True
+            feature = feature.GetNextFeature()
+        try:
+            deleted = part.Extension.DeleteSelection2(3)
+        except Exception:
+            deleted = False
+        if not deleted:
+            part.EditDelete()
+        part.ForceRebuild3(False)
+        if part.GetBodies2(0, False):
+            template_say('part template: %s still has a body after its features were deleted; not used' % pathlib.Path(source).name)
+            return ''
+        folder = pathlib.Path(template_root[0]) / 'template' if template_root else None
+        if folder is None or personal_why(str(folder)):
+            template_say('part template: no neutral folder to save the made template in')
+            return ''
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / 'FixtureBuilder-Part.prtdot'
+        if not part.Extension.SaveAs(str(out), 0, 1, None, errors, warnings) or not out.is_file():
+            template_say('part template: saving the made template failed (error %s)' % errors.value)
+            return ''
+        template_say('part template: made FixtureBuilder-Part.prtdot from %s (features deleted, no body)' % pathlib.Path(source).name)
+        return str(out)
+    finally:
+        try:
+            app.CloseDoc(title)
+        except Exception:
+            pass
+
+
+def built_in_document(app, kind):
+    """One test document from SolidWorks' own new-document calls, closed again; the stand-in that works, or ''."""
+    if kind == 'part':
+        tries = [('<NewPart>', lambda: app.NewPart()), ('<Empty>', lambda: app.NewDocument('', 0, 0.0, 0.0))]
+    elif kind == 'assembly':
+        tries = [('<NewAssembly>', lambda: app.NewAssembly()), ('<Empty>', lambda: app.NewDocument('', 0, 0.0, 0.0))]
+    else:
+        tries = [('<EmptyDrawing>', lambda: app.NewDocument('', 12, 0.2794, 0.4318))]
+    for name, make in tries:
+        try:
+            test = make()
+        except Exception as exc:
+            template_say('%s template: %s gave nothing (%s)' % (kind, name, safe_error(exc)))
+            continue
+        if test is None:
+            template_say('%s template: %s gave nothing' % (kind, name))
+            continue
+        try:
+            app.CloseDoc(test.GetTitle())
+        except Exception:
+            pass
+        template_say('%s template: SolidWorks\' own %s made one test document: used for every recipe' % (kind, name))
+        return name
+    return ''
+
+
+def new_document(app, template):
+    """app.NewDocument for a resolved template: a file path, or one of the built-in stand-ins."""
+    if template == '<NewPart>':
+        return app.NewPart()
+    if template == '<NewAssembly>':
+        return app.NewAssembly()
+    if template == '<Empty>':
+        return app.NewDocument('', 0, 0.0, 0.0)
+    if template == '<EmptyDrawing>':
+        return app.NewDocument('', 12, 0.2794, 0.4318)
+    return app.NewDocument(template, 0, 0.0, 0.0)
+
+
 def resolve_template(app, kind):
-    override, preference, filename = {
-        'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot'),
-        'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot'),
-        'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot'),
+    """The template for a kind, once per run: the override, the default preference, GetDocumentTemplate, the File Locations folders (the standard
+    name, then any template of the kind, then the install's language folders), a recursive search, then SolidWorks' own new document (and, for a
+    part, a template made from a part that ships with SolidWorks). The log says what was used and where it looked."""
+    if kind in template_cache:
+        if isinstance(template_cache[kind], Exception):
+            raise template_cache[kind]
+        return template_cache[kind]
+    try:
+        found = find_template(app, kind)
+    except TemplateError as exc:
+        template_cache[kind] = exc          # looked for once; it says the same thing each time
+        raise
+    template_cache[kind] = found
+    return found
+
+
+def find_template(app, kind):
+    override, preference, filename, mode = {
+        'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot', 1),
+        'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot', 2),
+        'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot', 3),
     }[kind]
     tried = []
 
-    def existing(path):
+    def existing(path, how):
         tried.append(str(path))
-        return pathlib.Path(path).is_file()
+        if pathlib.Path(path).is_file():
+            template_say('%s template: %s (%s)' % (kind, pathlib.Path(path).name, how))
+            return True
+        return False
 
     if override:
-        if existing(override):
+        if existing(override, 'the override in the macro'):
             return override
     default = app.GetUserPreferenceStringValue(preference)
-    if default and existing(default):
+    if default and existing(default, 'the default template'):
         return default
+    try:
+        asked = str(app.GetDocumentTemplate(mode, '', 0, 0.0, 0.0) or '')
+    except Exception:
+        asked = ''
+    tried.append('GetDocumentTemplate')
+    if asked and existing(asked, 'GetDocumentTemplate'):
+        return asked
     folders = [p.strip() for p in app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates).split(';') if p.strip()]
     install = pathlib.Path(app.GetExecutablePath())
     if install.suffix.lower() == '.exe':
@@ -773,14 +1013,33 @@ def resolve_template(app, kind):
     for folder in folders:
         folder = pathlib.Path(folder)
         canonical = folder / filename
-        if existing(canonical):
+        if existing(canonical, 'in a template folder'):
             return str(canonical)
         pattern = '*' + pathlib.Path(filename).suffix
         tried.append(str(folder / pattern))
         for path in sorted(folder.glob(pattern)):
-            if path != canonical and existing(path):
+            if path != canonical and existing(path, 'in a template folder'):
                 return str(path)
-    raise TemplateError(kind.capitalize() + ' template unavailable. Paths tried: ' + '; '.join(tried))
+    roots = search_roots(app)
+    budget, first, hit = [TEMPLATE_SEARCH_BUDGET], [], ''
+    for root in roots:
+        tried.append(root + ' (and below)')
+        hit = find_by_ext(root, pathlib.Path(filename).suffix[1:], filename, 0, budget, first)
+        if hit:
+            break
+    hit = hit or (first[0] if first else '')
+    if hit:
+        template_say('%s template: %s (found by searching below %s)' % (kind, pathlib.Path(hit).name, '; '.join(roots)))
+        return hit
+    template_say('%s template: none found (looked in: %s); trying SolidWorks\' own new document' % (kind, '; '.join(tried)))
+    built_in = built_in_document(app, kind)
+    if built_in:
+        return built_in
+    if kind == 'part':
+        made = make_part_template(app)
+        if made:
+            return made
+    raise TemplateError('SolidWorks has no %s template installed: run the SolidWorks installer > Modify and add templates' % kind)
 
 
 def xyz(p):
@@ -1364,8 +1623,12 @@ def log_line(folder, label, text):
         stream.write(dump_json(entry) + '\n')
 
 
-def finish_message(rows, zip_path, zip_made=True, folder=None):
-    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
+ATTACH_LINE = 'Attach this file in the DM:'
+
+
+def finish_message(rows, zip_path, zip_made=True, folder=None, part=None):
+    """The outcome and the next step, in plain words. zip_path is the file to attach (the Desktop copy of the zip when there is one, else the zip itself).
+    If the zip could not be made, the person is told to zip the folder by hand. part is [k, N] on a part run."""
     def count(status):
         return sum(1 for row in rows if row['status'] == status)
     earlier = count('skipped_built')
@@ -1374,11 +1637,15 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
                  ', %d already built in an earlier run' % earlier if earlier else ''))
     counts += emptied_line()
     if private_stuck:
-        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent.'
+        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent. There is no file to attach: tell Dutchy what this box says.'
     if sweep_failed:
-        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent. There is no file to attach: tell Dutchy what this box says.'
+    if zip_made and part:
+        k, n = part
+        return (counts + '\nPart %d of %d done. %s\n%s\n%s' % (k, n, ATTACH_LINE, zip_path,
+                'Then run the macro again for part %d.' % (k + 1) if k < n else 'That was the last part.'))
     if zip_made:
-        return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
+        return counts + '\n' + ATTACH_LINE + '\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\n'
             'Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s'
             % (folder, folder))
@@ -1498,6 +1765,68 @@ def reveal_file(path):
         subprocess.Popen(['explorer', '/select,' + str(path)])
     except Exception:
         pass
+
+
+def desktop_folder():
+    """The Desktop as Windows resolves it: WScript.Shell SpecialFolders('Desktop'), then Shell.Application's Desktop namespace when that is empty.
+    Never a typed or USERPROFILE-built path. '' when neither answers."""
+    import win32com.client
+    asks = (lambda: win32com.client.Dispatch('WScript.Shell').SpecialFolders('Desktop'),
+            lambda: win32com.client.Dispatch('Shell.Application').Namespace(0).Self.Path)
+    for ask in asks:
+        try:
+            found = str(ask() or '').strip()
+        except Exception:
+            found = ''
+        if found:
+            return found
+    return ''
+
+
+def copy_to_desktop(folder, archive):
+    """Copy the run's checked zip, and nothing else, to the Desktop. Returns the copy's path, or None (the zip stays where it is; the reason is
+    logged without a path). Only a zip that exists, holds something and that no check held back is ever copied. Never raises."""
+    archive = pathlib.Path(archive)
+    try:
+        if sweep_failed or private_stuck or archive.suffix.lower() != '.zip' or not zip_ready(archive):
+            log_line(folder, 'desktop', 'Desktop copy: not made (no checked zip to copy)')
+            return None
+        desktop = desktop_folder()
+        if not desktop:
+            log_line(folder, 'desktop', 'Desktop copy: not made (Windows names no Desktop folder); the zip stays in the output folder')
+            return None
+        if not pathlib.Path(desktop).is_dir():
+            log_line(folder, 'desktop', 'Desktop copy: not made (the Desktop folder is missing); the zip stays in the output folder')
+            return None
+        target = pathlib.Path(desktop) / archive.name
+        import win32com.client
+        try:
+            win32com.client.Dispatch('Scripting.FileSystemObject').CopyFile(str(archive), str(target), True)
+            same = target.is_file() and target.stat().st_size == archive.stat().st_size
+        except Exception as exc:
+            same = False
+            log_line(folder, 'desktop', 'Desktop copy: not made (%s); the zip stays in the output folder' % safe_error(exc))
+        else:
+            if not same:
+                log_line(folder, 'desktop', 'Desktop copy: not made (the copy is not the same size); the zip stays in the output folder')
+        if not same:
+            try:
+                target.unlink()          # a partial copy is not the file to send
+            except OSError:
+                pass
+            return None
+        log_line(folder, 'desktop', 'copied to the Desktop')
+        return target
+    except Exception as exc:
+        log_line(folder, 'desktop', 'Desktop copy: not made (%s); the zip stays in the output folder' % safe_error(exc))
+        return None
+
+
+def finish_log_text(text, send, copied, archive):
+    """The finish text for the log: the Desktop path is never written; <Desktop>\\<zip name> stands in for it."""
+    if copied:
+        return text.replace(str(send), '<Desktop>\\' + pathlib.Path(str(archive)).name)
+    return text
 
 
 def operation(op):
@@ -5030,7 +5359,7 @@ class Builder:
         from win32com.client import VARIANT
         file = p['file']
         top = self.doc
-        sub_doc = check(self.app.NewDocument(resolve_template(self.app, 'assembly'), 0, 0.0, 0.0),
+        sub_doc = check(new_document(self.app, resolve_template(self.app, 'assembly')),
                         'Template could not be opened for the subassembly ' + file)
         sub_doc.ShowFeatureErrorDialog = False
         inner = Builder(self.app, sub_doc, self.folder)
@@ -5062,7 +5391,7 @@ class Builder:
         import pythoncom
         from win32com.client import VARIANT
         file, top = p['file'], self.doc
-        part_doc = check(self.app.NewDocument(resolve_template(self.app, 'part'), 0, 0.0, 0.0), 'Template could not be opened for the component ' + file)
+        part_doc = check(new_document(self.app, resolve_template(self.app, 'part')), 'Template could not be opened for the component ' + file)
         part_doc.ShowFeatureErrorDialog = False
         inner = Builder(self.app, part_doc, self.folder)
         try:
@@ -8096,13 +8425,107 @@ def confirm_user_name_notice():
     return bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel')
 
 
-def check_templates(app):
-    """A template under a personal path is refused before anything is built (a drawing keeps its template path)."""
+def templates_needed(designs):
+    """The kinds of template the recipes of this run will ask for."""
+    kinds = set()
+    for design in designs:
+        if design.get('scripted', True):
+            ops = [o['kind'] for o in design['ops']]
+            kinds.add('drawing' if 'drawing' in ops else 'assembly' if 'assembly' in ops else 'part')
+    return kinds
+
+
+class PreflightStop(RuntimeError):
+    """A precondition that would fail every recipe (no template at all, an output folder that cannot be written): the run stops once, with the fix."""
+
+
+def error_hex(exc):
+    return '0x%X' % ((getattr(exc, 'hresult', None) or getattr(exc, 'errno', None) or 0) & 0xFFFFFFFF)
+
+
+def writable_probe(folder):
+    """Makes and deletes one small file in folder; the exception when that cannot be done, else None."""
+    try:
+        probe = pathlib.Path(folder) / '.fixture-write-test'
+        probe.write_text('x', encoding='ascii')
+        probe.unlink()
+    except Exception as exc:
+        return exc
+    return None
+
+
+def preflight_output(output):
+    """Before the run folder is made: the neutral output folder must be writable, else the run stops once with what to do."""
+    try:
+        pathlib.Path(output).mkdir(parents=True, exist_ok=True)
+        failure = writable_probe(output)
+    except Exception as exc:
+        failure = exc
+    if failure is not None:
+        raise PreflightStop('The output folder cannot be written (%s, error %s). Fix: choose a folder this Windows account can write to '
+                            '(the launcher\'s settings, or OUTPUT_FOLDER at the top of the macro), but not one in your user profile or OneDrive. Nothing was built.'
+                            % (safe_error(failure), error_hex(failure)))
+
+
+def preflight_run(app, folder, kinds, wants_desktop=True):
+    """The short check before the first recipe (about 5 s), one `preflight` log line each: the templates resolve, one throw-away part is made and closed
+    without saving, STEP AP214 is set, the output folder and the Desktop are writable. Anything wrong is logged and the recipes still run: a broken
+    precondition that would fail every recipe has already stopped the run (preflight_output, the template check)."""
+    global current_identity
+    saved, current_identity = current_identity, 'preflight'
+
+    def say(name, failure=None, detail=''):
+        if failure is None:
+            log_line(folder, 'preflight', 'preflight: %s: ok%s' % (name, ' (%s)' % detail if detail else ''))
+        else:
+            log_line(folder, 'preflight', 'preflight: %s: error %s %s' % (name, error_hex(failure), safe_error(failure)))
+    try:
+        for kind in ('part', 'assembly', 'drawing'):
+            if kind in kinds:
+                try:
+                    found = resolve_template(app, kind)
+                    say(kind + ' template', None, found if found in BUILTIN_TEMPLATES else 'a template file')
+                except Exception as exc:
+                    say(kind + ' template', exc)
+        if 'part' in kinds:
+            try:
+                test = check(new_document(app, resolve_template(app, 'part')), 'no part was made')
+                app.CloseDoc(test.GetTitle())
+                say('throw-away part')
+            except Exception as exc:
+                say('throw-away part', exc)
+        if 'part' in kinds or 'assembly' in kinds:
+            try:
+                check(app.GetUserPreferenceIntegerValue(78) == 214, 'STEP AP214 is not set')
+                say('STEP AP214')
+            except Exception as exc:
+                say('STEP AP214', exc)
+        say('output folder', writable_probe(folder))
+        if wants_desktop:
+            desktop = desktop_folder()
+            if not desktop or not pathlib.Path(desktop).is_dir():
+                say('Desktop', RuntimeError('no Desktop folder: the zip will stay in the output folder'))
+            else:
+                say('Desktop', writable_probe(desktop))
+    finally:
+        current_identity = saved
+
+
+def check_templates(app, designs=None):
+    """A template under a personal path is refused before anything is built (a drawing keeps its template path). A kind the run needs that has no
+    template and no built-in way to make a document stops the run at once with what to do."""
+    needed = templates_needed(DESIGNS if designs is None else designs)
     for kind in ('part', 'assembly', 'drawing'):
         try:
             path = resolve_template(app, kind)
+        except TemplateError:
+            if kind in needed:
+                raise
+            continue
         except Exception:
-            continue                # a template that cannot be found is reported by the recipe that needs it, as before
+            continue                # any other failure is reported by the recipe that needs it, as before
+        if path in BUILTIN_TEMPLATES:
+            continue
         reason = personal_template_reason(kind, path)
         if reason:
             raise PersonalPathError(reason)
@@ -8201,8 +8624,45 @@ def readback_text():
     return 'summary info read-back after save: ' + ' '.join('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS)
 
 
-def run(app, output=None, run_mode='left', previous=None):
+def part_plan(designs=None):
+    """(N, chunks): the recipe list, in its own order, cut into N chunks of about PART_SIZE recipes (N = ceil(recipes / PART_SIZE); the chunks differ by at most one)."""
+    designs = list(DESIGNS if designs is None else designs)
+    count = max(1, -(-len(designs) // PART_SIZE))
+    size, extra = divmod(len(designs), count)
+    chunks, at = [], 0
+    for number in range(count):
+        end = at + size + (1 if number < extra else 0)
+        chunks.append(designs[at:end])
+        at = end
+    return count, chunks
+
+
+def part_designs(part, designs=None):
+    """(the recipes part `part` (1-based) builds, the ids of its own chunk's first and last recipe, the ids it adds). The part's own chunk, plus every
+    recipe a chunk member opens from the output folder (a part, an assembly's component, a drawing's model) that another chunk holds: a part opens its
+    files from its own folder. The list keeps its own order, so a needed recipe still comes before the one that opens it."""
+    designs = list(DESIGNS if designs is None else designs)
+    count, chunks = part_plan(designs)
+    if not 1 <= part <= count:
+        raise ValueError('part %d is not between 1 and %d' % (part, count))
+    chunk = chunks[part - 1]
+    by_id = {d['id']: d for d in designs}
+    own = {d['id'] for d in chunk}
+    wanted, pending = set(own), list(chunk)
+    while pending:
+        for dependency in design_dependencies(pending.pop()):
+            if dependency in by_id and dependency not in wanted:
+                wanted.add(dependency)
+                pending.append(by_id[dependency])
+    added = [d['id'] for d in designs if d['id'] in wanted and d['id'] not in own]
+    first, last = (chunk[0]['id'], chunk[-1]['id']) if chunk else ('-', '-')
+    return [d for d in designs if d['id'] in wanted], (first, last), added
+
+
+def run(app, output=None, run_mode='left', previous=None, part=None):
     # An empty output is the default root; the folder is checked before a preference is touched or anything is built.
+    if part is not None and not 1 <= part <= part_plan()[0]:
+        raise ValueError('part %s is not between 1 and %d' % (part, part_plan()[0]))
     run_folder.clear()
     swept.clear()
     run_results.clear()
@@ -8213,6 +8673,9 @@ def run(app, output=None, run_mode='left', previous=None):
     reason = personal_path_reason(output)
     if reason:
         raise PersonalPathError(reason)
+    template_cache.clear()
+    template_pending.clear()
+    template_root[:] = [str(output)]
     go, notice_note = confirm_user_name_notice()
     if not go:
         raise UserCancelled('Canceled at the user name notice; nothing was built.')
@@ -8235,7 +8698,7 @@ def run(app, output=None, run_mode='left', previous=None):
                 try:
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
                     try:
-                        return run_quiet(app, output, run_mode, previous)
+                        return run_quiet(app, output, run_mode, previous, part)
                     finally:
                         final_sweep()
                 finally:
@@ -8248,9 +8711,9 @@ def run(app, output=None, run_mode='left', previous=None):
         app.SetUserPreferenceToggle(swInputDimValOnCreate, old_input)
 
 
-def new_output_folder(parent):
-    # Never delete or reuse a folder: take the first free name, -2, -3, ...
-    base = 'FixtureBuilder-SolidWorks-' + BUILDER_VERSION
+def new_output_folder(parent, suffix=''):
+    # Never delete or reuse a folder: take the first free name, -2, -3, ... A part run's folder is ...-part<k>of<N>.
+    base = 'FixtureBuilder-SolidWorks-' + BUILDER_VERSION + suffix
     parent = pathlib.Path(parent)
     parent.mkdir(parents=True, exist_ok=True)
     number = 1
@@ -8298,6 +8761,10 @@ CRASHED = 'crashed.txt'
 
 
 class SkippedCrashed(Exception):
+    pass
+
+
+class SkippedOverBudget(Exception):
     pass
 
 
@@ -8358,6 +8825,35 @@ def scan_crashes(parent, exclude, version, build):
     return crashed, notes
 
 
+def over_budget_write(folder, recipe, version, build):
+    # One line "recipe<TAB>-<TAB>time budget<TAB>version<TAB>build" (the crash guard's layout), appended in the run's own folder.
+    with (pathlib.Path(folder) / BUDGET_FILE).open('a', encoding='utf-8') as stream:
+        stream.write('\t'.join((recipe, '-', 'time budget', version, build)) + '\n')
+
+
+def scan_over_budget(parent, exclude, version, build):
+    # {recipe: folder name} of recipes that went over the time budget in an earlier run or part on this SolidWorks version and build
+    # (overbudget.txt of a sibling output folder), and the log lines. A line recorded on another version or build is reported, not applied.
+    over, notes = {}, []
+    for folder in sorted(p for p in pathlib.Path(parent).iterdir() if p.is_dir() and p.name.startswith(OUTPUT_PREFIX) and p.name != exclude):
+        try:
+            text = (folder / BUDGET_FILE).read_text(encoding='utf-8-sig')
+        except OSError:
+            continue
+        for line in text.splitlines():
+            fields = line.rstrip('\r').split('\t')
+            if len(fields) < 2 or not fields[0]:
+                continue
+            recorded_version = fields[3] if len(fields) > 3 else ''
+            recorded_build = fields[4] if len(fields) > 4 else ''
+            same = (not recorded_version or recorded_version == version) and (not recorded_build or recorded_build == build)
+            notes.append('known over time budget (%s): %s (in %s)' % (BUDGET_FILE, fields[0], folder.name)
+                         + ('' if same else '; recorded on SolidWorks %s build %s, not this one, so not skipped' % (recorded_version, recorded_build)))
+            if same:
+                over.setdefault(fields[0], folder.name)
+    return over, notes
+
+
 def design_dependencies(design, assemblies_only=False):
     # Parts that a scripted assembly or drawing opens from the current output folder.
     if not design.get('scripted', True):
@@ -8396,7 +8892,14 @@ def resolve_skips(designs, built):
     return skip, rebuilt
 
 
-def run_quiet(app, output, run_mode='left', previous=None):
+def add_part(row, part, parts_count):
+    # A part run's rows say which part they belong to (extra keys: the receiving side ignores what it does not know).
+    if part:
+        row.update(part=part, parts=parts_count)
+    return row
+
+
+def run_quiet(app, output, run_mode='left', previous=None, part=None):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
@@ -8406,10 +8909,22 @@ def run_quiet(app, output, run_mode='left', previous=None):
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
     check_templates(app)
-    folder = new_output_folder(output)
+    preflight_output(output)
+    todo, parts_count, added = list(DESIGNS), 0, []
+    if part:
+        parts_count = part_plan()[0]
+        todo, own_range, added = part_designs(part)
+    folder = new_output_folder(output, '-part%dof%d' % (part, parts_count)) if part else new_output_folder(output)
     run_folder[:] = [folder]
     swept.clear()
     log_setup(folder, revision)
+    LAST_PART[:] = [part, parts_count] if part else []
+    if part:
+        log_line(folder, 'setup', 'part %d of %d, recipes %s..%s%s' % (part, parts_count, own_range[0], own_range[1],
+                 '; plus %d needed from other parts: %s' % (len(added), ' '.join(added)) if added else ''))
+    for note in template_pending:
+        log_line(folder, 'template', note)
+    template_pending.clear()
     log_line(folder, 'setup', 'template path: neutral')
     for note in notices:
         log_line(folder, 'setup', note)
@@ -8421,10 +8936,15 @@ def run_quiet(app, output, run_mode='left', previous=None):
     crashed, crash_notes = scan_crashes(folder.parent, folder.name, version, build)
     for note in crash_notes:
         log_line(folder, 'crash guard', note)
+    over_budget = {}
+    if run_mode != 'full':
+        over_budget, budget_notes = scan_over_budget(folder.parent, folder.name, version, build)
+        for note in budget_notes:
+            log_line(folder, 'time budget', note)
     skip = {}
     if run_mode == 'left':
         built = load_built(folder.parent, folder.name, version, build, previous)
-        skip, rebuilt = resolve_skips(DESIGNS, built)
+        skip, rebuilt = resolve_skips(todo, built)
         if not built:
             log_line(folder, 'run mode', 'run mode: left (no previous results found; building everything)')
         else:
@@ -8436,11 +8956,12 @@ def run_quiet(app, output, run_mode='left', previous=None):
     old_step = app.GetUserPreferenceIntegerValue(78)  # swStepAP
     try:
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
-        for design in DESIGNS:
+        preflight_run(app, folder, templates_needed(todo))
+        for design in todo:
             if design['id'] in skip:
                 current_identity = design['id']
-                results.append(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[],
-                                    app='SolidWorks', version=version, build=build, seconds=0, mitigations={}))
+                results.append(add_part(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[],
+                                             app='SolidWorks', version=version, build=build, seconds=0, mitigations={}), part, parts_count))
                 write_results(folder, results)
                 log_line(folder, 'skipped', 'built in ' + skip[design['id']])
                 continue
@@ -8449,8 +8970,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
             current_identity = design['id']
             set_step('preflight')
             start = time.perf_counter()
-            row = dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks',
-                       version=version, build=build, seconds=0, mitigations=mitigations)
+            budget_begin()
+            row = add_part(dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks',
+                                version=version, build=build, seconds=0, mitigations=mitigations), part, parts_count)
             doc = None
             builder = None
             old_feature_errors = None
@@ -8484,6 +9006,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
                 # Round 9 probe mode: a recipe with candidate approaches is built once per candidate, each in a fresh document that is
                 # closed unsaved; the first candidate that passes the checks is saved, the rest only record their outcome.
+                if design['id'] in over_budget:
+                    raise SkippedOverBudget('went over the %d s time budget in %s on this SolidWorks version and build; skipped (run mode full tries it again)'
+                                            % (BUDGET_SECONDS, over_budget[design['id']]))
                 names = probe_candidates(design)
                 probing = bool(names)
                 if not probing and (design['id'], '-') in crashed:
@@ -8493,6 +9018,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                 outcomes = row.get('probes')
                 full_errors = []
                 for number, candidate in enumerate(names or [''], 1):
+                    if budget['tripped'] and row.get('probe_kept') is None:
+                        break          # over the time budget: no further candidates
                     if probing and row['probe_kept'] is not None and time.perf_counter() - start > PROBE_SECONDS:
                         reason = 'skipped: the recipe had already used %d s (limit %d s for probes after the first success)' % (time.perf_counter() - start, PROBE_SECONDS)
                         outcomes.append(probe_entry(candidate, False, reason))
@@ -8513,7 +9040,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         # Crash guard: marker on disk first, then the log line; both gone again when the attempt ends.
                         crash_marker_write(folder, design['id'], candidate, 'attempt', version, build)
                         log_line(folder, 'start', 'start %s candidate %s' % (design['id'], candidate or '-'))
-                        doc = app.NewDocument(template, 0, 0.0, 0.0)
+                        doc = new_document(app, template)
                         if doc is None:
                             raise TemplateError('Template could not be opened. Paths tried: ' + template)
                         if is_drawing:
@@ -8534,6 +9061,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                                 # Round 23, kfactor-continue-diagnostic: the K-factor error first, then what the later feature did.
                                 log_error(folder, exc)
                                 raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                            budget_check()          # a ladder inside the op may have swallowed the stop: it is raised here at the latest
                         try:
                             if not is_drawing:
                                 check(doc.EditRebuild3(), 'rebuild failed')
@@ -8605,6 +9133,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             if row['probe_kept'] is None:
                                 (folder / (design['id'] + extension)).unlink(missing_ok=True)
                     finally:
+                        if budget['tripped']:
+                            budget_end()          # the stop is done: the clean-up below runs freely
                         if not process_died():
                             crash_marker_clear(folder)
                             probe_candidate = ''
@@ -8622,10 +9152,21 @@ def run_quiet(app, output, run_mode='left', previous=None):
             except SkippedCrashed as exc:
                 log_line(folder, 'crash guard', 'skipped %s: %s' % (design['id'], exc))
                 row.update(status='failed', error=str(exc))
+            except SkippedOverBudget as exc:
+                log_line(folder, 'time budget', 'skipped %s: %s' % (design['id'], exc))
+                row.update(status='failed', error=str(exc))
             except Exception as exc:
                 log_error(folder, exc)
-                row.update(status='failed', error=diagnostic_error(exc))
+                row.update(status='failed', error=budget['tripped'] or diagnostic_error(exc))
+                if budget['tripped']:
+                    # Recorded like a crash: a later run or part skips this recipe on this SolidWorks version and build (unless run mode full).
+                    log_line(folder, 'time budget', 'stopped %s: %s' % (design['id'], budget['tripped']))
+                    try:
+                        over_budget_write(folder, design['id'], version, build)
+                    except OSError as write_error:
+                        log_line(folder, 'time budget', 'could not record it: ' + safe_error(write_error))
             finally:
+                budget_end()
                 if not process_died():
                     row['seconds'] = round(time.perf_counter() - start, 4)
                     results.append(row)
@@ -8649,6 +9190,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
             counts[r['status']] = counts.get(r['status'], 0) + 1
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built')))
+        if part:
+            log_line(folder, 'summary', 'part %d of %d, recipes %s..%s' % (part, parts_count, own_range[0], own_range[1]))
         degraded = [r['id'] for r in results if r.get('degraded')]
         if degraded:
             log_line(folder, 'summary', 'degraded (limits not stored, the motion is free): %d recipe%s: %s' % (len(degraded), '' if len(degraded) == 1 else 's', ' '.join(degraded)))
@@ -8668,10 +9211,14 @@ def run_quiet(app, output, run_mode='left', previous=None):
         if zip_error.exists():
             sweep_file(zip_error)
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
+        # Only a zip that passed every check above is copied to the Desktop (the folder, the private files and the PDFs never are).
+        desktop_copy = copy_to_desktop(folder, archive) if zip_made else None
+        send = desktop_copy or (archive if zip_made else None)
         LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_SEND[:] = [send] if send else []
         LAST_FOLDER[:] = [folder]
-        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
-        log_line(folder, 'summary', LAST_FINISH[0])
+        LAST_FINISH[:] = [finish_message(results, send or archive, zip_made, folder, [part, parts_count] if part else None)]
+        log_line(folder, 'summary', finish_log_text(LAST_FINISH[0], send, desktop_copy, archive))
     except Exception as exc:
         swept.clear()            # an error after the sweep (in the zip step): the folder is swept again on the way out
         log_error(folder, exc)
@@ -8686,14 +9233,15 @@ if __name__ == '__main__':
     application = win32com.client.Dispatch('SldWorks.Application')
     application.Visible = True
     try:
-        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None)
+        # python build_solidworks.py [output folder] [part number]: a part number builds only that part (1 to N, N = recipes / PART_SIZE, rounded up).
+        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None, part=int(sys.argv[2]) if len(sys.argv) > 2 else None)
     except Exception as exc:
         print(scrubbed_traceback(exc), file=sys.stderr)       # a volunteer may screenshot this: no user name in it
         raise SystemExit(1)
     if LAST_FINISH:
         print(LAST_FINISH[0])
         if not unattended():
-            reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])
+            reveal_file(LAST_SEND[0] if LAST_SEND else LAST_FOLDER[0])
 '''
 
 
@@ -8704,7 +9252,7 @@ Option Explicit
 Private Const BUILDER_VERSION As String = "@@BUILDER_VERSION@@"
 ' The neutral value written into the summary fields SolidWorks lets a macro set (author, saved-by) before each save.
 Private Const NEUTRAL_VALUE As String = "Fixture Builder"
-' Requires Windows PowerShell for zip.
+' No PowerShell, no terminal: the zip is written by the macro itself.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
 Private Const TEMPLATE_ASSEMBLY As String = ""
@@ -8716,6 +9264,14 @@ Private Const OUTPUT_FOLDER As String = ""
 Private Const SIDE_TOL As Double = 0.00005
 ' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
 Private Const PROBE_SECONDS As Long = 120
+' Time budget (2026.12.02.1): a recipe that has run this long is stopped at its next step (see BudgetCheck). VBA is single-threaded: a call that
+' hangs inside SolidWorks cannot be interrupted, and the crash guard (inprogress.txt) still covers a hang that kills SolidWorks.
+Private Const BUDGET_SECONDS As Long = 120
+' Running in parts (2026.12.02.1): the recipe list, in its own order, is cut into chunks of about this many recipes; a part builds one chunk in its
+' own output folder, so a computer that resets between parts loses only the part in progress.
+Private Const PART_SIZE As Long = 20
+' Template search (2026.12.02.1): entries a recursive search of the template and SolidWorks folders may look at.
+Private Const TEMPLATE_SEARCH_BUDGET As Long = 20000
 ' Round 23: IBaseFlangeFeatureData.Initialize, GetCustomBendAllowance and the D1/D2 end conditions are in the Help from SOLIDWORKS 2022 FCS (revision 30).
 Private Const BASEFLANGE_INITIALIZE_FROM As Long = 30
 SW_CONSTANT_DECLARATIONS
@@ -8809,6 +9365,42 @@ Private runBuild As String
 ' Crash guard: "recipe|candidate" -> folder name of the attempts that crashed SolidWorks in earlier runs, and this run's version.
 Private crashedUnits As Object
 Private runVersion As String
+' Time budget: when the current recipe started (Timer), whether the budget is running, and the message once it has run out (kept for the rest of the
+' recipe, so a retry ladder that swallowed the stop is stopped again at its next step). overBudgetUnits: recipes that went over budget in earlier
+' runs or parts on this SolidWorks version and build (overbudget.txt), skipped unless run mode full.
+' Templates: the answer per kind (once per run), the notes made before the run folder exists, the folder they go to, and the neutral output root (where a
+' template the macro makes is saved).
+Private templateCache As Object
+Private templateNotes As String
+Private templateLogFolder As String
+Private templateRoot As String
+Private needKinds As String
+Private budgetStart As Double
+Private budgetOn As Boolean
+Private budgetTripped As String
+Private overBudgetUnits As Object
+' Running in parts: the part this run builds (0 = everything at once), how many parts there are, the designs it builds (design index -> True), the
+' first..last recipe of its own chunk and the ids it adds from other chunks. sendPath: the file the person must send.
+Private partIndex As Long
+Private partCount As Long
+Private partMember As Object
+Private partRange As String
+Private partAdded As String
+Private sendPath As String
+' PDF decode and inflate (in VBA, 2026.12.02.1): the deflate stream, its reading position and bit buffer, the output, and the two Huffman codes.
+Private zlibIn() As Byte
+Private zlibPos As Long
+Private zlibEnd As Long
+Private zlibBitBuf As Long
+Private zlibBitCnt As Long
+Private zlibOut() As Byte
+Private zlibOutLen As Long
+Private zlibLimit As Long
+Private zlibLens(0 To 319) As Long
+Private zlibLenCount(0 To 15) As Long
+Private zlibLenSym(0 To 287) As Long
+Private zlibDistCount(0 To 15) As Long
+Private zlibDistSym(0 To 29) As Long
 Private pickView As Object
 ' Round 22: the entities of the current selection (up to four), so a coincident mate refused with an alignment error can be made again with the same entities
 ' selected again (mate-align-retry). pickCount is -1 once the selection holds something that cannot be selected again (a reference by name).
@@ -8864,6 +9456,10 @@ Public Sub main()
     ' First of all, before a preference is touched or a folder made: an output folder that carries a personal path is refused.
     target = OUTPUT_FOLDER
     If Len(target) = 0 Then target = DefaultOutputRoot()
+    templateRoot = target
+    templateLogFolder = ""
+    templateNotes = ""
+    Set templateCache = CreateObject("Scripting.Dictionary")
     finalMessage = PersonalPathReason(target)
     If Len(finalMessage) > 0 Then GoTo Cleanup
     Set app = Application.SldWorks
@@ -8896,6 +9492,11 @@ Public Sub main()
             SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "RunMode", "full"
         End If
     End If
+    ' Run in parts? One small box (skipped when the launcher's PartPlan setting or FIXTURE_UNATTENDED already decided).
+    ChoosePart
+    ' A kind of template this run needs that nothing provides (not even SolidWorks' own new document) stops the run at once.
+    finalMessage = TemplateMissing()
+    If Len(finalMessage) > 0 Then GoTo Cleanup
     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     inputSaved = True
     app.SetUserPreferenceToggle swInputDimValOnCreate, False
@@ -8920,15 +9521,17 @@ Public Sub main()
         Next i
     End If
     Set fs = CreateObject("Scripting.FileSystemObject")
-    ' SolidWorks' working directory is often its install folder, which is not writable; the default root is made when missing.
-    EnsureFolder fs, target
-    ' Always a NEW folder: FixtureBuilder-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
-    root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION
+    ' SolidWorks' working directory is often its install folder, which is not writable; the default root is made when missing, and must be writable
+    ' (one small file made and deleted); if not, the run stops once with the fix.
+    finalMessage = PreflightOutput(fs, target)
+    If Len(finalMessage) > 0 Then GoTo Cleanup
+    ' Always a NEW folder: FixtureBuilder-SolidWorks-<version>, then -2, -3 ... Never deleted or reused. A part run's folder ends -part<k>of<N>.
+    root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & PartSuffix()
     folder = fs.BuildPath(target, root)
     attempt = 1
     Do While fs.FolderExists(folder) Or fs.FileExists(folder & ".zip")
         attempt = attempt + 1
-        root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & "-" & CStr(attempt)
+        root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION & PartSuffix() & "-" & CStr(attempt)
         folder = fs.BuildPath(target, root)
     Loop
     fs.CreateFolder folder
@@ -8938,28 +9541,37 @@ Public Sub main()
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder & "; personal-path check: passed"
+    If partIndex > 0 Then AppendLog folder, "setup", "part", 0, 0, "part " & CStr(partIndex) & " of " & CStr(partCount) & ", recipes " & partRange & IIf(Len(partAdded) > 0, "; plus needed from other parts:" & partAdded, "")
     AppendLog folder, "setup", "template path", 0, 0, "template path: neutral"
+    TemplateFlush folder
     AppendLog folder, "setup", "user name notice", 0, 0, noticeNote
     Set skipBuilt = CreateObject("Scripting.Dictionary")
+    Set overBudgetUnits = CreateObject("Scripting.Dictionary")
     runBuild = build
     runVersion = version
+    PreflightRun folder, needKinds
     ScanCrashes target, root, folder, version, build
     If GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "left") = "full" Then
         AppendLog folder, "setup", "run mode", 0, 0, "run mode: full"
     Else
+        ScanOverBudget target, root, folder, version, build
         FindBuilt target, root, version, build
+        PruneSkips
         ResolveSkips folder
     End If
     For i = 0 To DESIGN_COUNT - 1
-        If skipBuilt.Exists(DesignId(i)) Then
-            RecordSkipped DesignId(i), CStr(skipBuilt(DesignId(i))), folder, version, build
-        Else
-            RunDesign i, folder, version, build, CLng(pieces(0))
+        If RunsHere(i) Then
+            If skipBuilt.Exists(DesignId(i)) Then
+                RecordSkipped DesignId(i), CStr(skipBuilt(DesignId(i))), folder, version, build
+            Else
+                RunDesign i, folder, version, build, CLng(pieces(0))
+            End If
         End If
     Next i
     NameFinish folder
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
+    If partIndex > 0 Then AppendLog folder, "setup", "summary", 0, 0, "part " & CStr(partIndex) & " of " & CStr(partCount) & ", recipes " & partRange
     AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
     AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks stamps the saving user in each file: not removable by the API"
     AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean."
@@ -8972,10 +9584,17 @@ Public Sub main()
     zipError = folder & "-zip-error.txt"
     If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
+    ' Only a zip that passed every check above (the sweep, the personal-run rules, the -private handling) is copied to the Desktop; the file the
+    ' person must send is that copy, else the zip where it is. Nothing else is ever copied there.
+    sendPath = ""
+    If zipMade Then sendPath = PlaceOnDesktop(folder)
+    If zipMade And partIndex > 0 Then MarkPartDone
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped_built"), _
-        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip", zipMade, folder)
-    AppendLog folder, "setup", "finish", 0, 0, finishText
+        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), sendPath, zipMade, folder)
+    AppendLog folder, "setup", "finish", 0, 0, FinishLogText(finishText, sendPath, folder & ".zip")
     SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastFinish", finishText
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastSend", sendPath
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastFolder", folder
     GoTo Cleanup
 Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
@@ -9014,16 +9633,19 @@ Cleanup:
     Err.Clear
     ' FIXTURE_UNATTENDED=1: no Explorer window and no message box, only the log line written above.
     If Len(finalMessage) > 0 Then
+        ' The run stopped: say so, that nothing is zipped or sent, and where the log is (the folder is in the neutral root, never a personal one).
+        If Len(folder) > 0 Then finalMessage = finalMessage & vbLf & "The run stopped; there is no file to attach. The log is FixtureBuilder.log in " & folder
         If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)
     ElseIf Len(finishText) > 0 And Not launched And Not IsUnattended() Then
-        ' A person is at the screen: show the zip in Explorer (never waits, errors ignored), then the message.
-        If zipMade Then
-            CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        ' A person is at the screen: select the file to send in Explorer (the Desktop copy, else the zip; the folder when no zip was made; never
+        ' waits, errors ignored), then the message. The path of the file is shown whole (only this computer sees it); the rest goes through the scrub.
+        If Len(sendPath) > 0 Then
+            CreateObject("WScript.Shell").Run "explorer.exe /select,""" & sendPath & """", 1, False
         Else
             CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
         End If
         Err.Clear
-        MsgBox PrivacyScrub(finishText), vbInformation, "SolidWorks fixtures"
+        MsgBox BoxText(finishText, sendPath), vbInformation, "SolidWorks fixtures"
     End If
 End Sub
 
@@ -9048,7 +9670,8 @@ Private Function EmptiedLine() As String
     If sweepEmptiedCount > 0 Then EmptiedLine = vbLf & CStr(sweepEmptiedCount) & " file(s) could not be cleaned and were emptied: " & sweepEmptied
 End Function
 
-Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
+Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal attachPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
+    ' attachPath is the file to attach: the Desktop copy of the zip when there is one, else the zip itself.
     Dim noun As String, earlier As String, counts As String
     noun = "recipes"
     If total = 1 Then noun = "recipe"
@@ -9056,15 +9679,105 @@ Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal f
     counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
         " not scripted" & earlier & " (details in FixtureBuilder.log)." & EmptiedLine()
     If Len(privateStuck) > 0 Then
-        FinishMessage = counts & vbLf & "Kept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent."
+        FinishMessage = counts & vbLf & "Kept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent. There is no file to attach: tell Dutchy what this box says."
     ElseIf sweepListFailed Then
-        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
+        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent. There is no file to attach: tell Dutchy what this box says."
+    ElseIf zipMade And partIndex > 0 Then
+        FinishMessage = counts & vbLf & "Part " & CStr(partIndex) & " of " & CStr(partCount) & " done. Attach this file in the DM:" & vbLf & attachPath & vbLf & _
+            IIf(partIndex < partCount, "Then run the macro again for part " & CStr(partIndex + 1) & ".", "That was the last part.")
     ElseIf zipMade Then
-        FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+        FinishMessage = counts & vbLf & "Attach this file in the DM:" & vbLf & attachPath
     Else
         FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureBuilder.log and " & folder & "-zip-error.txt)." & vbLf & _
             "Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:" & vbLf & folder
     End If
+End Function
+
+Private Function PlaceOnDesktop(ByVal folder As String) As String
+    ' The file the person must send. Called only for a zip that MakeZip made (the sweep, the personal-run rules and the -private handling all
+    ' passed): that zip is copied to the Desktop, and the copy is the file; if the Desktop is missing or the copy fails, the zip stays where it is and
+    ' is the file. The log says "copied to the Desktop" (no path) or why not. Nothing but the zip is ever copied.
+    Dim copied As String, why As String
+    PlaceOnDesktop = folder & ".zip"
+    If CopyToDesktop(folder & ".zip", copied, why) Then
+        PlaceOnDesktop = copied
+        AppendLog folder, "setup", "desktop", 0, 0, "copied to the Desktop"
+    Else
+        AppendLog folder, "setup", "desktop", 0, 0, "Desktop copy: not made (" & why & "); the zip stays in the output folder"
+    End If
+End Function
+
+Private Function CopyToDesktop(ByVal zipPath As String, ByRef copied As String, ByRef why As String) As Boolean
+    ' Copies the one checked zip to the Desktop as Windows resolves it (DesktopFolder). Never raises; why is "" or the reason, without a path.
+    Dim fs As Object, desktop As String, target As String
+    On Error GoTo Failed
+    copied = ""
+    why = ""
+    If sweepListFailed Or Len(privateStuck) > 0 Or LCase$(Right$(zipPath, 4)) <> ".zip" Then
+        why = "no checked zip to copy"
+        Exit Function
+    End If
+    If Not ZipReady(zipPath) Then
+        why = "no checked zip to copy"
+        Exit Function
+    End If
+    desktop = DesktopFolder(why)
+    If Len(desktop) = 0 Then
+        why = "Windows names no Desktop folder"
+        Exit Function
+    End If
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If Not fs.FolderExists(desktop) Then
+        why = "the Desktop folder is missing"
+        Exit Function
+    End If
+    target = fs.BuildPath(desktop, fs.GetFileName(zipPath))
+    fs.CopyFile zipPath, target, True
+    If fs.FileExists(target) Then
+        If fs.GetFile(target).Size = fs.GetFile(zipPath).Size Then
+            copied = target
+            CopyToDesktop = True
+            Exit Function
+        End If
+    End If
+    why = "the copy is not the same size"
+    GoTo Partial
+Failed:
+    why = "error " & CStr(Err.Number) & ": " & PrivacyScrub(Err.Description)
+    Err.Clear
+Partial:
+    On Error Resume Next
+    If Len(target) > 0 Then
+        If fs.FileExists(target) Then fs.DeleteFile target, True
+    End If
+    Err.Clear
+End Function
+
+Private Function DesktopFolder(ByRef why As String) As String
+    ' The Desktop as Windows resolves it: WScript.Shell SpecialFolders("Desktop"), then Shell.Application's Desktop namespace when that is empty. Never a
+    ' typed or USERPROFILE-built path. "" when neither answers.
+    Dim found As String
+    On Error Resume Next
+    found = CStr(CreateObject("WScript.Shell").SpecialFolders("Desktop"))
+    If Err.Number <> 0 Then
+        found = ""
+        Err.Clear
+    End If
+    If Len(Trim$(found)) = 0 Then
+        found = CStr(CreateObject("Shell.Application").Namespace(0).Self.Path)
+        If Err.Number <> 0 Then
+            found = ""
+            Err.Clear
+        End If
+    End If
+    DesktopFolder = Trim$(found)
+    Err.Clear
+End Function
+
+Private Function FinishLogText(ByVal text As String, ByVal attachPath As String, ByVal zipPath As String) As String
+    ' The finish text for the log: the Desktop path is never written; <Desktop>\<zip name> stands in for it.
+    FinishLogText = text
+    If Len(attachPath) > 0 And attachPath <> zipPath Then FinishLogText = Replace(text, attachPath, "<Desktop>\" & CreateObject("Scripting.FileSystemObject").GetFileName(zipPath))
 End Function
 
 Private Function ZipReady(ByVal zipPath As String) As Boolean
@@ -9079,7 +9792,7 @@ Private Function ZipReady(ByVal zipPath As String) As Boolean
 End Function
 
 Private Function ZipErrorHead(ByVal errorFile As String) As String
-    ' The first 300 characters of the PowerShell error file, one line, or "no error text".
+    ' The first 300 characters of the zip error file, one line, or "no error text".
     Dim fs As Object, stream As Object, text As String
     On Error Resume Next
     Set fs = CreateObject("Scripting.FileSystemObject")
@@ -9131,20 +9844,165 @@ Failed:
     ScanTempInFolder = True
 End Function
 
-Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Boolean
-    ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. True only if the exit code is 0, the zip exists and holds something,
+Private Function ZipInMacro(ByVal folder As String, ByVal errorFile As String) As Boolean
+    ' The zip, written by the macro itself (2026.12.02.1: no PowerShell anywhere): stored entries with CRC-32, the folder's own name as the top folder, as
+    ' the earlier zip step made it. A failure is written to errorFile (ASCII, scrubbed). True only if WriteZip finished, the zip exists and holds something,
     ' and no error file was written. The old zip and error file are deleted first.
-    Dim command As String, quotedFolder As String, quotedZip As String, quotedError As String, code As Long, fs As Object
+    Dim fs As Object, channel As Integer, wrote As Boolean
     ZipRemoveOld folder
-    quotedFolder = Replace(folder, "'", "''")
-    quotedZip = Replace(folder & ".zip", "'", "''")
-    quotedError = Replace(errorFile, "'", "''")
-    command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
-        "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
-        "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
-    code = CreateObject("WScript.Shell").Run(command, 0, True)
     Set fs = CreateObject("Scripting.FileSystemObject")
-    ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
+    On Error GoTo Failed
+    wrote = WriteZip(folder, folder & ".zip")
+    ZipInMacro = wrote And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
+    Exit Function
+Failed:
+    On Error Resume Next
+    Close
+    channel = FreeFile
+    Open errorFile For Output As #channel
+    Print #channel, PrivacyScrub(Err.Description)
+    Close #channel
+    If fs.FileExists(folder & ".zip") Then fs.DeleteFile folder & ".zip", True
+    ZipInMacro = False
+End Function
+
+Private Sub ZipCollect(ByVal fs As Object, ByVal folder As String, ByVal prefix As String, ByRef names As Collection, ByRef paths As Collection)
+    ' Every file under folder, in the order the folder lists them, with its name inside the zip (prefix + "/" + the path below the folder).
+    Dim item As Object
+    For Each item In fs.GetFolder(folder).Files
+        names.Add prefix & "/" & item.Name
+        paths.Add item.Path
+    Next item
+    For Each item In fs.GetFolder(folder).SubFolders
+        ZipCollect fs, item.Path, prefix & "/" & item.Name, names, paths
+    Next item
+End Sub
+
+' Zip signatures in decimal: 67324752 = PK\3\4 local header, 33639248 = PK\1\2 central entry, 101010256 = PK\5\6 end record.
+' CRC-32 polynomial -306674912 = EDB88320 hex. Entries are stored (method 0), version 20, no flags.
+Private Function WriteZip(ByVal folder As String, ByVal targetZip As String) As Boolean
+    Dim fs As Object, names As Collection, paths As Collection, zf As Integer, src As Integer, data() As Byte, nameBytes() As Byte
+    Dim entryNames() As String, crcs() As Long, sizes() As Long, offsets() As Long, times() As Integer, dates() As Integer
+    Dim n As Long, i As Long, size As Long, crc As Long, cdStart As Long, cdSize As Long, stamp As Date, leaf As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    leaf = fs.GetFileName(folder)
+    Set names = New Collection
+    Set paths = New Collection
+    ZipCollect fs, folder, leaf, names, paths
+    n = names.Count
+    If n = 0 Then Exit Function
+    If fs.FileExists(targetZip) Then fs.DeleteFile targetZip, True
+    ReDim entryNames(0 To n - 1): ReDim crcs(0 To n - 1): ReDim sizes(0 To n - 1): ReDim offsets(0 To n - 1)
+    ReDim times(0 To n - 1): ReDim dates(0 To n - 1)
+    zf = FreeFile
+    Open targetZip For Binary Access Write As #zf
+    For i = 0 To n - 1
+        entryNames(i) = CStr(names(i + 1))
+        size = fs.GetFile(CStr(paths(i + 1))).Size
+        If size > 0 Then
+            ReDim data(0 To size - 1)
+            src = FreeFile
+            Open CStr(paths(i + 1)) For Binary Access Read As #src
+            Get #src, 1, data
+            Close #src
+        End If
+        crc = Crc32(data, size)
+        stamp = fs.GetFile(CStr(paths(i + 1))).DateLastModified
+        times(i) = DosTime(stamp)
+        dates(i) = DosDate(stamp)
+        crcs(i) = crc
+        sizes(i) = size
+        offsets(i) = Seek(zf) - 1
+        nameBytes = ZipNameBytes(entryNames(i))
+        PutL zf, 67324752
+        PutI zf, 20: PutI zf, 0: PutI zf, 0
+        PutI zf, times(i): PutI zf, dates(i)
+        PutL zf, crc: PutL zf, size: PutL zf, size
+        PutI zf, UBound(nameBytes) + 1: PutI zf, 0
+        Put #zf, , nameBytes
+        If size > 0 Then Put #zf, , data
+        Erase data
+    Next i
+    cdStart = Seek(zf) - 1
+    For i = 0 To n - 1
+        nameBytes = ZipNameBytes(entryNames(i))
+        PutL zf, 33639248
+        PutI zf, 20: PutI zf, 20: PutI zf, 0: PutI zf, 0
+        PutI zf, times(i): PutI zf, dates(i)
+        PutL zf, crcs(i): PutL zf, sizes(i): PutL zf, sizes(i)
+        PutI zf, UBound(nameBytes) + 1: PutI zf, 0: PutI zf, 0
+        PutI zf, 0: PutI zf, 0: PutL zf, 0
+        PutL zf, offsets(i)
+        Put #zf, , nameBytes
+    Next i
+    cdSize = Seek(zf) - 1 - cdStart
+    PutL zf, 101010256
+    PutI zf, 0: PutI zf, 0: PutI zf, n: PutI zf, n
+    PutL zf, cdSize: PutL zf, cdStart: PutI zf, 0
+    Close #zf
+    WriteZip = fs.FileExists(targetZip)
+End Function
+
+Private Function ZipNameBytes(ByVal text As String) As Variant
+    ' The entry name as ASCII bytes (the names are our own: recipe ids, results.json, the log); anything else becomes a question mark.
+    ' Returned As Variant (a Byte array inside): LibreOffice Basic, the CI compile gate, refuses an array return type.
+    Dim bytes() As Byte, i As Long, code As Long
+    ReDim bytes(0 To Len(text) - 1)
+    For i = 1 To Len(text)
+        code = AscW(Mid$(text, i, 1))
+        If code < 32 Or code > 126 Then code = 63
+        bytes(i - 1) = CByte(code)
+    Next i
+    ZipNameBytes = bytes
+End Function
+
+Private Sub PutL(ByVal channel As Integer, ByVal value As Long)
+    Put #channel, , value
+End Sub
+
+Private Sub PutI(ByVal channel As Integer, ByVal value As Long)
+    Dim v As Integer
+    If value > 32767 Then value = value - 65536
+    v = CInt(value)
+    Put #channel, , v
+End Sub
+
+Private Function Crc32(ByRef data() As Byte, ByVal size As Long) As Long
+    Static table(0 To 255) As Long, ready As Boolean
+    Dim i As Long, j As Long, c As Long
+    If Not ready Then
+        For i = 0 To 255
+            c = i
+            For j = 0 To 7
+                If (c And 1) <> 0 Then
+                    c = (((c And -2) \ 2) And 2147483647) Xor -306674912
+                Else
+                    c = ((c And -2) \ 2) And 2147483647
+                End If
+            Next j
+            table(i) = c
+        Next i
+        ready = True
+    End If
+    c = -1
+    For i = 0 To size - 1
+        c = table((c Xor data(i)) And 255) Xor (((c And -256) \ 256) And 16777215)
+    Next i
+    Crc32 = Not c
+End Function
+
+Private Function DosTime(ByVal d As Date) As Integer
+    Dim v As Long
+    v = Hour(d) * 2048& + Minute(d) * 32& + Second(d) \ 2
+    If v > 32767 Then v = v - 65536
+    DosTime = CInt(v)
+End Function
+
+Private Function DosDate(ByVal d As Date) As Integer
+    Dim v As Long
+    v = (Year(d) - 1980) * 512& + Month(d) * 32& + Day(d)
+    If v > 32767 Then v = v - 65536
+    DosDate = CInt(v)
 End Function
 
 Private Function ZipWithShell(ByVal folder As String) As Boolean
@@ -9226,9 +10084,9 @@ unreadable:
 End Function
 
 Private Function MakeZip(ByVal folder As String) As Boolean
-    ' folder & ".zip" for the run. Compress-Archive is checked by looking for the file and the error file, not by its exit code alone (field
+    ' folder & ".zip" for the run. The zip is checked by looking for the file and the error file, not by its exit code alone (field
     ' 2026.11.24.3: exit code 0 and no zip). An old zip or error file is deleted first and before every attempt. Then: all documents closed and a
-    ' second Compress-Archive with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
+    ' second try with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
     ' finish message tells the person what to do by hand. The mitigations are logged in a line of their own.
     Dim zipPath As String, errorFile As String, extra As String
     zipPath = folder & ".zip"
@@ -9236,7 +10094,7 @@ Private Function MakeZip(ByVal folder As String) As Boolean
     On Error Resume Next
     ZipRemoveOld folder
     ' A personal run (the drawings package, after OK): every drawing is private and was moved out, so the folder must hold exactly results.json and
-    ' FixtureDrawings.log. Checked before every zip route (both Compress-Archive tries and the Shell.Application fallback zip the whole folder):
+    ' FixtureDrawings.log. Checked before every zip route (the in-macro zip and the Shell.Application fallback zip the whole folder):
     ' anything else there, or a folder that cannot be listed, means no zip.
     If ScanTempInFolder(folder) Then
         AppendLog folder, "setup", "zip", 0, 0, "zip refused: scan temp in output folder"
@@ -9252,15 +10110,15 @@ Private Function MakeZip(ByVal folder As String) As Boolean
             Exit Function
         End If
     End If
-    If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
+    If ZipInMacro(folder, errorFile) Then MakeZip = True: Exit Function
     Err.Clear
     AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
     RecordMitigation "zip-verify-retry", True, True
     app.CloseAllDocuments True
     Err.Clear
-    If ZipPowerShell(folder, errorFile) Then
+    If ZipInMacro(folder, errorFile) Then
         fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
-        AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
+        AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second try wrote the zip"
         AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
         MakeZip = True: Exit Function
     End If
@@ -9290,6 +10148,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     probesJson = "": probeKept = "": probeCandidate = "": probeNote = "": attemptFiles = "[]"
     attemptErrorsSaved = False
     started = Timer
+    BudgetBegin
     identity = DesignId(index)
     currentIdentity = identity
     Set mitigations = CreateObject("Scripting.Dictionary")
@@ -9310,6 +10169,12 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     If major < 26 Then message = "needs SolidWorks 2018+"
     If Len(message) > 0 Then
         status = "not_scripted"
+        GoTo Finished
+    End If
+    If overBudgetUnits.Exists(identity) Then
+        message = "went over the " & CStr(BUDGET_SECONDS) & " s time budget in " & CStr(overBudgetUnits(identity)) & " on this SolidWorks version and build; skipped (run mode full tries it again)"
+        AppendLog folder, identity, "time budget", 0, 0, "skipped " & identity & ": " & message
+        status = "failed"
         GoTo Finished
     End If
     If CandidateCount(index) = 0 And crashedUnits.Exists(identity & "|-") Then
@@ -9333,15 +10198,22 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     GoTo Finished
 Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    BudgetEnd
     ClearMarker folder
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
     If Len(kFailure) > 0 Then message = kFailure & "; " & message
+    ' Over the time budget: the row says so, and a later run or part skips the recipe (unless run mode full).
+    If Len(budgetTripped) > 0 Then
+        message = budgetTripped
+        RecordOverBudget folder, identity
+    End If
     status = "failed"
     files = "[]"
     keepFiles = False
     Resume Finished
 Finished:
+    BudgetEnd
     On Error GoTo ReportFailed
     priorRows = resultRows
     If Len(priorRows) > 0 Then priorRows = priorRows & ","
@@ -9390,6 +10262,7 @@ PersistRow:
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""setup"":{""name_opt_in"":" & IIf(namesAllowed, "true", "false") & "},""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
+    If partIndex > 0 Then resultRow = resultRow & ",""part"":" & CStr(partIndex) & ",""parts"":" & CStr(partCount)
     If (status = "ok" Or keepFiles) And Len(placementReport) > 0 Then resultRow = resultRow & ",""placements"":" & Quote(CleanError(placementReport))
     If (status = "ok" Or keepFiles) And Len(limitNotes) > 0 Then resultRow = resultRow & ",""limits"":" & Quote(CleanError(limitNotes))
     If (status = "ok" Or keepFiles) And limitDegraded Then resultRow = resultRow & ",""degraded"":true"
@@ -9595,7 +10468,7 @@ Private Sub ResolveSkips(ByVal folder As String)
     Do
         changed = False
         For i = 0 To DESIGN_COUNT - 1
-            If Not skipBuilt.Exists(DesignId(i)) And Len(DependencyIds(i)) > 0 Then
+            If RunsHere(i) And Not skipBuilt.Exists(DesignId(i)) And Len(DependencyIds(i)) > 0 Then
                 parts = Split(DependencyIds(i), ",")
                 For k = 0 To UBound(parts)
                     dependency = CStr(parts(k))
@@ -9617,11 +10490,237 @@ Private Function BuildLabel() As String
     BuildLabel = runBuild
 End Function
 
+Private Function PartTotal() As Long
+    ' N: the recipe list cut into chunks of about PART_SIZE recipes (rounded up); the chunks differ by at most one recipe.
+    PartTotal = (DESIGN_COUNT + PART_SIZE - 1) \ PART_SIZE
+    If PartTotal < 1 Then PartTotal = 1
+End Function
+
+Private Sub PartBounds(ByVal part As Long, ByRef first As Long, ByRef last As Long)
+    ' First and last design index (0-based) of chunk number part (1-based).
+    Dim total As Long, size As Long, extra As Long, before As Long
+    total = PartTotal()
+    size = DESIGN_COUNT \ total
+    extra = DESIGN_COUNT Mod total
+    before = part - 1
+    If before > extra Then before = extra
+    first = (part - 1) * size + before
+    last = first + size - 1
+    If part <= extra Then last = last + 1
+End Sub
+
+Private Function PartSuffix() As String
+    ' "" for a run of everything; -part<k>of<N> for a part (the output folder's name ends with it).
+    If partIndex > 0 Then PartSuffix = "-part" & CStr(partIndex) & "of" & CStr(partCount)
+End Function
+
+Private Function DesignIndexOf(ByVal identity As String) As Long
+    Dim i As Long
+    DesignIndexOf = -1
+    For i = 0 To DESIGN_COUNT - 1
+        If DesignId(i) = identity Then
+            DesignIndexOf = i
+            Exit Function
+        End If
+    Next i
+End Function
+
+Private Sub PartSelect(ByVal part As Long)
+    ' partMember: the designs of this part's chunk, plus every recipe a chunk member opens from the output folder (a part, an assembly's component, a
+    ' drawing's model) that another chunk holds: a part opens its files from its own folder. The list keeps its own order, so a needed recipe still
+    ' comes before the one that opens it.
+    Dim first As Long, last As Long, i As Long, k As Long, j As Long, changed As Boolean, pieces As Variant
+    Set partMember = CreateObject("Scripting.Dictionary")
+    partAdded = ""
+    PartBounds part, first, last
+    For i = first To last
+        partMember(i) = True
+    Next i
+    partRange = DesignId(first) & ".." & DesignId(last)
+    Do
+        changed = False
+        For i = 0 To DESIGN_COUNT - 1
+            If partMember.Exists(i) And Len(DependencyIds(i)) > 0 Then
+                pieces = Split(DependencyIds(i), ",")
+                For k = 0 To UBound(pieces)
+                    j = DesignIndexOf(CStr(pieces(k)))
+                    If j >= 0 Then
+                        If Not partMember.Exists(j) Then
+                            partMember(j) = True
+                            partAdded = partAdded & " " & DesignId(j)
+                            changed = True
+                        End If
+                    End If
+                Next k
+            End If
+        Next i
+    Loop While changed
+End Sub
+
+Private Function RunsHere(ByVal index As Long) As Boolean
+    ' True for every design of a run of everything, and for the designs of this part in a part run.
+    RunsHere = True
+    If partIndex > 0 Then RunsHere = partMember.Exists(index)
+End Function
+
+Private Sub PruneSkips()
+    ' A part run only skips recipes of its own part.
+    Dim i As Long
+    If partIndex = 0 Then Exit Sub
+    For i = 0 To DESIGN_COUNT - 1
+        If Not partMember.Exists(i) And skipBuilt.Exists(DesignId(i)) Then skipBuilt.Remove DesignId(i)
+    Next i
+End Sub
+
+Private Function OfferedPart(ByVal total As Long) As Long
+    ' The next part this computer has not finished (registry PartsDone: "<builder version>|<N>|1,2,3"), 1 on a fresh computer or when all are done.
+    Dim saved As Variant, done As String, k As Long
+    OfferedPart = 1
+    saved = Split(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "PartsDone", ""), "|")
+    If UBound(saved) <> 2 Then Exit Function
+    If saved(0) <> BUILDER_VERSION Or saved(1) <> CStr(total) Then Exit Function
+    done = "," & saved(2) & ","
+    For k = 1 To total
+        If InStr(done, "," & CStr(k) & ",") = 0 Then
+            OfferedPart = k
+            Exit Function
+        End If
+    Next k
+End Function
+
+Private Sub MarkPartDone()
+    ' The part's zip was made: remember it, so the next run offers the next part.
+    Dim saved As Variant, done As String
+    done = ""
+    saved = Split(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "PartsDone", ""), "|")
+    If UBound(saved) = 2 Then
+        If saved(0) = BUILDER_VERSION And saved(1) = CStr(partCount) Then done = CStr(saved(2))
+    End If
+    If InStr("," & done & ",", "," & CStr(partIndex) & ",") = 0 Then done = done & IIf(Len(done) > 0, ",", "") & CStr(partIndex)
+    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "PartsDone", BUILDER_VERSION & "|" & CStr(partCount) & "|" & done
+End Sub
+
+Private Sub ChoosePart()
+    ' Run in parts? One small box: Yes asks which part (the default is the next part this computer has not finished), No builds everything at once.
+    ' Skipped when something already decided: the registry setting PartPlan is "all" (everything at once), "parts" (no Yes/No box, straight to the part
+    ' question) or a part number (no box at all, as a queued run sets it), and an unattended run (FIXTURE_UNATTENDED=1) is never asked: it builds the
+    ' part its PartPlan names, else everything.
+    Dim plan As String, total As Long, suggested As Long, answer As String, chosen As Long
+    partIndex = 0
+    partCount = 0
+    sendPath = ""
+    budgetOn = False
+    total = PartTotal()
+    plan = LCase$(Trim$(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "PartPlan", "")))
+    If IsNumeric(plan) And Len(plan) > 0 Then
+        chosen = CLng(plan)
+        If chosen >= 1 And chosen <= total Then
+            partIndex = chosen
+            partCount = total
+            PartSelect partIndex
+        End If
+        Exit Sub
+    End If
+    If plan = "all" Or IsUnattended() Then Exit Sub
+    suggested = OfferedPart(total)
+    If plan <> "parts" Then
+        If MsgBox("Run in parts? Yes = part " & CStr(suggested) & " of " & CStr(total) & " (about 5 minutes each), No = everything at once", vbYesNo + vbQuestion + vbDefaultButton1, "SolidWorks fixtures") <> vbYes Then Exit Sub
+    End If
+    answer = Trim$(InputBox("Which part, 1 to " & CStr(total) & "? The default is the next part this computer has not finished.", "SolidWorks fixtures", CStr(suggested)))
+    chosen = suggested
+    If IsNumeric(answer) And Len(answer) > 0 Then
+        If CLng(answer) >= 1 And CLng(answer) <= total Then chosen = CLng(answer)
+    End If
+    partIndex = chosen
+    partCount = total
+    PartSelect partIndex
+End Sub
+
+Private Function BudgetElapsed() As Double
+    ' Seconds since the recipe started, midnight-safe (Timer restarts at midnight).
+    Dim seconds As Double
+    seconds = Timer - budgetStart
+    If seconds < 0 Then seconds = seconds + 86400#
+    BudgetElapsed = seconds
+End Function
+
+Private Sub BudgetBegin()
+    budgetStart = Timer
+    budgetOn = True
+    budgetTripped = ""
+End Sub
+
+Private Sub BudgetEnd()
+    budgetOn = False
+End Sub
+
+Private Sub BudgetCheck()
+    ' Called after every step label is set: a recipe that has run over BUDGET_SECONDS is stopped here. The message is kept, so the next step of the same
+    ' recipe stops again if a retry ladder (On Error Resume Next) swallowed this one; no further candidates or retries get anywhere.
+    If Not budgetOn Then Exit Sub
+    If BudgetElapsed() <= BUDGET_SECONDS Then Exit Sub
+    If Len(budgetTripped) = 0 Then budgetTripped = "time budget: over " & CStr(BUDGET_SECONDS) & " s at " & step
+    Err.Raise vbObjectError + 513, , budgetTripped
+End Sub
+
+Private Sub RecordOverBudget(ByVal folder As String, ByVal identity As String)
+    ' Recorded like a crash (the same layout as inprogress.txt): a later run or part skips this recipe on this SolidWorks version and build, unless run
+    ' mode full. Appended in the run's own folder.
+    Dim channel As Integer
+    On Error Resume Next
+    channel = FreeFile
+    Open folder & "\overbudget.txt" For Append As #channel
+    Print #channel, identity & vbTab & "-" & vbTab & "time budget" & vbTab & runVersion & vbTab & runBuild
+    Close #channel
+    AppendLog folder, identity, "time budget", 0, 0, "stopped " & identity & ": " & budgetTripped
+    Err.Clear
+End Sub
+
+Private Sub ScanOverBudget(ByVal parent As String, ByVal ownName As String, ByVal folder As String, ByVal version As String, ByVal build As String)
+    ' Recipes that went over the time budget in an earlier run or part (overbudget.txt of a sibling output folder) on this SolidWorks version and
+    ' build are skipped in this run; a line recorded on another version or build is reported, not applied.
+    Dim fs As Object, sub1 As Object, knownPath As String, channel As Integer, textLine As String, fields As Variant, sameBuild As Boolean
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    For Each sub1 In fs.GetFolder(parent).SubFolders
+        If InStr(1, sub1.Name, "FixtureBuilder-SolidWorks-", vbTextCompare) = 1 And sub1.Name <> ownName Then
+            knownPath = fs.BuildPath(sub1.Path, "overbudget.txt")
+            If fs.FileExists(knownPath) Then
+                channel = FreeFile
+                Open knownPath For Input As #channel
+                Do While Not EOF(channel)
+                    Line Input #channel, textLine
+                    fields = Split(textLine, vbTab)
+                    If UBound(fields) >= 1 Then
+                        sameBuild = True
+                        If UBound(fields) >= 3 Then
+                            If Len(fields(3)) > 0 And fields(3) <> version Then sameBuild = False
+                        End If
+                        If UBound(fields) >= 4 Then
+                            If Len(fields(4)) > 0 And fields(4) <> build Then sameBuild = False
+                        End If
+                        If sameBuild Then
+                            If Not overBudgetUnits.Exists(fields(0)) Then overBudgetUnits.Add fields(0), sub1.Name
+                            AppendLog folder, "setup", "time budget", 0, 0, "known over time budget (overbudget.txt): " & fields(0) & " (in " & sub1.Name & ")"
+                        Else
+                            AppendLog folder, "setup", "time budget", 0, 0, "known over time budget (overbudget.txt): " & fields(0) & " (in " & sub1.Name & "); recorded on another SolidWorks version or build, not skipped"
+                        End If
+                    End If
+                Loop
+                Close #channel
+            End If
+        End If
+    Next sub1
+    Err.Clear
+End Sub
+
 Private Sub RecordSkipped(ByVal identity As String, ByVal builtIn As String, ByVal folder As String, ByVal version As String, ByVal build As String)
     Dim row As String
     currentIdentity = identity
     row = "{""id"":" & Quote(identity) & ",""status"":""skipped_built"",""error"":"""",""built_in"":" & Quote(builtIn) & _
-        ",""files"":[],""app"":""SolidWorks"",""version"":" & Quote(version) & ",""build"":" & Quote(build) & ",""mitigations"":{},""seconds"":0}"
+        ",""files"":[],""app"":""SolidWorks"",""version"":" & Quote(version) & ",""build"":" & Quote(build) & ",""mitigations"":{},""seconds"":0"
+    If partIndex > 0 Then row = row & ",""part"":" & CStr(partIndex) & ",""parts"":" & CStr(partCount)
+    row = row & "}"
     If Len(resultRows) > 0 Then resultRows = resultRows & ","
     resultRows = resultRows & row
     WriteUtf8 folder & "\results.json", "[" & resultRows & "]"
@@ -9662,7 +10761,7 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     Else
         template = ResolveTemplate(IIf(IsAssembly(index), "assembly", "part"))
     End If
-    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    Set doc = NewFromTemplate(template)
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
     If IsDrawing(index) Then AppendLog folder, currentIdentity, "option", 0, 0, "drawing template: " & CreateObject("Scripting.FileSystemObject").GetFileName(template)
     attemptOldErrors = doc.ShowFeatureErrorDialog
@@ -9715,15 +10814,19 @@ Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal s
     Exit Function
 Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    If Len(budgetTripped) > 0 Then BudgetEnd          ' the stop is done: the clean-up that follows runs freely
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     TryAttempt = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
     If Len(kFailure) > 0 Then TryAttempt = kFailure & "; " & TryAttempt
+    If Len(budgetTripped) > 0 Then TryAttempt = budgetTripped
 End Function
 
 Private Sub ReleaseAttempt(ByVal folder As String)
     ' Close, unsaved, what one probe left open, so that the next candidate starts in a fresh document.
-    Dim title As Variant
+    Dim title As Variant, wasOn As Boolean
     On Error GoTo Failed
+    wasOn = budgetOn
+    budgetOn = False          ' clean-up is never stopped by the time budget
     If doc Is Nothing Then entityModeSaved = False
     EndEntity
     If Not doc Is Nothing Then
@@ -9738,12 +10841,14 @@ Private Sub ReleaseAttempt(ByVal folder As String)
         Next title
     End If
     Set loadedDocs = Nothing
+    budgetOn = wasOn
     Exit Sub
 Failed:
     AppendLog folder, currentIdentity, "release documents", Erl, Err.Number, Err.Description
     Set doc = Nothing
     Set loadedDocs = Nothing
     attemptErrorsSaved = False
+    budgetOn = wasOn
 End Sub
 
 Private Sub DeleteResultFiles(ByVal folder As String, ByVal identity As String)
@@ -9772,6 +10877,8 @@ Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started
     probeKept = ""
     status = "failed"
     For k = 1 To count
+        ' Over the time budget before any candidate was kept: no further candidates.
+        If Len(budgetTripped) > 0 And Not kept Then Exit For
         name = CandidateName(index, k)
         elapsed = Timer - started
         If elapsed < 0 Then elapsed = elapsed + 86400#
@@ -9826,6 +10933,9 @@ Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started
         Set mitigations = keptMitigations
         Set primaryFailures = keptPrimary
         Set fallbackSuccesses = keptFallback
+    ElseIf Len(budgetTripped) > 0 Then
+        message = budgetTripped
+        RecordOverBudget folder, currentIdentity
     Else
         message = "Every candidate failed: " & summary
     End If
@@ -9903,38 +11013,107 @@ Private Function TryTemplate(ByVal path As String, ByRef tried As String) As Str
 End Function
 
 Private Function ResolveTemplate(ByVal kind As String) As String
-    Dim override As String, preference As Long, filename As String, extension As String
-    Dim tried As String, candidate As String, defaultTemplate As String, folders As String
+    ' The template for a kind, once per run (2026.12.02.1): a file path, or a stand-in that NewFromTemplate understands (<NewPart>, <NewAssembly>,
+    ' <Empty>, <EmptyDrawing>). A kind with no template at all is cached too, so it is looked for once and says the same thing each time.
+    Dim found As String
+    If templateCache Is Nothing Then Set templateCache = CreateObject("Scripting.Dictionary")
+    If templateCache.Exists(kind) Then
+        found = CStr(templateCache(kind))
+        If Left$(found, 1) = "!" Then Err.Raise 5, , Mid$(found, 2)
+        ResolveTemplate = found
+        Exit Function
+    End If
+    On Error GoTo Missing
+    found = FindTemplate(kind)
+    On Error GoTo 0
+    templateCache(kind) = found
+    ResolveTemplate = found
+    Exit Function
+Missing:
+    templateCache(kind) = "!" & Err.Description
+    Err.Raise 5, , Err.Description
+End Function
+
+Private Sub TemplateSay(ByVal text As String)
+    ' What the template search did, for the log: written at once when the run folder exists, else kept until it does.
+    If Len(templateLogFolder) > 0 Then
+        AppendLog templateLogFolder, "setup", "template", 0, 0, text
+    Else
+        templateNotes = templateNotes & text & vbLf
+    End If
+End Sub
+
+Private Sub TemplateFlush(ByVal folder As String)
+    Dim noteText As Variant
+    templateLogFolder = folder
+    For Each noteText In Split(templateNotes, vbLf)
+        If Len(CStr(noteText)) > 0 Then AppendLog folder, "setup", "template", 0, 0, CStr(noteText)
+    Next noteText
+    templateNotes = ""
+End Sub
+
+Private Function FindTemplate(ByVal kind As String) As String
+    Dim override As String, preference As Long, filename As String, extension As String, mode As Long
+    Dim tried As String, candidate As String, defaultTemplate As String, folders As String, roots As String
     Dim fs As Object, install As String, language As String, folder As Variant, match As String
+    Dim budget As Long, hit As String, firstAny As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     Select Case kind
         Case "part"
-            override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
+            override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot": mode = 1
         Case "assembly"
-            override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
+            override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot": mode = 2
         Case "drawing"
-            override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
+            override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot": mode = 3
     End Select
+    extension = fs.GetExtensionName(filename)
     If Len(override) > 0 Then
         candidate = TryTemplate(override, tried)
-        If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+        If Len(candidate) > 0 Then
+            TemplateSay kind & " template: " & fs.GetFileName(candidate) & " (the override in the macro)"
+            FindTemplate = candidate
+            Exit Function
+        End If
     End If
     defaultTemplate = app.GetUserPreferenceStringValue(preference)
     If Len(defaultTemplate) > 0 Then
         candidate = TryTemplate(defaultTemplate, tried)
-        If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+        If Len(candidate) > 0 Then
+            TemplateSay kind & " template: " & fs.GetFileName(candidate) & " (the default template)"
+            FindTemplate = candidate
+            Exit Function
+        End If
+    End If
+    defaultTemplate = ""
+    On Error Resume Next
+    defaultTemplate = app.GetDocumentTemplate(mode, "", 0, 0#, 0#)
+    Err.Clear
+    On Error GoTo 0
+    If Len(tried) > 0 Then tried = tried & "; "
+    tried = tried & "GetDocumentTemplate"
+    If Len(defaultTemplate) > 0 Then
+        candidate = TryTemplate(defaultTemplate, tried)
+        If Len(candidate) > 0 Then
+            TemplateSay kind & " template: " & fs.GetFileName(candidate) & " (GetDocumentTemplate)"
+            FindTemplate = candidate
+            Exit Function
+        End If
     End If
     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
     install = app.GetExecutablePath()
     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+    roots = folders
     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
-    extension = fs.GetExtensionName(filename)
     For Each folder In Split(folders, ";")
         folder = Trim$(CStr(folder))
         If Len(folder) > 0 Then
             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
-            If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+            If Len(candidate) > 0 Then
+                TemplateSay kind & " template: " & fs.GetFileName(candidate) & " (in a template folder)"
+                FindTemplate = candidate
+                Exit Function
+            End If
             match = fs.BuildPath(folder, "*." & extension)
             If Len(tried) > 0 Then tried = tried & "; "
             tried = tried & match
@@ -9942,13 +11121,311 @@ Private Function ResolveTemplate(ByVal kind As String) As String
                 match = Dir$(match)
                 Do While Len(match) > 0
                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
-                    If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+                    If Len(candidate) > 0 Then
+                        TemplateSay kind & " template: " & fs.GetFileName(candidate) & " (in a template folder)"
+                        FindTemplate = candidate
+                        Exit Function
+                    End If
                     match = Dir$()
                 Loop
             End If
         End If
     Next folder
-    Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
+    ' Not in the usual places: a recursive, case-insensitive search (depth 8, 20000 entries) of the File Locations folders, every
+    ' %ProgramData%\SOLIDWORKS* folder, %ProgramFiles%\SOLIDWORKS Corp and %PUBLIC%; the standard file name wins.
+    roots = roots & ProgramRoots(fs)
+    If Len(EnvText("PUBLIC")) > 0 Then roots = roots & ";" & EnvText("PUBLIC")
+    budget = TEMPLATE_SEARCH_BUDGET
+    For Each folder In Split(roots, ";")
+        folder = Trim$(CStr(folder))
+        If Len(folder) > 0 And Len(hit) = 0 And budget > 0 Then
+            If Len(tried) > 0 Then tried = tried & "; "
+            tried = tried & folder & " (and below)"
+            hit = FindByExt(fs, CStr(folder), extension, filename, 0, budget, firstAny)
+        End If
+    Next folder
+    If Len(hit) = 0 Then hit = firstAny
+    If Len(hit) > 0 Then
+        TemplateSay kind & " template: " & fs.GetFileName(hit) & " (found by searching below the template and SolidWorks folders)"
+        FindTemplate = hit
+        Exit Function
+    End If
+    TemplateSay kind & " template: none found (looked in: " & tried & "); trying SolidWorks' own new document"
+    hit = BuiltInDocument(kind)
+    If Len(hit) > 0 Then
+        FindTemplate = hit
+        Exit Function
+    End If
+    If kind = "part" Then
+        hit = MadePartTemplate(fs)
+        If Len(hit) > 0 Then
+            FindTemplate = hit
+            Exit Function
+        End If
+    End If
+    Err.Raise 5, , "SolidWorks has no " & kind & " template installed: run the SolidWorks installer > Modify and add templates"
+End Function
+
+Private Function ProgramRoots(ByVal fs As Object) As String
+    ' ";" + every %ProgramData%\SOLIDWORKS* folder and %ProgramFiles%\SOLIDWORKS Corp (where SolidWorks keeps what it ships).
+    Dim data As String, sub1 As Object, files As String, list As String
+    On Error Resume Next
+    data = EnvText("PROGRAMDATA")
+    If Len(data) > 0 Then
+        If fs.FolderExists(data) Then
+            For Each sub1 In fs.GetFolder(data).SubFolders
+                If UCase$(Left$(sub1.Name, 10)) = "SOLIDWORKS" Then list = list & ";" & sub1.Path
+            Next sub1
+        End If
+    End If
+    files = EnvText("PROGRAMFILES")
+    If Len(files) > 0 Then list = list & ";" & files & "\SOLIDWORKS Corp"
+    Err.Clear
+    ProgramRoots = list
+End Function
+
+Private Function FindByExt(ByVal fs As Object, ByVal path As String, ByVal ext As String, ByVal standard As String, ByVal depth As Long, ByRef budget As Long, ByRef firstAny As String) As String
+    ' A recursive, case-insensitive search for *.ext (depth 8, a shared budget of entries): the file named standard wins wherever it is; else the first
+    ' other one is left in firstAny.
+    Dim fileItem As Object, dirItem As Object, hit As String
+    On Error Resume Next
+    If depth > 8 Or budget <= 0 Then Exit Function
+    If Not fs.FolderExists(path) Then Exit Function
+    For Each fileItem In fs.GetFolder(path).Files
+        budget = budget - 1
+        If LCase$(fs.GetExtensionName(fileItem.Name)) = LCase$(ext) Then
+            If LCase$(fileItem.Name) = LCase$(standard) Then
+                FindByExt = fileItem.Path
+                Exit Function
+            End If
+            If Len(firstAny) = 0 Then firstAny = fileItem.Path
+        End If
+    Next fileItem
+    For Each dirItem In fs.GetFolder(path).SubFolders
+        budget = budget - 1
+        hit = FindByExt(fs, dirItem.Path, ext, standard, depth + 1, budget, firstAny)
+        If Len(hit) > 0 Then
+            FindByExt = hit
+            Exit Function
+        End If
+        If budget <= 0 Then Exit Function
+    Next dirItem
+End Function
+
+Private Function NewFromTemplate(ByVal template As String) As Object
+    ' ISldWorks.NewDocument for a resolved template: a file path, or one of SolidWorks' own built-in new-document calls.
+    Select Case template
+        Case "<NewPart>"
+            Set NewFromTemplate = app.NewPart()
+        Case "<NewAssembly>"
+            Set NewFromTemplate = app.NewAssembly()
+        Case "<Empty>"
+            Set NewFromTemplate = app.NewDocument("", 0, 0#, 0#)
+        Case "<EmptyDrawing>"
+            Set NewFromTemplate = app.NewDocument("", 12, 0.2794, 0.4318)
+        Case Else
+            Set NewFromTemplate = app.NewDocument(template, 0, 0#, 0#)
+    End Select
+End Function
+
+Private Function BuiltInDocument(ByVal kind As String) As String
+    ' No template file anywhere (Default Templates empty and greyed out, 2026-12-01): SolidWorks' own new-document calls, each checked with one test
+    ' document that is closed again. "" when none makes a document.
+    Dim names As Variant, name As Variant, test As Object
+    Select Case kind
+        Case "part"
+            names = Array("<NewPart>", "<Empty>")
+        Case "assembly"
+            names = Array("<NewAssembly>", "<Empty>")
+        Case Else
+            names = Array("<EmptyDrawing>")
+    End Select
+    For Each name In names
+        Set test = Nothing
+        On Error Resume Next
+        Set test = NewFromTemplate(CStr(name))
+        If Err.Number <> 0 Then
+            TemplateSay kind & " template: " & CStr(name) & " gave nothing (" & PrivacyScrub(Err.Description) & ")"
+            Err.Clear
+        End If
+        On Error GoTo 0
+        If Not test Is Nothing Then
+            On Error Resume Next
+            app.CloseDoc test.GetTitle()
+            Err.Clear
+            On Error GoTo 0
+            TemplateSay kind & " template: SolidWorks' own " & CStr(name) & " made one test document: used for every recipe"
+            BuiltInDocument = CStr(name)
+            Exit Function
+        End If
+    Next name
+End Function
+
+Private Function MadePartTemplate(ByVal fs As Object) As String
+    ' Last route for a part: open a part that ships with SolidWorks read-only, delete every feature after the origin so no body is left, and save it as
+    ' FixtureBuilder-Part.prtdot in a template folder under the neutral output root (never under the user's folder).
+    Dim source As String, budget As Long, firstAny As String, roots As String, folder As Variant, part As Object, feature As Object
+    Dim afterOrigin As Boolean, e As Long, w As Long, outFolder As String, outFile As String, bodies As Variant
+    On Error Resume Next
+    budget = 2 * TEMPLATE_SEARCH_BUDGET
+    roots = ProgramRoots(fs)
+    For Each folder In Split(roots, ";")
+        If Len(CStr(folder)) > 0 And Len(firstAny) = 0 Then FindByExt fs, CStr(folder), "sldprt", "", 0, budget, firstAny
+    Next folder
+    source = firstAny
+    If Len(source) = 0 Then
+        TemplateSay "part template: no part shipped with SolidWorks was found to make a template from"
+        Exit Function
+    End If
+    Set part = app.OpenDoc6(source, swDocPART, 3, "", e, w)
+    If part Is Nothing Then
+        TemplateSay "part template: could not open " & fs.GetFileName(source) & " (error " & CStr(e) & ")"
+        Exit Function
+    End If
+    part.ClearSelection2 True
+    Set feature = part.FirstFeature()
+    Do While Not feature Is Nothing
+        If afterOrigin Then feature.Select2 True, -1
+        If feature.GetTypeName2() = "OriginProfileFeature" Then afterOrigin = True
+        Set feature = feature.GetNextFeature()
+    Loop
+    If Not part.Extension.DeleteSelection2(3) Then part.EditDelete
+    Err.Clear
+    part.ForceRebuild3 False
+    bodies = part.GetBodies2(0, False)
+    If Not IsEmpty(bodies) Then
+        TemplateSay "part template: " & fs.GetFileName(source) & " still has a body after its features were deleted; not used"
+        app.CloseDoc part.GetTitle()
+        Exit Function
+    End If
+    outFolder = templateRoot & "\template"
+    If Len(templateRoot) = 0 Or Len(PersonalWhy(outFolder, True)) > 0 Then
+        TemplateSay "part template: no neutral folder to save the made template in"
+        app.CloseDoc part.GetTitle()
+        Exit Function
+    End If
+    EnsureFolder fs, outFolder
+    outFile = outFolder & "\FixtureBuilder-Part.prtdot"
+    If Not part.Extension.SaveAs(outFile, 0, 1, Nothing, e, w) Then outFile = ""
+    app.CloseDoc part.GetTitle()
+    Err.Clear
+    If Len(outFile) > 0 And fs.FileExists(outFile) Then
+        TemplateSay "part template: made FixtureBuilder-Part.prtdot from " & fs.GetFileName(source) & " (features deleted, no body)"
+        MadePartTemplate = outFile
+    Else
+        TemplateSay "part template: saving the made template failed (error " & CStr(e) & ")"
+    End If
+End Function
+
+Private Function PreflightOutput(ByVal fs As Object, ByVal target As String) As String
+    ' Before the run folder is made: the neutral output folder must be writable. "" when it is, else the message that stops the run once, with the fix.
+    Dim failure As String, number As Long, channel As Integer
+    On Error Resume Next
+    EnsureFolder fs, target
+    If Err.Number = 0 Then
+        channel = FreeFile
+        Open target & "\.fixture-write-test" For Output As #channel
+        Print #channel, "x"
+        Close #channel
+        If Err.Number = 0 Then fs.DeleteFile target & "\.fixture-write-test", True
+    End If
+    If Err.Number <> 0 Then
+        number = Err.Number
+        failure = PrivacyScrub(Err.Description)
+        Err.Clear
+        PreflightOutput = "The output folder cannot be written (" & failure & ", error " & Hex$(number) & "). Fix: choose a folder this Windows account can write to " & _
+            "(the launcher's settings, or OUTPUT_FOLDER at the top of the macro), but not one in your user profile or OneDrive. Nothing was built."
+    End If
+    Err.Clear
+End Function
+
+Private Function PreflightWritable(ByVal fs As Object, ByVal folder As String) As String
+    ' "" when one small file can be made and deleted in folder, else "error <hex number> <text>".
+    Dim channel As Integer
+    On Error Resume Next
+    channel = FreeFile
+    Open folder & "\.fixture-write-test" For Output As #channel
+    Print #channel, "x"
+    Close #channel
+    If Err.Number = 0 Then fs.DeleteFile folder & "\.fixture-write-test", True
+    If Err.Number <> 0 Then PreflightWritable = "error " & Hex$(Err.Number) & " " & PrivacyScrub(Err.Description)
+    Err.Clear
+End Function
+
+Private Sub PreflightSay(ByVal folder As String, ByVal name As String, ByVal failure As String)
+    ' One `preflight` log line: ok, or the error with its number in hex.
+    AppendLog folder, "preflight", "preflight", 0, 0, "preflight: " & name & ": " & IIf(Len(failure) = 0, "ok", failure)
+End Sub
+
+Private Sub PreflightRun(ByVal folder As String, ByVal kinds As String)
+    ' The short check before the first recipe (about 5 s), one log line each: the templates resolve, one throw-away part is made and closed without
+    ' saving, STEP AP214 is set, the output folder and the Desktop are writable. Anything wrong is logged and the recipes still run: a precondition that
+    ' would fail every recipe (no template at all, an output folder that cannot be written) has already stopped the run.
+    Dim kind As Variant, failure As String, test As Object, fs As Object, desk As String, why As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    For Each kind In Array("part", "assembly", "drawing")
+        If InStr(kinds, CStr(kind)) > 0 Then
+            failure = ""
+            On Error Resume Next
+            ResolveTemplate CStr(kind)
+            If Err.Number <> 0 Then failure = "error " & Hex$(Err.Number) & " " & PrivacyScrub(Err.Description)
+            Err.Clear
+            On Error GoTo 0
+            PreflightSay folder, CStr(kind) & " template", failure
+        End If
+    Next kind
+    If InStr(kinds, "part") > 0 Then
+        failure = ""
+        On Error Resume Next
+        Set test = NewFromTemplate(ResolveTemplate("part"))
+        If Err.Number = 0 And test Is Nothing Then Err.Raise 5, , "no part was made"
+        If Err.Number = 0 Then app.CloseDoc test.GetTitle()
+        If Err.Number <> 0 Then failure = "error " & Hex$(Err.Number) & " " & PrivacyScrub(Err.Description)
+        Err.Clear
+        On Error GoTo 0
+        PreflightSay folder, "throw-away part", failure
+    End If
+    If InStr(kinds, "part") > 0 Or InStr(kinds, "assembly") > 0 Then
+        failure = ""
+        If app.GetUserPreferenceIntegerValue(78) <> 214 Then failure = "error 5 STEP AP214 is not set"
+        PreflightSay folder, "STEP AP214", failure
+    End If
+    PreflightSay folder, "output folder", PreflightWritable(fs, folder)
+    desk = DesktopFolder(why)
+    If Len(desk) = 0 Then
+        PreflightSay folder, "Desktop", "error 5 no Desktop folder: the zip will stay in the output folder"
+    ElseIf Not fs.FolderExists(desk) Then
+        PreflightSay folder, "Desktop", "error 5 the Desktop folder is missing: the zip will stay in the output folder"
+    Else
+        PreflightSay folder, "Desktop", PreflightWritable(fs, desk)
+    End If
+End Sub
+
+Private Function TemplateMissing() As String
+    ' "" or the message that stops the run at once: a kind of template this run needs that nothing provides.
+    Dim i As Long, needPart As Boolean, needAssembly As Boolean, needDrawing As Boolean, kind As Variant, path As String, result As String
+    For i = 0 To DESIGN_COUNT - 1
+        If Len(Unsupported(i)) = 0 And RunsHere(i) Then
+            If IsDrawing(i) Then
+                needDrawing = True
+            ElseIf IsAssembly(i) Then
+                needAssembly = True
+            Else
+                needPart = True
+            End If
+        End If
+    Next i
+    needKinds = IIf(needPart, "part ", "") & IIf(needAssembly, "assembly ", "") & IIf(needDrawing, "drawing", "")
+    For Each kind In Array("part", "assembly", "drawing")
+        If IIf(CStr(kind) = "part", needPart, IIf(CStr(kind) = "assembly", needAssembly, needDrawing)) And Len(result) = 0 Then
+            On Error Resume Next
+            path = ResolveTemplate(CStr(kind))
+            If Err.Number <> 0 Then result = Err.Description
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next kind
+    TemplateMissing = result
 End Function
 
 Private Sub Require(ByVal value As Object, ByVal message As String)
@@ -10759,9 +12236,381 @@ Private Sub PdfWrite(ByVal path As String, ByVal data As String)
 End Sub
 
 
+Private Function ZlibPow2(ByVal n As Long) As Long
+    ZlibPow2 = CLng(2 ^ n)
+End Function
+
+Private Function ZlibBits(ByVal need As Long) As Long
+    ' The next need bits of the deflate stream, least significant first (the same reading as zlib's puff.c).
+    Dim value As Long
+    value = zlibBitBuf
+    Do While zlibBitCnt < need
+        If zlibPos > zlibEnd Then Err.Raise 5, , "inflate: out of input"
+        value = value Or (CLng(zlibIn(zlibPos)) * ZlibPow2(zlibBitCnt))
+        zlibPos = zlibPos + 1
+        zlibBitCnt = zlibBitCnt + 8
+    Loop
+    zlibBitBuf = value \ ZlibPow2(need)
+    zlibBitCnt = zlibBitCnt - need
+    ZlibBits = value And (ZlibPow2(need) - 1)
+End Function
+
+Private Sub ZlibPut(ByVal b As Long)
+    If zlibOutLen >= zlibLimit Then Err.Raise 5, , "inflate: size"
+    If zlibOutLen > UBound(zlibOut) Then ReDim Preserve zlibOut(0 To zlibOutLen * 2 + 1023)
+    zlibOut(zlibOutLen) = CByte(b)
+    zlibOutLen = zlibOutLen + 1
+End Sub
+
+Private Function ZlibBuild(ByRef count() As Long, ByRef symbol() As Long, ByVal start As Long, ByVal n As Long) As Long
+    ' A canonical Huffman code from the lengths zlibLens(start ...): count per length, symbols in order. Returns the unused code space (0 = complete).
+    Dim offs(0 To 15) As Long, i As Long, slack As Long
+    For i = 0 To 15
+        count(i) = 0
+    Next i
+    For i = 0 To n - 1
+        count(zlibLens(start + i)) = count(zlibLens(start + i)) + 1
+    Next i
+    slack = 1
+    For i = 1 To 15
+        slack = slack * 2 - count(i)
+        If slack < 0 Then Err.Raise 5, , "inflate: over-subscribed code"
+    Next i
+    offs(1) = 0
+    For i = 1 To 14
+        offs(i + 1) = offs(i) + count(i)
+    Next i
+    For i = 0 To n - 1
+        If zlibLens(start + i) <> 0 Then
+            symbol(offs(zlibLens(start + i))) = i
+            offs(zlibLens(start + i)) = offs(zlibLens(start + i)) + 1
+        End If
+    Next i
+    ZlibBuild = slack
+End Function
+
+Private Function ZlibDecode(ByRef count() As Long, ByRef symbol() As Long) As Long
+    Dim code As Long, first As Long, idx As Long, length As Long, cnt As Long
+    For length = 1 To 15
+        code = code Or ZlibBits(1)
+        cnt = count(length)
+        If code - cnt < first Then
+            ZlibDecode = symbol(idx + (code - first))
+            Exit Function
+        End If
+        idx = idx + cnt
+        first = (first + cnt) * 2
+        code = code * 2
+    Next length
+    Err.Raise 5, , "inflate: bad code"
+End Function
+
+Private Sub ZlibCodes()
+    Dim sym As Long, length As Long, dist As Long, k As Long
+    Dim lenBase As Variant, lenExtra As Variant, distBase As Variant, distExtra As Variant
+    lenBase = Array(3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258)
+    lenExtra = Array(0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0)
+    distBase = Array(1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577)
+    distExtra = Array(0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13)
+    Do
+        sym = ZlibDecode(zlibLenCount, zlibLenSym)
+        If sym < 256 Then
+            ZlibPut sym
+        ElseIf sym = 256 Then
+            Exit Do
+        Else
+            sym = sym - 257
+            If sym >= 29 Then Err.Raise 5, , "inflate: bad length symbol"
+            length = CLng(lenBase(sym)) + ZlibBits(CLng(lenExtra(sym)))
+            sym = ZlibDecode(zlibDistCount, zlibDistSym)
+            If sym >= 30 Then Err.Raise 5, , "inflate: bad distance symbol"
+            dist = CLng(distBase(sym)) + ZlibBits(CLng(distExtra(sym)))
+            If dist > zlibOutLen Then Err.Raise 5, , "inflate: distance too far back"
+            For k = 1 To length
+                ZlibPut zlibOut(zlibOutLen - dist)
+            Next k
+        End If
+    Loop
+End Sub
+
+Private Sub ZlibStored()
+    Dim length As Long, k As Long
+    zlibBitBuf = 0
+    zlibBitCnt = 0
+    If zlibPos + 3 > zlibEnd Then Err.Raise 5, , "inflate: out of input"
+    length = CLng(zlibIn(zlibPos)) + CLng(zlibIn(zlibPos + 1)) * 256&
+    If (length Xor (CLng(zlibIn(zlibPos + 2)) + CLng(zlibIn(zlibPos + 3)) * 256&)) <> 65535 Then Err.Raise 5, , "inflate: stored block length"
+    zlibPos = zlibPos + 4
+    If zlibPos + length - 1 > zlibEnd Then Err.Raise 5, , "inflate: out of input"
+    For k = 1 To length
+        ZlibPut zlibIn(zlibPos)
+        zlibPos = zlibPos + 1
+    Next k
+End Sub
+
+Private Sub ZlibFixed()
+    Dim sym As Long
+    For sym = 0 To 143
+        zlibLens(sym) = 8
+    Next sym
+    For sym = 144 To 255
+        zlibLens(sym) = 9
+    Next sym
+    For sym = 256 To 279
+        zlibLens(sym) = 7
+    Next sym
+    For sym = 280 To 287
+        zlibLens(sym) = 8
+    Next sym
+    ZlibBuild zlibLenCount, zlibLenSym, 0, 288
+    For sym = 0 To 29
+        zlibLens(sym) = 5
+    Next sym
+    ZlibBuild zlibDistCount, zlibDistSym, 0, 30
+    ZlibCodes
+End Sub
+
+Private Sub ZlibDynamic()
+    Dim nlen As Long, ndist As Long, ncode As Long, idx As Long, sym As Long, rep As Long, prev As Long, slack As Long, order As Variant
+    order = Array(16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15)
+    nlen = ZlibBits(5) + 257
+    ndist = ZlibBits(5) + 1
+    ncode = ZlibBits(4) + 4
+    If nlen > 286 Or ndist > 30 Then Err.Raise 5, , "inflate: too many codes"
+    For idx = 0 To 18
+        zlibLens(idx) = 0
+    Next idx
+    For idx = 0 To ncode - 1
+        zlibLens(CLng(order(idx))) = ZlibBits(3)
+    Next idx
+    If ZlibBuild(zlibLenCount, zlibLenSym, 0, 19) <> 0 Then Err.Raise 5, , "inflate: incomplete code-length code"
+    idx = 0
+    Do While idx < nlen + ndist
+        sym = ZlibDecode(zlibLenCount, zlibLenSym)
+        If sym < 16 Then
+            zlibLens(idx) = sym
+            idx = idx + 1
+        Else
+            prev = 0
+            If sym = 16 Then
+                If idx = 0 Then Err.Raise 5, , "inflate: repeat with no previous length"
+                prev = zlibLens(idx - 1)
+                rep = 3 + ZlibBits(2)
+            ElseIf sym = 17 Then
+                rep = 3 + ZlibBits(3)
+            Else
+                rep = 11 + ZlibBits(7)
+            End If
+            If idx + rep > nlen + ndist Then Err.Raise 5, , "inflate: too many lengths"
+            Do While rep > 0
+                zlibLens(idx) = prev
+                idx = idx + 1
+                rep = rep - 1
+            Loop
+        End If
+    Loop
+    If zlibLens(256) = 0 Then Err.Raise 5, , "inflate: no end-of-block code"
+    slack = ZlibBuild(zlibLenCount, zlibLenSym, 0, nlen)
+    If slack <> 0 And nlen <> zlibLenCount(0) + zlibLenCount(1) Then Err.Raise 5, , "inflate: incomplete literal code"
+    slack = ZlibBuild(zlibDistCount, zlibDistSym, nlen, ndist)
+    If slack <> 0 And ndist <> zlibDistCount(0) + zlibDistCount(1) Then Err.Raise 5, , "inflate: incomplete distance code"
+    ZlibCodes
+End Sub
+
+Private Sub ZlibInflate(ByVal first As Long, ByVal last As Long, ByVal limit As Long)
+    ' Raw deflate from zlibIn(first .. last) into zlibOut(0 .. zlibOutLen - 1); raises on bad data or more than limit bytes out.
+    Dim finalBlock As Long, kind As Long
+    zlibPos = first
+    zlibEnd = last
+    zlibBitBuf = 0
+    zlibBitCnt = 0
+    zlibOutLen = 0
+    zlibLimit = limit
+    ReDim zlibOut(0 To 4095)
+    Do
+        finalBlock = ZlibBits(1)
+        kind = ZlibBits(2)
+        Select Case kind
+            Case 0
+                ZlibStored
+            Case 1
+                ZlibFixed
+            Case 2
+                ZlibDynamic
+            Case Else
+                Err.Raise 5, , "inflate: bad block type"
+        End Select
+    Loop While finalBlock = 0
+End Sub
+
+Private Function ZlibAdlerMatches(ByVal at As Long) As Boolean
+    ' True when the Adler-32 of zlibOut equals the four big-endian bytes at zlibIn(at ...).
+    Dim a As Long, b As Long, i As Long
+    a = 1
+    b = 0
+    For i = 0 To zlibOutLen - 1
+        a = (a + zlibOut(i)) Mod 65521
+        b = (b + a) Mod 65521
+    Next i
+    ZlibAdlerMatches = (b = CLng(zlibIn(at)) * 256& + CLng(zlibIn(at + 1))) And (a = CLng(zlibIn(at + 2)) * 256& + CLng(zlibIn(at + 3)))
+End Function
+
+Private Function PdfTrimEnd(ByVal text As String) As String
+    Dim n As Long, code As Long
+    n = Len(text)
+    Do While n > 0
+        code = AscW(Mid$(text, n, 1))
+        If code > 32 And code <> 133 And code <> 160 Then Exit Do
+        n = n - 1
+    Loop
+    PdfTrimEnd = Left$(text, n)
+End Function
+
+Private Function PdfNamesDecoded(ByVal dict As String) As String
+    ' The dictionary with every #xx escape inside a name replaced by its character (a name may hide a word behind #xx).
+    Dim names As Object, hexes As Object, m As Object, h As Object, tokenText As String, result As String, at As Long
+    Set names = CreateObject("VBScript.RegExp")
+    names.Global = True
+    names.Pattern = "/[^\x00\t\n\f\r ()<>\[\]{}/%]*"
+    Set hexes = CreateObject("VBScript.RegExp")
+    hexes.Global = True
+    hexes.Pattern = "#([0-9A-Fa-f]{2})"
+    at = 1
+    For Each m In names.Execute(dict)
+        result = result & Mid$(dict, at, m.FirstIndex + 1 - at)
+        tokenText = CStr(m.Value)
+        For Each h In hexes.Execute(m.Value)
+            tokenText = Replace(tokenText, CStr(h.Value), ChrW(CLng("&H" & CStr(h.SubMatches(0)))))
+        Next h
+        result = result & tokenText
+        at = m.FirstIndex + m.Length + 1
+    Next m
+    PdfNamesDecoded = result & Mid$(dict, at)
+End Function
+
+Private Function PdfDecode(ByVal path As String, ByVal outputBase As String) As Boolean
+    ' The PDF decode step, done in VBA (2026.12.02.1: no PowerShell): every stream's dictionary is read strictly (a name written with #xx, a missing or
+    ' wrong /Length, a filter other than a single /FlateDecode, a predictor, a bad zlib header, data that does not inflate to its Adler-32 or is over
+    ' 4 MB all fail closed), the FlateDecode streams are inflated and written to outputBase (content) and outputBase.metadata (/Type /Metadata), each
+    ' followed by a newline, and outputBase.status says ok or held:unreadable. True only when it said ok.
+    Dim text As String, bytes() As Byte, streams As Object, m As Object, prefix As String, dict As String, i As Long, depth As Long, pair As String
+    Dim rxLength As Object, rxFilter As Object, rxFlate As Object, rxPredictor As Object, rxMeta As Object, rxName As Object, found As Object
+    Dim start As Long, size As Long, endAt As Long, tail As String, cmf As Long, flg As Long, total As Long, started As Double, elapsed As Double
+    Dim sink As Object, metaSink As Object, target As Object, newline(0 To 0) As Byte, channel As Integer, source As Long
+    On Error GoTo Held
+    started = Timer
+    source = FreeFile
+    Open path For Binary Access Read As #source
+    ReDim bytes(0 To LOF(source) - 1)
+    Get #source, 1, bytes
+    Close #source
+    source = 0
+    text = ReadLatin1(path, 2147483647)
+    Set sink = CreateObject("ADODB.Stream")
+    sink.Type = 1
+    sink.Open
+    Set metaSink = CreateObject("ADODB.Stream")
+    metaSink.Type = 1
+    metaSink.Open
+    newline(0) = 10
+    zlibIn = bytes
+    Set streams = CreateObject("VBScript.RegExp")
+    streams.Global = True
+    streams.Pattern = "\bstream(?:\r\n|\r|\n)"
+    Set rxLength = CreateObject("VBScript.RegExp")
+    rxLength.Pattern = "/Length\s+(\d+)\b(?!\s+\d+\s+R)"
+    Set rxFilter = CreateObject("VBScript.RegExp")
+    rxFilter.Pattern = "/Filter\b"
+    Set rxFlate = CreateObject("VBScript.RegExp")
+    rxFlate.Pattern = "/Filter\s*/FlateDecode\b"
+    Set rxPredictor = CreateObject("VBScript.RegExp")
+    rxPredictor.Pattern = "/Predictor\s+(\d+)"
+    Set rxMeta = CreateObject("VBScript.RegExp")
+    rxMeta.Pattern = "/Type\s*/Metadata\b"
+    Set rxName = CreateObject("VBScript.RegExp")
+    rxName.Pattern = "/[^\x00\t\n\f\r ()<>\[\]{}/%]*#"
+    For Each m In streams.Execute(text)
+        elapsed = Timer - started
+        If elapsed < 0 Then elapsed = elapsed + 86400#
+        If elapsed > 60 Then
+            scanHelperStatus = "timeout"
+            GoTo Held
+        End If
+        prefix = PdfTrimEnd(Left$(text, m.FirstIndex))
+        If Right$(prefix, 2) <> ">>" Then GoTo Held
+        depth = 1
+        i = Len(prefix) - 2
+        Do While i > 0 And depth > 0
+            i = i - 1
+            pair = Mid$(prefix, IIf(i - 1 > 0, i - 1, 0) + 1, 2)
+            If pair = ">>" Then
+                depth = depth + 1
+                i = i - 1
+            ElseIf pair = "<<" Then
+                depth = depth - 1
+                i = i - 1
+            End If
+        Loop
+        If depth <> 0 Then GoTo Held
+        dict = PdfNamesDecoded(Mid$(prefix, i + 1))
+        If rxName.Test(dict) Then GoTo Held
+        Set found = rxLength.Execute(dict)
+        If found.Count = 0 Then GoTo Held
+        start = m.FirstIndex + m.Length
+        size = CLng(found(0).SubMatches(0))
+        endAt = InStr(start + 1, text, "endstream") - 1
+        If endAt < start + size Then GoTo Held
+        tail = Mid$(text, start + size + 1, endAt - start - size)
+        If tail <> "" And tail <> vbCr And tail <> vbLf And tail <> vbCrLf Then GoTo Held
+        If rxFilter.Test(dict) Then
+            If Not rxFlate.Test(dict) Then GoTo Held
+            Set found = rxPredictor.Execute(dict)
+            If found.Count > 0 Then
+                If CLng(found(0).SubMatches(0)) >= 2 Then GoTo Held
+            End If
+            If size < 8 Then GoTo Held
+            cmf = bytes(start)
+            flg = bytes(start + 1)
+            If (cmf And 15) <> 8 Or (cmf \ 16) > 7 Or ((cmf * 256& + flg) Mod 31) <> 0 Or (flg And 32) <> 0 Then GoTo Held
+            ZlibInflate start + 2, start + size - 5, 4194304
+            If Not ZlibAdlerMatches(start + size - 4) Then GoTo Held
+            total = total + zlibOutLen + 1
+            If total > 4194304 Then GoTo Held
+            Set target = sink
+            If rxMeta.Test(dict) Then Set target = metaSink
+            If zlibOutLen > 0 Then
+                ReDim Preserve zlibOut(0 To zlibOutLen - 1)
+                target.Write zlibOut
+            End If
+            target.Write newline
+        End If
+    Next m
+    sink.SaveToFile outputBase, 2
+    metaSink.SaveToFile outputBase & ".metadata", 2
+    sink.Close
+    metaSink.Close
+    channel = FreeFile
+    Open outputBase & ".status" For Output As #channel
+    Print #channel, "ok"
+    Close #channel
+    PdfDecode = True
+    Exit Function
+Held:
+    On Error Resume Next
+    If source <> 0 Then Close #source
+    sink.Close
+    metaSink.Close
+    channel = FreeFile
+    Open outputBase & ".status" For Output As #channel
+    Print #channel, "held:unreadable"
+    Close #channel
+    Err.Clear
+    PdfDecode = False
+End Function
+
 Private Function PdfStreams(ByVal path As String, ByVal data As String) As String
-    Dim fs As Object, tempDir As String, scanFile As String, scriptPath As String, script As String, command As String
-    Dim code As Long, decoded As String, cleaned As String, notes As String, kind As String, unsafe As Boolean, where As String, label As Variant, scanPass As Long, scanPath As String
+    Dim fs As Object, tempDir As String, scanFile As String
+    Dim decoded As String, cleaned As String, notes As String, kind As String, unsafe As Boolean, where As String, label As Variant, scanPass As Long, scanPath As String
     Dim failureNumber As Long, failureText As String
     On Error GoTo Failed
     scanTried = True
@@ -10774,19 +12623,11 @@ Private Function PdfStreams(ByVal path As String, ByVal data As String) As Strin
     fs.CreateFolder tempDir
     scanTempDir = tempDir
     scanFile = fs.BuildPath(tempDir, "FixtureScan-decoded.bin")
-    scriptPath = fs.BuildPath(tempDir, "scan.ps1")
-PDF_SCAN_SCRIPT
-    WriteUtf8 scriptPath, script
-    ' Outer PowerShell waits for the hidden helper, checks its exit code, and kills it after 60 s.
-    command = "$p=Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ & Replace(scriptPath, "'", "''") & """ -pdf """ & Replace(path, "'", "''") & """ -output """ & Replace(scanFile, "'", "''") & """'; if(!$p.WaitForExit(60000)){$p.Kill();exit 124};exit $p.ExitCode"
-    WriteUtf8 fs.BuildPath(tempDir, "launch.ps1"), command
-    code = CreateObject("WScript.Shell").Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " & Chr$(34) & fs.BuildPath(tempDir, "launch.ps1") & Chr$(34), 0, True)
-    If code = 124 Then
-        scanHelperStatus = "timeout"
-        AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held; decode helper timeout"
+    ' The decode is done by PdfDecode, in this macro (no helper program is started). A timeout (60 s) or any stream it cannot read holds the file.
+    If Not PdfDecode(path, scanFile) Then
+        If scanHelperStatus = "timeout" Then AppendLog currentFolder, currentIdentity, "pdf privacy check", 0, 0, "privacy: pdf stream held; decode helper timeout"
         GoTo Held
     End If
-    If code <> 0 Then GoTo Held
     If Not fs.FileExists(scanFile & ".status") Then GoTo Held
     If Trim$(ReadLatin1(scanFile & ".status", 256)) <> "ok" Then GoTo Held
     scanHelperStatus = "ok"
@@ -10976,7 +12817,9 @@ Private Function TemplateRefusal() As String
             path = ResolveTemplate(CStr(kind))
             Err.Clear
             On Error GoTo 0
-            If Len(path) > 0 Then result = PersonalTemplateReason(CStr(kind), path)
+            If Len(path) > 0 Then
+                If Left$(path, 1) <> "<" Then result = PersonalTemplateReason(CStr(kind), path)
+            End If
         End If
     Next kind
     TemplateRefusal = result
@@ -14052,7 +15895,7 @@ Private Sub BeginSubassembly(ByVal file As String)
     Set components = CreateObject("Scripting.Dictionary")
     Set loadedDocs = New Collection
     currentScope = file
-    Set doc = app.NewDocument(ResolveTemplate("assembly"), 0, 0#, 0#)
+    Set doc = NewFromTemplate(ResolveTemplate("assembly"))
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the subassembly " & file
     doc.ShowFeatureErrorDialog = False
 End Sub
@@ -14088,7 +15931,7 @@ Private Sub BeginPart(ByVal file As String)
     Set components = CreateObject("Scripting.Dictionary")
     Set loadedDocs = New Collection
     currentScope = file
-    Set doc = app.NewDocument(ResolveTemplate("part"), 0, 0#, 0#)
+    Set doc = NewFromTemplate(ResolveTemplate("part"))
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the component " & file
     doc.ShowFeatureErrorDialog = False
 End Sub
@@ -18574,7 +20417,6 @@ End Sub
 # The VBA editor takes at most 1023 characters on one line (2026.11.27.1, field: two not-scripted reasons of 1040 characters broke the import).
 # A string literal longer than VB_STRING_PIECE is written as pieces joined with " & _" line continuations, well under the limit and under
 # VBA's 24 continuations per statement.
-PDF_SCAN_PS = "param([string]$pdf,[string]$output)\n$ErrorActionPreference='Stop'\ntry {\n $bytes=[IO.File]::ReadAllBytes($pdf); $enc=[Text.Encoding]::GetEncoding(28591); $text=$enc.GetString($bytes)\n $sink=New-Object IO.MemoryStream; $metadataSink=New-Object IO.MemoryStream\n foreach($m in [regex]::Matches($text,'\\bstream(?:\\r\\n|\\r|\\n)')) {\n  $prefix=$text.Substring(0,$m.Index).TrimEnd(); if(!$prefix.EndsWith('>>')) { throw 'dictionary' }\n  $depth=1; $i=$prefix.Length-2\n  while($i -gt 0 -and $depth -gt 0) { $i--; $pair=$prefix.Substring([Math]::Max(0,$i-1),2); if($pair -eq '>>'){$depth++;$i--} elseif($pair -eq '<<'){$depth--;$i--} }\n  if($depth -ne 0){throw 'dictionary'}; $dict=$prefix.Substring($i)\n  $dict=[regex]::Replace($dict,'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*',{param($m) [regex]::Replace($m.Value,'#([0-9A-Fa-f]{2})',{param($h) [string][char][Convert]::ToInt32($h.Groups[1].Value,16)})})\n  if([regex]::IsMatch($dict,'/[^\\x00\\t\\n\\f\\r ()<>\\[\\]{}/%]*#')){throw 'name'}\n  $len=[regex]::Match($dict,'/Length\\s+(\\d+)\\b(?!\\s+\\d+\\s+R)'); if(!$len.Success){throw 'length'}\n  $start=$m.Index+$m.Length; $size=[int]$len.Groups[1].Value; $end=$text.IndexOf('endstream',$start)\n  if($end -lt ($start+$size)){throw 'length'}; if($text.Substring($start+$size,$end-$start-$size) -notmatch '^(\\r\\n|\\r|\\n)?$'){throw 'length'}\n  if($dict -notmatch '/Filter\\b'){continue}\n  if($dict -notmatch '/Filter\\s*/FlateDecode\\b'){throw 'filter'}\n  $pred=[regex]::Match($dict,'/Predictor\\s+(\\d+)'); if($pred.Success -and [int]$pred.Groups[1].Value -ge 2){throw 'predictor'}\n  if($size -lt 8){throw 'inflate'}\n  $cmf=[int]$bytes[$start]; $flg=[int]$bytes[$start+1]\n  if(($cmf -band 15) -ne 8 -or ($cmf -shr 4) -gt 7 -or (($cmf*256+$flg)%31) -ne 0 -or ($flg -band 32) -ne 0){throw 'zlib'}\n  $input=New-Object IO.MemoryStream(,$bytes[($start+2)..($start+$size-5)])\n  $deflate=New-Object IO.Compression.DeflateStream($input,[IO.Compression.CompressionMode]::Decompress)\n  $decoded=New-Object IO.MemoryStream; $buffer=New-Object byte[] 8192\n  try { while(($n=$deflate.Read($buffer,0,$buffer.Length)) -gt 0){$decoded.Write($buffer,0,$n); if($decoded.Length -gt 4194304){throw 'size'}} } finally {$deflate.Dispose();$input.Dispose()}\n  $raw=$decoded.ToArray(); $decoded.Dispose()\n  [long]$a=1; [long]$b=0; foreach($v in $raw){$a=($a+$v)%65521;$b=($b+$a)%65521}\n  [long]$check=($b*65536+$a); [long]$expected=0; for($j=$start+$size-4;$j -lt $start+$size;$j++){$expected=$expected*256+$bytes[$j]}\n  if($check -ne $expected){throw 'checksum'}\n  $destination=$sink; if($dict -match '/Type\\s*/Metadata\\b'){$destination=$metadataSink}; $destination.Write($raw,0,$raw.Length); $destination.WriteByte(10); if(($sink.Length+$metadataSink.Length) -gt 4194304){throw 'size'}\n }\n [IO.File]::WriteAllBytes($output,$sink.ToArray()); $sink.Dispose(); [IO.File]::WriteAllBytes($output+'.metadata',$metadataSink.ToArray()); $metadataSink.Dispose()\n [IO.File]::WriteAllText($output+'.status','ok'); exit 0\n} catch { [IO.File]::WriteAllText($output+'.status','held:unreadable'); exit 1 }\n"
 
 VB_STRING_PIECE = 400
 VBA_MAX_LINE = 1023
@@ -19270,7 +21112,6 @@ def emit(spec):
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
     vb = VB_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION).replace('DESIGN_COUNT', str(len(designs)))
     vb = vb.replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
-    vb = vb.replace('PDF_SCAN_SCRIPT', '\n'.join('    script = script & ' + _vb(line + '\n') + ' & vbCrLf' for line in PDF_SCAN_PS.splitlines()))
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'

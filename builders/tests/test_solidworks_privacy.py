@@ -177,7 +177,7 @@ class VbaFront(Round4Base):
         self.assertLess(main.index('If Len(target) = 0 Then target = DefaultOutputRoot()'), check)
         self.assertLess(main.index('target = OUTPUT_FOLDER'), check)
         self.assertIn('If Len(finalMessage) > 0 Then GoTo Cleanup', main)
-        for later in ('SetUserPreferenceToggle', 'RunMode', 'CreateFolder', 'EnsureFolder', 'results.json', 'AppendLog'):
+        for later in ('SetUserPreferenceToggle', 'RunMode', 'CreateFolder', 'PreflightOutput', 'results.json', 'AppendLog'):
             self.assertLess(check, main.index(later), later)
         self.assertNotIn('SpecialFolders("MyDocuments"), "FixtureBuilder")', self.builder)       # the old default root
         self.assertIn('If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)', main)             # the refusal is shown in a message box
@@ -606,7 +606,7 @@ class VbaAddenda(Round4Base):
         self.assertEqual(main.count('NoticeStep('), 1)
         self.assertLess(main.index('finalMessage = TemplateRefusal()'), asked)
         self.assertLess(asked, main.index('SetUserPreferenceToggle'))
-        self.assertLess(asked, main.index('EnsureFolder'))
+        self.assertLess(asked, main.index('PreflightOutput(fs, target)'))
         cancel = main[asked:main.index('For i = 2 To 5')]
         self.assertIn('If Len(noticeNote) = 0 Then', cancel)
         self.assertIn('GoTo Cleanup', cancel)
@@ -634,11 +634,11 @@ class VbaAddenda(Round4Base):
     def test_every_message_box_goes_through_the_scrub(self):
         main = self.main(self.builder)
         self.assertIn('MsgBox PrivacyScrub(finalMessage)', main)
-        self.assertIn('MsgBox PrivacyScrub(finishText)', main)
+        self.assertIn('MsgBox BoxText(finishText, sendPath)', main)       # the scrub, but for the one path to attach (2026.12.02.1)
         statements = re.findall(r'^\s*(?:\d+\s+)?MsgBox [^\n]*', self.launcher, re.M)
         self.assertTrue(statements)
         for line in statements:
-            self.assertTrue('Scrub(' in line or 'UserNameNotice()' in line or 'static' in line or line.strip().endswith('_'), line)
+            self.assertTrue('Scrub(' in line or 'BoxText(' in line or 'UserNameNotice()' in line or 'static' in line or line.strip().endswith('_'), line)
         launcher_scrub = vba_body(self.launcher, 'Function Scrub')
         self.assertIn('Scrub = PrivacyScrub(text)', launcher_scrub)
         for name in ('Function CleanError', 'Function ZipErrorHead'):
