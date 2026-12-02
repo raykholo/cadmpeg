@@ -126,6 +126,18 @@ fn body_recipe_operand_decodes_counted_and_empty_reference_tables() {
         80,
     );
 
+    let mut typed = bytes.clone();
+    let mut inline_type = Vec::new();
+    inline_type.extend_from_slice(&36u32.to_le_bytes());
+    inline_type.extend_from_slice(b"7ACC2A03-0261-4879-A14A-A93D661A5BDC");
+    typed.splice(58..58, inline_type);
+    let mut typed_recipe = recipe.clone();
+    typed_recipe.byte_offset += 40;
+    let typed_operand = parse_body_recipe_operand(&typed, &group, 0, &record, &typed_recipe)
+        .expect("inline typed recipe reference");
+    assert_eq!(typed_operand.nested_record_index(), 103);
+    assert_eq!(typed_operand.references().len(), 2);
+
     let mut operand = parse_body_recipe_operand(&bytes, &group, 0, &record, &recipe)
         .expect("body recipe operand");
     assert_eq!(operand.references().len(), 2);
