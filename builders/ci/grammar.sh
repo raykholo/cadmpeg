@@ -19,6 +19,22 @@ revision=fae50adab188126a5e7d2a1cefc3328cc18af482
 fetch antlr-4.9.3.jar https://www.antlr.org/download/antlr-4.9.3-complete.jar afcd40946d3de4d81e28d7c88d467289e0587285d27adb172aecc5494a17df36
 fetch VBALexer.g4 "https://raw.githubusercontent.com/rubberduck-vba/Rubberduck/$revision/Rubberduck.Parsing/Grammar/VBALexer.g4" a0a024411354a5b45bd5d7a830f525bbc067682ec8374864bc8c4059632d04e1
 fetch VBAParser.g4 "https://raw.githubusercontent.com/rubberduck-vba/Rubberduck/$revision/Rubberduck.Parsing/Grammar/VBAParser.g4" 5b89ac87a044c48f512d1d56c8a669a463707341c3f0ecb77745c47af1231d25
+# Inventor 2016 compiles iLogic rules against .NET Framework 4.5, not .NET 8: the rule is compiled against the 4.5 reference
+# assemblies, so a method that only newer .NET has fails here as it fails in Inventor 2016.
+fetch net45-ref-1.0.3.nupkg https://www.nuget.org/api/v2/package/Microsoft.NETFramework.ReferenceAssemblies.net45/1.0.3 23a9f94ea3e2cb88cd8341af75b811c6fb5cb82516fc696e95ed4620279128e3
+net45="$cache/net45-ref-1.0.3"
+if [[ ! -f $net45/mscorlib.dll ]]; then
+  rm -rf "$net45.part"; mkdir -p "$net45.part"
+  python3 - "$cache/net45-ref-1.0.3.nupkg" "$net45.part" <<'PY'
+import sys, zipfile, os
+z = zipfile.ZipFile(sys.argv[1])
+for n in z.namelist():
+    if n.startswith('build/.NETFramework/v4.5/') and n.endswith('.dll'):
+        with open(os.path.join(sys.argv[2], os.path.basename(n)), 'wb') as f: f.write(z.read(n))
+PY
+  mv "$net45.part" "$net45"
+fi
+export NETFX45_REFS=$net45
 work=$(mktemp -d "$TMPDIR/fixture-grammar.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 # Cache compiler artifacts by all inputs, independently of the macro being checked.
@@ -47,6 +63,9 @@ if [[ ! -d $roslyn ]]; then
   mv "$work/roslyn-out" "$roslyn"
 fi
 dotnet "$roslyn/Compile.dll" "${2:-builders/dist/inventor/build_inventor.vb}"
+# Smoke run: Main() of the same rule executes on .NET 8 against a stub Inventor, every FIXTURE_* variable unset.
+dotnet "$roslyn/Compile.dll" --smoke "${2:-builders/dist/inventor/build_inventor.vb}"
 
 dotnet "$roslyn/Compile.dll" "${3:-builders/dist/solidedge/build_solidedge.ps1}"
 dotnet "$roslyn/Compile.dll" "${4:-builders/solidedge/repro/build_repro.ps1}"
+dotnet "$roslyn/Compile.dll" "${5:-builders/dist/solidedge/FixtureBuilder-SolidEdge.vb}"

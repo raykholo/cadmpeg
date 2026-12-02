@@ -56,22 +56,34 @@ class Inventor2016Tests(unittest.TestCase):
                         app, row = self.run_without_metric_template(module, major, assembly, failure)
                         self.assertEqual(row['status'], 'ok', row['error'])
                         self.assertIn(module.FALLBACK_NOTE, row['notes'])
-                        self.assertEqual(len([c for c in app.calls if c[0] == 'Documents.Add']), 1)
+                        adds = [c for c in app.calls if c[0] == 'Documents.Add']
+                        # a default that is not even a file reaches the API's blank document: one test document (made hidden and closed
+                        # again by the preflight) and the recipe's own; 'empty' is the default template, which preflight trusts
+                        self.assertEqual(len(adds), 1 if failure == 'empty' else 2)
+                        if failure != 'empty':
+                            self.assertEqual((adds[0][2], adds[0][3]), ('', False))
                         units = app.last_document.UnitsOfMeasure
                         self.assertEqual((units.LengthUnits, units.AngleUnits, units.MassUnits),
                                          (constants['kMillimeterLengthUnits'], constants['kDegreeAngleUnits'], constants['kKilogramMassUnits']))
 
-    def test_a_default_template_that_cannot_make_a_document_gives_one_clear_error(self):
+    def test_a_default_template_that_cannot_make_a_document_stops_the_run_once_with_the_exact_instruction(self):
         module = generated(SAMPLE)
         for assembly in (False, True):
             with self.subTest(assembly=assembly):
                 def refuse(app):
                     app.fail_default_template_documents = True
-                app, row = self.run_without_metric_template(module, 22, assembly, 'empty', refuse)
-                self.assertEqual(row['status'], 'failed')
-                self.assertEqual(row['files'], [])
-                self.assertIn('No template available for document type', row['error'])
-                self.assertEqual(row['error'].count('No template available'), 1)
+                design = dict(id='Missing', scripted=True, ops=[
+                    {'type': 'assembly', 'insert': {'recipe': 'Part', 'at': [0, 0, 0]}}] if assembly else module.DESIGNS[0]['ops'])
+                app = mock.Application(design, major=22, metric_templates=False)
+                refuse(app)
+                with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+                    mock.prepare_design(app, design, directory, module)
+                    app.calls.clear()
+                    with self.assertRaises(module.PreflightStop) as stop:
+                        module.run(app, directory, [design, dict(design, id='Second')])
+                self.assertIn('no %s template that makes a document' % ('assembly' if assembly else 'part'), str(stop.exception))
+                self.assertIn('Modify', str(stop.exception))
+                self.assertEqual(str(stop.exception).count('Inventor has no'), 1)
                 self.assertFalse(any(c[0] in ('Document.SaveAs', 'STEP.SaveCopyAs') for c in app.calls))
 
     def test_units_that_cannot_be_set_on_the_default_template_document_fail_clearly(self):
@@ -531,9 +543,9 @@ class Inventor2016Round3Tests(unittest.TestCase):
         self.assertEqual(outline.count('geometry.Center'), 2)  # X and Y, once per curve
         self.assertNotIn('geometry.Center.X+', outline)
         self.assertIn('CheckClock()', outline)
-        self.assertIn('Private Const RecipeSeconds As Integer = 240', vb)
+        self.assertIn('Private Const RecipeSeconds As Integer = 120', vb)
         self.assertIn('recipeWatch = watch', vb)
-        self.assertIn('Throw New Exception("recipe stopped after "', vb)
+        self.assertIn('Throw New TimeoutException("skipped: stopped after "', vb)
 
     def test_vb_selector_failure_says_what_was_looked_for(self):
         vb = self.vb()

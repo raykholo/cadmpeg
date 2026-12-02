@@ -8,6 +8,7 @@ assigning its OWN name (its return value), a member access (``obj.Name``) and an
 import pathlib
 import re
 import unittest
+from pathlib import Path
 
 MACRO = pathlib.Path(__file__).resolve().parents[1] / 'dist' / 'solidworks' / 'FixtureBuilder.bas'
 HEADER = re.compile(r'^(?:Private |Public )?Function (\w+)\(([^)]*)\)', re.M)
@@ -105,7 +106,7 @@ def undeclared(src):
 LAUNCHER = MACRO.with_name('FixtureLauncher.bas')
 DRAWINGS = MACRO.with_name('FixtureDrawings.bas')
 # VBA keywords, built-in functions and constants, and the host's globals: names a macro may use undeclared.
-VBA_BUILTINS = set("""
+VBA_BUILTINS = set("""strptr varptr objptr clngptr 
 and as call case const dim do each else elseif empty end erase error exit explicit false for friend function get global gosub goto if
 in is let like loop me mod new next not nothing null on option optional or preserve private property public redim rem resume return
 select set static step stop sub then to true type typeof until wend while with xor byval byref paramarray withevents line input output
@@ -118,7 +119,7 @@ ucase val vartype weekday year collection inputbox enum
 vbcr vblf vbcrlf vbnewline vbtab vbnullstring vbbinarycompare vbtextcompare vbyes vbno vbyesno vbyesnocancel vbcancel vbok vbokonly
 vbokcancel vbquestion vbinformation vbexclamation vbcritical vbdefaultbutton1 vbdefaultbutton2 vbobjecterror vbhide vbnormalfocus
 application sldworks
-access lof put read ascw chrw
+access lof put read ascw chrw seek vbfromunicode
 """.split())
 
 
@@ -147,6 +148,9 @@ def undeclared_reads(src):
             continue
         t_ = re.match(r'^\s*(?:Private |Public )?Type\s+(\w+)', s, re.I)
         if t_: module.add(t_.group(1).lower())
+        dec = re.match(r'^\s*(?:Private |Public )?Declare\s+(?:PtrSafe\s+)?(?:Function|Sub)\s+(\w+)', s, re.I)
+        if dec:
+            module.add(dec.group(1).lower()); continue
         m = proc.match(s)
         if m:
             module.add(m.group(1).lower())
@@ -170,6 +174,7 @@ def undeclared_reads(src):
                 continue
             s = re.sub(r'"[^"]*"', '', s)
             s = re.sub(r'\bAs\s+(?:New\s+)?\w+(?:\.\w+)?', '', s, flags=re.I)
+            s = re.sub(r'&[Hh][0-9A-Fa-f]+&?', '0', s)  # hex literals (&H800C&) are numbers, not names
             for m in re.finditer(r'(?<![\w.!#])([A-Za-z_]\w*)[$%&#!@]?(?!\s*:=)', s):
                 if m.group(1).lower() not in module and m.group(1).lower() not in names:
                     found.add(m.group(1))
@@ -239,6 +244,18 @@ class VbaLintTests(unittest.TestCase):
                'Private Sub Helper(ByVal x As Long)\nEnd Sub\n')
         self.assertEqual(undeclared_reads(bad), ['obj', 'total', 'zipMade'])
 
+
+
+class LibreOfficeGateTests(unittest.TestCase):
+    """CI compiles every macro with LibreOffice Basic (builders/ci/proof.sh), which refuses a Function with an array return
+    type such as "As Byte()" (2026.12.02.1: "expected sentinel, got None" on ZipNameBytes). Return As Variant instead."""
+
+    def test_no_function_returns_an_array_type(self):
+        import glob
+        for path in sorted(glob.glob(str(Path(__file__).resolve().parents[1] / 'dist' / 'solidworks' / '*.bas'))):
+            text = Path(path).read_text(encoding='utf-8', errors='replace')
+            with self.subTest(macro=Path(path).name):
+                self.assertEqual(re.findall(r'(?m)^\s*(?:Private |Public )?Function \w+\([^)]*\)\s+As\s+\w+\(\)', text), [])
 
 if __name__ == '__main__':
     unittest.main()

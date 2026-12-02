@@ -5,11 +5,17 @@
 # Sheet metal (S): needs the free SheetMetal add-on, pinned to commit @@SHEETMETAL_COMMIT@@ (version @@SHEETMETAL_VERSION@@),
 #                 in FreeCAD's user Mod folder or at $FIXTURE_SHEETMETAL. Without it the S recipes say so, not_scripted.
 # Subset:         $FIXTURE_FILTER=P01a,P02a  builds only those recipe ids.
+# In parts:       about 20 recipes per part, each part its own folder and zip with "part k of N" in results.json: set RUN_PART below
+#                 (or $FIXTURE_PART). Each recipe has a 120 s time budget, checked between steps.
+# Hand-off:       the finished zip is also copied to the Desktop (as the system resolves it) and shown; the message ends with
+#                 "Attach this file in the DM:" and its full path.
 import json
 import math
 import os
 import re
+import shutil
 import struct
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -17,6 +23,8 @@ from pathlib import Path
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
 SCRIPT_NAME = 'build_freecad'
 NEUTRAL = 'Fixture Builder'
+# Run in parts: 'all' runs every recipe in one go. Put a part number here (1, 2, ...) to run only that part.
+RUN_PART = 'all'
 RECIPES = json.loads('@@RECIPES@@')
 BY_ID = {r['id']: r for r in RECIPES}
 TOL = 1e-4
@@ -523,6 +531,7 @@ def clean_fcstd(path):
 
 
 # @@PRIVACY@@
+# @@HANDOFF@@
 
 
 def material_list_bytes(colours):
@@ -2251,6 +2260,7 @@ class Build:
     # -- run
     def run(self, ops):
         for op in ops:
+            budget_step('operation ' + str(op.get('type')))
             t = op['type']
             fn = getattr(self, 'do_' + t, None)
             if fn is None:
@@ -2987,6 +2997,7 @@ class NBuild(Build):
 
     def run(self, ops):
         for op in ops:
+            budget_step('operation ' + str(op['op']))
             getattr(self, op['op'])(op['params'])
         return self.outputs
 
@@ -3498,8 +3509,29 @@ def find_template(fc, size, orientation):
     rel = TEMPLATE_FILES.get((size, orientation))
     if rel is None:
         return None
-    path = Path(fc.getResourceDir()) / 'Mod' / 'TechDraw' / 'Templates' / rel
-    return path if path.exists() else None
+    name = Path(rel).name
+    if name in TEMPLATE_FOUND:
+        return TEMPLATE_FOUND[name] if TEMPLATE_FOUND[name].exists() else None
+
+    def pick(folder):
+        for candidate in (Path(folder) / rel, Path(folder) / name):
+            if candidate.exists():
+                return candidate
+        return None
+
+    # The resolution chain: the folder the volunteer named, FreeCAD's own template folder, then a bounded search of the places a
+    # FreeCAD install keeps data. FreeCAD has no blank-page call that works without a template and no picker in a headless run.
+    found, _ = ho_resolve_chain([
+        ('configured', lambda: pick(os.environ['FIXTURE_TECHDRAW_TEMPLATES']) if os.environ.get('FIXTURE_TECHDRAW_TEMPLATES') else None),
+        ('stock', lambda: pick(Path(fc.getResourceDir()) / 'Mod' / 'TechDraw' / 'Templates')),
+        ('searched', lambda: ho_bounded_find([fc.getResourceDir(), fc.getHomePath(), fc.getUserAppDataDir()], name)),
+    ])
+    if found:
+        TEMPLATE_FOUND[name] = found
+    return found
+
+
+TEMPLATE_FOUND = {}   # template file name -> the path the chain found, so the bounded search runs once per name
 
 
 def neutral_title_block(template, fields):
@@ -4395,6 +4427,7 @@ class DrawingBuild:
     # -- run
     def run(self, ops):
         for op in ops:
+            budget_step('operation ' + str(op.get('type')))
             t = op.get('type')
             if t == 'drawing':
                 self.do_drawing(op)
@@ -5039,8 +5072,66 @@ def finish_message(results, zip_path):
             % (total, '' if total == 1 else 's', count('ok'), count('failed'), count('not_scripted'), zip_path))
 
 
+def preflight_freecad(fc, recipes, notes):
+    """What every recipe needs, checked once before recipe 1 (a stop here is one clear message, never a run of identical failures).
+    FreeCAD makes a document without any template; what can be missing is a TechDraw page template (drawings) or the SheetMetal
+    add-on (family S). A missing add-on only stops a run that has nothing else to build; otherwise it is said once in `notes` and
+    the S recipes are recorded not_scripted with the reason."""
+    scripted = [r for r in recipes if r.get('scripted', True)]
+
+    def templates():
+        if not any(r.get('kind') == 'drawing' for r in scripted):
+            return ''
+        if find_template(fc, 'A4', 'landscape') is None:
+            return ('FreeCAD has no TechDraw page templates installed (the Mod/TechDraw/Templates folder is missing or empty), '
+                    'and the drawing recipes need one. Reinstall FreeCAD from its own installer, or set FIXTURE_TECHDRAW_TEMPLATES '
+                    'to a folder that holds the ISO and ASME template folders. Nothing was started. To build the other recipes, '
+                    'leave the D recipes out with FIXTURE_FILTER.')
+        return ''
+
+    def sheet_metal():
+        sheet = [r for r in scripted if r['id'][0] == 'S']
+        if not sheet:
+            return ''
+        try:
+            load_sheetmetal(fc)
+        except NotScripted:
+            message = ('The SheetMetal add-on is not installed in this FreeCAD (Tools > Addon manager, search SheetMetal; the guide '
+                       'names the exact version), so the %d sheet-metal recipes are recorded as not scripted.' % len(sheet))
+            if len(sheet) == len(scripted):
+                return message + ' Nothing was started.'
+            notes.append(message)
+        return ''
+    return [templates, sheet_metal]
+
+
+def freecad_modules_message():
+    """'' when the FreeCAD modules every recipe needs load, else the one message to stop with."""
+    missing = []
+    for name in ('Part', 'Sketcher', 'Import'):
+        try:
+            __import__(name)
+        except ImportError:
+            missing.append(name)
+    if missing:
+        return ('FreeCAD cannot load its %s module%s, so nothing can be built. Reinstall FreeCAD from its own installer '
+                '(freecad.org) and run again. Nothing was started.' % (', '.join(missing), '' if len(missing) == 1 else 's'))
+    return ''
+
+
+def gui_box(fc, text):
+    """In the FreeCAD window (not FreeCADCmd): one message box. Never raises."""
+    try:
+        if getattr(fc, 'GuiUp', False):
+            from PySide import QtWidgets
+            QtWidgets.QMessageBox.information(None, 'Fixture Builder', text)
+    except Exception:
+        pass
+
+
 def run_main():
     import FreeCAD as fc
+    ho_preflight([freecad_modules_message])
     import Part
     import Sketcher
     import Import
@@ -5050,6 +5141,11 @@ def run_main():
     recipes = [r for r in RECIPES if r['id'] in set(wanted)] if wanted else RECIPES
     if wanted and not recipes:
         raise RuntimeError('FIXTURE_FILTER matches no recipe id')
+    request = ho_part_request(globals().get('__file__'), injected=globals().get('PART'), constant=RUN_PART)
+    recipes, part_no, part_count = ho_select_part(recipes, request, ho_part_size(injected=globals().get('PART_SIZE')),
+                                                  lambda r: r.get('scripted', True))
+    notes = []
+    ho_preflight(preflight_freecad(fc, recipes, notes))
     version, build = freecad_versions(fc)
     folder_name = 'FreeCAD-' + version + '-' + build
     ident = privacy_identity()
@@ -5057,17 +5153,25 @@ def run_main():
     parent = Path(os.environ.get('FIXTURE_OUTPUT') or safe_default)
     privacy_check_output(parent, ident, safe_default)
     try:
-        out = new_output_folder(parent, SCRIPT_NAME + '-FreeCAD-' + BUILDER_VERSION)
+        out = new_output_folder(parent, SCRIPT_NAME + '-FreeCAD-' + BUILDER_VERSION + ho_part_suffix(part_no, part_count))
     except OSError as exc:
         raise RuntimeError('Could not create the output folder (%s). Nothing was started. Unset FIXTURE_OUTPUT to use the safe '
                            'default, %s.' % (exc.strerror or exc.__class__.__name__, safe_default))
+    ho_preflight([lambda: ho_output_probe(out, 'Unset FIXTURE_OUTPUT to use the safe default, %s.' % safe_default)])
     (out / 'results.json').write_text('[]\n', encoding='utf-8')
     log_path = out / 'run.log'
     log_path.write_text(str(out) + '\n', encoding='utf-8')
     results = []
     PRIVACY_RUN.update(out=out, results=results, ident=ident, finished=False)
+    for note in notes:
+        with log_path.open('a', encoding='utf-8') as log:
+            log.write('NOTE ' + note + '\n')
+    if part_no:
+        with log_path.open('a', encoding='utf-8') as log:
+            log.write(ho_part_label(part_no, part_count) + '\n')
     for recipe in recipes:
         started = time.monotonic()
+        budget_start()
         with log_path.open('a', encoding='utf-8') as log:
             log.write('START ' + recipe['id'] + '\n')
         row = dict(id=recipe['id'], status='failed', error='', files=[], app='FreeCAD',
@@ -5075,16 +5179,20 @@ def run_main():
         try:
             if not recipe.get('scripted', True):
                 raise NotScripted(recipe.get('why_not') or 'Not scripted')
-            native, step, notes = build_design(fc, recipe, out, fc, Part, Sketcher, Import)
+            native, step, design_notes = build_design(fc, recipe, out, fc, Part, Sketcher, Import)
+            budget_step('after the build and export')
             row.update(status='ok', files=[native] + (list(step) if isinstance(step, (list, tuple)) else [step]))
-            if notes:
-                row['observations'] = notes
+            if design_notes:
+                row['observations'] = design_notes
             row.update(ASM_REPORTS.pop(recipe['id'], {}))
         except NotScripted as exc:
             row.update(status='not_scripted', error=str(exc))
+        except BudgetExceeded as exc:
+            budget_row(row, exc)
         except Exception as exc:
             row['error'] = str(exc) or exc.__class__.__name__
         finally:
+            budget_stop()
             if row['status'] != 'ok':
                 for ext in ('.FCStd', '.step', '.pdf', '.dxf', '.zip'):
                     (out / (recipe['id'] + ext)).unlink(missing_ok=True)
@@ -5093,6 +5201,7 @@ def run_main():
                 row['error'] = scrub_text(row['error'], home, user, host)
                 row['error'] = re.sub(r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|/)[^\s'\"<>]+", '<path>', row['error'])
             row['seconds'] = round(time.monotonic() - started, 3)
+            ho_stamp_row(row, part_no, part_count)
             results.append(row)
             (out / 'results.json').write_text(json.dumps(results, indent=2) + '\n', encoding='utf-8')
             with log_path.open('a', encoding='utf-8') as log:
@@ -5103,16 +5212,25 @@ def run_main():
             with log_path.open('a', encoding='utf-8') as log:
                 log.write(row['id'] + ' failed: ' + PRIVACY_REASON + '\n')
     members = [p for p in sorted(out.iterdir()) if p.name != 'run.log']
-    with zipfile.ZipFile(out / (folder_name + '.zip'), 'x', zipfile.ZIP_DEFLATED) as archive:
-        for path in members:
-            archive.write(path, folder_name + '/' + path.name)
+    zip_path = out / (folder_name + ho_part_suffix(part_no, part_count) + '.zip')
+    ho_write_zip(zip_path, members, folder_name)
     with log_path.open('a', encoding='utf-8') as log:
         log.write('Fixture Builder output folder: ' + str(out) + '\n')
-    # FreeCADCmd is headless: no dialog and no Explorer/Finder window, only these lines on the console.
-    message = finish_message(results, out / (folder_name + '.zip'))
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1' or os.environ.get('FIXTURE_DESKTOP', '').strip().lower() == 'off':
+        # Nobody is watching (or the Desktop copy is switched off): the zip stays in the run folder.
+        message = finish_message(results, zip_path)
+        shown = message
+    else:
+        # A person ran it: copy only the CRC-checked zip to the Desktop as the system resolves it, show it, end with the attach line.
+        attach, note = ho_hand_off(zip_path)
+        shown = ho_finish_message(results, attach, part_no, part_count, note, 'run.log')
+        # the log keeps the file name only: the Desktop path (it has the account's folder name) is for the person's own screen
+        message = ho_finish_message(results, attach.name, part_no, part_count, note, 'run.log')
     with log_path.open('a', encoding='utf-8') as log:
         log.write(message + '\n')
-    print(message)
+    # FreeCADCmd is headless: only these lines on the console. In the FreeCAD window the same text is also shown in a box.
+    print(shown)
+    gui_box(fc, shown)
     return results
 
 

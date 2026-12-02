@@ -16,9 +16,24 @@ Without the add-on every S design is `not_scripted` with that reason; the other 
 
 1. Download [build_freecad.py](https://fixtures.dutchmancad.xyz/builders/freecad/build_freecad.py).
 2. Run it with FreeCAD's command-line program: `FreeCADCmd build_freecad.py` (on macOS the program is `FreeCAD.app/Contents/Resources/bin/freecadcmd`; on Windows `FreeCADCmd.exe` in the `bin` folder). A full batch takes a few minutes.
-3. Look in `C:\Users\Public\FixtureOut` (Windows) or `FixtureBuilder/out` inside your home folder (macOS, Linux) for the new `build_freecad-FreeCAD-<builder version>` folder; the last line the script prints and the first line of `run.log` give its full path.
+   Or run it from inside the FreeCAD window, with no terminal at all: **File > Open**, pick `build_freecad.py` (it opens in FreeCAD's editor), then **Macro > Execute macro**. This window route has not been run on a real FreeCAD yet (see "API members to verify" below); the command-line route is the tested one.
+3. When it ends, the script copies the finished zip to your **Desktop** (the Desktop folder as the operating system names it), shows it in Explorer or Finder where there is a desktop, and prints `Attach this file in the DM:` followed by the zip's full path. Send that file. The builder itself works in a neutral folder: `C:\Users\Public\FixtureOut` (Windows) or `FixtureBuilder/out` inside your home folder (macOS, Linux), in the new `build_freecad-FreeCAD-<builder version>` folder; the first line of `run.log` gives its full path, and the original zip stays there. If the Desktop cannot be found, the message says so and the zip stays in that folder.
 
-Choices, as environment variables: `FIXTURE_OUTPUT` picks the parent folder (default `C:\Users\Public\FixtureOut` on Windows, `~/FixtureBuilder/out` on macOS and Linux; a folder whose path has your user name or OneDrive is refused before anything is built); `FIXTURE_FILTER=P01a,P02a` builds only those designs.
+Choices, as environment variables: `FIXTURE_OUTPUT` picks the parent folder (default `C:\Users\Public\FixtureOut` on Windows, `~/FixtureBuilder/out` on macOS and Linux; a folder whose path has your user name or OneDrive is refused before anything is built); `FIXTURE_FILTER=P01a,P02a` builds only those designs; `FIXTURE_PART=1` runs only part 1 (see below); `FIXTURE_DESKTOP=off` leaves the zip in the run folder.
+
+## Short runs, in parts
+
+If your machine resets when it is switched off, or a full run is too long, run it in parts of about 20 recipes. Set `FIXTURE_PART=1` (or, in the FreeCAD window route, open `build_freecad.py` and change the line `RUN_PART = 'all'` to `RUN_PART = 1` before running) and send the zip; then 2, and so on. Each part has its own run folder and its own zip (its name ends `-part-2-of-5`), every row of `results.json` says `part 2 of 5`, and the message says which part is next. `FIXTURE_PART_SIZE` changes the 20. With nothing set, one run builds everything.
+
+Each recipe gets 120 seconds, checked between its steps. A recipe that goes over is stopped at the next step, recorded as `failed` with `skipped: over the 120 s time budget`, and the run carries on; the message lists the skipped ids. A single FreeCAD call that hangs cannot be interrupted by a script, so a hang still needs FreeCAD to be closed; parts limit the damage.
+
+## Checks before the first recipe
+
+The script checks once, before recipe 1, that FreeCAD's `Part`, `Sketcher` and `Import` modules load, that the output folder can be written to, that a TechDraw page template exists when drawings are selected, and that the SheetMetal add-on loads when sheet-metal recipes are selected. It stops with one message that says what to change (reinstall FreeCAD; or set `FIXTURE_TECHDRAW_TEMPLATES` to a folder with the ISO and ASME template folders; or install SheetMetal from **Tools > Addon manager**) instead of failing every recipe the same way. A missing SheetMetal add-on stops the run only when there is nothing else to build; otherwise it is said once and the sheet-metal recipes are recorded as not scripted. TechDraw templates are found in this order: `FIXTURE_TECHDRAW_TEMPLATES`, FreeCAD's own `Mod/TechDraw/Templates`, then a search (bounded in depth and number of entries) of FreeCAD's resource, home and user data folders. FreeCAD itself needs no template to make a part, so there is nothing else to resolve.
+
+## API members to verify
+
+Not yet run on a real FreeCAD: the FreeCAD-window route (`Macro > Execute macro`, and `__file__` being defined there), the finish box (`FreeCAD.GuiUp` and `PySide.QtWidgets.QMessageBox.information`), and `FreeCAD.getHomePath()` and `FreeCAD.getUserAppDataDir()` used by the template search. The Desktop folder comes from the system (the Windows known-folder call, `osascript` on macOS, `xdg-user-dir` on Linux).
 
 Downloads come from **fixtures.dutchmancad.xyz/builders/**.
 

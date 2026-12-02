@@ -534,14 +534,25 @@ PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
     "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "a spline sketch entity (interpolated-spline geometry with its through points) is stored in the "
-                                   "sketch's own entity list, which the feature specs do not describe",
+    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
+                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
-SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round")
-NO_SHEET = {
-    "flat_pattern": "the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded face ids, which are "
-                    "not fixed offline",
-}
+SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
+NO_SHEET = {}
+
+
+# Appearance is metadata, not a feature. The property id is Onshape's built-in Appearance property.
+APPEARANCE_PROPERTY = "57f3fb8efa3416c06701d60c"
+APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
+                     "blue": {"red": 0, "green": 0, "blue": 255}}
+
+
+def appearance_checks(params):
+    target = params.get("target")
+    if params.get("color") not in APPEARANCE_COLORS:
+        raise NotScripted("appearance color is not scripted")
+    if target != "part" and not (isinstance(target, dict) and "face" in target):
+        raise NotScripted("appearance target must be a part or a face selector")
 
 
 def parse_plane(plane):
@@ -762,9 +773,11 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "appearance":
+                appearance_checks(params)
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) has no Helix equivalent scripted" % params.get("size_type"))
+                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -798,8 +811,13 @@ def analyse(ops, components=None):
                                       "feature whose query cannot be fixed offline")
                 if app.get("bend_radius") not in (None, sheet.get("bend_radius")):
                     raise NotScripted("a flange bend radius that differs from the model's is not scripted")
+            elif action == "flat_pattern":
+                if app.get("save_state") != "folded":
+                    raise NotScripted("flat pattern must be saved folded")
             elif action == "hem":
-                if app.get("hem_type") != "single" or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
+                if app.get("hem_type") == "double":
+                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem")
+                if app.get("hem_type") not in ("single", "teardrop", "rolled") or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
                     raise NotScripted("sheet metal hem type or direction is not scripted")
         elif t == "drawing":
             if len(ops) != 1:
@@ -946,6 +964,27 @@ class Builder:
         if handler is None:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
+
+    def app_appearance(self, op, params):
+        appearance_checks(params)
+        appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
+        target = params["target"]
+        if target == "part":
+            ids = self.resolve([("bodies", None)])[0]["ids"]
+            if len(ids) != 1:
+                raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
+            path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
+            body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
+        else:
+            ids = self.resolve([("face", target["face"])])[0]["ids"]
+            path = self.base + "/face/appearances"
+            body = {"faceIds": ids, "appearance": appearance}
+        status, out = self.client.call("POST", path, body=body)
+        if status != 200:
+            raise RuntimeError("setting appearance failed (%s): %s" % (status, str(out)[:300]))
+        self.log.append({"element": self.eid, "appearance": params["color"], "target": target,
+                         "status": "OK"})
+        return None
 
     def app_work_plane(self, op, params):
         base, offset = parse_plane({"base": params["plane"], "offset": params["offset"]})
@@ -1297,9 +1336,10 @@ class Builder:
         if op.get("intermediate_points"):
             raise NotScripted("a variable fillet with radius points between its ends is not scripted yet")
         edge, start, end = self.resolve([("edge", op["edge"]["edge"]), ("vertex", op["r_start"]["at"]), ("vertex", op["r_end"]["at"])])
-        # Every parameter of an item, as Onshape's own UI posts it; the hidden ones (asymmetric, conic) carry their neutral values.
+        # fillet.fs declares variableMagnitude with isReal(FILLET_RHO_BOUNDS), even though
+        # it is hidden for CIRCULAR. Never send a length in this dimensionless field.
         items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"])), boolean("vertexFlipAsymmetric", False),
-                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", mm(r["r"])), qty("variableRho", "0.5")]
+                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", "0.5"), qty("variableRho", "0.5")]
                  for v, r in ((start, op["r_start"]), (end, op["r_end"]))]
         # fillet.fs shows isVariable, vertexSettings and smoothTransition only when blendControlType is RADIUS, and opFillet
         # requires smoothTransition once isVariable is set: all three are posted, with the UI's empty pointOnEdgeSettings.
@@ -1470,9 +1510,32 @@ class Builder:
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
-        return self.add(feature("sheetMetalHem", self.name(op, "Hem"), [
-            qlist("edges", [ids_query(edge["ids"])]), enum("hemType", "SMHemType", "STRAIGHT"),
-            boolean("useMinimalGapForTipGap", False), qty("tipGap", mm(app["gap"])), qty("length", mm(app["length"]))]))
+        hem_type = {"single": "STRAIGHT", "teardrop": "TEAR_DROP", "rolled": "ROLLED"}[app["hem_type"]]
+        parameters = [qlist("edges", [ids_query(edge["ids"])]), enum("hemType", "SMHemType", hem_type),
+                      boolean("oppositeDirection", app["direction"].startswith("+")),
+                      enum("hemAlignment", "SMHemAlignment", "OUTER"),
+                      enum("hemCornerType", "SMHemCornerType", "SIMPLE")]
+        # Straight hems use an inner radius, not the tear-drop-only tipGap. The clear gap is twice that radius.
+        if hem_type == "STRAIGHT":
+            parameters += [boolean("useMinimalGapForStraight", False), qty("innerRadius", mm(app["gap"] / 2.0)),
+                           qty("length", mm(app["length"]))]
+        else:
+            # Library 3132 millimeter defaults, pinned from the featurespec response.
+            parameters += [qty("innerRadius", "2.3 mm")]
+            if hem_type == "TEAR_DROP":
+                parameters += [boolean("useMinimalGapForTipGap", True), qty("length", "12.5 mm")]
+            else:
+                parameters += [qty("angle", "270.0 deg")]
+        return self.add(feature("sheetMetalHem", self.name(op, "Hem"), parameters))
+
+    def sheet_flat_pattern(self, op, app):
+        bodies = self.resolve([("bodies", {})])[0]["ids"]
+        hold = self.resolve([("face", {"contains": [50, 30, 0], "normal": "-Z"})])[0]["ids"]
+        self.add(feature("sheetMetalUnfold", self.name(op, "Unfold"), [
+            boolean("unfoldAll", True), qlist("partToUnfold", [ids_query(bodies)]), qlist("holdEntity", [ids_query(hold)])]))
+        # Refold accepts active sheet-metal bodies as well as bend definition edges. Resolve again after Unfold.
+        bodies = self.resolve([("bodies", {})])[0]["ids"]
+        return self.add(feature("sheetMetalRefold", self.name(op, "Refold"), [qlist("toRefold", [ids_query(bodies)])]))
 
     def sheet_corner_round(self, op, app):
         thickness = self.sheet["thickness"]

@@ -1,0 +1,99 @@
+"""Run host of the Solid Edge builder: parts that never split a family of variants, the template chain and the neutral
+template copy (volunteer-builder lessons of 2026-12-01). The mock's twins are checked against the real recipe list, and the
+generated VB is checked to hold the same rules, so the two stay in step."""
+import re
+import sys
+import unittest
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT))
+from builders.gen import core
+from builders.gen.emit_solidedge import designs,module_source
+from builders.mock import solidedge_com as m
+
+PART='SolidEdge.PartDocument';SHEET='SolidEdge.SheetMetalDocument';DRAFT='SolidEdge.DraftDocument'
+HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')
+
+
+class SolidEdgeHostTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec=core.load_spec('solidedge')
+        cls.designs=designs(cls.spec)
+        cls.source=module_source(cls.spec)
+
+    # ---- parts
+    def test_parts_never_split_a_family_and_every_variant_meets_its_base(self):
+        groups=m.part_groups(self.designs)
+        self.assertEqual([d['id'] for g in groups for d in g],[d['id'] for d in self.designs])   # builder order, nothing lost
+        self.assertGreater(len(groups),5)
+        for k in range(1,len(groups)):
+            self.assertNotEqual(m.recipe_family(groups[k-1][-1]['id']),m.recipe_family(groups[k][0]['id']),k)
+        for g in groups:
+            self.assertLessEqual(len(g),m.PART_SIZE+10)                             # "about 20": a family adds at most a few
+            ids={d['id'] for d in g}
+            for d in g:
+                expect=d.get('expect') or {}
+                if 'differs_from' in expect:
+                    self.assertIn(d['id'][:-1]+str(expect['differs_from']),ids,d['id'])
+        # plain slices of 20 would split families (P07a | P07b on the real list): the reason for the rule
+        flat=[d['id'] for d in self.designs]
+        self.assertTrue(any(m.recipe_family(flat[k-1])==m.recipe_family(flat[k]) for k in range(20,len(flat),20)))
+        self.assertEqual(len(m.part_groups(self.designs,1)),len({m.recipe_family(i) for i in flat}))   # size 1: one family a part
+
+    def test_the_vb_parts_are_the_twins(self):
+        groups=HOST[HOST.index('Public Function PartGroups('):HOST.index('    End Function',HOST.index('Public Function PartGroups('))]
+        self.assertIn('If current.Count >= Math.Max(1, PartSize) AndAlso family <> last Then',groups)
+        self.assertIn('Regex.Match(id, "^[A-Z]+[0-9]+").Value',HOST)
+        self.assertIn('Return PartGroups(PayloadDesigns(payload)).Count',HOST)
+        self.assertIn('serializer.Serialize(groups(part - 1).ToArray())',HOST)
+        self.assertEqual(m.PART_SIZE,int(re.search(r'Public PartSize As Integer = (\d+)',HOST).group(1)))
+
+    # ---- templates
+    def test_template_chain_order(self):
+        refuse_default=lambda t:t!=''
+        self.assertEqual(m.resolve_template(PART,lambda t:True)[0],'')                                   # Solid Edge's default
+        self.assertEqual(m.resolve_template(PART,lambda t:True,override='D:\\Kit\\my.par',files={'D:\\Kit\\my.par'})[0],'D:\\Kit\\my.par')   # named first
+        missing=m.resolve_template(PART,lambda t:True,override='D:\\Kit\\gone.par')                    # a named file that is not there
+        self.assertEqual(missing,('',['']))
+        draft='C:\\SE\\Template\\ISO Metric\\iso metric draft.dft'
+        self.assertEqual(m.resolve_template(DRAFT,lambda t:True,iso_draft=draft)[0],draft)              # drafts: ISO Metric first
+        self.assertEqual(m.resolve_template(DRAFT,lambda t:t!=draft,iso_draft=draft),('',[draft,'']))   # then the default
+        kept='C:\\Users\\Public\\FixtureOut\\keep.par'
+        self.assertEqual(m.resolve_template(PART,refuse_default,remembered=kept,files={kept},found=['C:\\SE\\Template\\iso metric part.par'])[0],kept)
+        found=['C:\\Data\\normal.par','C:\\SE\\Template\\ANSI Inch\\ansi inch part.par','C:\\SE\\Template\\ISO Metric\\iso metric part.par','C:\\SE\\Template\\x.psm']
+        self.assertEqual(m.resolve_template(PART,refuse_default,found=found)[0],'C:\\SE\\Template\\ISO Metric\\iso metric part.par')
+        template,tests=m.resolve_template(SHEET,lambda t:t=='E:\\T\\sheet.psm',found=['C:\\SE\\Template\\%d.psm'%i for i in range(9)],picker=lambda:'E:\\T\\sheet.psm')
+        self.assertEqual((template,len(tests)),('E:\\T\\sheet.psm',7))                                   # default, five found, the pick
+        with self.assertRaises(m.TemplateStop):m.resolve_template(SHEET,lambda t:False,found=found)
+        self.assertLess(m.template_rank(draft,DRAFT),m.template_rank('C:\\SE\\Template\\ANSI Metric\\ansi metric draft.dft',DRAFT))
+        self.assertLess(m.template_rank('C:\\SE\\Template\\normal.par',PART),m.template_rank('C:\\Data\\iso metric part.par',PART))
+
+    def test_a_template_under_a_user_folder_is_used_from_a_neutral_copy(self):
+        user='C:\\Users\\jdoe\\Documents\\Templates\\iso metric part.par'
+        self.assertEqual(m.resolve_template(PART,lambda t:t!='',found=[user])[0],'C:\\Users\\Public\\FixtureOut\\templates\\iso metric part.par')
+        self.assertEqual(m.resolve_template(PART,lambda t:t!='',picker=lambda:user)[0],'C:\\Users\\Public\\FixtureOut\\templates\\iso metric part.par')
+        self.assertEqual(m.neutral_template('C:\\Users\\Public\\T\\a.par'),'C:\\Users\\Public\\T\\a.par')
+
+    def test_the_vb_template_chain_is_the_twin(self):
+        src=self.source
+        resolve=src[src.index('Private Function ResolveTemplate('):src.index('Private Function KindSwitch(')]
+        order=['TemplateOverrides.ContainsKey(progid)','NeutralTemplate(given)','"iso metric draft.dft"','TryTemplate(app, progid, preferred)',
+               'RememberedTemplates()','TemplateCandidates(app, progid)','If tests > 5 Then Exit For','NeutralTemplate(candidate)',
+               'TemplatePicker(kind, KindSuffix(progid))','picked = NeutralTemplate(picked)','run the Solid Edge installer > Modify and add the templates']
+        self.assertEqual([resolve.index(t) for t in order],sorted(resolve.index(t) for t in order))
+        rank=src[src.index('Public Function TemplateRank('):src.index('End Function',src.index('Public Function TemplateRank('))]
+        for text in ('If lower.IndexOf("\\template\\") < 0 Then rank += 100','name.IndexOf("iso metric") >= 0 Then Return rank + 1',
+                     'name.IndexOf("ansi metric") >= 0 Then Return rank + 2','name.IndexOf("metric") >= 0 Then Return rank + 3','name.StartsWith("normal") Then Return rank + 4'):
+            self.assertIn(text,rank)
+        neutral=src[src.index('Public Function NeutralTemplate('):src.index('End Function',src.index('Public Function NeutralTemplate('))]
+        self.assertIn('If template = "" OrElse Not PrivatePattern().IsMatch(template) Then Return template',neutral)
+        self.assertIn('If Not File.Exists(copy) Then File.Copy(template, copy)',neutral)
+        folders=src[src.index('Private Function TemplateFolders('):src.index('End Function',src.index('Private Function TemplateFolders('))]
+        for text in ('ApiType("ApplicationGlobalConstants")','name.IndexOf("Template", StringComparison.OrdinalIgnoreCase) < 0','app.GetGlobalParameter(',
+                     'Path.Combine(install, "Template")','Environment.SpecialFolder.CommonApplicationData','Environment.SpecialFolder.ProgramFiles'):
+            self.assertIn(text,folders)
+
+
+if __name__=='__main__':unittest.main()

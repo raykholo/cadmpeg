@@ -379,11 +379,12 @@ class CompressedPrivacy(PackageBase):
         self.assertFalse(unsafe)
 
     def test_vba_and_powershell_twins_normalize_names_and_scan_literals(self):
-        ps = emitter.PDF_SCAN_PS
-        self.assertIn("[Convert]::ToInt32", ps)
-        self.assertIn("throw 'name'", ps)
-        self.assertLess(ps.index("throw 'name'"), ps.index("/Length"))
-        self.assertLess(ps.index("throw 'name'"), ps.index("/Filter"))
+        vba = Path(BAS).read_text(encoding='utf-8')
+        decode = vba[vba.index('Private Function PdfDecode('):vba.index('End Function', vba.index('Private Function PdfDecode('))]      # the decode step is VBA (no PowerShell)
+        self.assertIn('rxName.Test(dict)', decode)
+        self.assertLess(decode.index('PdfNamesDecoded(Mid$(prefix'), decode.index('rxLength.Execute'))
+        self.assertLess(decode.index('rxName.Test(dict)'), decode.index('rxFilter.Test(dict)'))
+        self.assertIn('ChrW(CLng("&H"', vba)
         for text in (Path(BAS).read_text(encoding='utf-8'),):
             self.assertIn('Function PdfNameDecoded', text)
             self.assertIn('Function PdfLiteralEnd', text)
@@ -437,7 +438,7 @@ class CompressedPrivacy(PackageBase):
 
     def test_vba_scan_and_timeout_contract(self):
         vb=self.emitted()[BAS]
-        for text in ('DeflateStream','WaitForExit(60000)','held:unreadable','FixtureScan-',
+        for text in ('Private Sub ZlibInflate(','If elapsed > 60 Then','held:unreadable','FixtureScan-',
                      'fs.GetSpecialFolder(2)', 'ScanTempRemove tempDir', 'ScanTempInFolder(folder)',
                      '.Popup(', '120, "SolidWorks fixtures"', 'answer = -1',
                      'name opt-in: no answer in 120 s, kept private'):

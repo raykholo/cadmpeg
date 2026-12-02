@@ -767,11 +767,11 @@ fn booklet_link(st: &AppState) -> String {
 const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 8] = [
     ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["Inventor-builder-latest.zip", "build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
-    ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
+    ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder-SolidEdge.zip", "build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
-    ("alibre", "Alibre Design", "Alibre Design 28 (tested on Expert 28.1.1)", "Build native Alibre Design parts and assemblies and matching STEP copies through Alibre's own API, without touching an Alibre window you have open.", &["build_alibre.ps1"]),
-    ("creo", "Creo Parametric", "Creo Parametric (Creo.JS kit)", "A Creo.JS builder kit: every Creo fixture with its steps and expected values, a checker that opens, measures and packs your files, and probes of what your Creo can script.", &["KIT.md", "build_creo.html", "creo_recipes.creojs", "creo_fixtures.json", "pack_creo.ps1", "probe_creo.html", "probe_creo.ps1"]),
+    ("alibre", "Alibre Design", "Alibre Design 28 (tested on Expert 28.1.1)", "Build native Alibre Design parts and assemblies and matching STEP copies inside Alibre's own Script window, without touching a document you have open.", &["build_alibre.py"]),
+    ("creo", "Creo Parametric", "Creo Parametric (Creo.JS kit)", "A Creo.JS builder kit: every Creo fixture with its steps and expected values, a checker that opens, measures and packs your files, and probes of what your Creo can script.", &["KIT.md", "build_creo.html", "creo_recipes.creojs", "creo_fixtures.json", "probe_creo.html", "probe_creo.ps1", "pack_creo.ps1"]),
     ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
 
@@ -893,12 +893,12 @@ fn builder_cards() -> String {
                 "<li>Download the script. In Onshape, create API keys under <b>My account → Developer → API keys</b>.</li><li>Set <code>ONSHAPE_ACCESS_KEY</code> and <code>ONSHAPE_SECRET_KEY</code> in your shell, then run:</li><li class=\"command\"><code>python3 build_onshape.py ./onshape-fixtures --max-calls 60</code></li><li>It builds in one new <b>private</b> document and stops if Onshape makes it public. Send us the new output folder's <code>results.json</code>.</li>"),
             "freecad" => ("FreeCAD 1.1+ (free), any system. No separate Python install.", "build_freecad.py",
                 "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
-            "alibre" => ("Windows, Alibre Design installed and licensed, and Windows PowerShell 5.1. Alibre does not have to be running.", "build_alibre.ps1",
-                "<li>Download the script to a fresh folder. You can keep working in Alibre: the builder runs Alibre's engine in its own hidden process and never touches an Alibre window you have open.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_alibre.ps1</code></li><li>It takes about 2 minutes. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
-            "creo" => ("Windows, Creo Parametric with Creo.JS, and Windows PowerShell 5.1 to pack the zip.", "KIT.md",
-                "<li>Read the kit guide, then put <code>build_creo.html</code>, <code>pack_creo.ps1</code> and <a href=\"/builders/creo/creo_recipes.creojs\" download><code>creo_recipes.creojs</code></a> (where your code goes) in a new, empty folder, with <code>creojs.js</code> from your Creo.JS setup.</li><li>Set Creo's working directory to that folder, open <code>build_creo.html</code> in Creo's browser, type your release and click <b>Run</b>. Files you made by hand in the folder are opened and checked too.</li><li>Run <code>pack_creo.ps1</code> in Windows PowerShell. It prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
-            _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
-                "<li>Start Solid Edge, with nothing of your own open: the builder uses the Solid Edge window that is already open, so save your work first or close it. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>It takes about 10 minutes. A Solid Edge window may open, and that is normal. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
+            "alibre" => ("Windows and Alibre Design installed and licensed. It runs inside Alibre's Script window: no PowerShell, no command window, no admin rights.", "build_alibre.py",
+                "<li>Download the script to any folder. Start Alibre Design and open any part, or start a new one (the builder never changes it).</li><li>Open the Alibre Script window (<b>Add-Ons &gt; Alibre Script</b>), open <code>build_alibre.py</code> there and click <b>Run Script</b> (or press <b>Ctrl+R</b>).</li><li>Choose <b>Yes</b> at <b>Run in parts?</b> (about 20 recipes and one zip each; run it again for the next part) or <b>No</b> for everything at once.</li><li>The last box says <b>Attach this file in the DM:</b> and shows the zip it put on your Desktop. Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
+            "creo" => ("Windows, Creo Parametric with Creo.JS. Everything runs inside Creo: no PowerShell or terminal.", "KIT.md",
+                "<li>Read the kit guide, then put <code>build_creo.html</code> and <a href=\"/builders/creo/creo_recipes.creojs\" download><code>creo_recipes.creojs</code></a> (where your code goes) in a new, empty folder, with <code>creojs.js</code> from your Creo.JS setup.</li><li>Set Creo's working directory to that folder, open <code>build_creo.html</code> in Creo's browser, type your release and click <b>Run</b>. It runs one part of about 20 designs at a time. Files you made by hand in the folder are opened and checked too.</li><li>Click <b>Make the zip</b>, pick the working folder, and save the zip on your Desktop. Attach it in a Discord direct message to Dutchy, then run the next part.</li>"),
+            _ => ("Windows and Solid Edge 2026. It runs inside Solid Edge (Run Macro): no PowerShell, no command window, no admin rights.", "FixtureBuilder-SolidEdge.zip",
+                "<li>Download <code>FixtureBuilder-SolidEdge.zip</code> and extract it (right-click, <b>Extract All</b>). It holds <code>FixtureBuilder-SolidEdge.exe</code> and <code>RUN-ME-FIRST.txt</code>.</li><li>Start Solid Edge 2026. Save and close your own documents first: the builder opens and closes its own documents in that window.</li><li>In Solid Edge: <b>Tools</b> tab, <b>Macros</b> group, <b>Run Macro</b>. Pick <code>FixtureBuilder-SolidEdge.exe</code> and click <b>Open</b>. The program is not code-signed: if Windows shows \"Windows protected your PC\", click <b>More info</b>, then <b>Run anyway</b>.</li><li>Choose <b>Yes</b> to build every recipe (about 15 minutes) or <b>No</b> to build in short parts of about 20 recipes, one zip each (best on a virtual machine that resets).</li><li>At the end a box says <b>Attach this file in the DM:</b> with the zip on your Desktop. Attach it in your Discord direct message to Dutchy. Where PowerShell is allowed, <code>build_solidedge.ps1</code> is the same builder as a console script.</li>"),
         };
         let notice = native_notice(app);
         cards.push_str(&format!(r#"<article class="panel builder-card"><header><h3>{name}</h3><p class="builder-version">{versions}</p></header><p><strong>You need:</strong> {needs}</p><ol>{steps}</ol><p class="quiet native-notice">{notice}</p><div class="builder-actions"><a class="btn" href="/builders/{app}/{file}" download>Download {file}</a><a href="/builders/{app}/">Full {name} guide →</a></div></article>"#));
@@ -15592,6 +15592,8 @@ mod tests {
         assert!(html.contains("Your own files"));
         assert!(html.contains("STEP: AP242 if available, otherwise AP214"));
         assert!(html.contains(crate::pairs::DXF_SETTINGS));
+        // A Fusion design with linked components needs an .f3z: the page says how to export one.
+        assert!(html.contains("Fusion Archive Files (*.f3z)"));
         assert!(html.contains("one.FCStd"));
         assert!(html.contains("id=\"received\""));
         assert!(html.contains("FreeCAD"));
@@ -20813,7 +20815,7 @@ esac
                 "Download FixtureBuilder.zip",
                 "Download Inventor-builder-latest.zip",
                 "Download FixtureBuilder.bas",
-                "Download build_solidedge.ps1",
+                "Download FixtureBuilder-SolidEdge.zip",
             ] {
                 assert!(body.contains(text), "{text}");
             }

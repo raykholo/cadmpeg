@@ -78,11 +78,15 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: reports-worker
         run: npm test
-  builders:
+  builders-unit:
     runs-on: dutchman-node
     container:
       image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim@sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     env:
       TMPDIR: /tmp/fixture-builders-ci
       BUILDERS_CI_CACHE: ${{ github.workspace }}/.cache/builders-compile
@@ -121,7 +125,54 @@ jobs:
         run: bash builders/ci/bootstrap.sh
       - name: builder generation and mock tests
         if: steps.scope.outputs.run == 'true'
-        run: python3 -m unittest discover -s builders/tests -v
+        run: python3 builders/ci/unit.py --shard ${{ matrix.shard }} --shards 4
+  builders:
+    needs: [builders-unit]
+    if: always()
+    runs-on: dutchman-node
+    container:
+      image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim@sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6
+    timeout-minutes: 60
+    env:
+      TMPDIR: /tmp/fixture-builders-ci
+      BUILDERS_CI_CACHE: ${{ github.workspace }}/.cache/builders-compile
+      PYTHONDONTWRITEBYTECODE: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    steps:
+      - name: require all unit shards
+        env:
+          UNIT_RESULT: ${{ needs['builders-unit'].result }}
+        run: test "$UNIT_RESULT" = success
+      - name: checkout
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
+          git checkout -q --detach "${{ github.sha }}"
+      # Cheap scope check: a PR touching none of this job's paths reports success without building.
+      - name: scope
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          CI_TOKEN: ${{ github.token }}
+          SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+        run: bash .forgejo/scripts/changed.sh builders '^(builders/|recipes\.html$|expect\.json$)'
+      # The SDK image has no Node. Install the pinned Debian Node before the JS cache action.
+      - name: bootstrap cache action runtime
+        if: steps.scope.outputs.run == 'true'
+        run: bash builders/ci/bootstrap.sh node
+      - name: cache compile tools and verified downloads
+        if: steps.scope.outputs.run == 'true'
+        uses: https://github.com/actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: .cache/builders-compile
+          key: builders-compile-amd64-${{ hashFiles('builders/ci/**') }}
+      - name: install pinned compile tools
+        if: steps.scope.outputs.run == 'true'
+        run: bash builders/ci/bootstrap.sh
       - name: VBA grammar, Roslyn VB.NET, and LibreOffice compile gates with regression proofs
         if: steps.scope.outputs.run == 'true'
         run: bash builders/ci/proof.sh

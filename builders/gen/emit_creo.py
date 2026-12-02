@@ -14,7 +14,8 @@ GitHub repository dutchman-cad/fixtures under builders/creo/):
   creo_fixtures.json               every Creo design: file name, steps, Creo tools, expected values, single change
   build_creo.html                  the parent builder (Creo.JS page); never edited by hand
   creo_recipes.creojs              one function per design, for the contributor to fill in
-  pack_creo.ps1                    zips a run folder with the privacy scan and prints the finish message
+  pack_creo.ps1                    optional: the same zip from PowerShell, for a PC that allows it (the page makes
+                                   the zip itself: locked-down PCs block PowerShell)
   KIT.md                           the contributor guide and agent prompts
 """
 import copy
@@ -30,10 +31,10 @@ except ImportError:
     import core
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
-PROBE_VERSION = '2026.11.26.2'
-BUILDER_VERSION = '2026.11.26.3'
-LAST_PUBLISHED = '2026.11.26.2'
-PROBE_LAST_PUBLISHED = '2026.11.26.1'
+PROBE_VERSION = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.01.1'
+LAST_PUBLISHED = '2026.11.26.3'
+PROBE_LAST_PUBLISHED = '2026.11.26.2'
 GEN = Path(__file__).resolve().parent
 SOURCE = GEN/'creo_probe.ps1'
 TARGET = 'builders/dist/creo/probe_creo.ps1'
@@ -154,13 +155,52 @@ def designs(spec=None):
     return rows
 
 
+UNPROBED = {'Item', 'Append', 'Set', 'GetTransform', 'TransformPoint', 'TransformVector', 'GetEnvironmentVariable', 'GetFileName'}
+
+
+def builder_calls():
+    """Every pfc method the builder's Creo.JS block calls (.Name( with a capital), for the probe's builder_api check."""
+    text = _read(GEN/'creo_builder.html')
+    block = re.search(r'<script type="text/creojs" id="builder.creojs">(.*?)</script>', text, re.S).group(1)
+    block = re.sub(r'//[^\n]*', '', block)
+    calls = set(re.findall(r'\.([A-Z][A-Za-z0-9]+)\s*\(', block))
+    # Made by name (pfcStatic, session[make]), so the pattern above cannot see them.
+    calls |= set(re.findall(r"pfcStatic\('\w+', '(\w+)'", block)) | set(re.findall(r"make: '(\w+)'", block))
+    # On objects the probe does not hold (sequences, points, component paths), or optional (guarded by typeof).
+    return sorted(calls - UNPROBED)
+
+
+PART_SIZE = 20
+
+
+def parts(rows, size=PART_SIZE):
+    """The kit in runs of about `size` designs, in booklet order, a family (P01, S02, A11 ...) never split, and parts,
+    sheet metal and assemblies never mixed. A short run loses little when the PC resets, and each part's zip is
+    sent before the next."""
+    families = []
+    for row in rows:
+        key = re.match(r'[A-Z]+\d+', row['id']).group(0)
+        if families and families[-1][0] == key:
+            families[-1][1].append(row['id'])
+        else:
+            families.append((key, [row['id']]))
+    out = []
+    for key, ids in families:
+        if out and out[-1][0] == key[0] and len(out[-1][1]) + len(ids) <= size:
+            out[-1][1].extend(ids)
+        else:
+            out.append((key[0], list(ids)))
+    return [ids for _, ids in out]
+
+
 def kit(spec=None):
     lede, tools = creo_tools()
+    rows = designs(spec)
     return {'builder': BUILDER_VERSION, 'app': 'Creo', 'units': 'mm',
             'source': 'Recipe booklet (recipes.html), Creo section, and expect.json, the answer key',
             'how': lede, 'templates': TEMPLATES, 'creo_tools': tools,
             'tolerance': {'volume_relative': 1e-4, 'bbox_mm': 0.01},
-            'designs': designs(spec)}
+            'designs': rows, 'parts': parts(rows)}
 
 
 def _read(path):
@@ -188,6 +228,8 @@ def recipes_file(rows):
 
 
 PRIVACY_MARKER = '# @@CREO_PRIVACY@@\n'
+# The page's zip maker (creo_pack.js), put into build_creo.html.
+PACK_MARKER = '/* @@CREO_PACK@@ */'
 
 
 def with_privacy(text, name):
@@ -208,15 +250,20 @@ def emit(spec=None):
             "$PROBE_VERSION = '%s'" % PROBE_VERSION)
     at = text.index(marker) + 1
     page = _read(JS_SOURCE)
-    if page.count('__PROBE_VERSION__') != 1:
-        raise ValueError('creo probe page lost its version marker')
+    if page.count('__PROBE_VERSION__') != 1 or page.count('__BUILDER_CALLS__') != 1:
+        raise ValueError('creo probe page lost a marker')
+    page = page.replace('__BUILDER_CALLS__', json.dumps(builder_calls()))
     data = kit(spec)
     builder = _read(GEN/'creo_builder.html')
-    if builder.count('__KIT__') != 1 or builder.count('__BUILDER_VERSION__') != 1:
+    if builder.count('__KIT__') != 1 or builder.count('__BUILDER_VERSION__') != 2 or builder.count('__PARTS__') != 1 \
+            or builder.count(PACK_MARKER) != 1:
         raise ValueError('creo builder page lost a marker')
     # The kit goes into the page as a JSON literal; "</" is escaped so no string can close the script element.
     builder = builder.replace('__BUILDER_VERSION__', BUILDER_VERSION).replace(
-        '__KIT__', json.dumps(data, sort_keys=True, ensure_ascii=False).replace('</', '<\\/'))
+        '__KIT__', json.dumps(data, sort_keys=True, ensure_ascii=False).replace('</', '<\\/')).replace(
+        '__PARTS__', json.dumps(data['parts'])).replace(PACK_MARKER, _read(GEN/'creo_pack.js').rstrip('\n'))
+    if '</script' in _read(GEN/'creo_pack.js'):
+        raise ValueError('creo_pack.js must not contain </script')
     pack = with_privacy(_read(GEN/'creo_pack.ps1'), 'creo_pack.ps1')
     if pack.count(marker) != 1:
         raise ValueError('creo pack script lost its marker')

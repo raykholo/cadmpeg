@@ -15,13 +15,14 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.11.27.1'
+BUILDER_VERSION = '2026.12.01.1'
 LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
 RUNTIME = Path(__file__).with_name('freecad_runtime.py')
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the Fusion builder)
+HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block (shared with the Fusion and NX builders)
 
 # Sheet metal (family S) is built through the free SheetMetal add-on (LGPL, github.com/shaise/FreeCAD_SheetMetal),
 # called at run time only: nothing of it is copied here. The add-on is pinned to one commit.
@@ -224,7 +225,10 @@ def emit(specs):
     privacy = PRIVACY.read_text(encoding='utf-8')
     if '# @@PRIVACY@@' not in source:
         raise ValueError('runtime has no privacy placeholder')
-    source = source.replace('# @@PRIVACY@@\n', privacy.rstrip('\n') + '\n', 1)
+    handoff = HANDOFF.read_text(encoding='utf-8')
+    if '# @@HANDOFF@@' not in source:
+        raise ValueError('runtime has no hand-off placeholder')
+    source = source.replace('# @@PRIVACY@@\n# @@HANDOFF@@\n', privacy.rstrip('\n') + '\n' + handoff.rstrip('\n') + '\n', 1)
     source = source.replace('@@BUILDER_VERSION@@', BUILDER_VERSION)
     source = source.replace('@@SHEETMETAL_COMMIT@@', SHEETMETAL_COMMIT).replace('@@SHEETMETAL_VERSION@@', SHEETMETAL_VERSION)
     summary = capability(specs)

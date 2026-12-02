@@ -31,6 +31,35 @@ def runtime(spec):
     return scope, artifacts
 
 
+class GeneratedSolidWorksTests(unittest.TestCase):
+    """Generate immutable source once per class; execute with fresh globals per test."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.prepare_runtime()
+
+    @classmethod
+    def prepare_runtime(cls):
+        cls.generated_artifacts = emit(source_spec())
+        cls.generated_code = compile(
+            cls.generated_artifacts['builders/dist/solidworks/build_solidworks.py'],
+            '<generated SolidWorks Python>', 'exec')
+
+    @classmethod
+    def tearDownClass(cls):
+        for name in ('generated_code', 'generated_artifacts'):
+            if name in vars(cls):
+                delattr(cls, name)
+        super().tearDownClass()
+
+    def fresh_runtime(self):
+        if 'generated_code' not in vars(type(self)):
+            type(self).prepare_runtime()
+        scope = {'__name__': 'solidworks_under_test'}
+        exec(self.generated_code, scope)
+        return scope, dict(self.generated_artifacts)
+
+
 def lint_vba(text):
     """VBA-aware block lint (VB.NET's vbnc cannot compile COM VBA modules)."""
     if 'Option Explicit' not in text:

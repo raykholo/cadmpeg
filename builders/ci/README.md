@@ -12,17 +12,37 @@ bash builders/ci/run.sh proof
 
 `run.sh` builds/caches the pinned tool image. `BUILDERS_CI_CACHE` defaults to
 `$TMPDIR/fixture-compile-cache`; set it to reuse a different download/compiler
-cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1 [repro.ps1]]]]` and
+cache. Input files are optional: `grammar.sh [macro.bas [rule.vb [solidedge.ps1 [repro.ps1 [FixtureBuilder-SolidEdge.vb]]]]]` and
 `libreoffice.sh [macro.bas]`. Paths must be visible in the container; the checkout,
 TMPDIR, and cache are mounted at their original absolute paths. The checkout is
 read-only. Each direct script is also a one-command gate on a machine with the
 pinned tools installed. All scratch files live beneath TMPDIR.
 
-CI adds a `builders` job beside the existing Rust and worker jobs. No builder job
-existed in the checked-in workflow. It runs all builder tests, then `proof.sh`:
+CI runs all builder tests in four `builders-unit` matrix shards, then the required
+`builders` job runs `proof.sh`:
 positive compilation and negative controls for both VBA gates, plus a Roslyn
 negative control. The checkout uses the existing workflow's event-SHA pattern.
-CI itself needs no Docker daemon inside its job container.
+CI itself needs no Docker daemon inside its job container. `builders` runs even
+when a dependency fails and explicitly requires the combined unit-shard result
+to be successful before running the proof. The required names `ci / test` and
+`ci / builders` stay unchanged. Matrix fail-fast is disabled so every shard runs.
+
+`python3 builders/ci/unit.py --shard 0 --shards 4` runs one shard. Sorted
+`test*.py` files are assigned by index modulo the shard count; `--list` prints
+that partition. No test files are excluded, and each file runs once.
+
+## Unit-test setup
+
+The SolidWorks round-specific and API test classes generate their unchanged
+artifacts and compile the Python front end once per class. Every test executes
+that code with fresh globals and receives a separate artifact mapping; mutable
+mock state is never shared. Class teardown releases the cached source and code.
+Tests that emit changed specifications or compare repeated generation still
+call the emitter directly.
+
+The fake-home generation regression uses the configured temporary directory.
+Set `TMPDIR` to a writable directory outside your home for the unit suite; the
+regression creates its own synthetic home beneath it.
 
 ## What is checked
 
@@ -36,7 +56,21 @@ CI itself needs no Docker daemon inside its job container.
   iLogic body inside it. Only the three known `AddReference` directives are
   consumed; unknown references fail. `ThisApplication` is Object; the unavailable
   .NET Framework JSON serializer has a compile-only stub. Standard .NET/VB
-  names, syntax, types and all error diagnostics are checked. No rule is executed.
+  names, syntax, types and all error diagnostics are checked. The compile step executes nothing; the smoke run below does.
+  The iLogic rule is compiled as Inventor 2016 compiles it: against the .NET Framework 4.5 reference assemblies
+  (`Microsoft.NETFramework.ReferenceAssemblies.net45` 1.0.3, fetched by hash) instead of .NET 8, with iLogic's default
+  imports only (`System`, `System.Math`, `System.Collections`, `Microsoft.VisualBasic`; no `System.Linq` unless the rule
+  imports it) and the real `MsgBox`/`InputBox` signatures from `Microsoft.VisualBasic`. Builder 2026.12.01.1 passed the old
+  check but failed in Inventor 2016 (`Contains` on an array, `Concat` on a List); `proof.sh` keeps that case as a negative
+  control.
+  After the compile, `Compile.dll --smoke rule.vb` **runs** the rule's `Main()` on .NET 8 with every `FIXTURE_*` variable
+  unset, against a small stub Inventor written in VB (`SoftwareVersion` 2016, add-in lookup, file manager without
+  templates, options, `Documents.Add`); `InputBox` returns a temporary folder and `MsgBox` records its text. The run
+  passes when it reaches the stub's first document creation or ends in a deliberate "Stopped before recipe 1" message,
+  and fails on anything else: an exception from `Main()` or a message carrying an unexpected exception text. This catches
+  start-up errors the compile cannot (builder 2026.12.01.1 read an unset variable through `CStr(...).Trim()` and threw
+  `NullReferenceException` for every user); `proof.sh` recreates that read and expects the smoke run to fail. Add a stub
+  member only when the rule touches it before its first modelling call.
 * `libreoffice.sh`: starts an isolated `soffice --headless` over a private UNO
   pipe, inserts the macro into a document Basic module with `Option VBASupport
   1`, and invokes a newly appended inert function returning a random sentinel.
@@ -57,6 +91,26 @@ CAD geometry or the actual proprietary VBA compiler.
 declarations/references in a temporary copy, requires **exit 1** from each gate,
 and checks the diagnostic (timeouts or missing tools cannot satisfy the proof).
 Malformed VBA and VB.NET controls additionally exercise syntax rejection at EOF.
+
+## Real VBA compiler (before shipping any .bas)
+
+The gates above run on Linux and cannot use Microsoft's VBA compiler. VBA compiles
+on demand: a test that runs one entry point compiles only the procedures it
+touches, so an error such as "Expected array" in another procedure passes unseen.
+Before a `.bas` builder goes to volunteers, run the full compile on a Windows
+machine with 64-bit Excel:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File builders\ci\vba-full-compile.ps1 -Dir <folder with the .bas files>
+```
+
+It turns `CompileOnDemand` off (and restores it), imports each module into a fresh
+workbook, appends an empty procedure to that same module and runs it, so VBA
+compiles every procedure of the module. `As`/`Is` host types (SolidWorks,
+Inventor, Solid Edge) become Object and `Application.SldWorks` is reached late, so
+early-bound modules compile outside their host. One line per module, OK or FAIL;
+the exit status is the number of failing modules. Check it with a known-bad module:
+a negative control must FAIL. This step is manual because CI has no Windows runner.
 
 ## Pins, downloads and licenses
 

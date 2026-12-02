@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from builders.mock import solidworks_com as sw
 from builders.mock.solidworks_signatures import METHODS, PROPERTIES, validate_call
-from builders.tests.test_solidworks import runtime, source_spec, lint_vba
+from builders.tests.test_solidworks import runtime, source_spec, lint_vba, GeneratedSolidWorksTests
 
 
 # These are interfaces, not the emitter's helper names. Document dispatch exposes
@@ -101,12 +101,12 @@ def validate_vba_dispatch(macro):
     return checked
 
 
-class ApiContractTests(unittest.TestCase):
+class ApiContractTests(GeneratedSolidWorksTests):
     def setUp(self):
         modules = patch.dict(sys.modules, sw.install_pywin32())
         modules.start()
         self.addCleanup(modules.stop)
-        self.scope, self.artifacts = runtime(source_spec())
+        self.scope, self.artifacts = self.fresh_runtime()
 
     def test_every_documented_signature_rejects_wrong_interface_and_arity(self):
         values = dict(B=False, I=0, D=0.0, S='', O=None,
@@ -444,8 +444,8 @@ class ApiContractTests(unittest.TestCase):
         self.assertNotIn('active.GetFeature', macro)
         self.assertIn('coordinates(2) As Double', macro)
         self.assertIn('CreatePoint(coordinates)', macro)
-        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ GetBodies2"\n\d+ +bodies = PartDocument\(doc\).GetBodies2')
-        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ AddComponent5"\n\d+ +Set component = AssemblyDocument\(doc\).AddComponent5')
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ GetBodies2"\n +BudgetCheck\n\d+ +bodies = PartDocument\(doc\).GetBodies2')
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ AddComponent5"\n +BudgetCheck\n\d+ +Set component = AssemblyDocument\(doc\).AddComponent5')
         for previous, line in zip(macro.splitlines(), macro.splitlines()[1:]):
             if re.search(r'\b(?:doc|app)\.\w+', line) and not line.lstrip().startswith("'"):
                 # All actual API statements are numbered; declaration/step lines aren't calls.
@@ -481,12 +481,12 @@ class VbaReservedWordTests(unittest.TestCase):
         self.assertEqual(emitter.vba_reserved_identifiers('Sub A()\n    Open p For Append As #1\nEnd Sub\n'), [])
 
 
-class SwRevolveResultsTests(unittest.TestCase):
+class SwRevolveResultsTests(GeneratedSolidWorksTests):
     def setUp(self):
         modules = patch.dict(sys.modules, sw.install_pywin32())
         modules.start()
         self.addCleanup(modules.stop)
-        self.scope, self.artifacts = runtime(source_spec())
+        self.scope, self.artifacts = self.fresh_runtime()
 
     def test_third_recipe_failure_is_logged_and_checkpointed_before_close(self):
         scope = self.scope
@@ -507,10 +507,14 @@ class SwRevolveResultsTests(unittest.TestCase):
             checkpoints = []
             closes = []
             def new_document(*args):
+                if scope['current_identity'] == 'preflight':          # the preflight's throw-away part is not a recipe
+                    return original_new(*args)
                 # Observe durable progress before any work on the next recipe.
                 checkpoints.append(json.loads((folder / 'results.json').read_text()))
                 return original_new(*args)
             def close_document(*args):
+                if scope['current_identity'] == 'preflight':
+                    return original_close(*args)
                 rows = json.loads((folder / 'results.json').read_text())
                 closes.append(rows)
                 if scope['current_identity'] == 'P02a':
@@ -594,7 +598,8 @@ class SwRevolveResultsTests(unittest.TestCase):
         self.assertIn('Err.Description=', macro)
         self.assertIn('On Error GoTo ReportFailed', body)
         self.assertEqual(macro.count('MsgBox '), 2)  # the error box and the finish box, both at the end of main, both skipped when unattended
-        self.assertNotIn('InputBox(', macro)
+        # 2026.12.02.1: the one other question is ChoosePart's ("Run in parts?", then which part): never asked when the launcher or FIXTURE_UNATTENDED decided.
+        self.assertEqual(macro.count('InputBox('), 1)
         # Reporting helpers preserve the failing CAD step instead of overwriting it.
         helper = macro.split('Private Sub AppendLog(', 1)[1].split('End Sub', 1)[0]
         self.assertNotIn('stepLabel =', helper)
@@ -607,6 +612,8 @@ class SwRevolveResultsTests(unittest.TestCase):
         original_close = app.CloseDoc
         closed = []
         def close_document(title):
+            if scope['current_identity'] == 'preflight':          # the preflight's throw-away part is not a recipe's document
+                return original_close(title)
             closed.append(title)
             if len(closed) == 1:
                 raise RuntimeError('injected close failure')
@@ -623,7 +630,7 @@ class SwRevolveResultsTests(unittest.TestCase):
             self.assertEqual(len(closed), 2)
 
 
-class Sw2026Round3Tests(unittest.TestCase):
+class Sw2026Round3Tests(GeneratedSolidWorksTests):
     """Round-2 field run (revision 34.4.0): every transformed sketch point was (0,0,0)."""
     SKETCH_IDS = ('P02a', 'P07a', 'P10a', 'D04a', 'P11a', 'P13a')
     CREATE = ('CreateCornerRectangle', 'CreateLine', 'Create3PointArc', 'CreateCircleByRadius')
@@ -632,7 +639,7 @@ class Sw2026Round3Tests(unittest.TestCase):
         modules = patch.dict(sys.modules, sw.install_pywin32())
         modules.start()
         self.addCleanup(modules.stop)
-        self.scope, self.artifacts = runtime(source_spec())
+        self.scope, self.artifacts = self.fresh_runtime()
         self.designs = list(self.scope['DESIGNS'])
 
     def build(self, ids, revision='34.4.0', **flags):

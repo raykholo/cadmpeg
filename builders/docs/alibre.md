@@ -1,36 +1,65 @@
 # Alibre Design Fixture Builder
 
-Generated script: [build_alibre.ps1](https://fixtures.dutchmancad.xyz/builders/alibre/build_alibre.ps1).
+Generated script: [build_alibre.py](https://fixtures.dutchmancad.xyz/builders/alibre/build_alibre.py).
 
-The script builds the part and assembly recipes it can express exactly, saves each as `<id>.AD_PRT` or `<id>.AD_ASM` with `<id>.step` (AP214) next to it, checks volume and bounding box (parts) or the solved placement (assemblies) against the answer key before saving, and writes `results.json` and `FixtureBuilder.log`. The source is `builders/gen/emit_alibre.py` and `builders/gen/alibre_runtime.ps1`; regenerate with `python3 builders/gen/generate.py`. Do not edit the distribution script.
+The script builds the part and assembly recipes it can express exactly, saves each as `<id>.AD_PRT` or `<id>.AD_ASM` with `<id>.step` (AP214) next to it, checks volume and bounding box (parts) or the solved placement (assemblies) against the answer key before saving, and writes `results.json` and `FixtureBuilder.log`. The source is `builders/gen/emit_alibre.py` and `builders/gen/alibre_runtime.py`; regenerate with `python3 builders/gen/generate.py`. Do not edit the distribution script.
 
-Run it with Windows PowerShell 5.1 on a PC with Alibre Design installed and licensed (measured on Alibre Design Expert 28.1.1; Alibre does not have to be running):
+## How to run it
 
-```powershell
-powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\build_alibre.ps1 -OutputFolder C:\Users\Public\FixtureOut\run1
-```
+It runs inside Alibre Design, in Alibre's own Script window (AlibreScript, Python). Nothing else is used: no PowerShell, no command window, no second program, no admin rights. Measured on Alibre Design Expert 28.1.1 (the run steps below follow the Alibre Script manual and the add-on's own menu entry; the Script window's button names were not checked on screen).
 
-The output folder must not exist or must be empty; nothing existing is deleted or overwritten.
+1. Download `build_alibre.py` to any folder.
+2. Start Alibre Design and open any part (or start a new one). Alibre Script needs a document open to run in; the builder never changes it.
+3. Open the Alibre Script window: **Add-Ons > Alibre Script**.
+4. In the Alibre Script window, open `build_alibre.py` with the window's file commands, then click **Run Script** (or press **Ctrl+R**).
+5. One box asks **Run in parts?** Choose **Yes** (the default is the next part this computer has not finished; about 20 recipes, a few minutes) or **No** (everything at once). Each part has its own folder and its own zip, `part k of N` is written to every row of its `results.json`, and the last box says **Attach this file in the DM:** with the path of the zip, which is on your Desktop. Then it says **Then run this script again for part k+1.** (or **That was the last part.**).
+6. Do not click in Alibre while it runs. A call that hangs inside Alibre cannot be cut short from a script; running in parts limits the damage, and a recipe that has run for 120 seconds is stopped at its next step, logged and skipped, and the run goes on (see the time budget below).
 
-To run only some recipes, add `-Only A12a,A15b` (comma-separated ids): those are built, plus every design they place (the parts of an assembly), and no other row is written. Without `-Only` every design is built, as before.
+Nothing existing is deleted or overwritten: every run, and every part, gets a new folder.
 
-Privacy: Alibre writes the full path of the folder it saves to into every `.AD_PRT` and `.AD_ASM` it saves (the VERSION, CONSTITUENTS, PROP_DATA and STEP_DATA streams, with forward slashes, in some places without the drive letter, and STEP_DATA can wrap the path across a line break). So:
+### Run settings (for testing; an ordinary run needs none)
 
-- The default output folder is `C:\Users\Public\FixtureOut\alibre-<version>-<time>`. An `-OutputFolder` must be inside `C:\Users\Public\FixtureOut` (a custom folder elsewhere can name a company, a drive label or a share, and Alibre writes it into every file); one inside the user profile, any user's folder under `C:\Users` (an 8.3 short name too), a OneDrive folder, or with the user name as a word in any part of it (`FixtureOut\<name>-work`) is refused before anything is written. The user name counts as a word only when it has three or more letters and is not a common word such as admin, user or owner.
+Environment variables, set before Alibre starts: `FIXTURE_ONLY=A12a,A15b` builds only those recipes and every design they place (the parts of an assembly) and writes no other row; `FIXTURE_PART=3` (or `all`) picks the part without the box; `FIXTURE_UNATTENDED=1` shows no box (the text is printed instead); `FIXTURE_OUTPUT=<folder>` names the output folder (it must still be inside `C:\Users\Public\FixtureOut`); `FIXTURE_RETRY_OVER_BUDGET=1` tries again the recipes an earlier run gave up on; `FIXTURE_SELFTEST=1` runs the privacy self-test instead of a build.
+
+## Before the first recipe
+
+One check runs once, before recipe 1, and stops with one clear box instead of the same failure on every recipe:
+
+- the script is running in Alibre's Script window, a document is open there, and the compiled privacy scanner runs (the box says: open any part, then run again);
+- the output folder `C:\Users\Public\FixtureOut` can be created and written;
+- none of your own open documents has the name of a recipe (the box names it; save and close it);
+- Alibre makes a blank part, sketches and extrudes in it, makes a 3D sketch, saves it and exports its STEP file, and makes a blank assembly (the checks are made in documents of its own, closed and deleted at once). If the 3D sketch alone is missing in your edition, the recipes that need one are skipped with one line in the log; any other failure stops the run, with the Alibre message and the menu to repair or modify the installation.
+
+There is no template file to find or pick: Alibre's API makes a new part or assembly from the program's own defaults (`CreateEmptyPartEx(name, False, False)`), so a computer with an empty template list builds exactly as one with templates. The other checks a program with templates or add-ins needs have nothing to check here: no recipe makes sheet metal (all 36 are not scripted, see below) and no add-in is called.
+
+## Where the files go
+
+- Everything is built in the neutral folder `C:\Users\Public\FixtureOut\alibre-<version>-<time>` (`-part<k>of<N>` after it for a part): Alibre writes the full path of the folder it saves to into every `.AD_PRT` and `.AD_ASM` (the VERSION, CONSTITUENTS, PROP_DATA and STEP_DATA streams, with forward slashes, in some places without the drive letter, and STEP_DATA can wrap the path across a line break), so a folder with a person's name in it would put the name into every file.
+- Only the finished zip goes to the Desktop, as Windows resolves it (`WScript.Shell` special folders, then the Shell namespace; never built from the profile path). The zip is read back first (every entry is compared with its file) and the copy is compared with the zip. The file is then selected in Explorer, and the last box says **Attach this file in the DM:** and shows the path. That path is the only real path the script shows; the log, `results.json` and the console are scrubbed. If the Desktop cannot be written, the zip stays in the output folder and the box shows that path.
+- The zip is written by the script itself (Python `zipfile`, `/` separators, deflated), not by Explorer, PowerShell or `Compress-Archive`.
+- A small file, `C:\Users\Public\FixtureOut\fixture-builder-state.json`, remembers which parts this computer finished for this builder version (no name in it). Each output folder also gets an `overbudget.txt` listing the recipes that went over the time budget; a later run on the same Alibre version skips them (`FIXTURE_RETRY_OVER_BUDGET=1` tries them again).
+
+## Time budget and parts
+
+Each recipe has 120 seconds, checked between its steps. A recipe over its budget is stopped at the next step, closed, logged (`time budget: over 120 s before <step>`), skipped and remembered; the run goes on and the last box lists what was skipped. About 20 recipes make a part (99 scripted recipes: 5 parts of 19 to 20). A part also builds the parts a recipe of it places when those belong to another part, so its folder opens its own files; those rows say `needed_by_part`. The recipes that are not scripted ride with the part they sit in.
+
+## Privacy
+
+- The default output folder is `C:\Users\Public\FixtureOut\alibre-<version>-<time>`. A folder set with `FIXTURE_OUTPUT` must be inside `C:\Users\Public\FixtureOut` (a custom folder elsewhere can name a company, a drive label or a share, and Alibre writes it into every file); one inside the user profile, any user's folder under `C:\Users` (an 8.3 short name too), a OneDrive folder, or with the user name as a word in any part of it (`FixtureOut\<name>-work`) is refused before anything is written. The user name counts as a word only when it has three or more letters and is not a common word such as admin, user or owner.
 - After each design is saved and its documents are closed, every file it keeps is scanned for the private folders (the profile, Documents and Desktop wherever they are redirected, and every OneDrive folder; with or without the drive letter), any user's folder but Public, Shared, Default and All Users, the private words (user name, profile folder name, computer name, domain and logon server: as a word anywhere when five or more characters long, else inside a path), and OneDrive: the raw bytes, each stream of the compound file read through its sector table, and every zlib or raw deflate stream that inflates (a stream start is tried only when its block header and first symbols decode), as Latin-1, as UTF-16 little- and big-endian at both byte alignments and as UTF-8 (so a Cyrillic or CJK name is found too), ignoring line breaks and slash direction. A file that cannot be read, a compound file that cannot be read whole, and a compressed stream that inflates past the 8 MB scan cap all count as hits, never as clean. A hit fails that design with "privacy check" and its files are deleted (retried, read-only cleared) or, failing that, emptied.
 - At the end, every file in the run folder, listed by a row or not, is swept the same way (its name too), twice (after `results.json` is written and after the last log line); text files are scrubbed first. If a file with a hit cannot be removed, no zip is made and the console says to delete the folder. A run that stops early (an uncaught error or Ctrl+C) sweeps the folder the same way, makes no zip, and says "Delete this folder, do not send it" if anything could not be removed.
-- Everything printed or logged is scrubbed: a private folder or any user's folder becomes `<private path>` to the end of the path (the folders after it can name a person or a company), a network-share prefix becomes `<network path>`, a path through OneDrive becomes `<private path>`, and each private word becomes `<name>`, in backslash, JSON-escaped and forward-slash spellings. An uncaught error is printed scrubbed, never as PowerShell's own error record.
+- Everything printed or logged is scrubbed: a private folder or any user's folder becomes `<private path>` to the end of the path (the folders after it can name a person or a company), a network-share prefix becomes `<network path>`, a path through OneDrive becomes `<private path>`, and each private word becomes `<name>`, in backslash, JSON-escaped and forward-slash spellings. An uncaught error is printed scrubbed, never as a raw traceback (which would name the folder the script was started from).
 - After every STEP export (a subassembly's too: if the rewrite fails, that STEP is removed) the header's FILE_NAME is rewritten to the bare file name, and its author and organization to empty (Alibre writes `export-<id>` and empty author and organization; the rewrite makes that a guarantee).
 - Alibre's API has no author, saved-by or company property (`DesignProperties` holds only number, description, material, density and units); the number and description are blanked before each save, and a full run on a real install leaves no match of the Windows user name in any file.
-- `-PrivacySelfTest` checks all of this on planted files without Alibre (refusals, scrubbing, an unlisted leftover file, an 8.3 name, the user name inside a path component, another user's Cyrillic folder in UTF-8 and in odd-aligned UTF-16, odd-aligned UTF-16 raw and inside a deflate stream, a stream past the scan cap, a broken compound file, a read-only file, a file locked against reading, the STEP header rewrite, a whole-tail user path with spaces and company folders, a network share, a relocated OneDrive, a redirected Documents folder, the computer name, a private word in a file name, UTF-16BE, the console error) and prints PASS or FAIL for each.
+- `FIXTURE_SELFTEST=1` checks all of this on planted files without building anything (refusals, scrubbing, an unlisted leftover file, an 8.3 name, the user name inside a path component, another user's Cyrillic folder in UTF-8 and in odd-aligned UTF-16, odd-aligned UTF-16 raw and inside a deflate stream, a stream past the scan cap, a broken compound file, a read-only file, a file locked against reading, the STEP header rewrite, a whole-tail user path with spaces and company folders, a network share, a relocated OneDrive, a redirected Documents folder, the computer name, a private word in a file name, UTF-16BE, the console error) and prints PASS or FAIL for each.
 
-A failed design's error in `results.json` and `FixtureBuilder.log` ends with the innermost exception's HRESULT, the script line and its text, and the last stage the script logged (`stage:` lines), so a bare COMException can be placed.
+A failed design's error in `results.json` and `FixtureBuilder.log` ends with the innermost exception's HRESULT (when it has one) and the last stage the script logged (`stage:` lines), so a bare COMException can be placed.
 
-## It never touches an Alibre window you have open
+## It never touches a document you have open
 
-Alibre's API (`AlibreX.AutomationHook`, Program\AlibreX.dll) loads Alibre's own engine into the calling process in standalone mode. The script starts that engine inside its own PowerShell process (the process id is written to `FixtureBuilder.log`), builds in documents it creates itself, closes only those, and ends. It does not attach to a running Alibre, does not send it any call, and does not change any Alibre option. The log ends with the number of Alibre windows before and after, which must match. A second license seat is not asked for: it ran next to an open Alibre on the same single license.
+The script runs inside the Alibre you started, through Alibre Script's own handle on the running application (`AlibreScript.API.Global.Root`, the same AlibreX interfaces as before). It builds in documents it creates itself (`CreateEmptyPartEx(name, False, False)`, `CreateEmptyAssemblyEx(name, False)`, `OpenFileEx(path, False)`: no editor window), closes only those, and ends; before a saved file is opened again it closes the sessions of this run, never a session that was open when it started. It does not change any Alibre option. The log ends with the number of open documents before and after, which must match. A second licence seat is not asked for.
 
-Alibre registers its COM helpers (the D-Cubed constraint solver among them) only in the manifest of its own `Alibre Design.exe`, so the script activates that manifest for its thread (CreateActCtx on the exe, no registry change). Without that, the first part fails with a null-reference inside the constraint solver.
+Alibre registers its COM helpers (the D-Cubed constraint solver among them) in the manifest of its own `Alibre Design.exe`, so inside Alibre they are there already; the builder that ran Alibre's engine in a separate PowerShell process (builder 2026.11.30.2 and earlier) had to activate that manifest itself.
 
 ## What is scripted
 

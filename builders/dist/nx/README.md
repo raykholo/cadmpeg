@@ -2,7 +2,9 @@
 
 Please use a licensed copy.
 
-Download [FixtureBuilderNX.py](https://fixtures.dutchmancad.xyz/builders/nx/FixtureBuilderNX.py). In NX choose File > Execute > NX Open (Ctrl+U), select the Python journal, and run it once. Allow about 5–15 minutes. No extra Python packages are needed. This version has been tested with a recording mock only, never on a real NX; please note your NX release when returning results. NX (any listed release; note which). No release is refused.
+Download [FixtureBuilderNX.py](https://fixtures.dutchmancad.xyz/builders/nx/FixtureBuilderNX.py). In NX choose File > Execute > NX Open (Ctrl+U), select the Python journal, and run it once. Allow about 5–15 minutes. Everything runs inside NX: no terminal or command window is needed, and nothing else is installed. The journal writes its own zip with Python's built-in zip support.
+
+When it finishes, NX's Information window and a message box show the result and end with `Attach this file in the DM:` and the full path of the zip, which the journal has copied to your **Desktop** (the Desktop folder as the operating system names it) and shown in Explorer or Finder. Send that file. No extra Python packages are needed. This version has been tested with a recording mock only, never on a real NX; please note your NX release when returning results. NX (any listed release; note which). No release is refused.
 
 ## What it makes
 
@@ -56,11 +58,25 @@ These are used by the scripted designs and written from the public NX Open refer
 - `ComponentAssembly.AddComponent` with a `Matrix3x3` whose X, Y and Z rows are the component's axes in world coordinates, and `Parts.OpenBase`.
 - Loft: how NX pairs the four sides of the square with the circle is its default; the recipe only checks the bounding box.
 
+## Short runs, in parts
+
+If your machine resets when it is switched off, or a full run is too long, run the journal in parts of about 20 designs that need building (the designs NX cannot make are listed in part 1 only). Open `FixtureBuilderNX.py` in a text editor and change the line `RUN_PART = 'all'` to `RUN_PART = 1`, save, and run it as above; then send the zip. Change it to 2 and run again, and so on. (A file named `part.txt` holding the number, next to the journal, or the environment variable `FIXTURE_PART`, does the same.) Each part has its own run folder and its own zip, `results.json` says `part 2 of 2` in every row, and the finish box says which part comes next. The default, `all`, builds everything in one run.
+
+Each design gets a 120 second budget, checked between its steps (every feature, and the save). A design that goes over is stopped at the next step and recorded as `failed` with `skipped: over the 120 s time budget`; the run carries on, and the finish box lists the skipped ids. A single NX call that hangs cannot be interrupted by a journal, so a hang still needs NX to be closed; parts limit the damage, because earlier parts are already in their own zips.
+
+## Checks before the first design
+
+Before design 1 the journal makes one empty test part and closes it. If NX cannot, it stops with one box and builds nothing: check that this NX has a licence for the Modeling application (Help > Licensing in NX lists the licences in use; ask whoever installed NX). It then checks that it can write to the output folder. NX Open's `Parts.NewDisplay` makes a part without any template file, so there is no template or default document to look for.
+
+## API members to verify
+
+The journal's finish step and its preflight call NX Open members that have not been run on a real NX: `Session.ListingWindow` (`Open`, `WriteLine`), `UI.GetUI().NXMessageBox.Show` with `NXMessageBox.DialogType` (`Information`, `Error`), and `Part.Close` on the empty test part. If the Information window or the box does not appear, the zip is still copied to your Desktop, so look there. Please tell us which of these failed.
+
 ## Where results go
 
 Set FIXTURE_OUTPUT to a neutral output parent folder outside your home directory if needed. Windows defaults to C:\Users\Public\FixtureOut; Linux defaults to /var/tmp/FixtureOut. Each execution atomically creates FixtureBuilderNX-NX-<builder version>, then -2, -3 on collision. It never reuses an existing run folder. A folder whose path carries your user name or a cloud-synced folder is refused before anything is written, and the message does not repeat the path. For unattended execution set FIXTURE_UNATTENDED=1 and launch the journal using your NX installation's journal runner; it shows no prompts in either mode.
 
-Send back only the zip beside the run folder, whose name includes the NX release. It contains the scanned .prt and AP214 .stp files, results.json and the run log. Send it to **Dutchy**: in Discord, send Dutchy a direct message with the zip attached (or post it in your volunteer thread), say you used the NX Fixture Builder and give your NX release. Dutchy reads the builder version, your NX release and every recipe's result from the zip, and replies with a receipt. Leave your other files private.
+Send back only the zip (the copy on your Desktop, or the one beside the run folder, whose name includes the NX release). It contains the scanned .prt and AP214 .stp files, results.json and the run log. Send it to **Dutchy**: in Discord, send Dutchy a direct message with the zip attached (or post it in your volunteer thread), say you used the NX Fixture Builder and give your NX release. Dutchy reads the builder version, your NX release and every recipe's result from the zip, and replies with a receipt. Leave your other files private.
 
 ## Privacy
 

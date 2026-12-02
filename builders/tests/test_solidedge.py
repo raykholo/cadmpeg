@@ -23,6 +23,8 @@ SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X0
 COMPANION_DRAFTS='D10a D11a D12a D13a D14a D15a D16a D17a D18a D19a'.split()    # the drawing companions Solid Edge makes: opened as drafts, files named from their part
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ['D04a','D06a']+COMPANION_DRAFTS]
 DRAFTS_NOT_YET='D07a'.split()
+HOST=(ROOT/'builders/gen/solidedge_host.vb').read_text(encoding='utf-8')     # build folder, preflight-free host, sweep, zip, Desktop
+MAIN=(ROOT/'builders/gen/solidedge_main.vb').read_text(encoding='utf-8')     # the program Solid Edge starts (Tools > Macros > Run Macro)
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -338,7 +340,8 @@ class SolidEdgeTests(unittest.TestCase):
                      'CenterLines.Add(ox + axisX','igDimBalloonRectangle'):
             self.assertIn(text,source,text)
         self.assertNotIn('AddBetweenTwoParallelLines(view',source)
-        self.assertIn('ForEach-Object { $_ }',(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text())
+        # the counts come from results.json rows, one per recipe (the VB host reads the array, no PowerShell pipeline unrolling)
+        self.assertIn('For Each item As Object In rows',HOST)
         for rid in ('S11b','S12a','D01g','D03b','D03c','D05a','D09b'):self.assertTrue(self.by_id[rid]['scripted'],rid)
         for rid in ('S09a','S10a','S03f','D07a'):self.assertFalse(self.by_id[rid]['scripted'],rid)
 
@@ -1089,35 +1092,38 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(rows['A01a']['status'],'ok')
         # the generated host: neutral default folder, the same check before the failure cleanup, text logs scrubbed before the zip
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
-        self.assertIn("param([string]$OutputFolder = '')",ps);self.assertIn("return (Join-Path $public 'FixtureOut')",ps)
+        self.assertIn("param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped,",ps);self.assertIn('Return Path.Combine(pub, "FixtureOut")',HOST)
         self.assertLess(source.index('Dim hit As String = UserPathIn(f)'),source.index("' Close first: Windows may lock a partially saved document."))
         self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)',source)
         self.assertIn("System.IO.File.GetLastWriteTimeUtc(f) >= rowStart",source)
-        # host order: choose the build folder (neutral unless the chosen one is under Public and names no one), build, sweep and
-        # fail rows even after a crash, rethrow, zip without dropped files, copy the zip to the chosen folder; every error
+        # host order (the VB module SolidEdgeFixtureHost, shared by the exe and the console script): choose the build folder
+        # (neutral unless the chosen one is under Public and names no one), build, sweep and fail rows even after a crash,
+        # rethrow, zip without dropped files, copy the zip to the chosen folder, then to the Desktop for a person; every error
         # reaches the console through Hide-PrivatePath. The diagnostics build in their own neutral folder and sweep it.
-        order=[ps.index(x) for x in ('function Invoke-PrivacySweep','$buildParent = if (Test-BuildFolder $chosen) { $publicRoot } else { $chosen }',
-                                     'Add-Type -TypeDefinition','try { [SolidEdgeFixtureBuilder]::Run($buildParent, $designs) } catch { $crash = $_ }',
-                                     'if ($run -and [IO.Directory]::Exists($run)) { Invoke-PrivacySweep $run; Update-PrivacyResults $run }','if ($crash) { throw $crash }',
-                                     '[IO.Compression.ZipFile]::Open(','if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }','[IO.File]::Copy($zip, $copy)',
-                                     "Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))")]
+        launch=HOST[HOST.index('Public Sub Launch('):]
+        order=[launch.index(x) for x in ('Dim buildParent As String = If(BuildFolderProblem(chosen) = "", chosen, root)','SolidEdgeFixtureBuilder.Run(buildParent, selected)',
+                                         'PrivacySweep(run)','UpdatePrivacyResults(run)','If crash IsNot Nothing Then Throw','Dim zip As String = WriteZip(run)',
+                                         'System.IO.File.Copy(zip, copy)','If Not Unattended() Then','System.IO.File.Copy(zip, onDesk)')]
         self.assertEqual(order,sorted(order))
-        self.assertNotIn('Directory.Move',ps);self.assertIn('while ([IO.File]::Exists($copy))',ps)   # the zip copy never overwrites
+        self.assertIn('If Dropped.ContainsKey(full) Then Continue For',HOST[HOST.index('Public Function WriteZip('):])
+        self.assertLess(ps.index('Add-Type -TypeDefinition'),ps.index('[SolidEdgeFixtureHost]::Launch($OutputFolder, $designs, $Part)'))
+        self.assertIn('Write-Output ((Hide-PrivatePath $text).Trim())',ps)
+        self.assertNotIn('Directory.Move',ps);self.assertIn('While System.IO.File.Exists(copy)',HOST)   # a copy never overwrites
         for name in ('diagnose_loft.ps1','diagnose_flange.ps1'):
             diag=emit(self.spec)['builders/dist/solidedge/'+name]
-            self.assertIn("$work = Join-Path $publicRoot ('diagnose-",diag);self.assertIn('Invoke-PrivacySweep $work',diag)
-            self.assertLess(diag.index('::Diagnose'),diag.index('Invoke-PrivacySweep $work'));self.assertTrue(diag.rstrip().endswith('exit 1\n}'.rstrip()))
+            self.assertIn("$work = Join-Path $publicRoot ('diagnose-",diag);self.assertIn('[SolidEdgeFixtureHost]::PrivacySweep($work)',diag)
+            self.assertLess(diag.index('::Diagnose'),diag.index('[SolidEdgeFixtureHost]::PrivacySweep($work)'));self.assertTrue(diag.rstrip().endswith('exit 1\n}'.rstrip()))
         # STEP headers keep the bare file name; the VB scan inflates zlib, gzip and zip-deflate streams, and a limit is a hit
-        self.assertIn("function Update-StepHeader",ps)
-        self.assertIn("$header = \"FILE_NAME('\" + $bare + \"',\"",ps)
+        self.assertIn('Public Sub UpdateStepHeader(',HOST)
+        self.assertIn('Dim header As String = "FILE_NAME(\'" & bare & "\',"',HOST)
         for text in ('System.IO.Compression.DeflateStream','System.IO.Compression.GZipStream','Return "unchecked: too many compressed-stream candidates"',
                      'Return "unchecked: more compressed data than the check allows"','If hit.StartsWith("unchecked") Then','HashSet(Of String)(StringComparer.OrdinalIgnoreCase)',
                      'row("started_utc") = rowStart.AddSeconds(2).ToString("o")','Public Function PrivatePatternText() As String'):
             self.assertIn(text,source)
-        # the Windows self-test loads the privacy block from the builder by its markers
+        # the Windows self-test compiles the builder's own module (builder and host) and calls the host
         selftest=(Path(__file__).resolve().parents[1]/'solidedge'/'privacy_selftest.ps1').read_text()
-        for marker in ('# ---- privacy functions (begin) ----','# ---- privacy functions (end) ----'):
-            self.assertIn(marker,selftest);self.assertEqual(ps.count(marker),1)
+        self.assertIn("$text.IndexOf(\"`$source = @'\")",selftest);self.assertIn('[SolidEdgeFixtureHost]::PrivacySweep',selftest)
+        self.assertIn(HOST,ps)
         # the pattern: any user folder but Public and All Users, 8.3 names, one to four slashes, a path ending a sentence
         import builders.mock.solidedge_com as m
         pattern=m.private_pattern('C:\\Users\\jdoe')
@@ -1127,7 +1133,7 @@ class SolidEdgeTests(unittest.TestCase):
         for text in ('C:\\Users\\Public\\FixtureOut','C:\\\\Users\\\\Public\\\\x','C:\\Users\\All Users\\x','C:\\Program Files\\Siemens',
                      'C:\\Users\\Default\\x','/Users/Shared/x','D:\\MyUsers\\x'):
             self.assertFalse(pattern.search(text),text)
-        self.assertIn('privacy: removed',ps)
+        self.assertIn('privacy: removed',HOST)
 
     def test_generated_vb_runtime_interop_and_host_contract(self):
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
@@ -1140,7 +1146,9 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertRegex(source,r'array\d+ = TypedArray\("Profile", New Object\(\) \{profile\d+\}\)')
         self.assertRegex(source,r'AddFiniteExtrudedProtrusion\(1, array\d+, PlaneSide\(plane\d+, 2, 2\), 0.01\)')
         self.assertIn(' As Array\n',source)
-        self.assertNotIn('ZipFile]::CreateFromDirectory(',ps);self.assertLess(ps.index('Add-Type -AssemblyName System.IO.Compression\n'),ps.index('[IO.Compression.ZipArchiveMode]::Create'));self.assertIn('ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + \'/\' + $rel)',ps);self.assertIn(".Replace('\\', '/')",ps);self.assertIn('-Language VisualBasic',ps)
+        self.assertNotIn('CreateFromDirectory(',ps)
+        self.assertIn('ZipFileExtensions.CreateEntryFromFile(archive, full, top & "/" & Relative(run, full).Replace("\\", "/"), ',HOST)
+        self.assertIn("'System.IO.Compression.dll','System.IO.Compression.FileSystem.dll'",ps);self.assertIn('-Language VisualBasic',ps)
         self.assertEqual(emit(self.spec),emit(copy.deepcopy(self.spec)))
         self.assertEqual(ps,(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text())
 
@@ -1197,9 +1205,105 @@ class SolidEdgeTests(unittest.TestCase):
         from builders.gen.emit_solidedge import BUILDER_VERSION
         self.assertIn('Public Const BuilderVersion As String = "'+BUILDER_VERSION+'"',source)
         for text in ('"build_solidedge-SolidEdge-" & BuilderVersion','stem & "-" & CStr(attempt)','LogMessage("Output folder: " & RunFolder)','{"output", System.IO.Path.GetFileName(RunFolder)}'):self.assertIn(text,source)
-        self.assertLess(source.index('LogMessage("Output folder: "'),source.index('For Each design As Object In CType(serializer.DeserializeObject(payload)'))
-        self.assertIn("Write-Output ('Output folder: ' + (Hide-PrivatePath $run))",ps)   # printed with user folders hidden
+        self.assertLess(source.index('LogMessage("Output folder: "'),source.index('Dim designs As Object() = CType(serializer.DeserializeObject(payload), Object())'))
+        self.assertIn('Lines.Add("Output folder: " & HidePrivatePath(run, False))',HOST)   # printed with user folders hidden
         self.assertNotIn('Choose a fresh',source)
         self.assertNotRegex(ps,r'Directory\.Delete|Remove-Item|RemoveDirectory|Clear-Content|Directory\.Move|Rename-Item')
+        self.assertNotRegex(HOST+MAIN,r'Directory\.Delete|Directory\.Move|File\.Move')
+
+    def test_inside_solid_edge_program_parts_budget_preflight_and_desktop(self):
+        # Lessons from the SolidWorks volunteer runs on a locked-down VM (2026-12-01): no PowerShell in the run path, templates may
+        # be missing, the zip is handed over on the Desktop, short resumable parts, one up-front check that decides the run.
+        out=emit(self.spec);ps=out['builders/dist/solidedge/build_solidedge.ps1'];exe=out['builders/dist/solidedge/FixtureBuilder-SolidEdge.vb']
+        self.assertEqual(exe,(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb').read_text(encoding='utf-8'))
+        source=ps[ps.index("$source = @'\n")+len("$source = @'\n"):ps.index("\n'@",ps.index("$source = @'"))]
+        self.assertTrue(exe.startswith(source+'\n') or exe.startswith(source))     # the exe is the console module plus its entry
+        self.assertIn('Public Module FixtureBuilderProgram',exe);self.assertIn('<STAThread()>',exe)
+        self.assertLess(max(len(line) for line in exe.splitlines()),65535)          # a VB line holds at most 65535 characters
+        self.assertNotRegex(exe,r'(?i)Process\.Start\("(?:powershell|cmd|wscript|cscript)|\bShell\(|Compress-Archive|NameOf\(')   # nothing but the exe and Explorer
+        fn=exe[exe.index('Private Function DesignsPayload() As String'):exe.index('End Function',exe.index('Private Function DesignsPayload()'))]
+        payload=''.join(re.findall(r'^        b\.Append\("(.*)"\)$',fn,re.M)).replace('""','"')
+        self.assertEqual(json.loads(payload),json.loads(ps[ps.index("$designs = @'\n")+len("$designs = @'\n"):ps.index("\n'@",ps.index("$designs = @'"))]))
+        # Tools > Macros > Run Macro lists *.exe;*.dll (Solid Edge 2026 umacro.dll); the compile script makes the exe with
+        # the Framework VB compiler, warnings as errors, stamped with the source's SHA-256
+        compile_ps=(ROOT/'builders/solidedge/compile_exe.ps1').read_text()
+        for text in ('/target:winexe','/warnaserror+','/main:FixtureBuilderProgram','source-sha256','System.Windows.Forms.dll'):self.assertIn(text,compile_ps)
+        # the exe in dist was compiled from this very source (its informational version carries the source's SHA-256), and
+        # carries no build machine path (no PDB path, no user folder)
+        import hashlib
+        # (the portal serves zips, not exes: the download is FixtureBuilder-SolidEdge.zip, made by builders/solidedge/pack_exe.py)
+        with zipfile.ZipFile(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.zip') as z:
+            self.assertEqual(z.namelist(),['FixtureBuilder-SolidEdge/RUN-ME-FIRST.txt','FixtureBuilder-SolidEdge/FixtureBuilder-SolidEdge.exe'])
+            binary=z.read('FixtureBuilder-SolidEdge/FixtureBuilder-SolidEdge.exe');guide=z.read('FixtureBuilder-SolidEdge/RUN-ME-FIRST.txt').decode()
+        self.assertIn('Tools tab > Macros group > Run Macro',guide);self.assertIn('Attach this file in the DM:',guide);self.assertNotRegex(guide,r'(?i)powershell\.exe|cmd\.exe')
+        stamp=re.search(rb'source-sha256 ([0-9a-f]{64})',binary.replace(b'\x00',b''))
+        self.assertIsNotNone(stamp)
+        self.assertEqual(stamp.group(1).decode(),hashlib.sha256((ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb').read_bytes()).hexdigest(),
+                         'FixtureBuilder-SolidEdge.exe is stale: rebuild it on Windows with builders/solidedge/compile_exe.ps1')
+        sys.path.insert(0,str(ROOT/'builders/solidedge'));import pack_exe
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as again:   # the zip holds what pack_exe.py packs (entries and bytes;
+            (Path(again)/'x.exe').write_bytes(binary)                     # the deflate bytes differ between zlib builds)
+            with zipfile.ZipFile(pack_exe.pack(Path(again)/'x.exe',Path(again)/'z.zip')) as fresh,zipfile.ZipFile(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.zip') as stored:
+                self.assertEqual([(i.filename,i.date_time) for i in fresh.infolist()],[(i.filename,i.date_time) for i in stored.infolist()])
+                for name in fresh.namelist():self.assertEqual(fresh.read(name),stored.read(name),name)
+        self.assertNotIn(b'RSDS',binary);self.assertNotRegex(binary.replace(b'\x00',b''),rb'(?i)[a-z]:\\users\\(?!public)')
+        # parts of about 20 in the builder's order, a family of variants never split (a variant is checked against its base in
+        # the same run), each in its own folder and zip, rows say part k/n; the next part is remembered (exe and script alike)
+        self.assertIn('Public PartSize As Integer = 20',HOST)
+        self.assertIn('If current.Count >= Math.Max(1, PartSize) AndAlso family <> last Then',HOST);self.assertIn('Regex.Match(id, "^[A-Z]+[0-9]+")',HOST)
+        self.assertIn('If(PartLabel = "", "", "-part" & PartLabel.Replace("/", "of"))',ps);self.assertIn('If PartLabel <> "" Then row("part") = PartLabel',ps)
+        self.assertIn('Then run part " & CStr(part + 1)',HOST)
+        self.assertIn('SolidEdgeFixtureHost.RememberedNextPart(parts)',MAIN);self.assertIn('SolidEdgeFixtureHost.RememberFinishedPart(part, parts)',MAIN)
+        self.assertIn('[SolidEdgeFixtureHost]::RememberedNextPart($parts)',ps);self.assertIn('[SolidEdgeFixtureHost]::RememberFinishedPart($Part, $parts)',ps)
+        self.assertIn('if ($Whole) { $Part = 0 }',ps)
+        for arg in ('--whole','--part-size','--retry-skipped','--part-template','--sheet-metal-template','--assembly-template','--draft-template'):self.assertIn('Case "'+arg+'"',MAIN)
+        # a 120 s budget per recipe, checked between steps, thrown again at every later step, remembered per builder version
+        self.assertIn('Public Const RecipeBudgetSeconds As Integer = 120',HOST)
+        self.assertIn('budgetClock.Elapsed.TotalSeconds > SolidEdgeFixtureHost.RecipeBudgetSeconds',ps)
+        self.assertIn('".skipped-" & BuilderVersion & ".txt"',ps);self.assertIn('skippedBefore.ContainsKey(id)',ps)
+        self.assertIn('If File.Exists(skipFile) AndAlso Not RetrySkipped Then',ps)   # -RetrySkipped / --retry-skipped
+        self.assertIn('row("skipped") = If(skippedBefore.ContainsKey(id), "time budget, earlier run", "time budget")',ps)
+        self.assertLess(ps.index('budgetClock = clock'),ps.index('BuildDesign(doc, id)'))
+        self.assertLess(ps.index('                    budgetClock = Nothing\n'),ps.index('stepName = "Close"'))   # Close is never cut short
+        # the preflight runs once before recipe 1 and stops the run with one message
+        run_src=ps[ps.index('Public Sub Run('):]
+        self.assertLess(run_src.index('Preflight(app, designs)'),run_src.index('For Each design As Object In designs'))
+        self.assertIn('halt.Data("Preflight") = True',ps);self.assertIn('If ex.Data.Contains("Preflight") Then Return ex.Message',ps)
+        # every new document comes from the template the preflight chose: named, default, remembered, found, picked, or stop
+        self.assertEqual(len(re.findall(r'Documents\.Add\(',ps)),4)               # only NewDocument and TryTemplate call it
+        resolve=ps[ps.index('Private Function ResolveTemplate('):ps.index('Private Function KindSwitch(')]
+        order=['TemplateOverrides.ContainsKey(progid)','"iso metric draft.dft"','TryTemplate(app, progid, preferred)','RememberedTemplates()',
+               'TemplateCandidates(app, progid)','TemplatePicker(kind, KindSuffix(progid))','run the Solid Edge installer > Modify and add the templates']
+        self.assertEqual([resolve.index(t) for t in order],sorted(resolve.index(t) for t in order))
+        self.assertEqual(resolve.count('NeutralTemplate('),3)                     # named, found and picked templates
+        for text in ('Private Function NewDocument(','app.GetGlobalParameter([Enum].Parse(constants, name), value)','ApiType("ApplicationGlobalConstants")',
+                     'leaf.StartsWith("Siemens", StringComparison.OrdinalIgnoreCase) OrElse leaf.StartsWith("Solid Edge", StringComparison.OrdinalIgnoreCase)',
+                     'If depth > 8 OrElse budget(0) <= 0','If tests > 5 Then Exit For',
+                     'If template = "" OrElse Not PrivatePattern().IsMatch(template) Then Return template','Path.Combine(SolidEdgeFixtureHost.PublicRoot(), "templates")'):
+            self.assertIn(text,ps,text)
+        self.assertIn('AddressOf PickTemplate',MAIN)
+        # the Desktop copy: as Windows resolves it, never from the profile path, never in an unattended run; the Done box
+        self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)',HOST);self.assertIn('shell.Namespace(16).Self.Path',HOST)
+        self.assertNotRegex(HOST,r'USERPROFILE"\)|"Desktop"\)')
+        self.assertIn('"Attach this file in the DM:" & vbCrLf & SolidEdgeFixtureHost.HandedOver',MAIN)
+        self.assertIn('Return Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED") = "1" OrElse Not Environment.UserInteractive',HOST)
+        # the console never shows the Desktop path (people screenshot it): it goes through Hide-PrivatePath
+        self.assertIn("Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))",ps)
+
+    def test_every_api_member_called_is_in_the_installed_type_libraries(self):
+        # Every Solid Edge member the builder calls is checked against the member listing of Solid Edge 2026's own type
+        # libraries (dumped on our test PC with the builder's own TypeLibConverter import), not against documentation.
+        listing=json.loads((ROOT/'builders/spec/solidedge-2026-api-members.json').read_text())
+        names=set(listing['members']);self.assertGreater(len(names),15000)
+        calls={(r,m) for d in self.designs+[dict(x,plan=plan(x)) for x in __import__('builders.gen.emit_solidedge',fromlist=['model_designs']).model_designs(self.designs)]
+               if d['scripted'] for _,r,m,_,_ in d['plan'] if r!='helpers'}
+        self.assertGreater(len(calls),100)
+        self.assertEqual(sorted(c for c in calls if c[1] not in names),[])
+        source=module_source(self.spec)
+        receiver=r'(?:app|doc|dft|model|profile\w*|feature\w*|face\w*|edge\w*|body|occ\w*|sheet\w*|view\w*|part\w*|asm\w*|subDoc|refPlane\w*|plane\w*|relation\w*|dim\w*|flange\w*|bend\w*)'
+        used=set(re.findall(r'\b'+receiver+r'\.(?:\w+\.)*?([A-Z]\w*)\b',source))
+        dotnet={'Contains','IndexOf','ToArray','TrimEnd','Count','Add','Length','Keys','Values','StartsWith','EndsWith','Replace','Split','Substring','ToLowerInvariant','Trim','Clear','Remove','Insert','Sort','ContainsKey','GetType','ToString','Equals'}
+        probed={'EdgebarFeatures'}   # only probed for existence inside the flange diagnostic (DiagnoseFlange), never in a build
+        self.assertEqual(sorted(u for u in used if u not in names and u not in dotnet and u not in probed),[])
 
 if __name__=='__main__':unittest.main()
