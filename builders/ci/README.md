@@ -37,6 +37,12 @@ CI itself needs no Docker daemon inside its job container.
   consumed; unknown references fail. `ThisApplication` is Object; the unavailable
   .NET Framework JSON serializer has a compile-only stub. Standard .NET/VB
   names, syntax, types and all error diagnostics are checked. No rule is executed.
+  The iLogic rule is compiled as Inventor 2016 compiles it: against the .NET Framework 4.5 reference assemblies
+  (`Microsoft.NETFramework.ReferenceAssemblies.net45` 1.0.3, fetched by hash) instead of .NET 8, with iLogic's default
+  imports only (`System`, `System.Math`, `System.Collections`, `Microsoft.VisualBasic`; no `System.Linq` unless the rule
+  imports it) and the real `MsgBox`/`InputBox` signatures from `Microsoft.VisualBasic`. Builder 2026.12.01.1 passed the old
+  check but failed in Inventor 2016 (`Contains` on an array, `Concat` on a List); `proof.sh` keeps that case as a negative
+  control.
 * `libreoffice.sh`: starts an isolated `soffice --headless` over a private UNO
   pipe, inserts the macro into a document Basic module with `Option VBASupport
   1`, and invokes a newly appended inert function returning a random sentinel.

@@ -19,7 +19,11 @@ if (solidEdge && !program) {
 }
 
 var options = new List<string>();
-var imports = new List<string> { "Imports System", "Imports Microsoft.VisualBasic", "Imports System.Linq" };
+// iLogic rules: Inventor 2016's default imports only (no System.Linq: a rule that calls LINQ must import it itself, as on
+// Inventor 2016). The Solid Edge sources keep their earlier imports.
+var imports = solidEdge
+    ? new List<string> { "Imports System", "Imports Microsoft.VisualBasic", "Imports System.Linq" }
+    : new List<string> { "Imports System", "Imports System.Math", "Imports System.Collections", "Imports Microsoft.VisualBasic" };
 var body = new List<string>();
 var inBody = false;
 foreach (var line in input.Split('\n')) {
@@ -111,8 +115,22 @@ Namespace System.Windows.Forms
     End Class
 End Namespace
 """;
-var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-    .Select(p => MetadataReference.CreateFromFile(p));
+// iLogic rules compile against the .NET Framework 4.5 reference assemblies (grammar.sh: NETFX45_REFS), as Inventor 2016 runs
+// them; System.Web.Extensions stays stubbed above. Without them an iLogic rule is refused, never checked against .NET 8.
+var netfx = Environment.GetEnvironmentVariable("NETFX45_REFS");
+IEnumerable<MetadataReference> refs;
+if (!solidEdge) {
+    if (string.IsNullOrEmpty(netfx) || !File.Exists(Path.Combine(netfx, "mscorlib.dll")))
+        throw new Exception("NETFX45_REFS (the .NET Framework 4.5 reference assemblies) is required to check an iLogic rule");
+    refs = Directory.GetFiles(netfx, "*.dll")
+        // Not assemblies: the Enterprise Services wrapper module and thunk ship in the reference package but cannot be referenced.
+        .Where(p => !new[] { "System.Web.Extensions.dll", "System.EnterpriseServices.Wrapper.dll", "System.EnterpriseServices.Thunk.dll" }
+            .Contains(Path.GetFileName(p), StringComparer.OrdinalIgnoreCase))
+        .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
+} else {
+    refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
+        .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
+}
 var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(Microsoft.CodeAnalysis.VisualBasic.LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
 var compilation = VisualBasicCompilation.Create("FixtureRule", new[] { tree }, refs,
     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off));
