@@ -1143,6 +1143,9 @@ class PlanarFace:
 
 
 class CylinderFace:
+    def createForAssemblyContext(self, occurrence):
+        return self  # mock occurrences have identity transforms
+
     def __init__(self, center, radius, low, high, internal=False):
         self.center, self.radius, self.low, self.high, self.internal = center,radius,low,high,internal
         self.evaluator = self
