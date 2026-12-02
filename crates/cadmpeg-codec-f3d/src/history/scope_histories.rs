@@ -114,7 +114,6 @@ pub(crate) fn bind_scope_histories(
                 "scope {}: its state pair occurs in several histories; it reads {}, whose BREP blob agrees with every qualified edge-recipe face candidate.",
                 scope.id, history.id
             )));
-            continue;
         }
     }
     let mut groups = BTreeMap::<(&str, i64, Option<i64>), Vec<usize>>::new();
