@@ -1228,6 +1228,23 @@ class SolidEdgeTests(unittest.TestCase):
         # the Framework VB compiler, warnings as errors, stamped with the source's SHA-256
         compile_ps=(ROOT/'builders/solidedge/compile_exe.ps1').read_text()
         for text in ('/target:winexe','/warnaserror+','/main:FixtureBuilderProgram','source-sha256','System.Windows.Forms.dll'):self.assertIn(text,compile_ps)
+        # the exe in dist was compiled from this very source (its informational version carries the source's SHA-256), and
+        # carries no build machine path (no PDB path, no user folder)
+        import hashlib
+        # (the portal serves zips, not exes: the download is FixtureBuilder-SolidEdge.zip, made by builders/solidedge/pack_exe.py)
+        with zipfile.ZipFile(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.zip') as z:
+            self.assertEqual(z.namelist(),['FixtureBuilder-SolidEdge/RUN-ME-FIRST.txt','FixtureBuilder-SolidEdge/FixtureBuilder-SolidEdge.exe'])
+            binary=z.read('FixtureBuilder-SolidEdge/FixtureBuilder-SolidEdge.exe');guide=z.read('FixtureBuilder-SolidEdge/RUN-ME-FIRST.txt').decode()
+        self.assertIn('Tools tab > Macros group > Run Macro',guide);self.assertIn('Attach this file in the DM:',guide);self.assertNotRegex(guide,r'(?i)powershell\.exe|cmd\.exe')
+        stamp=re.search(rb'source-sha256 ([0-9a-f]{64})',binary.replace(b'\x00',b''))
+        self.assertIsNotNone(stamp)
+        self.assertEqual(stamp.group(1).decode(),hashlib.sha256((ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb').read_bytes()).hexdigest(),
+                         'FixtureBuilder-SolidEdge.exe is stale: rebuild it on Windows with builders/solidedge/compile_exe.ps1')
+        sys.path.insert(0,str(ROOT/'builders/solidedge'));import pack_exe
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as again:   # the zip is exactly what pack_exe.py makes of this exe
+            (Path(again)/'x.exe').write_bytes(binary)
+            self.assertEqual(pack_exe.pack(Path(again)/'x.exe',Path(again)/'z.zip').read_bytes(),(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.zip').read_bytes())
+        self.assertNotIn(b'RSDS',binary);self.assertNotRegex(binary.replace(b'\x00',b''),rb'(?i)[a-z]:\\users\\(?!public)')
         # parts of 20 in the builder's order, each in its own folder and zip, rows say part k/n; the next part is remembered
         self.assertIn('Public Const PartSize As Integer = 20',HOST);self.assertIn('Dim first As Integer = (part - 1) * PartSize',HOST)
         self.assertIn('If(PartLabel = "", "", "-part" & PartLabel.Replace("/", "of"))',ps);self.assertIn('If PartLabel <> "" Then row("part") = PartLabel',ps)
@@ -1256,5 +1273,21 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('Return Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED") = "1" OrElse Not Environment.UserInteractive',HOST)
         # the console never shows the Desktop path (people screenshot it): it goes through Hide-PrivatePath
         self.assertIn("Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))",ps)
+
+    def test_every_api_member_called_is_in_the_installed_type_libraries(self):
+        # Every Solid Edge member the builder calls is checked against the member listing of Solid Edge 2026's own type
+        # libraries (dumped on our test PC with the builder's own TypeLibConverter import), not against documentation.
+        listing=json.loads((ROOT/'builders/spec/solidedge-2026-api-members.json').read_text())
+        names=set(listing['members']);self.assertGreater(len(names),15000)
+        calls={(r,m) for d in self.designs+[dict(x,plan=plan(x)) for x in __import__('builders.gen.emit_solidedge',fromlist=['model_designs']).model_designs(self.designs)]
+               if d['scripted'] for _,r,m,_,_ in d['plan'] if r!='helpers'}
+        self.assertGreater(len(calls),100)
+        self.assertEqual(sorted(c for c in calls if c[1] not in names),[])
+        source=module_source(self.spec)
+        receiver=r'(?:app|doc|dft|model|profile\w*|feature\w*|face\w*|edge\w*|body|occ\w*|sheet\w*|view\w*|part\w*|asm\w*|subDoc|refPlane\w*|plane\w*|relation\w*|dim\w*|flange\w*|bend\w*)'
+        used=set(re.findall(r'\b'+receiver+r'\.(?:\w+\.)*?([A-Z]\w*)\b',source))
+        dotnet={'Contains','IndexOf','ToArray','TrimEnd','Count','Add','Length','Keys','Values','StartsWith','EndsWith','Replace','Split','Substring','ToLowerInvariant','Trim','Clear','Remove','Insert','Sort','ContainsKey','GetType','ToString','Equals'}
+        probed={'EdgebarFeatures'}   # only probed for existence inside the flange diagnostic (DiagnoseFlange), never in a build
+        self.assertEqual(sorted(u for u in used if u not in names and u not in dotnet and u not in probed),[])
 
 if __name__=='__main__':unittest.main()
