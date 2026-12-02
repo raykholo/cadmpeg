@@ -3,10 +3,13 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.VisualBasic;
 
 var path = Path.GetFullPath(args[0]);
-var solidEdge = path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
+// The Solid Edge program source (FixtureBuilder-SolidEdge.vb) is the console script's VB module plus a program entry: the same
+// Framework stubs, no here-string to cut out, and Windows Forms dialog stubs (the .NET 8 SDK has no Windows Forms).
+var program = path.EndsWith("FixtureBuilder-SolidEdge.vb", StringComparison.OrdinalIgnoreCase);
+var solidEdge = program || path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
 var input = File.ReadAllText(path);
 var original = input;
-if (solidEdge) {
+if (solidEdge && !program) {
     // PowerShell single-quoted here-string: consume only the embedded VB module.
     var marker = "$source = @'\n";
     var begin = input.IndexOf(marker, StringComparison.Ordinal);
@@ -76,6 +79,35 @@ Namespace System.Runtime.InteropServices
         Public Function ConvertTypeLibToAssembly(library As Object, filename As String, flags As TypeLibImporterFlags, sink As ITypeLibImporterNotifySink, publicKey As Byte(), keyPair As System.Reflection.StrongNameKeyPair, rootNamespace As String, version As Version) As System.Reflection.Emit.AssemblyBuilder
             Throw New NotSupportedException()
         End Function
+    End Class
+End Namespace
+""";
+if (program) source = System.Text.RegularExpressions.Regex.Replace(source, @"(?<![\w.])(MsgBox|InputBox)\(", "FrameworkDialogs.$1(") + "\n" + """
+Public Module FrameworkDialogs
+    Public Function MsgBox(prompt As Object, Optional buttons As MsgBoxStyle = MsgBoxStyle.OkOnly, Optional title As Object = Nothing) As MsgBoxResult
+        Throw New NotSupportedException()
+    End Function
+    Public Function InputBox(prompt As String, Optional title As String = "", Optional defaultResponse As String = "") As String
+        Throw New NotSupportedException()
+    End Function
+End Module
+Namespace System.Windows.Forms
+    Public Enum DialogResult
+        None = 0
+        OK = 1
+        Cancel = 2
+    End Enum
+    Public Class OpenFileDialog
+        Implements IDisposable
+        Public Property Title As String
+        Public Property Filter As String
+        Public Property CheckFileExists As Boolean
+        Public Property FileName As String
+        Public Function ShowDialog() As DialogResult
+            Throw New NotSupportedException()
+        End Function
+        Public Sub Dispose() Implements IDisposable.Dispose
+        End Sub
     End Class
 End Namespace
 """;
