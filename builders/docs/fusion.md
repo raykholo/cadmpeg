@@ -64,3 +64,15 @@ If Discord is not an option, upload the zip to **Google Drive or Dropbox** and s
 **Unattended runs.** For the queue job (`fixture_job.py`), or when `FIXTURE_UNATTENDED=1` is set, no message box opens and Finder or Explorer is not touched; the same message goes to Fusion's text log and `run.log`.
 
 Privacy: the builder writes your home folder, and everything below it, as `%USERPROFILE%\<path>` (Windows) or `~/<path>` in every log and JSON file inside the zip (a path in a network-share form (backslashes, forward slashes or `smb://`) likewise; a path ends at the end of its line or at a quote, so a sentence after a path on the same line can be lost), sets the name properties of a saved document (CreatedBy, LastModifiedBy, Company, Author and so on) to "Fixture Builder", scrubs any text in the .f3d, gives the STEP header the bare file name and "Fixture Builder" as author and organization, and then scans every file in the run folder (also inside the zips and compressed streams) for your user folder path, your user name, your profile folder name, your computer name and OneDrive, as ASCII, UTF-8 and UTF-16. The scan looks for UTF-8 and UTF-16 only: both builders write UTF-8, and legacy ANSI code pages are not searched. A file that still has a hit, cannot be checked, or is too big to check in time (a binary part over 64 MB) is not kept: its row says "a file still contains your user folder path; it was not kept", and the run goes on. An output folder whose path has your user name, profile folder name or OneDrive is refused before anything is built. An account display name such as "John Smith" is removed only from the document properties named above and from paths, not from anywhere else in a file. Fusion's own archives compress some parts with zstd; a Python older than 3.14 cannot open those parts, so those parts are not scrubbed and are checked only in their packed form, and the row says so. The parts it can read are still scrubbed.
+
+### Sketch insertion at Current (F50)
+
+We create the block and fillet before rolling back, insert the top-face sketch before
+the fillet, restore the marker to the end, then extrude the named sketch profile.
+The marker's end position is read again after insertion because the timeline has grown.
+We use the documented read/write [Timeline.markerPosition](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Timeline_markerPosition.htm),
+[Timeline.count](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Timeline_count.htm)
+and [TimelineObject.index](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/TimelineObject_index.htm).
+The index locates the fillet in the current timeline rather than assuming its creation number.
+We check the marker position after each write. Native Fusion validation must confirm
+the sketch support, final feature order and healthy recomputation.

@@ -940,6 +940,8 @@ class FeatureCollection:
             obj.bodies = Items([self.root.bRepBodies[-1]])
         if self.kind == 'joint':
             obj.jointMotion.jointType = getattr(inp, 'motion_type', 0)
+        if hasattr(self, 'root'):
+            self.root.timeline.insert(obj)
         return obj
 
     def mirror_occurrences(self, inp):
@@ -1478,6 +1480,33 @@ def sheet_metal(root, log):
     root.createFlatPattern = create_flat_pattern
 
 
+class Timeline:
+    def __init__(self, log):
+        self.log, self.items, self._marker = log, [], 0
+
+    @property
+    def count(self):
+        return len(self.items)
+
+    @property
+    def markerPosition(self):
+        return self._marker
+
+    @markerPosition.setter
+    def markerPosition(self, position):
+        if not 0 <= position <= self.count:
+            raise RuntimeError('Timeline marker out of range')
+        self._marker = position
+        self.log.append(('timeline_marker', position))
+
+    def insert(self, obj):
+        obj.timelineObject = NS(index=self._marker, isSuppressed=False)
+        self.items.insert(self._marker, obj)
+        self._marker += 1
+        for index, item in enumerate(self.items):
+            item.timelineObject.index = index
+
+
 def make_root(log):
     class BasePlane(str):
         pass
@@ -1489,9 +1518,12 @@ def make_root(log):
     root = NS(name='Root',bRepBodies=Items(),xYConstructionPlane=base_plane('XY', (0, 0, 1)),
               xZConstructionPlane=base_plane('XZ', (0, -1, 0)), yZConstructionPlane=base_plane('YZ', (1, 0, 0)),
               xConstructionAxis='X',yConstructionAxis='Y',zConstructionAxis='Z')
+    root.timeline = Timeline(log)
     def sketch_add(plane):
         log.append(('sketch',plane if isinstance(plane,str) else 'face'))
-        return Sketch(log,plane)
+        sketch = Sketch(log,plane)
+        root.timeline.insert(sketch)
+        return sketch
     root.sketches = NS(add=sketch_add)
     root.features = NS(**{k+'Features':FeatureCollection(log,k) for k in
         ('extrude','revolve','hole','fillet','chamfer','rectangularPattern','circularPattern','shell','thread',
@@ -1944,6 +1976,7 @@ def make_api():
                 designSheetMetalRules=SheetMetalRules(log), librarySheetMetalRules=library_rules,
                 appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
+    design.timeline = root.timeline
     def set_suppressed(entities, flag):
         log.append(('suppress', len(entities), flag))
         for entity in entities:
@@ -1966,6 +1999,7 @@ def make_api():
     def add_doc(kind):
         validate_enum('DocumentTypes', kind)
         design.rootComponent = make_root(log)
+        design.timeline = design.rootComponent.timeline
         design.designSheetMetalRules = SheetMetalRules(log)
         log.append(('document', kind))
         return doc
