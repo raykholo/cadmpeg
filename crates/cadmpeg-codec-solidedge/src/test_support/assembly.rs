@@ -166,6 +166,7 @@ pub(crate) fn assembly_document_with_structure(
 }
 
 /// One relation object of an assembly.
+#[derive(Clone)]
 pub(crate) enum RelationSpec {
     Ground {
         id: u32,
