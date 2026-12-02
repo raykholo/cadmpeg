@@ -23,8 +23,8 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.27.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.02.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -52,6 +52,7 @@ SHEET_NOT_YET = ("Not mapped yet for Fusion: it has the sheet-metal calls (flang
 DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved "
             "to the cloud, which this builder never does")
 COMMON = {
+    'P20': None,
     # P: every part recipe. Fusion makes all of them with its own features.
     **dict.fromkeys('P%02d' % n for n in range(1, 17)),
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
@@ -1451,6 +1452,13 @@ def build(design, recipe, adsk, component=None):
                 ok = inp.setOneSideExtent(extent, direction, taper)
             if not ok:
                 raise RuntimeError('Extrude extent input failed')
+            if spec.get('body_scope'):
+                bodies = [root.bRepBodies.item(i) for i in range(root.bRepBodies.count)]
+                if len(bodies) != 2:
+                    raise RuntimeError('Scoped cut requires exactly two bodies')
+                inp.participantBodies = bodies if spec['body_scope'] == 'all' else [b for b in bodies if b.boundingBox.minPoint.x > 0]
+                if spec['body_scope'] == 'second' and len(inp.participantBodies) != 1:
+                    raise RuntimeError('Scoped cut requires one positive-X body')
             obj = root.features.extrudeFeatures.add(inp)
         elif kind == 'Revolve':
             if sketches[-1].profiles.count != 1:
@@ -2233,7 +2241,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},

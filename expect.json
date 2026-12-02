@@ -5499,6 +5499,50 @@
     ]
    ],
    "manual": "If the pitch changes steadily between the two regions, the helix is 26 mm tall (top at y 26.99 with the tube) and the volume is about 793.9 mm³ (tube area π times a 252.69 mm curve). If SolidWorks changes it in steps or differently, the height and volume differ (constant pitch 5 gives 792.06 mm³ and a height of 20; constant 8 gives 795.94 mm³ and 32), so we compare it by hand and use the Height you wrote down."
+  },
+  "P20a": {
+   "volume": 3500,
+   "bbox": [
+    [
+     -20,
+     0,
+     0
+    ],
+    [
+     20,
+     20,
+     10
+    ]
+   ],
+   "size": [
+    40,
+    20,
+    10
+   ],
+   "solids": 2,
+   "faces": 16
+  },
+  "P20b": {
+   "volume": 3750,
+   "bbox": [
+    [
+     -20,
+     0,
+     0
+    ],
+    [
+     20,
+     20,
+     10
+    ]
+   ],
+   "size": [
+    40,
+    20,
+    10
+   ],
+   "solids": 2,
+   "faces": 14
   }
  },
  "assemblies": {

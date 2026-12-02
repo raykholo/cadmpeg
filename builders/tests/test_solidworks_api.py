@@ -24,7 +24,7 @@ RECEIVERS = {
     'doc.SketchManager': ('ISketchManager',), 'doc.FeatureManager': ('IFeatureManager',),
     'doc.Extension': ('IModelDocExtension',), 'doc.SelectionManager': ('ISelectionMgr',),
     'app': ('ISldWorks',), 'doc': ('IModelDoc2',),
-    'feature': ('IFeature', 'IComponent2'), 'active': ('IModelDoc2',),
+    'bossFeature': ('IFeature',), 'feature': ('IFeature', 'IComponent2'), 'active': ('IModelDoc2',),
     'segment': ('ISketchSegment',), 'display': ('IDisplayDimension',),
     'value': ('IDimension',), 'data': ('ISelectData',),
     'manager': ('ICustomPropertyManager',), 'body': ('IBody2',), 'massProperty': ('IMassProperty2',),

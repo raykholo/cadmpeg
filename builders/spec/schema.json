@@ -701,6 +701,7 @@
         "name": {
           "type": "string"
         },
+        "body_scope": {"enum": ["all", "second"]},
         "profile": {},
         "distance": {
           "type": "number"

@@ -87,3 +87,8 @@ Native CAD files carry your Windows user and computer name inside them; we keep 
 The recording mock (`builders/mock/onshape_com.py`) answers the calls the runtime makes. Mock coverage means implemented dispatch, not a real Onshape build. See [coverage](../COVERAGE.md).
 
 **Unattended runs.** The script only prints the outcome and the next step (and writes them to `run.log`); it never opens a window, with or without `FIXTURE_UNATTENDED=1`. Onshape builds in the cloud, so there is no zip: send `results.json`.
+
+P20 makes two NEW extrudes and a REMOVE extrude with endBound THROUGH_ALL.
+We use defaultScope for all bodies. The selected-body twin disables
+defaultScope and supplies booleanScope with the BODY query of the named
+second extrude, resolved through qCreatedBy before adding the cut.

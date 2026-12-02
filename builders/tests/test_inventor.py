@@ -204,6 +204,14 @@ class InventorContractTests(unittest.TestCase):
                 self.assertEqual(row['status'], 'not_scripted' if design['id'] in ('P92a','P92b','P92c') else 'ok')
 
     @unittest.skipUnless(REAL.exists(), 'SPEC lane has not emitted inventor.json yet; sample recipes used')
+    def test_p20_affected_bodies(self):
+        module = generated(json.loads(REAL.read_text()))
+        for twin, count in [('a', 2), ('b', 1)]:
+            design = next(d for d in module.DESIGNS if d['id'] == 'P20'+twin)
+            app, row = self.execute(module, design)
+            scopes = [c for c in app.calls if c[0] == 'ExtrudeDefinition.SetAffectedBodies']
+            self.assertEqual(scopes, [('ExtrudeDefinition.SetAffectedBodies', count)])
+
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())
         module = generated(spec)
@@ -422,8 +430,8 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 219)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 217)  # the three before A11, A23b; the ten drawing recipes are scripted now
+        self.assertEqual(len(module.DESIGNS), 221)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 219)  # the three before A11, A23b; the ten drawing recipes are scripted now
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
