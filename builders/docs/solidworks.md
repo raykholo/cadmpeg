@@ -316,3 +316,11 @@ Python front end includes the same design/API step in its failure message.
 Both front ends rewrite `results.json` after each recipe, before closing its document. Failures append to `FixtureBuilder.log` in the same run folder before the failed result is saved. The log is included in the zip when present; only the final VBA completion/error message is interactive.
 
 PDF privacy: compressed parts are decoded and checked; anything unreadable is held. Cancel never deletes files. If moving to the -private folder fails, files are kept in place and no zip is made.
+
+P19 uses a face-supported circle and a native Extruded Cut with Up To Surface.
+We select the terminal planar face with selection mark 1 and pass
+`swEndCondUpToSurface` (4) as the first end condition to `IFeatureManager.FeatureCut4`;
+we keep the profile selected at mark 0. The same end-reference selection is used
+for a boss through `FeatureExtrusion3`. We do not substitute a blind distance.
+Reference: [FeatureCut4](https://help.solidworks.com/2018/english/api/sldworksapi/SOLIDWORKS.Interop.sldworks~SOLIDWORKS.Interop.sldworks.IFeatureManager~FeatureCut4.html)
+and [swEndConditions_e](https://help.solidworks.com/2018/english/api/swconst/SOLIDWORKS.Interop.swconst~SOLIDWORKS.Interop.swconst.swEndConditions_e.html).

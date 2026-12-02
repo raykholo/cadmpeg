@@ -23,8 +23,8 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.27.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -54,6 +54,7 @@ DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a
 COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
     **dict.fromkeys('P%02d' % n for n in range(1, 17)),
+    'P19': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),

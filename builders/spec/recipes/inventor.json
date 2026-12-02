@@ -1896,6 +1896,107 @@
       "scripted": true
     },
     {
+      "id": "P19",
+      "rev": 1,
+      "app": "inventor",
+      "title": "Cylinder Ø20 × 30 centered on Z, z 0…30. On its top end face at z = 30, sketch a concentric Ø8 circle. Extrude Cut along the cylinder axis toward −Z, up to the opposite planar end face at z = 0.",
+      "source_text": "Inventor, SolidWorks, Fusion, FreeCAD, Solid Edge and Onshape onlyCylinder Ø20 × 30 centered on Z, z 0…30. On its top end face at z = 30, sketch a concentric Ø8 circle. Extrude Cut along the cylinder axis toward −Z, up to the opposite planar end face at z = 0.How: Sketch on XY, circle centered at the origin, diameter 20; fully constrain and extrude 30 upward as a new body. Sketch on the top planar face, circle centered at (0, 0, 30), diameter 8; fully constrain. Extrude Cut toward −Z, end condition To / Up to Surface / Up to face, selecting the bottom planar face at (8, 0, 0), normal −Z. In Fusion use Extrude, Cut, To Object; in SolidWorks use Extruded Cut, Up To Surface; in Inventor use Extrude, Cut, To; in Solid Edge use Cutout, From/To; in Onshape use Extrude, Remove, Up to face. Keep the terminal face reference in the feature history. We expect one solid, four faces, volume 2520π = 7916.813487 mm³, bounding box (−10, −10, 0)…(10, 10, 30).",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 30,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    8,
+                    0,
+                    30
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    30
+                  ],
+                  "r": 4
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "-",
+              "axis": "Z",
+              "op": "cut",
+              "extent": "to_face",
+              "to_face": {
+                "face": {
+                  "contains": [
+                    8,
+                    0,
+                    0
+                  ],
+                  "normal": "-Z"
+                }
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, Fusion, FreeCAD, Solid Edge and Onshape onlyCylinder Ø20 × 30 centered on Z, z 0…30. On its top end face at z = 30, sketch a concentric Ø8 circle. Extrude Cut along the cylinder axis toward −Z, up to the opposite planar end face at z = 0.How: Sketch on XY, circle centered at the origin, diameter 20; fully constrain and extrude 30 upward as a new body. Sketch on the top planar face, circle centered at (0, 0, 30), diameter 8; fully constrain. Extrude Cut toward −Z, end condition To / Up to Surface / Up to face, selecting the bottom planar face at (8, 0, 0), normal −Z. In Fusion use Extrude, Cut, To Object; in SolidWorks use Extruded Cut, Up To Surface; in Inventor use Extrude, Cut, To; in Solid Edge use Cutout, From/To; in Onshape use Extrude, Remove, Up to face. Keep the terminal face reference in the feature history. We expect one solid, four faces, volume 2520π = 7916.813487 mm³, bounding box (−10, −10, 0)…(10, 10, 30)."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 7916.813487,
+          "bbox": [
+            [
+              -10,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              30
+            ]
+          ],
+          "faces": 4
+        }
+      },
+      "scripted": true
+    },
+    {
       "base": null,
       "variants": {
         "a": {

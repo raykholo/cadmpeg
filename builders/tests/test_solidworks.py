@@ -235,7 +235,10 @@ class SolidWorksTests(unittest.TestCase):
                 self.assertEqual([c[0] for c in calls if c[0] in feature_names_set], expected)
                 for op, call in zip(feature_ops, [c for c in calls if c[0] in feature_names_set]):
                     if op['kind'] == 'extrude':
-                        self.assertAlmostEqual(call[6], op['distance']*.001)
+                        if op.get('extent') == 'to_face':
+                            self.assertEqual(call[4], 4)  # swEndCondUpToSurface
+                        else:
+                            self.assertAlmostEqual(call[6], op['distance']*.001)
                     elif op['kind'] == 'fillet':
                         self.assertAlmostEqual(call[2], op['r']*.001)
                     elif op['kind'] == 'shell':
