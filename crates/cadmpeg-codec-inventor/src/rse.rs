@@ -597,7 +597,7 @@ impl<'a> RseInventory<'a> {
                     .push("segment registry is unavailable".to_owned());
             }
         }
-        let segments = frame_segment_records(segments, streams)?;
+        let segments = frame_segment_records(ctx, segments, streams)?;
         let unpaired_metadata: Vec<_> = metadata
             .iter()
             .filter(|(token, (storage, _))| !has_partner(token, *storage, &bulk))
@@ -756,7 +756,45 @@ fn parse_bulk_stream<'a>(
     })
 }
 
+/// Prepares the `PmDc` records of a segment major version with class-offset
+/// words (section 12) for the record grammar.
+///
+/// References of these versions count the stored records of the segment
+/// (section 4), so each record takes its stored position as its ordinal. A
+/// record of a type with a class-offset layout whose positions hold their own
+/// offsets gets its payload without those words. Any other record moves to
+/// [`RseRecordTable::unread`]: it keeps its stored bytes and its identity, and
+/// no record grammar reads it.
+fn remove_class_offsets<'a>(
+    ctx: &DecodeContext<'a>,
+    table: &mut RseRecordTable<'a>,
+    version: u8,
+) -> Result<(), CodecError> {
+    if !crate::pmdc::class_offsets::stores_class_offsets(version) {
+        return Ok(());
+    }
+    let records = std::mem::take(&mut table.records);
+    for (position, mut record) in records.into_iter().enumerate() {
+        record.ordinal = u32::try_from(position)
+            .map_err(|_| CodecError::malformed("PmDc stored-record position exceeds u32"))?;
+        match crate::pmdc::class_offsets::without_class_offsets(
+            ctx,
+            record.type_id,
+            version,
+            record.payload,
+        )? {
+            Some(derived) => {
+                record.derive_payload(derived);
+                table.records.push(record);
+            }
+            None => table.unread.push(record),
+        }
+    }
+    Ok(())
+}
+
 fn frame_segment_records<'a>(
+    ctx: &DecodeContext<'a>,
     segments: Vec<SegmentDescriptor<'a, BulkEnvelope<'a>>>,
     streams: &mut Streams<'a>,
 ) -> Result<Vec<SegmentDescriptor<'a>>, CodecError> {
@@ -776,8 +814,11 @@ fn frame_segment_records<'a>(
                                 )
                             } else {
                                 match frame_bulk_records(bulk.expanded, tables, registry.version_major, token) {
-                                    Ok((records, trailer)) => {
+                                    Ok((mut records, trailer)) => {
                                         streams.add([trailer]);
+                                        if segment.kind == SegmentKind::PmDc {
+                                            remove_class_offsets(ctx, &mut records, registry.version_major)?;
+                                        }
                                         RecordFrameState::Framed(records)
                                     },
                                     Err(error) => {
