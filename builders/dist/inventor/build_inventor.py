@@ -16,8 +16,8 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.01.1"
-RECIPE_SECONDS = 120
+BUILDER_VERSION = "2026.11.27.2"
+RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
 BEND_TRANSITION_ARC = 28164
@@ -450,10 +450,9 @@ class Builder:
         return int(self.app.SoftwareVersion.Major) < 22
 
     def check_clock(self):
-        # One recipe never runs for more than 2 minutes (checked between steps): it is stopped, recorded as skipped, and the batch carries on.
-        # A single call that hangs inside Inventor cannot be interrupted from a script; the parts option limits what that costs.
+        # One recipe never runs for more than 4 minutes: fail with a clear message instead of a stuck batch.
         if time.monotonic() - self.started > RECIPE_SECONDS:
-            raise RecipeBudget("skipped: stopped after %d seconds, over the time budget of one recipe; Inventor was too slow on it" % RECIPE_SECONDS)
+            raise RuntimeError("recipe stopped after %d seconds; Inventor was too slow on this recipe" % RECIPE_SECONDS)
 
     def join_point(self, xy):
         """Point2d for a sketch position; on Inventor 2016-2021 the existing SketchPoint already there, so lines connect."""
@@ -2094,25 +2093,18 @@ def set_millimeters(doc):
 
 
 def add_template_document(app, doc_type, visible, notes, template=None, fallback=None):
-    """Documents.Add from the template chosen once for this run (see resolve_template), else from the metric template when it exists, else from
-    Inventor's default template set to millimeters (noted in the row).
+    """Documents.Add from the metric template when it exists, else from Inventor's default template set to millimeters (noted in the row).
     template: an already chosen metric template of a document type GetTemplateFile cannot name (drawings), "" when there is none;
     fallback: the template to set to millimeters instead of Inventor's default one."""
-    chosen = TEMPLATES.get(doc_type) if template is None else None
-    blank = False
-    if chosen is not None:
-        template = chosen["path"] if chosen["metric"] else ""
-        fallback = None if chosen["metric"] else chosen["path"]
-        blank = not chosen["path"]
-    elif template is None:
+    if template is None:
         template = metric_template(app, doc_type)
     if template:
         return app.Documents.Add(doc_type, template, visible)
     try:
-        doc = app.Documents.Add(doc_type, "" if blank else (fallback or default_template(app, doc_type)), visible)
+        doc = app.Documents.Add(doc_type, fallback or default_template(app, doc_type), visible)
     except Exception as exc:
-        raise TemplateFailure("No template available for document type %s: this Inventor has no metric template and its default template could not make a document (%s)"
-                           % (doc_type, str(exc) or type(exc).__name__), doc_type) from exc
+        raise RuntimeError("No template available for document type %s: this Inventor has no metric template and its default template could not make a document (%s)"
+                           % (doc_type, str(exc) or type(exc).__name__)) from exc
     try:
         set_millimeters(doc)
     except Exception as exc:
@@ -2125,421 +2117,6 @@ def add_template_document(app, doc_type, visible, notes, template=None, fallback
     if FALLBACK_NOTE not in notes:
         notes.append(FALLBACK_NOTE)
     return doc
-
-
-def drawing_template_args(app):
-    """The drawing template arguments of add_template_document: none when the run chose one (preflight), else the project's own."""
-    return () if 12292 in TEMPLATES else (drawing_template(app), any_idw_template(app))
-
-
-# --- Volunteer-run lessons (2026-12-01): one preflight, a template chain, parts, the Desktop hand-off ---
-# Everything below runs inside this Python process: no other program is started and no second script is run.
-PART_SIZE_DEFAULT = 20
-PARTS_FILE = "fixture-parts.json"
-TEMPLATE_KINDS = {12290: ("part", (".ipt",), "FIXTURE_TEMPLATE_PART"), 12291: ("assembly", (".iam",), "FIXTURE_TEMPLATE_ASSEMBLY"),
-                  12292: ("drawing", (".idw",), "FIXTURE_TEMPLATE_DRAWING")}
-TEMPLATE_SEARCH_DEPTH = 5
-TEMPLATE_SEARCH_ENTRIES = 4000
-STEP_TRANSLATOR_ID = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
-TEMPLATES = {}   # document type -> the template chosen once for this run: {"path": ..., "metric": bool, "step": the chain step that found it}
-
-
-class PreflightStop(Exception):
-    """A precondition is broken: nothing is built, and the message says exactly what to do."""
-
-
-class TemplateFailure(RuntimeError):
-    """The chosen template cannot make a document: the same error would hit every recipe, so the run stops once."""
-    def __init__(self, message, doc_type=12290):
-        super().__init__(message)
-        self.doc_type = doc_type
-
-
-class RecipeBudget(RuntimeError):
-    """One recipe used up its time budget: it is stopped between two steps, recorded as skipped, and the run carries on."""
-
-
-def is_metric_name(path):
-    text = str(path).lower()
-    return "metric" in text or "(mm)" in text or "_mm" in text
-
-
-def template_search_roots(app, env=None):
-    """Folders where Inventor's templates live, from Inventor itself and the machine-wide Windows folders (never the user's profile)."""
-    env = os.environ if env is None else env
-    roots = []
-    try:
-        roots.append(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
-    except Exception:
-        pass
-    try:
-        install = str(app.InstallPath or "")
-        if install:
-            roots.append(os.path.join(install, "Templates"))
-            roots.append(os.path.join(os.path.dirname(install.rstrip("\\/")), "Templates"))
-    except Exception:
-        pass
-    for variable, tail in (("PROGRAMDATA", "Autodesk"), ("PUBLIC", os.path.join("Documents", "Autodesk")), ("PROGRAMFILES", "Autodesk")):
-        base = str(env.get(variable, "")).strip()
-        if base:
-            roots.append(os.path.join(base, tail))
-    seen, found = set(), []
-    for root in roots:
-        if root.strip() and root.strip() != "." and root.lower() not in seen:
-            seen.add(root.lower())
-            found.append(root)
-    return found
-
-
-def find_templates(roots, suffixes, depth=TEMPLATE_SEARCH_DEPTH, limit=TEMPLATE_SEARCH_ENTRIES):
-    """Template files under the roots: recursive, case-insensitive, bounded by folder depth and by the number of directory entries looked at.
-    Best first: a metric name, then Standard, then the name."""
-    suffixes = tuple(s.lower() for s in suffixes)
-    found, looked = [], [0]
-    def walk(folder, level):
-        if level > depth or looked[0] >= limit:
-            return
-        try:
-            with os.scandir(folder) as entries:
-                children = list(entries)
-        except OSError:
-            return
-        for entry in children:
-            looked[0] += 1
-            if looked[0] >= limit:
-                return
-            try:
-                if entry.is_dir(follow_symlinks=False):
-                    walk(entry.path, level + 1)
-                elif entry.name.lower().endswith(suffixes):
-                    found.append(entry.path)
-            except OSError:
-                continue
-    for root in roots:
-        walk(root, 0)
-    return sorted(found, key=lambda path: (not is_metric_name(path), not os.path.basename(path).lower().startswith("standard"), path.lower()))
-
-
-def pick_template_file(kind, suffixes):
-    """One file picker for a template. None when no window can be shown (Tk comes with Python)."""
-    try:
-        import tkinter
-        from tkinter import filedialog
-        window = tkinter.Tk()
-        window.withdraw()
-        window.attributes("-topmost", True)
-        try:
-            chosen = filedialog.askopenfilename(title="Pick an Inventor %s template" % kind, filetypes=[("Inventor %s template" % kind, " ".join("*" + s for s in suffixes))])
-        finally:
-            window.destroy()
-        return chosen or None
-    except Exception:
-        return None
-
-
-def step_configured(app, doc_type, ctx):
-    name = TEMPLATE_KINDS[doc_type][2]
-    value = str(ctx["env"].get(name, "")).strip().strip('"')
-    if not value:
-        return None
-    if not Path(value).is_file():
-        raise PreflightStop("%s names a file that is not there. Fix the name or clear the setting, then run this again." % name)
-    return {"path": value, "metric": is_metric_name(value)}
-
-
-def step_default(app, doc_type, ctx):
-    """Inventor's own answer: the metric template of that kind, then its default template (a drawing: the project's ISO.idw, then any .idw)."""
-    if doc_type == 12292:
-        path = drawing_template(app)
-        if path:
-            return {"path": path, "metric": True}
-        path = any_idw_template(app)
-        return {"path": path, "metric": False} if path else None
-    path = metric_template(app, doc_type)
-    if path:
-        return {"path": path, "metric": True}
-    path = default_template(app, doc_type)
-    return {"path": path, "metric": False} if path else None
-
-
-def step_search(app, doc_type, ctx):
-    found = find_templates(template_search_roots(app, ctx["env"]), TEMPLATE_KINDS[doc_type][1])
-    return {"path": found[0], "metric": is_metric_name(found[0])} if found else None
-
-
-def step_remembered(app, doc_type, ctx):
-    """The choice made on an earlier run, else one file picker (never when nobody is at the screen)."""
-    kind, suffixes, _ = TEMPLATE_KINDS[doc_type]
-    memory = Path(ctx["memory"]) if ctx.get("memory") else None
-    remembered = {}
-    try:
-        if memory is not None and memory.is_file():
-            remembered = json.loads(memory.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        remembered = {}
-    path = str(remembered.get(kind, "")) if isinstance(remembered, dict) else ""
-    if path and Path(path).is_file():
-        return {"path": path, "metric": is_metric_name(path)}
-    if ctx.get("unattended"):
-        return None
-    path = ctx["pick"](kind, suffixes)
-    if not path or not Path(path).is_file():
-        return None
-    if memory is not None:
-        try:
-            remembered = remembered if isinstance(remembered, dict) else {}
-            remembered[kind] = str(path)
-            memory.write_text(json.dumps(remembered), encoding="utf-8")
-        except OSError:
-            pass
-    return {"path": str(path), "metric": is_metric_name(path)}
-
-
-def step_blank(app, doc_type, ctx):
-    """The API's own blank document (Documents.Add with no template name); the caller proves it by making one test document."""
-    return {"path": "", "metric": False}
-
-
-TEMPLATE_STEPS = (("configured", step_configured), ("default", step_default), ("search", step_search), ("remembered", step_remembered), ("blank", step_blank))
-
-
-def template_stop_message(doc_type):
-    kind = TEMPLATE_KINDS[doc_type][0]
-    return ("Inventor has no %s template that makes a document: nothing was built. Run the Inventor installer, choose Modify and add the templates "
-            "(the Metric ones), or in Inventor use New and pick a %s template once, then run this again. You can also set %s to the template file."
-            % (kind, kind, TEMPLATE_KINDS[doc_type][2]))
-
-
-def template_works(app, doc_type, found):
-    """Make one test document from the choice and close it again; a choice that cannot make one is not a choice."""
-    TEMPLATES[doc_type] = found
-    try:
-        doc = add_template_document(app, doc_type, False, [])
-    except Exception:
-        TEMPLATES.pop(doc_type, None)
-        return False
-    try:
-        doc.Close(True)
-    except Exception:
-        pass
-    return True
-
-
-def resolve_template(app, doc_type, ctx):
-    """Resolve one template kind once per run: configured, default, a bounded search of the known folders, the remembered choice or one picker,
-    the API's blank document. Each choice after Inventor's own default is proved with a test document. When all of that fails the run stops once,
-    with the exact instruction."""
-    for name, step in TEMPLATE_STEPS:
-        found = step(app, doc_type, ctx)
-        if not found:
-            continue
-        found = dict(found, step=name)
-        if name == "default":
-            TEMPLATES[doc_type] = found   # Inventor's own answer is trusted; a first recipe that cannot make a document stops the run (TemplateFailure)
-            return found
-        if template_works(app, doc_type, found):
-            return found
-    raise PreflightStop(template_stop_message(doc_type))
-
-
-def will_run(design, major):
-    """False for a recipe that is refused before it touches Inventor (not scripted, too old a version): it needs no template and no add-in."""
-    if design.get("scripted", True) is False or major < 20:
-        return False
-    try:
-        check(design)
-    except NotScripted:
-        return False
-    return not (major < 26 and any(op.get("op") == "model_state" for op in design.get("ops", [])))
-
-
-def needed_document_types(designs):
-    types = set()
-    for design in designs:
-        if design.get("scripted", True) is False:
-            continue
-        ops = design.get("ops", [])
-        types.add(12292 if any(op.get("type") == "drawing" for op in ops) else 12291 if any(op.get("type") == "assembly" for op in ops) else 12290)
-    return sorted(types)
-
-
-def addin_state(app, class_id):
-    """True when the add-in is loaded (it is switched on here if it is off), False when it is missing or stays off, None when Inventor cannot say."""
-    try:
-        item = app.ApplicationAddIns.ItemById(class_id)
-    except Exception:
-        return False
-    try:
-        if bool(item.Activated):
-            return True
-    except Exception:
-        return None
-    try:
-        item.Activate()
-        return bool(item.Activated)
-    except Exception:
-        return False
-
-
-def preflight(app, output, designs, ctx=None):
-    """Everything the run depends on, checked once before recipe 1: the output folder, the translator add-ins, one template per document kind.
-    The first broken precondition stops the run with one message that names the exact menu or setting."""
-    ctx = dict(ctx or {})
-    ctx.setdefault("env", os.environ)
-    ctx.setdefault("pick", pick_template_file)
-    ctx.setdefault("unattended", unattended())
-    ctx.setdefault("memory", str(Path(output) / "fixture-templates.json"))
-    probe = Path(output) / ("write-test-%d.tmp" % os.getpid())
-    try:
-        Path(output).mkdir(parents=True, exist_ok=True)
-        probe.write_bytes(b"ok")
-        probe.unlink()
-    except OSError:
-        raise PreflightStop("The output folder cannot be written to: nothing was built. Pick another folder outside your user profile (for example C:\\Users\\Public\\FixtureOut) and run this again.")
-    if addin_state(app, STEP_TRANSLATOR_ID) is False:
-        raise PreflightStop("Inventor's STEP translator add-in is off: nothing was built. In Inventor choose Tools > Add-Ins, select the STEP translator, "
-                            "tick Loaded and Load Automatically, click OK, then run this again.")
-    wanted = needed_document_types(designs)
-    if 12292 in wanted and addin_state(app, PDF_TRANSLATOR_ID) is False:
-        raise PreflightStop("Inventor's PDF translator add-in is off: nothing was built. In Inventor choose Tools > Add-Ins, select the PDF translator, "
-                            "tick Loaded and Load Automatically, click OK, then run this again.")
-    TEMPLATES.clear()
-    for doc_type in wanted:
-        resolve_template(app, doc_type, ctx)
-    return {kind: TEMPLATES[doc_type]["step"] for doc_type, (kind, _, _) in TEMPLATE_KINDS.items() if doc_type in TEMPLATES}
-
-
-def part_size_from_env(env=None):
-    """FIXTURE_PART_SIZE: recipes per part (1 or more); "1" is not a size but a switch for the usual 20; empty or 0: one run."""
-    value = str((os.environ if env is None else env).get("FIXTURE_PART_SIZE", "")).strip()
-    if not value.isdigit() or int(value) <= 0:
-        return 0
-    return PART_SIZE_DEFAULT if value == "1" else int(value)
-
-
-def part_number_from_env(env=None):
-    value = str((os.environ if env is None else env).get("FIXTURE_PART", "")).strip()
-    return int(value) if value.isdigit() else 0
-
-
-def split_parts(ids, size):
-    ids = list(ids)
-    return [ids[i:i + size] for i in range(0, len(ids), size)] or [[]]
-
-
-def read_parts_progress(output):
-    try:
-        data = json.loads((Path(output) / PARTS_FILE).read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
-def plan_part(output, designs, size, number=0):
-    """Which part this run builds: {"k", "n", "ids", "next"}. The parts are fixed by the recipe list and the size; the progress file in the output folder
-    remembers which are done, so every run builds the next one that is not (FIXTURE_PART=k builds part k again)."""
-    chunks = split_parts([design["id"] for design in designs], size)
-    plan = {"builder": BUILDER_VERSION, "size": size, "ids": [i for chunk in chunks for i in chunk]}
-    progress = read_parts_progress(output)
-    done = [k for k in progress.get("done", []) if isinstance(k, int)] if all(progress.get(key) == value for key, value in plan.items()) else []
-    if number:
-        if number > len(chunks):
-            raise PreflightStop("There are only %d parts: FIXTURE_PART must be 1 to %d." % (len(chunks), len(chunks)))
-        k = number
-    else:
-        todo = [k for k in range(1, len(chunks) + 1) if k not in done]
-        if not todo:
-            raise PreflightStop("All %d parts are done and sent. To run again from part 1, delete %s in the output folder." % (len(chunks), PARTS_FILE))
-        k = todo[0]
-    return {"k": k, "n": len(chunks), "ids": chunks[k - 1], "done": done, "plan": plan}
-
-
-def finish_part(output, part, skipped):
-    """Record that the part's zip exists and say which part comes next (0: none)."""
-    done = sorted(set(part["done"]) | {part["k"]})
-    data = dict(part["plan"], done=done, skipped=sorted(set(skipped) | set(read_parts_progress(output).get("skipped", []))))
-    try:
-        (Path(output) / PARTS_FILE).write_text(json.dumps(data), encoding="utf-8")
-    except OSError:
-        pass
-    later = [k for k in range(1, part["n"] + 1) if k not in done]
-    return later[0] if later else 0
-
-
-def check_zip(path):
-    """Open the zip with the standard reader and check every CRC: a zip that does not pass is never handed over."""
-    with zipfile.ZipFile(path) as archive:
-        bad = archive.testzip()
-    if bad is not None:
-        raise RuntimeError("the zip is damaged at " + str(bad))
-
-
-def desktop_folder():
-    """The Desktop as Windows resolves it (the shell's known-folder call, then WScript.Shell SpecialFolders), "" when it cannot say.
-    Never a path built from USERPROFILE or HOME, never a hard-coded one: Desktop may be redirected (OneDrive, a share)."""
-    if sys.platform != "win32":
-        return ""
-    try:
-        import ctypes
-        class GUID(ctypes.Structure):
-            _fields_ = [("a", ctypes.c_uint32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_ubyte * 8)]
-        desktop = GUID(0xB4BFCC3A, 0xDB2C, 0x424C, (ctypes.c_ubyte * 8)(0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41))
-        pointer = ctypes.c_void_p()
-        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(desktop), 0, None, ctypes.byref(pointer)) == 0:
-            try:
-                value = ctypes.wstring_at(pointer.value)
-            finally:
-                ctypes.windll.ole32.CoTaskMemFree(pointer)
-            if value and os.path.isdir(value):
-                return value
-    except Exception:
-        pass
-    try:
-        import win32com.client
-        value = str(win32com.client.Dispatch("WScript.Shell").SpecialFolders("Desktop"))
-        if value and os.path.isdir(value):
-            return value
-    except Exception:
-        pass
-    return ""
-
-
-def hand_off(zip_path, desktop=None):
-    """Copy only the finished, checked zip to the Desktop (building stays in the neutral folder: Inventor stamps the save path into its files).
-    Returns the path the person should attach: the Desktop copy, or the zip where it is when there is no Desktop or the copy fails."""
-    zip_path = Path(zip_path)
-    folder = desktop_folder() if desktop is None else desktop
-    if not folder:
-        return zip_path
-    try:
-        check_zip(zip_path)
-        for number in range(1, 1000):
-            target = Path(folder) / (zip_path.name if number == 1 else "%s-%d%s" % (zip_path.stem, number, zip_path.suffix))
-            try:
-                with open(zip_path, "rb") as source, open(target, "xb") as sink:
-                    shutil.copyfileobj(source, sink)
-            except FileExistsError:
-                continue
-            check_zip(target)
-            return target
-    except Exception:
-        pass
-    return zip_path
-
-
-def tag_part(rows, part):
-    """"part k of N" on every row of results.json."""
-    if part:
-        for row in rows:
-            row["part"] = "part %d of %d" % (part["k"], part["n"])
-    return rows
-
-
-def repeated_failure(rows, count=3):
-    """The first `count` recipes all failed with the same error and nothing has worked yet: one cause, so stop and say it once."""
-    first = rows[:count]
-    return (len(first) == count and all(r["status"] == "failed" and r["error"] for r in first) and len({r["error"] for r in first}) == 1
-            and not any(r["status"] == "ok" for r in rows))
 
 
 def new_output_folder(parent, base):
@@ -2740,7 +2317,7 @@ class DrawingBuilder:
 
     def new_drawing(self):
         kind = api_const("kDrawingDocumentObject")
-        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, *drawing_template_args(self.app)), "DrawingDocument")
+        self.doc = typed_object(add_template_document(self.app, kind, False, self.notes, drawing_template(self.app), any_idw_template(self.app)), "DrawingDocument")
         return self.doc
 
     def close(self):
@@ -3790,22 +3367,13 @@ def run(app, output, designs=None):
                 pass
 
 
-def finish_message(rows, zip_path, part=None, stopped=""):
-    """The outcome and the next step, in plain words. The last line is always the full path of the file to attach."""
+def finish_message(rows, zip_path):
+    """The outcome and the next step, in plain words."""
     def count(status):
         return sum(1 for row in rows if row["status"] == status)
-    lines = ["%d recipe%s: %d built, %d failed, %d not scripted (details in run.log)."
-             % (len(rows), "" if len(rows) == 1 else "s", count("ok"), count("failed"), count("not_scripted"))]
-    skipped = [row["id"] for row in rows if row.get("skipped")]
-    if skipped:
-        lines.append("Skipped, over the %d second budget of one recipe: %s." % (RECIPE_SECONDS, ", ".join(skipped)))
-    if stopped:
-        lines.append(stopped)
-    if part:
-        lines.append("Part %d of %d is done." % (part["k"], part["n"]) + (" Attach the file below, then run this builder again for part %d." % part["next"] if part["next"] else " That was the last part."))
-    lines.append("Attach this file in the DM:")
-    lines.append(str(zip_path))
-    return "\n".join(lines)
+    return ("%d recipe%s: %d built, %d failed, %d not scripted (details in run.log).\n"
+            "Next: send this zip to Dutchy in a Discord direct message:\n%s"
+            % (len(rows), "" if len(rows) == 1 else "s", count("ok"), count("failed"), count("not_scripted"), zip_path))
 
 
 def unattended(shared=False):
@@ -3863,7 +3431,6 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
 
 def run_recipes_inner(app, output, designs, only, shared, state):
     WRITTEN_THIS_RUN.clear()
-    TEMPLATES.clear()
     refuse_private_output(output)
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
@@ -3872,22 +3439,11 @@ def run_recipes_inner(app, output, designs, only, shared, state):
     build = str(app.SoftwareVersion.BuildIdentifier)
     major = int(app.SoftwareVersion.Major)
     folder_name = "Inventor-" + safe_token(version) + "-" + safe_token(build)
-    part = None
-    size = part_size_from_env()
-    if size and shared:
-        raise PreflightStop("FIXTURE_PART_SIZE (run in parts) and FIXTURE_SHARED_FOLDER cannot be used together: use one of them.")
-    if size:
-        part = plan_part(output, selected, size, part_number_from_env())
-        selected = select_designs(selected, part["ids"])   # a drawing's model comes along into the same part
-        folder_name += "-part-%d-of-%d" % (part["k"], part["n"])
-    live = [design for design in selected if will_run(design, major)]
-    if live:
-        preflight(app, output, live)   # once, before recipe 1: output folder, add-ins, templates
     if shared:
         root = Path(output)
         root.mkdir(parents=True, exist_ok=True)
     else:
-        root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION + ("-part-%d-of-%d" % (part["k"], part["n"]) if part else ""))
+        root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
     state["root"] = root
     log_path = root / "run.log"
     if not (shared and log_path.is_file()):
@@ -3897,11 +3453,7 @@ def run_recipes_inner(app, output, designs, only, shared, state):
     if only is not None or shared:
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " run mode: %d recipes selected%s\n" % (len(selected), ", shared folder" if shared else ""))
-    if part:
-        with log_path.open("a", encoding="utf-8") as log:
-            log.write(stamp() + " part %d of %d: %d recipes\n" % (part["k"], part["n"], len(selected)))
     results = []
-    stopped = ""
     state["rows"] = results
     for design in selected:
         if design["id"] in built:
@@ -3964,10 +3516,6 @@ def run_recipes_inner(app, output, designs, only, shared, state):
                     row["notes"] = list(dict.fromkeys(builder.notes))
         except NotScripted as exc:
             row.update(status="not_scripted", error=error_text(exc, root))
-        except TemplateFailure as exc:
-            raise PreflightStop(template_stop_message(exc.doc_type))   # the first recipe decides: one message, not a failure per recipe
-        except RecipeBudget as exc:
-            row.update(status="failed", error=error_text(exc, root), skipped=True)
         except Exception as exc:
             row.update(status="failed", error=error_text(exc, root))
         finally:
@@ -3984,13 +3532,7 @@ def run_recipes_inner(app, output, designs, only, shared, state):
             log.write(stamp() + " " + row["id"] + " " + row["status"] + (": " + row["error"] if row["error"] else "") + "\n")
         if shared:  # a batch that dies half way still leaves every finished recipe in results.json
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
-        if repeated_failure(results):   # one cause for everything: say it once instead of failing every recipe the same way
-            stopped = "Stopped after 3 recipes failed with the same error, so the rest were not tried: " + results[0]["error"]
-            with log_path.open("a", encoding="utf-8") as log:
-                log.write(stamp() + " " + stopped + "\n")
-            break
     final = merge_results(prior, results) if shared else results
-    tag_part(final, part)
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
     state["rows"] = final
     state["stuck"] = sweep_output(root, final)
@@ -4007,15 +3549,9 @@ def run_recipes_inner(app, output, designs, only, shared, state):
                 archive.write(path, folder_name + "/" + name)
     with log_path.open("a", encoding="utf-8") as log:
         log.write("Fixture Builder output folder: " + str(root) + "\n")
-    check_zip(zip_path)   # every CRC, with the standard reader, before anyone is told to send it
-    shown = zip_path
-    if not shared and os.environ.get("FIXTURE_UNATTENDED", "").strip() != "1":
-        shown = hand_off(zip_path)   # only the finished, checked zip goes to the Desktop; the run folder stays neutral
-    if part:
-        part["next"] = finish_part(output, part, [row["id"] for row in final if row.get("skipped")])
-    print(finish_message(final, shown, part, stopped))
+    print(finish_message(final, zip_path))
     if not unattended(shared) and sys.platform == "win32":
-        reveal_file(shown)  # a person at a console; a batch (shared folder, redirected output) never opens windows
+        reveal_file(zip_path)  # a person at a console; a batch (shared folder, redirected output) never opens windows
     return results
 
 
@@ -4041,9 +3577,6 @@ if __name__ == "__main__":
         run(application, chosen)
     except SystemExit:
         raise
-    except PreflightStop as exc:
-        print(scrub_text(str(exc)))   # one clear message, nothing built
-        sys.exit(3)
     except BaseException:
         import traceback
         print(scrub_text(traceback.format_exc()))   # a traceback names the profile folder: it is scrubbed before it is shown
