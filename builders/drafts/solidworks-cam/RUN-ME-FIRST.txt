@@ -30,6 +30,8 @@ C. Round 2: the CAM build (about 15 to 30 minutes, all by the macro)
     then run its main the same way (click inside "Sub main", F5). Then leave SolidWorks alone: the macro
     builds every part, sets up SOLIDWORKS CAM, makes the toolpaths and saves the files without asking anything.
     If SOLIDWORKS CAM is not on, it stops at once with a message saying how to tick it (step A2), builds nothing.
+    First it runs a short self-test (about 10 seconds): one plate appears, gets CAM data and closes unsaved.
+    That is expected; the real parts follow.
  2. At the end a message says how many recipes succeeded and which zip to send
     (FixtureBuilder-SolidWorksCAM-<version>.zip on your Desktop; if the Desktop cannot be written, in
     C:\Users\Public\Documents\FixtureBuilder). The macro writes the zip itself. Attach it in your DM with Dutchy.

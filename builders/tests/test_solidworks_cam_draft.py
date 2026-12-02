@@ -202,6 +202,207 @@ class CamDraftTests(unittest.TestCase):
         self.assertIn('path = runFolder & "\\" & OutName(id) & "__" & LCase$(PostName(id)) & ".nc"', macro_text())
 
 
+def proc(src, name):
+    """The text of one Sub or Function of the macro."""
+    start = re.search(r'Private (?:Sub|Function) %s\(' % name, src).start()
+    end = re.search(r'\nEnd (?:Sub|Function)\n', src[start:]).end()
+    return src[start:start + end]
+
+
+def listing_interfaces(listing):
+    """{interface: ({member: dispid}, iid)} from the CamApiProbe listing."""
+    interfaces, current = {}, None
+    for line in Path(listing).read_text(encoding='utf-8', errors='replace').splitlines():
+        m = re.match(r'dispinterface (\w+) (\{[^}]+\})', line)
+        if m:
+            current = interfaces.setdefault(m.group(1), ({}, m.group(2)))[0]
+            continue
+        if not line.startswith('  '):
+            current = None
+            continue
+        m = re.match(r'\s+(?:method|get|let|set) (\w+)\(.*\[id (-?\d+)\]', line)
+        if m and current is not None:
+            current.setdefault(m.group(1), int(m.group(2)))
+    return interfaces
+
+
+class CamPreflightTests(unittest.TestCase):
+    """Round 8 (owner: fewer iteration rounds): a self-test before recipe 1 reaches every CAM interface and member the
+    recipes use and logs ok / missing / error + HRESULT per line, and every failure names Interface.Member and HRESULT."""
+
+    def test_the_preflight_runs_once_after_the_template_and_before_recipe_1(self):
+        main = proc(macro_text().replace('Public Sub main()', 'Private Sub main('), 'main')
+        self.assertLess(main.index('foundTemplate = PartTemplate()'), main.index('    PreflightCam\n'))
+        self.assertLess(main.index('    PreflightCam\n'), main.index('RunRecipe CStr(ids(i))'))
+        self.assertEqual(macro_text().count('    PreflightCam\n'), 1)
+
+    def test_the_preflight_writes_a_block_and_never_stops_the_run(self):
+        body = proc(macro_text(), 'PreflightCam')
+        self.assertIn('BuildPart "M01a"', body)
+        self.assertIn('AppendLog "preflight", "begin"', body)
+        self.assertIn('AppendLog "preflight", "end"', body)
+        self.assertIn('On Error GoTo Broke', body)
+        self.assertIn('Resume Finish', body)
+        self.assertNotIn('Err.Raise', body)
+        self.assertNotIn('SaveAs', body)
+        finish = body[body.index('Finish:'):body.index('Broke:')]
+        self.assertIn('CloseRecipeDoc', finish)
+        self.assertIn('ReleaseCam', finish)
+        # one line per interface (QueryInterface) and per member (GetIDsOfNames, compared with the listing's DISPID)
+        po = proc(macro_text(), 'PfObject')
+        for text in ('QView(obj, CStr(iface), hr)', 'PfLine CStr(iface), "missing"', 'PfLine CStr(iface), "ok"',
+                     'DispIdOf(view, nm, got)', 'PfLine CStr(iface) & "." & nm, "ok"', 'the listing says',
+                     'PfLine CStr(iface) & "." & nm, "missing", "GetIDsOfNames HRESULT 0x"'):
+            self.assertIn(text, po)
+        self.assertIn('AppendLog "preflight", subject', proc(macro_text(), 'PfLine'))
+        # GetIDsOfNames is vtable slot 5 and only looks the name up
+        self.assertIn('DispCallFunc(ObjPtr(obj), 5 * PTR_SIZE, 4, vbLong, 5,', proc(macro_text(), 'DispIdOf'))
+
+    def test_the_preflight_reaches_every_interface_the_recipes_call(self):
+        src = macro_text()
+        body = proc(src, 'PreflightCam') + proc(src, 'PfOperation')
+        recipes = src[:src.index("' ---------------------------------------------------------------- preflight")]
+        used = set(re.findall(r'\b(ICW\w+)\.\w+', recipes))
+        for iface in sorted(used):
+            with self.subTest(iface=iface):
+                self.assertRegex(body, r'"[^"]*\b%s\b[^"]*"' % iface)
+
+    def test_the_preflight_member_table_lists_every_member_the_recipes_call(self):
+        src = macro_text()
+        recipes = src[:src.index("' ---------------------------------------------------------------- preflight")]
+        table = dict(re.findall(r'Case "(\w+)": PfMembers = "([^"]*)"', proc(src, 'PfMembers')))
+        listing = os.environ.get('CAM_API_LISTING', '')
+        known = listing_interfaces(listing) if listing and Path(listing).is_file() else None
+        for iface, member in sorted(set(re.findall(r'\b(ICW\w+)\.(\w+)', recipes))):
+            with self.subTest(member=iface + '.' + member):
+                pairs = dict(p.split('=') for p in table.get(iface, '').split(',') if p)
+                self.assertIn(member, pairs)
+                if known is not None:
+                    self.assertEqual(int(pairs[member]), known[iface][0][member])
+
+    def test_the_interface_ids_match_the_listing(self):
+        listing = os.environ.get('CAM_API_LISTING', '')
+        if not listing or not Path(listing).is_file():
+            self.skipTest('set CAM_API_LISTING to the SolidWorksCAM-API.txt listing to run this check')
+        known = listing_interfaces(listing)
+        pairs = re.findall(r'Case "(\w+)": CamIid = "(\{[^}]+\})"', proc(macro_text(), 'CamIid'))
+        self.assertGreaterEqual(len(pairs), 30)
+        for iface, iid in pairs:
+            with self.subTest(iface=iface):
+                self.assertEqual(iid.upper(), known[iface][1].upper())
+
+
+class CamFailureLineTests(unittest.TestCase):
+    """Every failure line names the step, the Interface.Member called and the HRESULT in hex, with the description."""
+
+    def test_err_text_gives_the_hresult_in_hex(self):
+        body = proc(macro_text(), 'ErrText')
+        self.assertIn('ErrText = "HRESULT 0x" & Right$("00000000" & Hex$(h), 8)', body)
+        self.assertIn('If h > 0 And h < 65536 Then h = h Or VBA_HRESULT_BASE', body)
+        self.assertIn('Private Const VBA_HRESULT_BASE As Long = -2146828288', macro_text())
+        self.assertIn('Private Const CHECK_ERR As Long = -2147220991', macro_text())
+        self.assertNotIn('Err.Raise 5,', macro_text())
+
+    def test_a_cam_step_failure_names_the_member_the_hresult_and_a_refused_interface(self):
+        src = macro_text()
+        fail = proc(src, 'FailText')
+        self.assertIn('"at " & IIf(Len(curMember) > 0, curMember,', fail)
+        self.assertIn('ErrText(n, description)', fail)
+        self.assertIn('"; QueryInterface refused: " & qMisses', fail)
+        for name in ('StepFail', 'StepSoftFail'):
+            body = proc(src, name)
+            with self.subTest(proc=name):
+                self.assertIn('why = FailText(n, description)', body)
+                self.assertIn('AppendLog currentId, "CAM " & curStep, curWhat & ": failed " & why', body)
+        self.assertIn('qMisses = qMisses &', proc(src, 'Q'))
+        self.assertIn('qMisses = ""', proc(src, 'StepBegin'))
+        self.assertIn('curMember & " refused (" & ErrText(Err.Number, Err.Description)', proc(src, 'Soft'))
+
+    def test_a_recipe_failure_outside_cam_names_the_step_and_the_hresult(self):
+        src = macro_text()
+        run = proc(src, 'RunRecipe')
+        self.assertIn('AppendLog id, stepLabel, "failed: " & ErrText(Err.Number, Err.Description)', run)
+        # the SolidWorks build steps name the interface they call
+        for label in ('IFeatureManager.FeatureCut4', 'IFeatureManager.FeatureExtrusion3', 'ISketchManager.CreateArc',
+                      'IModelDocExtension.SelectByRay', 'IFeatureManager.HoleWizard5', 'IModelDocExtension.SaveAs (.step)'):
+            self.assertIn(label + '"', src)
+        main = src[src.index('Public Sub main()'):src.index('End Sub', src.index('Public Sub main()'))]
+        self.assertLess(main.index('errNo = Err.Number'), main.index('Resume Cleanup'))
+        self.assertIn('"fatal: " & ErrText(errNo, errText)', main)
+
+
+class CamIsolationTests(unittest.TestCase):
+    """One failing recipe logs and the next one runs; no state leaks into the next recipe."""
+
+    def test_each_recipe_closes_its_part_and_cam_checks_the_active_document(self):
+        src = macro_text()
+        finished = proc(src, 'RunRecipe').split('Finished:')[1]
+        self.assertIn('ReleaseCam', finished)
+        self.assertIn('CloseRecipeDoc', finished)
+        self.assertIn('app.CloseDoc title', proc(src, 'CloseRecipeDoc'))
+        self.assertIn('why = EnsureActive()', proc(src, 'CamDoc'))
+        self.assertIn('app.ActivateDoc3 title, False, 1, e', proc(src, 'EnsureActive'))
+
+    def test_quiet_settings_are_put_back_on_every_path(self):
+        src = macro_text()
+        quiet = proc(src, 'CamQuiet')
+        self.assertIn('Q(cwApp, "ICWApp5").UseDocumentUnit = True', quiet)
+        self.assertIn('If unitSet Then Q(cwApp, "ICWApp5").UseDocumentUnit = unitOld', quiet)
+        main = src[src.index('Public Sub main()'):src.index('End Sub', src.index('Public Sub main()'))]
+        cleanup = main[main.index('Cleanup:'):]
+        self.assertLess(cleanup.index('CloseRecipeDoc'), cleanup.index('CamQuiet False'))
+        # a stop after the folder exists still zips what was logged
+        self.assertIn('If MakeZip(runFolder) Then', cleanup)
+
+    def test_soft_failures_let_the_later_steps_run(self):
+        src = macro_text()
+        for name in ('CamOrigins', 'CamPost', 'CamOperation', 'CamFeeds', 'CamDetail'):
+            with self.subTest(step=name):
+                self.assertIn('StepSoftFail Err.Number, Err.Description', proc(src, name))
+        run = proc(src, 'RunRecipe')
+        self.assertIn('softFailed = ""', run)
+        self.assertIn('ElseIf Len(softFailed) > 0 Then', run)
+
+    def test_every_cam_call_goes_through_q_except_the_ones_field_runs_proved(self):
+        # Field run 4: late binding sees only the default interface. Proven on the default interface: the add-in and
+        # application calls of C01 and the event generator; collections are their own default interface.
+        src = macro_text()
+        start = src.index('Private Function CamConnect')
+        end = src.index("' ---------------------------------------------------------------- save")
+        proven = {'cwAddin.GetCWApp', 'cwApp.GetVersion', 'cwApp.GetServicePack', 'cwApp.SilentMode',
+                  'cwApp.SuppressProgressMessages', 'cwApp.IGetEventNotifier', 'events.SetResponse',
+                  'source.Count', 'source.Item'}
+        cam = r'(?<![\w")])((?:cw\w*(?:\(\w+\))?|op|nc|p|t|tabs|wp|m|os|got|tool|chosen|events|opSetup|probe|source|obj|su|perim|pocket|hole|view|planned|faceF)\.\w+)'
+        for line in src[start:end].splitlines():
+            for used in re.findall(cam, lint.code_only(line)):
+                with self.subTest(call=used):
+                    self.assertIn(used, proven)
+
+
+class CamUnitTests(unittest.TestCase):
+    """SolidWorks lengths are metres; CAM lengths are the CAM document's unit, measured in C04 and applied with Cu."""
+
+    def test_lengths_given_to_cam_go_through_cu_and_numbers_are_parsed_locale_free(self):
+        src = macro_text()
+        for name in ('ConfigureTool', 'CamFeeds', 'CamDetail', 'CamStock'):
+            with self.subTest(proc=name):
+                body = proc(src, name)
+                self.assertNotIn('CDbl(f(', body)
+                self.assertIn('Cu(', body)
+        self.assertIn('Q(t, "ICWTool").CutDiameter = Cu(6)', src)
+        self.assertIn('Q(nc, "ICWNCParam4").XYFeed = Cu(feed)', src)
+        self.assertIn('gotFeed = Q(nc, "ICWNCParam4").XYFeed', src)
+        stock = proc(src, 'CamStock')
+        self.assertIn('measured = ((x1 - x0) - 2 * Cu(2)) / 60#', stock)
+        self.assertIn('camScale = found', stock)
+        self.assertIn('""cam_units_per_mm"":', proc(src, 'CamReadback'))
+
+    def test_directions_are_typed_double_arrays(self):
+        src = macro_text()
+        self.assertNotRegex(src, r'InsertMillSetup2?\(Array\(')
+        self.assertIn('Vec3 = d', proc(src, 'Vec3'))
+
+
 PROBE = DRAFT / 'CamApiProbe.bas'
 # Names the shared lint does not know: Windows API Declares, VBA pointer built-ins, #If constants and hex literals (&H10 reads as H10).
 PROBE_KNOWN = set('''CLngPtr CopyMemory Debug DispCallFunc H10 H40 HFFFF LoadTypeLibEx ObjPtr RegCloseKey RegEnumKeyExW
