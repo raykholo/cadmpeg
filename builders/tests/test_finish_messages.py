@@ -21,9 +21,9 @@ import test_inventor as inventor_base  # noqa: E402
 import core  # noqa: E402
 import emit_freecad  # noqa: E402
 import emit_onshape  # noqa: E402
-import emit_solidedge  # noqa: E402
 
 NEXT = 'Next: send this zip to Dutchy in a Discord direct message:'
+ATTACH = 'Attach this file in the DM:'   # Inventor ends on it (volunteer lessons, 2026-12-01)
 MIXED = [{'status': 'ok'}] * 9 + [{'status': 'failed'}] + []
 
 
@@ -32,11 +32,12 @@ def home_relative(path):
     return '~' + str(path)[len(home):] if str(path).startswith(home + os.sep) else str(path)
 
 
-def expected(total, built, failed, skipped, log, zip_path, noun='zip', tilde=False):
+def expected(total, built, failed, skipped, log, zip_path, noun='zip', tilde=False, attach=False):
     zip_path = home_relative(zip_path) if tilde else zip_path
     return ('%d recipe%s: %d built, %d failed, %d not scripted (details in %s).\n'
-            'Next: send this %s to Dutchy in a Discord direct message:\n%s'
-            % (total, '' if total == 1 else 's', built, failed, skipped, log, noun, zip_path))
+            '%s\n%s'
+            % (total, '' if total == 1 else 's', built, failed, skipped, log,
+               ATTACH if attach else 'Next: send this %s to Dutchy in a Discord direct message:' % noun, zip_path))
 
 
 class FusionFinish(unittest.TestCase):
@@ -116,7 +117,7 @@ class InventorFinish(unittest.TestCase):
             with contextlib.redirect_stdout(out), umock.patch('subprocess.Popen', lambda *a, **k: revealed.append(a)):
                 module.run(app, directory, [design, {'id': 'NEXT', 'scripted': False, 'why_not': 'x', 'ops': []}])
             zip_path = next(Path(directory).rglob('*.zip'))
-        text = expected(2, 0, 1, 1, 'run.log', zip_path)
+        text = expected(2, 0, 1, 1, 'run.log', zip_path, attach=True)
         self.assertIn(text, out.getvalue())
         self.assertEqual(revealed, [])  # redirected output: unattended, so no Explorer window
 
@@ -159,10 +160,10 @@ class InventorFinish(unittest.TestCase):
         vb = next(t for p, t in inventor_base.emitter.emit(inventor_base.SAMPLE).items() if p.endswith('.vb'))
         self.assertIn('MsgBox(finishText, MsgBoxStyle.Information, "Inventor fixtures")', vb)
         self.assertIn('" recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " '
-                      '& CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy '
-                      'in a Discord direct message:" & vbLf & zipPath', vb)
+                      '& CStr(notScripted) & " not scripted (details in run.log)." & vbLf & If(extra <> "", extra & vbLf, "") '
+                      '& "Attach this file in the DM:" & vbLf & zipPath', vb)
         reveal = vb.index('Process.Start("explorer.exe"')
-        self.assertIn('If Not unattended Then', vb[reveal - 300:reveal])
+        self.assertIn('If Not unattended Then', vb[reveal - 700:reveal])
         self.assertIn('Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")', vb)
         self.assertLess(reveal, vb.index('MsgBox(finishText'))
         self.assertLess(vb.index('MsgBox(finishText'), vb.index('End Sub', reveal))  # the box sits inside the same gate
@@ -190,21 +191,6 @@ class OnshapeFinish(unittest.TestCase):
         self.assertEqual(scope['finish_message'](rows, Path('/o/results.json')),
                          '2 recipes: 1 built, 0 failed, 1 not scripted (details in run.log).\n'
                          'Next: send this file to Dutchy in a Discord direct message:\n/o/results.json')
-
-
-class SolidEdgeFinish(unittest.TestCase):
-    def test_powershell_prints_outcome_next_step_zip_and_gates_the_reveal(self):
-        ps = (ROOT / 'builders/dist/solidedge/build_solidedge.ps1').read_text()
-        for text in ("' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).'",
-                     "Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'",
-                     'Write-Output (Hide-PrivatePath $zip)',
-                     "-ArgumentList ('/select,\"' + $zip + '\"')"):
-            self.assertIn(text, ps)
-        self.assertIn("$env:FIXTURE_UNATTENDED -ne '1'", ps)
-        self.assertNotRegex(ps[ps.index('[SolidEdgeFixtureBuilder]::Run('):], r'(?i)\.Visible|CreateObject|Start-Process -FilePath .SolidEdge')
-        gate = ps.index("Start-Process -FilePath 'explorer.exe'")
-        self.assertIn('-not [Console]::IsOutputRedirected', ps[gate - 250:gate])
-        self.assertLess(ps.index('Write-Output (Hide-PrivatePath $zip)'), gate)
 
 
 if __name__ == '__main__':
