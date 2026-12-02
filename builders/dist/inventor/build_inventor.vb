@@ -24,13 +24,13 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.01.1"
+Private Const BuilderVersion As String = "2026.11.27.2"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
 Private projected As New List(Of Object)()
 Private recipeWatch As System.Diagnostics.Stopwatch
-Private Const RecipeSeconds As Integer = 120
+Private Const RecipeSeconds As Integer = 240
 
 Function Legacy() As Boolean
     ' Inventor 2016 to 2021 (major 20 to 21).
@@ -38,10 +38,9 @@ Function Legacy() As Boolean
 End Function
 
 Sub CheckClock()
-    ' One recipe never runs for more than 2 minutes (checked between steps): it is stopped, recorded as skipped, and the batch carries on.
-    ' A single call that hangs inside Inventor cannot be interrupted from a rule; the parts option limits what that costs.
+    ' One recipe never runs for more than 4 minutes: fail with a clear message instead of a stuck batch.
     If recipeWatch IsNot Nothing AndAlso recipeWatch.Elapsed.TotalSeconds > RecipeSeconds Then
-        Throw New TimeoutException("skipped: stopped after " & RecipeSeconds & " seconds, over the time budget of one recipe; Inventor was too slow on it")
+        Throw New Exception("recipe stopped after " & RecipeSeconds & " seconds; Inventor was too slow on this recipe")
     End If
 End Sub
 
@@ -83,8 +82,6 @@ Sub Main()
     End Try
     Try
         RunRecipes(major, output)
-    Catch ex As InvalidOperationException When ex.Message.StartsWith(StopPrefix)
-        MsgBox(ScrubText(ex.Message), MsgBoxStyle.Exclamation, "Inventor fixtures")   ' a precondition is broken: one clear box, nothing built
     Catch ex As Exception
         MsgBox(ScrubText(ex.ToString()))   ' a stack trace names the profile folder: scrubbed before it is shown
     Finally
@@ -262,63 +259,12 @@ Sub RunRecipes(major As Integer, output As String)
     Dim only As List(Of String) = RecipeFilter()
     designs = SelectDesigns(designs, only)
     Dim sharedFolder As Boolean = (CStr(Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER")).Trim() = "1")
-    Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")
-    ' Run in parts: FIXTURE_PART_SIZE (recipes per part), else a question for a person; every part is its own folder and zip, "part k of N" in results.json.
-    Dim partSize As Integer = 0
-    Dim sizeText As String = CStr(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE")).Trim()
-    If sizeText = "" AndAlso Not unattended Then
-        sizeText = InputBox("Recipes per part? About 20 takes about 5 minutes, and every part gives its own zip to send. Leave empty to run everything in one go.", "Inventor fixtures", "")
-    End If
-    Integer.TryParse(sizeText.Trim(), partSize)
-    If partSize = 1 AndAlso sizeText.Trim() = "1" Then
-        partSize = PartSizeDefault
-    End If
-    Dim partK As Integer = 0
-    Dim partN As Integer = 0
-    Dim partDone As New List(Of Integer)()
-    Dim partKey As String = ""
-    If partSize > 0 Then
-        If sharedFolder Then
-            Throw New InvalidOperationException(StopPrefix & "Run in parts and FIXTURE_SHARED_FOLDER cannot be used together: use one of them.")
-        End If
-        Dim allIds As New List(Of String)()
-        For Each entry As Object In designs
-            allIds.Add(CStr(entry("id")))
-        Next
-        partN = Math.Max(1, CInt(Math.Ceiling(allIds.Count / CDbl(partSize))))
-        partKey = BuilderVersion & "|" & CStr(partSize) & "|" & String.Join(",", allIds.ToArray())
-        Dim progress As Dictionary(Of String, Object) = ReadParts(output, serializer)
-        If progress.ContainsKey("key") AndAlso CStr(progress("key")) = partKey AndAlso progress.ContainsKey("done") Then
-            For Each doneNumber As Object In CType(progress("done"), System.Collections.IEnumerable)
-                partDone.Add(CInt(doneNumber))
-            Next
-        End If
-        Integer.TryParse(CStr(Environment.GetEnvironmentVariable("FIXTURE_PART")).Trim(), partK)
-        If partK > partN Then
-            Throw New InvalidOperationException(StopPrefix & "There are only " & CStr(partN) & " parts: FIXTURE_PART must be 1 to " & CStr(partN) & ".")
-        End If
-        If partK <= 0 Then
-            For candidate As Integer = 1 To partN
-                If Not partDone.Contains(candidate) Then
-                    partK = candidate
-                    Exit For
-                End If
-            Next
-        End If
-        If partK <= 0 Then
-            Throw New InvalidOperationException(StopPrefix & "All " & CStr(partN) & " parts are done and sent. To run again from part 1, delete " & PartsFile & " in the output folder.")
-        End If
-        Dim partIds As List(Of String) = allIds.GetRange((partK - 1) * partSize, Math.Min(partSize, allIds.Count - (partK - 1) * partSize))
-        designs = SelectDesigns(designs, partIds)
-        folderName &= "-part-" & CStr(partK) & "-of-" & CStr(partN)
-    End If
-    Preflight(output, designs, unattended, serializer)   ' once, before recipe 1: output folder, add-in, templates
     Dim root As String
     If sharedFolder Then
         Directory.CreateDirectory(output)
         root = output
     Else
-        root = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion & If(partK > 0, "-part-" & CStr(partK) & "-of-" & CStr(partN), ""))
+        root = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
     End If
     outputRootNow = root
     Dim logPath As String = Path.Combine(root, "run.log")
@@ -338,10 +284,6 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     Dim results As New List(Of Object)()
     Dim archiveFiles As New List(Of String)()
-    Dim stoppedText As String = ""
-    If partK > 0 Then
-        File.AppendAllText(logPath, Stamp() & " part " & CStr(partK) & " of " & CStr(partN) & vbCrLf)
-    End If
     For Each design As Object In designs
         If built.ContainsKey(CStr(design("id"))) Then
             results.Add(New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "skipped_built"}, {"error", ""}, {"built_in", Path.GetFileName(root)}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"seconds", 0}, {"output_folder", Path.GetFileName(root)}})
@@ -368,14 +310,12 @@ Sub RunRecipes(major As Integer, output As String)
                 Preflight(operation)
             Next
             Dim docType As Integer = 12290
-            lastDocType = 12290
             For Each operation As Object In design("ops")
                 If CStr(operation("type")) = "assembly" Then
                     docType = 12291
                 End If
             Next
             Dim templateNotes As New List(Of String)()
-            lastDocType = docType
             doc = AddTemplateDocument(docType, templateNotes)
             If docType = 12291 Then
                 ActivateMasterLod(doc, major)
@@ -438,11 +378,6 @@ Sub RunRecipes(major As Integer, output As String)
         Catch ex As NotSupportedException
             row("status") = "not_scripted"
             row("error") = SafeError(ex.Message, root)
-        Catch ex As TimeoutException
-            row("error") = SafeError(ex.Message, root)
-            row("skipped") = True
-        Catch ex As Exception When ex.Message.StartsWith("No template available")
-            Throw New InvalidOperationException(TemplateStopMessage(lastDocType))   ' the first recipe decides: one message, not a failure per recipe
         Catch ex As Exception
             row("error") = SafeError(ex.Message, root)
         Finally
@@ -465,19 +400,8 @@ Sub RunRecipes(major As Integer, output As String)
             ' a batch that dies half way still leaves every finished recipe in results.json
             File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(MergeResults(prior, results)), New System.Text.UTF8Encoding(False))
         End If
-        If RepeatedFailure(results) Then
-            ' one cause for everything: say it once instead of failing every recipe the same way
-            stoppedText = "Stopped after 3 recipes failed with the same error, so the rest were not tried: " & CStr(results(0)("error"))
-            File.AppendAllText(logPath, Stamp() & " " & stoppedText & vbCrLf)
-            Exit For
-        End If
     Next
     Dim finalRows As List(Of Object) = If(sharedFolder, MergeResults(prior, results), results)
-    If partK > 0 Then
-        For Each finalRow As Object In finalRows
-            finalRow("part") = "part " & CStr(partK) & " of " & CStr(partN)
-        Next
-    End If
     If sharedFolder Then
         archiveFiles.Clear()
         For Each finalRow As Object In finalRows
@@ -515,45 +439,14 @@ Sub RunRecipes(major As Integer, output As String)
             Case "not_scripted" : skipCount += 1
         End Select
     Next
-    Dim skippedIds As New List(Of String)()
-    For Each finalRow As Object In finalRows
-        If finalRow.ContainsKey("skipped") Then
-            skippedIds.Add(CStr(finalRow("id")))
-        End If
-    Next
-    Dim extraText As String = ""
-    If skippedIds.Count > 0 Then
-        extraText = "Skipped, over the " & CStr(RecipeSeconds) & " second budget of one recipe: " & String.Join(", ", skippedIds.ToArray()) & "."
-    End If
-    If stoppedText <> "" Then
-        extraText &= If(extraText <> "", vbLf, "") & stoppedText
-    End If
-    If partK > 0 Then
-        Dim nextPart As Integer = 0
-        partDone.Add(partK)
-        For candidate As Integer = 1 To partN
-            If Not partDone.Contains(candidate) AndAlso nextPart = 0 Then
-                nextPart = candidate
-            End If
-        Next
-        Dim progressData As New Dictionary(Of String, Object)()
-        progressData("key") = partKey
-        progressData("done") = partDone.ToArray()
-        Try
-            File.WriteAllText(Path.Combine(output, PartsFile), serializer.Serialize(progressData), New System.Text.UTF8Encoding(False))
-        Catch ex As Exception
-        End Try
-        extraText &= If(extraText <> "", vbLf, "") & "Part " & CStr(partK) & " of " & CStr(partN) & " is done." & If(nextPart > 0, " Attach the file below, then run this rule again for part " & CStr(nextPart) & ".", " That was the last part.")
-    End If
-    ' The log keeps the neutral path; only the person's own box shows the Desktop path.
-    File.AppendAllText(logPath, FinishMessage(finalRows.Count, okCount, failCount, skipCount, zipPath, extraText).Replace(vbLf, vbCrLf) & vbCrLf)
-    ' Unattended (FIXTURE_UNATTENDED=1 or a shared-folder batch): no Desktop copy, no Explorer window and no message box, only the log line above.
+    Dim finishText As String = FinishMessage(finalRows.Count, okCount, failCount, skipCount, zipPath)
+    File.AppendAllText(logPath, finishText.Replace(vbLf, vbCrLf) & vbCrLf)
+    ' Unattended (FIXTURE_UNATTENDED=1 or a shared-folder batch): no Explorer window and no message box, only the log line above.
+    Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")
     If Not unattended Then
-        Dim shownPath As String = HandOff(zipPath)
-        Dim finishText As String = FinishMessage(finalRows.Count, okCount, failCount, skipCount, shownPath, extraText)
         ' A person is at the screen: show the zip in Explorer, then the message.
         Try
-            System.Diagnostics.Process.Start("explorer.exe", "/select,""" & shownPath & """")
+            System.Diagnostics.Process.Start("explorer.exe", "/select,""" & zipPath & """")
         Catch revealEx As Exception
         End Try
         MsgBox(finishText, MsgBoxStyle.Information, "Inventor fixtures")
@@ -835,8 +728,8 @@ End Function
 Sub RedactProfile(path As String)
     File.WriteAllText(path, ScrubText(File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
 End Sub
-Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String, extra As String) As String
-    Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & If(extra <> "", extra & vbLf, "") & "Attach this file in the DM:" & vbLf & zipPath
+Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
+    Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
 End Function
 
 Function RecipeFilter() As List(Of String)
@@ -1198,384 +1091,15 @@ Function UnitsEnum(name As String) As Integer
     Throw New Exception("Unknown units constant " & name)
 End Function
 
-' --- Volunteer-run lessons (2026-12-01): one preflight, a template chain, run in parts, the Desktop hand-off ---
-' Everything runs inside Inventor: no other program is started and no second script is run.
-Private templateChosen As New Dictionary(Of Integer, String)()   ' document type -> the template file chosen once for this run ("" = the API's blank document)
-Private templateMetric As New Dictionary(Of Integer, Boolean)()
-Private templateStep As New Dictionary(Of Integer, String)()
-Private lastDocType As Integer = 12290
-Private Const StopPrefix As String = "Stopped before recipe 1: "
-Private Const PartSizeDefault As Integer = 20
-Private Const PartsFile As String = "fixture-parts.json"
-Private Const StepTranslatorId As String = "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
-Private Const TemplateSearchDepth As Integer = 5
-Private Const TemplateSearchEntries As Integer = 4000
-
-Function TemplateKind(docType As Integer) As String
-    If docType = 12291 Then
-        Return "assembly"
-    End If
-    Return "part"
-End Function
-
-Function TemplateSuffix(docType As Integer) As String
-    If docType = 12291 Then
-        Return ".iam"
-    End If
-    Return ".ipt"
-End Function
-
-Function IsMetricName(path As String) As Boolean
-    Dim text As String = path.ToLowerInvariant()
-    Return text.Contains("metric") OrElse text.Contains("(mm)") OrElse text.Contains("_mm")
-End Function
-
-Function TemplateStopMessage(docType As Integer) As String
-    Dim kind As String = TemplateKind(docType)
-    Return StopPrefix & "Inventor has no " & kind & " template that makes a document: nothing was built. Run the Inventor installer, choose Modify and add the templates (the Metric ones), or in Inventor use New and pick a " & kind & " template once, then run this again. You can also set FIXTURE_TEMPLATE_" & kind.ToUpperInvariant() & " to the template file."
-End Function
-
-Function TemplateSearchRoots() As List(Of String)
-    ' Where Inventor's templates live, from Inventor itself and the machine-wide Windows folders (never the user's profile).
-    Dim roots As New List(Of String)()
-    Try
-        roots.Add(CStr(app.DesignProjectManager.ActiveDesignProject.TemplatesPath))
-    Catch ex As Exception
-    End Try
-    Try
-        Dim install As String = CStr(app.InstallPath)
-        If Not String.IsNullOrEmpty(install) Then
-            roots.Add(Path.Combine(install, "Templates"))
-            roots.Add(Path.Combine(Path.GetDirectoryName(install.TrimEnd("\"c, "/"c)), "Templates"))
-        End If
-    Catch ex As Exception
-    End Try
-    Dim common As String = CStr(Environment.GetEnvironmentVariable("PROGRAMDATA"))
-    If Not String.IsNullOrEmpty(common) Then
-        roots.Add(Path.Combine(common, "Autodesk"))
-    End If
-    Dim publicRoot As String = CStr(Environment.GetEnvironmentVariable("PUBLIC"))
-    If Not String.IsNullOrEmpty(publicRoot) Then
-        roots.Add(Path.Combine(Path.Combine(publicRoot, "Documents"), "Autodesk"))
-    End If
-    Dim programs As String = CStr(Environment.GetEnvironmentVariable("PROGRAMFILES"))
-    If Not String.IsNullOrEmpty(programs) Then
-        roots.Add(Path.Combine(programs, "Autodesk"))
-    End If
-    Dim kept As New List(Of String)()
-    For Each root As String In roots
-        If Not String.IsNullOrEmpty(root) AndAlso root.Trim() <> "" AndAlso root.Trim() <> "." AndAlso Not kept.Contains(root) Then
-            kept.Add(root)
-        End If
-    Next
-    Return kept
-End Function
-
-Function FindTemplates(roots As List(Of String), suffix As String) As List(Of String)
-    ' Recursive, case-insensitive, bounded by folder depth and by the number of directory entries looked at. Best first: a metric name, Standard, the name.
-    Dim ranked As New SortedDictionary(Of String, String)()
-    Dim looked As Integer = 0
-    Dim pending As New Stack(Of KeyValuePair(Of String, Integer))()
-    For index As Integer = roots.Count - 1 To 0 Step -1
-        pending.Push(New KeyValuePair(Of String, Integer)(roots(index), 0))
-    Next
-    Do While pending.Count > 0 AndAlso looked < TemplateSearchEntries
-        Dim item As KeyValuePair(Of String, Integer) = pending.Pop()
-        Dim files As String() = New String() {}
-        Dim folders As String() = New String() {}
-        Try
-            files = Directory.GetFiles(item.Key)
-            If item.Value < TemplateSearchDepth Then
-                folders = Directory.GetDirectories(item.Key)
-            End If
-        Catch ex As Exception
-        End Try
-        looked += files.Length + folders.Length + 1
-        For Each file As String In files
-            If file.ToLowerInvariant().EndsWith(suffix) Then
-                Dim key As String = If(IsMetricName(file), "0", "1") & If(Path.GetFileName(file).ToLowerInvariant().StartsWith("standard"), "0", "1") & file.ToLowerInvariant()
-                If Not ranked.ContainsKey(key) Then
-                    ranked.Add(key, file)
-                End If
-            End If
-        Next
-        For Each folder As String In folders
-            pending.Push(New KeyValuePair(Of String, Integer)(folder, item.Value + 1))
-        Next
-    Loop
-    Return New List(Of String)(ranked.Values)
-End Function
-
-Function PickTemplateFile(docType As Integer) As String
-    ' One file picker (a Windows dialog, loaded by name so the rule needs no extra reference). "" when it is cancelled or cannot be shown.
-    Try
-        Dim dialogType As Type = Type.GetType("System.Windows.Forms.OpenFileDialog, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")
-        Dim dialog As Object = Activator.CreateInstance(dialogType)
-        dialog.Title = "Pick an Inventor " & TemplateKind(docType) & " template"
-        dialog.Filter = "Inventor " & TemplateKind(docType) & " template (*" & TemplateSuffix(docType) & ")|*" & TemplateSuffix(docType)
-        If CInt(dialog.ShowDialog()) = 1 Then
-            Return CStr(dialog.FileName)
-        End If
-    Catch ex As Exception
-    End Try
-    Return ""
-End Function
-
-Function TemplateWorks(docType As Integer, path As String, metric As Boolean, stepName As String) As Boolean
-    ' Make one test document from the choice and close it again; a choice that cannot make one is not a choice.
-    templateChosen(docType) = path
-    templateMetric(docType) = metric
-    templateStep(docType) = stepName
-    Try
-        Dim test As Object = AddTemplateDocument(docType, New List(Of String)(), False)
-        Try
-            test.Close(True)
-        Catch ex As Exception
-        End Try
-        Return True
-    Catch ex As Exception
-        templateChosen.Remove(docType)
-        templateMetric.Remove(docType)
-        templateStep.Remove(docType)
-        Return False
-    End Try
-End Function
-
-Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Boolean, serializer As JavaScriptSerializer)
-    ' One template kind, once per run: configured, default, a bounded search of the known folders, the remembered choice or one picker, the API's
-    ' blank document. Each choice after Inventor's own default is proved with a test document. When all of that fails the run stops once.
-    Dim kind As String = TemplateKind(docType)
-    Dim configured As String = CStr(Environment.GetEnvironmentVariable("FIXTURE_TEMPLATE_" & kind.ToUpperInvariant())).Trim().Trim(""""c)
-    If configured <> "" Then
-        If Not File.Exists(configured) Then
-            Throw New InvalidOperationException(StopPrefix & "FIXTURE_TEMPLATE_" & kind.ToUpperInvariant() & " names a file that is not there. Fix the name or clear the setting, then run this again.")
-        End If
-        If TemplateWorks(docType, configured, IsMetricName(configured), "configured") Then
-            Return
-        End If
-    End If
-    Dim metric As String = MetricTemplate(docType)
-    If metric <> "" Then
-        templateChosen(docType) = metric
-        templateMetric(docType) = True
-        templateStep(docType) = "default"
-        Return
-    End If
-    Dim standard As String = DefaultTemplate(docType)
-    If standard <> "" Then
-        templateChosen(docType) = standard
-        templateMetric(docType) = False
-        templateStep(docType) = "default"
-        Return
-    End If
-    Dim tried As Integer = 0
-    For Each found As String In FindTemplates(TemplateSearchRoots(), TemplateSuffix(docType))
-        tried += 1
-        If tried > 5 Then
-            Exit For
-        End If
-        If TemplateWorks(docType, found, IsMetricName(found), "search") Then
-            Return
-        End If
-    Next
-    Dim remembered As String = ""
-    Dim memory As New Dictionary(Of String, Object)()
-    Try
-        If File.Exists(memoryFile) Then
-            memory = CType(serializer.DeserializeObject(File.ReadAllText(memoryFile)), Dictionary(Of String, Object))
-            If memory.ContainsKey(kind) Then
-                remembered = CStr(memory(kind))
-            End If
-        End If
-    Catch ex As Exception
-        memory = New Dictionary(Of String, Object)()
-    End Try
-    If remembered <> "" AndAlso File.Exists(remembered) AndAlso TemplateWorks(docType, remembered, IsMetricName(remembered), "remembered") Then
-        Return
-    End If
-    If Not unattended Then
-        Dim picked As String = PickTemplateFile(docType)
-        If picked <> "" AndAlso File.Exists(picked) AndAlso TemplateWorks(docType, picked, IsMetricName(picked), "remembered") Then
-            Try
-                memory(kind) = picked
-                File.WriteAllText(memoryFile, serializer.Serialize(memory), New System.Text.UTF8Encoding(False))
-            Catch ex As Exception
-            End Try
-            Return
-        End If
-    End If
-    If TemplateWorks(docType, "", False, "blank") Then
-        Return
-    End If
-    Throw New InvalidOperationException(TemplateStopMessage(docType))
-End Sub
-
-Function AddinState(classId As String) As Integer
-    ' 1 loaded (switched on here when it was off), 0 missing or stays off, -1 Inventor cannot say.
-    Dim item As Object = Nothing
-    Try
-        item = app.ApplicationAddIns.ItemById(classId)
-    Catch ex As Exception
-        Return 0
-    End Try
-    Try
-        If CBool(item.Activated) Then
-            Return 1
-        End If
-    Catch ex As Exception
-        Return -1
-    End Try
-    Try
-        item.Activate()
-        Return If(CBool(item.Activated), 1, 0)
-    Catch ex As Exception
-        Return 0
-    End Try
-End Function
-
-Sub Preflight(output As String, designs As Object, unattended As Boolean, serializer As JavaScriptSerializer)
-    ' Everything the run depends on, checked once before recipe 1: the output folder, the STEP translator, one template per document kind.
-    ' The first broken precondition stops the run with one message that names the exact menu or setting.
-    Try
-        Directory.CreateDirectory(output)
-        Dim probe As String = Path.Combine(output, "write-test-" & CStr(System.Diagnostics.Process.GetCurrentProcess().Id) & ".tmp")
-        Using test As New FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)
-            test.WriteByte(1)
-        End Using
-    Catch ex As Exception
-        Throw New InvalidOperationException(StopPrefix & "The output folder cannot be written to: nothing was built. Pick another folder outside your user profile (for example C:\Users\Public\FixtureOut) and run this again.")
-    End Try
-    If AddinState(StepTranslatorId) = 0 Then
-        Throw New InvalidOperationException(StopPrefix & "Inventor's STEP translator add-in is off: nothing was built. In Inventor choose Tools > Add-Ins, select the STEP translator, tick Loaded and Load Automatically, click OK, then run this again.")
-    End If
-    Dim wantPart As Boolean = False
-    Dim wantAssembly As Boolean = False
-    For Each design As Object In designs
-        If Not CBool(G(design, "scripted", True)) Then
-            Continue For
-        End If
-        Dim isAssembly As Boolean = False
-        Dim isDrawing As Boolean = False
-        For Each operation As Object In design("ops")
-            If CStr(operation("type")) = "assembly" Then
-                isAssembly = True
-            End If
-            If CStr(operation("type")) = "drawing" Then
-                isDrawing = True
-            End If
-        Next
-        If isAssembly Then
-            wantAssembly = True
-        ElseIf Not isDrawing Then
-            wantPart = True
-        End If
-    Next
-    templateChosen.Clear()
-    templateMetric.Clear()
-    templateStep.Clear()
-    Dim memoryFile As String = Path.Combine(output, "fixture-templates.json")
-    If wantPart Then
-        ResolveTemplate(12290, memoryFile, unattended, serializer)
-    End If
-    If wantAssembly Then
-        ResolveTemplate(12291, memoryFile, unattended, serializer)
-    End If
-End Sub
-
-Function RepeatedFailure(rows As List(Of Object)) As Boolean
-    ' The first 3 recipes all failed with the same error and nothing has worked yet: one cause, so stop and say it once.
-    If rows.Count < 3 Then
-        Return False
-    End If
-    For Each row As Object In rows
-        If CStr(row("status")) = "ok" Then
-            Return False
-        End If
-    Next
-    For index As Integer = 0 To 2
-        If CStr(rows(index)("status")) <> "failed" OrElse CStr(rows(index)("error")) = "" OrElse CStr(rows(index)("error")) <> CStr(rows(0)("error")) Then
-            Return False
-        End If
-    Next
-    Return True
-End Function
-
-Function ReadParts(output As String, serializer As JavaScriptSerializer) As Dictionary(Of String, Object)
-    Try
-        Dim partsPath As String = Path.Combine(output, PartsFile)
-        If File.Exists(partsPath) Then
-            Return CType(serializer.DeserializeObject(File.ReadAllText(partsPath)), Dictionary(Of String, Object))
-        End If
-    Catch ex As Exception
-    End Try
-    Return New Dictionary(Of String, Object)()
-End Function
-
-Sub CheckZip(zipPath As String)
-    ' Open the zip and read every entry to its end: a zip that does not pass is never handed over.
-    Using archive As ZipArchive = ZipFile.OpenRead(zipPath)
-        For Each entry As ZipArchiveEntry In archive.Entries
-            Dim total As Long = 0
-            Dim buffer(65535) As Byte
-            Using data As Stream = entry.Open()
-                Dim count As Integer = data.Read(buffer, 0, buffer.Length)
-                Do While count > 0
-                    total += count
-                    count = data.Read(buffer, 0, buffer.Length)
-                Loop
-            End Using
-            If total <> entry.Length Then
-                Throw New InvalidDataException("the zip is damaged at " & entry.FullName)
-            End If
-        Next
-    End Using
-End Sub
-
-Function HandOff(zipPath As String) As String
-    ' Copy only the finished, checked zip to the Desktop as Windows resolves it (building stays in the neutral folder: Inventor stamps the save path
-    ' into its files). The path to attach: the Desktop copy, or the zip where it is when there is no Desktop or the copy fails.
-    Try
-        CheckZip(zipPath)
-        Dim desktopFolder As String = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
-        If String.IsNullOrEmpty(desktopFolder) OrElse Not Directory.Exists(desktopFolder) Then
-            Return zipPath
-        End If
-        Dim stem As String = Path.GetFileNameWithoutExtension(zipPath)
-        For number As Integer = 1 To 999
-            Dim target As String = Path.Combine(desktopFolder, If(number = 1, stem, stem & "-" & CStr(number)) & ".zip")
-            If Not File.Exists(target) Then
-                File.Copy(zipPath, target, False)
-                CheckZip(target)
-                Return target
-            End If
-        Next
-    Catch ex As Exception
-    End Try
-    Return zipPath
-End Function
-
-' The template chosen once for this run, else the metric template when it exists, else Inventor's default template set to millimeters, degrees
-' and kilograms (noted in the row).
-Function AddTemplateDocument(docType As Integer, notes As List(Of String), Optional visible As Boolean = True) As Object
-    Dim template As String = ""
-    Dim fallback As String = ""
-    Dim blank As Boolean = False
-    If templateChosen.ContainsKey(docType) Then
-        If templateMetric(docType) Then
-            template = templateChosen(docType)
-        Else
-            fallback = templateChosen(docType)
-            blank = (fallback = "")
-        End If
-    Else
-        template = MetricTemplate(docType)
-    End If
+' The metric template when it exists, else Inventor's default template set to millimeters, degrees and kilograms (noted in the row).
+Function AddTemplateDocument(docType As Integer, notes As List(Of String)) As Object
+    Dim template As String = MetricTemplate(docType)
     If template <> "" Then
-        Return app.Documents.Add(docType, template, visible)
+        Return app.Documents.Add(docType, template, True)
     End If
     Dim made As Object = Nothing
     Try
-        made = app.Documents.Add(docType, If(blank, "", If(fallback <> "", fallback, DefaultTemplate(docType))), visible)
+        made = app.Documents.Add(docType, DefaultTemplate(docType), True)
     Catch ex As Exception
         Throw New Exception("No template available for document type " & CStr(docType) & ": this Inventor has no metric template and its default template could not make a document (" & ex.Message & ")", ex)
     End Try
