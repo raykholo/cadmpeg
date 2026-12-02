@@ -187,7 +187,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.13-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.14-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)

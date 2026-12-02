@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.13-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.14-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -1522,6 +1522,14 @@ Private Sub RunCam(ByVal id As String)
             Next k
         End If
     Next setupNo
+    ' Last chance (owner, 2026-12-01: the last field run tries everything): when not one of the recipe's operations could
+    ' be added, SOLIDWORKS CAM's own operation plan for the whole part is made instead, so the part still gets real
+    ' toolpaths; the row says so and the recipe stays failed.
+    k = 0
+    For setupNo = 1 To Setups(id)
+        If Len(Ops(id, setupNo)) > 0 Then k = k + 1
+    Next setupNo
+    If opObjs.Count = 0 And k > 0 Then CamPlanFallback
     If opObjs.Count > 0 Then CamToolpaths
     If Len(PostName(id)) > 0 Then CamPostFile id
     CamReadback id
@@ -2714,6 +2722,40 @@ Bad:
 End Sub
 
 ' C12: generate the toolpaths and check every operation has one.
+Private Sub CamPlanFallback()
+    Dim osList As Collection, ops As Collection, os As Variant, p As Variant
+    If Not StepBegin("C10", "fallback: SOLIDWORKS CAM's own operation plan for the whole part") Then Exit Sub
+    On Error Resume Next
+    Called "ICWApp5.ActiveDocGOP": Q(cwApp, "ICWApp5").ActiveDocGOP CW_GOP_REGENERATE
+    Soft
+    Called "ICWMachine5.IGetEnumOpSetups": Set osList = CamItems(Q(cwMach, "ICWMachine5").IGetEnumOpSetups())
+    Soft
+    If Not osList Is Nothing Then
+        For Each os In osList
+            Set ops = Nothing
+            Called "ICWBaseOpSetup.IGetEnumOperations": Set ops = CamItems(Q(os, "ICWBaseOpSetup").IGetEnumOperations())
+            Soft
+            If Not ops Is Nothing Then
+                For Each p In ops
+                    opObjs.Add p
+                Next p
+            End If
+        Next os
+    End If
+    Err.Clear
+    rowNotes = rowNotes & IIf(Len(rowNotes) > 0, "; ", "") & "operations from SOLIDWORKS CAM's own operation plan (TechDB), not the recipe's"
+    If opObjs.Count = 0 Then
+        StepSoftFail CHECK_ERR, "the whole-part operation plan made no operations"
+        Exit Sub
+    End If
+    On Error GoTo Bad
+    NoteText CStr(opObjs.Count) & " operation(s) from the operation plan"
+    StepOk
+    Exit Sub
+Bad:
+    StepSoftFail Err.Number, Err.Description
+End Sub
+
 Private Sub CamToolpaths()
     Dim op As Variant, missing As String, done As Boolean, waited As Double, started As Double, route As String, n As Long, limit As Double
     If Not StepBegin("C12", "generate toolpaths") Then Exit Sub
