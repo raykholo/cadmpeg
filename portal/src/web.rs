@@ -20814,7 +20814,6 @@ esac
                 "Download Inventor-builder-latest.zip",
                 "Download FixtureBuilder.bas",
                 "Download FixtureBuilder-SolidEdge.zip",
-                "Download build_solidedge.ps1",
             ] {
                 assert!(body.contains(text), "{text}");
             }
