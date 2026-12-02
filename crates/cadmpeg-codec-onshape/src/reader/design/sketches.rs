@@ -84,6 +84,45 @@ pub(super) fn project(ctx: &DecodeContext<'_>, ir: &mut CadIr) -> Result<Outcome
             }
         }
     }
+    let single_lines: BTreeMap<_, _> = ir
+        .design
+        .sketch_constraints
+        .iter()
+        .filter_map(|constraint| {
+            use cadmpeg_ir::design::ops::sketch::{Operand, SketchRelation};
+            let (kind, entity) = match &constraint.relation {
+                SketchRelation::Horizontal {
+                    a: Operand::Entity(entity),
+                    b: None,
+                } => ("horizontal", entity),
+                SketchRelation::Vertical {
+                    a: Operand::Entity(entity),
+                    b: None,
+                } => ("vertical", entity),
+                _ => return None,
+            };
+            Some((constraint.id.clone(), (kind, entity.clone())))
+        })
+        .collect();
+    ir.model.sketch_constraints.retain_mut(|constraint| {
+        let wire = cadmpeg_core::serde_erase::json::to_value(&constraint.definition).ok();
+        if !wire
+            .as_ref()
+            .is_some_and(|wire| wire["native_kind"] == "onshape:aligned")
+        {
+            return true;
+        }
+        let Some((kind, entity)) = single_lines.get(&constraint.id) else {
+            return false;
+        };
+        let Ok(definition) = cadmpeg_core::serde_erase::json::from_value(
+            cadmpeg_core::json!({"kind":kind,"entity":entity}),
+        ) else {
+            return false;
+        };
+        constraint.definition = definition;
+        true
+    });
     Ok(outcome)
 }
 
