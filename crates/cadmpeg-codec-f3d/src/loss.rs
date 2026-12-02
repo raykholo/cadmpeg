@@ -1282,6 +1282,12 @@ pub(crate) enum F3dLossCode {
     XrefLineageDisagrees,
     XrefIdentityBlank,
     XrefArchiveIdentityDisagrees,
+    /// A reference resolved to its archive member by lineage and version
+    /// URNs because the document has no redirection table.
+    XrefRedirectionFromLineage,
+    /// More than one archive member states the lineage and version URNs of a
+    /// reference, so the reference keeps its target path.
+    XrefLineageAmbiguous,
 
     /// A typed occurrence placement failed its frame grammar.
     XrefPlacementUndecoded,
@@ -2170,13 +2176,13 @@ impl F3dLossCode {
             Self::HistoryStateNameInherited => "history.state-name-inherited",
             Self::HistoryStatePosesAssumed => "history.state-poses-assumed",
             Self::HistoryStateInferred => "history.state-inferred",
+            Self::HistorySketchOwnerAssumed => "history.sketch-owner-assumed",
             Self::HistoryItemMatchedByPosition => "history.item-matched-by-position",
             Self::HistoryMemberComponentUnstated => "history.member-component-unstated",
             Self::CoordinateSystemConstructionNative => {
                 "feature.coordinate-system-construction-native"
             }
             Self::CoordinateSystemConstructionDropped => {
-            Self::HistorySketchOwnerAssumed => "history.sketch-owner-assumed",
                 "feature.coordinate-system-construction-dropped"
             }
             Self::CoordinateSystemFrameUnresolved => "feature.coordinate-system-frame-unresolved",
@@ -2667,6 +2673,8 @@ impl F3dLossCode {
             Self::XrefLineageDisagrees => "xref.lineage-disagrees",
             Self::XrefIdentityBlank => "xref.identity-blank",
             Self::XrefArchiveIdentityDisagrees => "xref.archive-identity-disagrees",
+            Self::XrefRedirectionFromLineage => "xref.redirection-from-lineage",
+            Self::XrefLineageAmbiguous => "xref.lineage-ambiguous",
 
             Self::XrefPlacementUndecoded => "xref.placement-undecoded",
             Self::XrefOccurrenceUnplaced => "xref.occurrence-unplaced",
@@ -3276,6 +3284,7 @@ impl F3dLossCode {
             | Self::HistoryStateNameInherited
             | Self::HistoryStatePosesAssumed
             | Self::HistoryStateInferred
+            | Self::HistorySketchOwnerAssumed
             | Self::HistoryItemMatchedByPosition
             | Self::HistoryMemberComponentUnstated
             | Self::CoordinateSystemConstructionNative
@@ -3284,7 +3293,6 @@ impl F3dLossCode {
             | Self::HistoryDependencyUnprojected
             | Self::HistoryDependencyAmbiguous
             | Self::HistoricalFaceSelectionUnbound
-            | Self::HistorySketchOwnerAssumed
             | Self::HistoryDeleteFaceMemberOrderAssumed
             | Self::HistoricalEdgeMidpointsUnresolved
             | Self::HistoricalFilletEdgeInferred
@@ -3585,6 +3593,8 @@ impl F3dLossCode {
             | Self::XrefLineageDisagrees
             | Self::XrefIdentityBlank
             | Self::XrefArchiveIdentityDisagrees
+            | Self::XrefRedirectionFromLineage
+            | Self::XrefLineageAmbiguous
             | Self::XrefPlacementUndecoded
             | Self::XrefOccurrenceUnplaced
             | Self::XrefPlacementIdentityAssumed
@@ -3819,6 +3829,8 @@ impl F3dLossCode {
             Self::ActComponentLinkUnresolved
             | Self::AssemblyComponentsExternal
             | Self::XrefCycle
+            | Self::XrefRedirectionFromLineage
+            | Self::XrefLineageAmbiguous
             | Self::XrefMemberMissing
             | Self::XrefMemberUndecoded
             | Self::XrefPlacementUndecoded
@@ -4084,6 +4096,7 @@ impl F3dLossCode {
             | Self::HistoryStateNameInherited
             | Self::HistoryStatePosesAssumed
             | Self::HistoryStateInferred
+            | Self::HistorySketchOwnerAssumed
             | Self::HistoryItemMatchedByPosition
             | Self::HistoryMemberComponentUnstated
             | Self::CoordinateSystemConstructionNative
@@ -4096,7 +4109,6 @@ impl F3dLossCode {
             | Self::HistoricalEdgeMidpointsUnresolved
             | Self::HistoricalFilletEdgeInferred
             | Self::HistoricalEdgeSelectionInferred
-            | Self::HistorySketchOwnerAssumed
             | Self::HistoricalEdgeSelectionDeletedSetAssumed
             | Self::HistoricalEdgeSelectionLeftoverAssumed
             | Self::HistoricalEdgeSelectionFirstSidePairAssumed
@@ -5029,6 +5041,7 @@ mod tests {
                 "history.state-name-inherited",
                 "history.state-poses-assumed",
                 "history.state-inferred",
+                "history.sketch-owner-assumed",
                 "history.item-matched-by-position",
                 "history.member-component-unstated",
                 "feature.coordinate-system-construction-native",
@@ -5041,7 +5054,6 @@ mod tests {
                 "history.edge-midpoints-unresolved",
                 "history.fillet-edge-inferred",
                 "history.edge-selection-inferred",
-                "history.sketch-owner-assumed",
                 "history.edge-selection-deleted-set-assumed",
                 "history.edge-selection-leftover-assumed",
                 "history.edge-selection-first-side-pair-assumed",
@@ -5346,6 +5358,8 @@ mod tests {
                 "xref.lineage-disagrees",
                 "xref.identity-blank",
                 "xref.archive-identity-disagrees",
+                "xref.redirection-from-lineage",
+                "xref.lineage-ambiguous",
                 "xref.placement-undecoded",
                 "xref.occurrence-unplaced",
                 "xref.placement-identity-assumed",
