@@ -108,6 +108,8 @@ fn historical_treatment_validation_checks_each_input_state_and_operand() -> Test
                             data.active_carrier =
                                 crate::feature::edge_selection::historical::tests::carrier(45);
                         }
+                        // An ACIS-branch carrier joins selectors by the
+                        // rules of an ASM-branch carrier.
                         8 => {
                             if let crate::native::ActiveCarrierRecord::Selected { family, .. } =
                                 &mut data.active_carrier
@@ -151,7 +153,7 @@ fn historical_treatment_validation_checks_each_input_state_and_operand() -> Test
                         == "Inventor neutral edge treatment operands differ from their PmDc slots"
                             })
                             .count(),
-                        usize::from(change != 0),
+                        usize::from(!matches!(change, 0 | 8)),
                         "{found:?}"
                     );
                 }

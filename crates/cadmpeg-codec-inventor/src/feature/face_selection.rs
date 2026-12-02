@@ -972,7 +972,7 @@ pub(crate) fn valid<'a>(
         ),
         _ => return true,
     };
-    if !matches!(carrier, crate::native::ActiveCarrierRecord::Selected { family: crate::kernel::KernelFamily::Asm, schema, .. } if super::edge_selection::historical::supported_schema(*schema))
+    if !matches!(carrier, crate::native::ActiveCarrierRecord::Selected { schema, .. } if super::edge_selection::historical::supported_schema(*schema))
     {
         return false;
     }

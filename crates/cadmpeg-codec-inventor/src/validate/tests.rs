@@ -5,6 +5,7 @@ mod base;
 mod coil;
 mod delete_face;
 mod edge_selections;
+mod result_slots;
 mod revolve_axis;
 mod split_face;
 mod tagging;

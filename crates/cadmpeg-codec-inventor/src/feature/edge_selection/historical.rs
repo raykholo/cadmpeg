@@ -555,7 +555,7 @@ pub(crate) fn valid<'a>(
         else {
             return true;
         };
-        if !matches!(carrier, crate::native::ActiveCarrierRecord::Selected { family: crate::kernel::KernelFamily::Asm, schema, .. } if supported_schema(*schema)) {
+        if !matches!(carrier, crate::native::ActiveCarrierRecord::Selected { schema, .. } if supported_schema(*schema)) {
             return false;
         }
         if !controls(feature, source, corner, &property_at) { return false; }
