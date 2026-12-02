@@ -4486,6 +4486,24 @@
    ],
    "manual": "How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm³ if the radius grows evenly from R1 at the bottom to R3 at the top)."
   },
+  "F49a": {
+   "volume": 5990,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 2,
+   "faces": 13,
+   "manual": "We check that Split Body targets the earlier Extrude body at z = 5, and a later 1 mm equal-distance chamfer changes only the upper half. Lower half: 3000 mm³, 6 faces; upper half: 2990 mm³, 7 faces."
+  },
   "F25a": {
    "volume": 5980,
    "bbox": [

@@ -905,12 +905,19 @@ class FeatureCollection:
                 at = (tool.preciseBoundingBox.minPoint.x if hasattr(tool, 'preciseBoundingBox')
                       else getattr(tool, 'pos', None))
                 low, high = whole.preciseBoundingBox.minPoint, whole.preciseBoundingBox.maxPoint
-                if at is None or not low.x < at < high.x:
+                axis = ('X' if hasattr(tool, 'preciseBoundingBox') else
+                        {'XY': 'Z', 'XZ': 'Y', 'YZ': 'X'}.get(getattr(tool, 'base', 'YZ'), 'X')).lower()
+                if at is None or not getattr(low, axis) < at < getattr(high, axis):
                     self.root.bRepBodies.append(Body())
                 else:
                     self.root.bRepBodies.remove(whole)
-                    self.root.bRepBodies.append(Body((low.x, low.y, low.z), (at, high.y, high.z)))
-                    self.root.bRepBodies.append(Body((at, low.y, low.z), (high.x, high.y, high.z)))
+                    lo = [low.x, low.y, low.z]
+                    hi = [high.x, high.y, high.z]
+                    lower_hi, upper_lo = hi[:], lo[:]
+                    lower_hi['xyz'.index(axis)] = at
+                    upper_lo['xyz'.index(axis)] = at
+                    self.root.bRepBodies.append(Body(tuple(lo), tuple(lower_hi)))
+                    self.root.bRepBodies.append(Body(tuple(upper_lo), tuple(hi)))
         if self.kind == 'mirror':
             self.log.append(('mirror', len(inp.args[0])))
             self.mirror_occurrences(inp)
