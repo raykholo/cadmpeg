@@ -15,8 +15,8 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.01.1'
-LAST_PUBLISHED = '2026.11.26.1'
+BUILDER_VERSION = '2026.12.02.1'
+LAST_PUBLISHED = '2026.12.01.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
@@ -43,6 +43,7 @@ UNSUPPORTED_OPS = {
 }
 # app_specific operations: name -> None (built) or the reason it is not.
 APP_OPS = {
+    'body_attribute': 'Fusion body attribute assignments after Hole are not mapped to FreeCAD document properties',
     'work_plane': None, 'parameter': None, 'sketch3d': None, 'interpolation_spline_sketch': None,
     'mirror': None, 'appearance': None, 'coil': None,
     'split': None,
