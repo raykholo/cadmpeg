@@ -9,18 +9,18 @@ import unittest
 from builders.gen import emit_solidworks as emitter
 from unittest.mock import patch
 
-from builders.tests.test_solidworks import runtime, source_spec, lint_vba
+from builders.tests.test_solidworks import runtime, source_spec, lint_vba, GeneratedSolidWorksTests
 from builders.mock.solidworks_com import Application, Body, Document, Edge, Face, install_pywin32
 
 
-class NativeRound2Tests(unittest.TestCase):
+class NativeRound2Tests(GeneratedSolidWorksTests):
     def setUp(self):
         self.modules = patch.dict(__import__('sys').modules, install_pywin32())
         self.modules.start()
         self.addCleanup(self.modules.stop)
         self.scratch = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
         self.addCleanup(self.scratch.cleanup)
-        self.scope, self.artifacts = runtime(source_spec())
+        self.scope, self.artifacts = self.fresh_runtime()
         self.app = Application()
         self.doc = Document(self.app)
         self.app.currentdoc = self.doc
