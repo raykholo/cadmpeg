@@ -29,16 +29,16 @@ While it runs, the builder turns Inventor's own pop-up questions off so a batch 
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
 
-## Assembly recipes A11 to A26 (Python route only)
+## Assembly recipes A11 to A26
 
-The recipes with placements, subassemblies, joints, mirror, patterns, flexible subassemblies, linked parts and iParts run from `build_inventor.py` only; the iLogic rule reports them as not scripted ("run from the Python builder"). Subassemblies ship as their own files next to the recipe (`A12-sub.iam`, `A13-pair.iam`, `A13-mid.iam`, `A21-pair.iam`, `A24-pair.iam`), the iPart recipes also ship the factory and the member files in a folder of the same name (`A26a-block/A26a-block-02.ipt`), and the mirror and linked-part recipes ship their new part file (`P04a-mirrored.ipt`, `A23c-P01a.ipt`). A file an earlier recipe already made in the same folder is reused, never rewritten. A recipe that has to leave something out says so in the `notes` of its `results.json` row, and is still `ok`:
+We script placements, subassemblies, joints, mirror, patterns, flexible subassemblies, linked parts and iParts in both the iLogic rule and `build_inventor.py`, using the Inventor 2016 API. Subassemblies ship as their own files next to the recipe (`A12-sub.iam`, `A13-pair.iam`, `A13-mid.iam`, `A21-pair.iam`, `A24-pair.iam`), the iPart recipes also ship the factory and the member files in a folder of the same name (`A26a-block/A26a-block-02.ipt`), and the mirror and linked-part recipes ship their new part file (`P04a-mirrored.ipt`, `A23c-P01a.ipt`). A file an earlier recipe already made in the same folder is reused, never rewritten. A recipe that has to leave something out says so in the `notes` of its `results.json` row, and is still `ok`:
 
 - A18 and A19: Inventor's planar and ball joints store no limits and no position, so the limits are not stored (a note says so) and the pose is set with `SetTransformWithoutConstraints` and read back.
 - A14c: if the rigid joint turns the part back, it is held by one Mate and two Flush constraints instead (a note says so).
 - A20: Inventor has no assembly mirror call, so the mirror image is a new part file made from the part's own steps with one coordinate negated.
 - A23b: not scripted. Inventor keeps every placed part as a link to its own file, so there is no embedded copy to break the link to.
 
-Every value a joint, placement, pattern or flexible move is asked for is read back; a value Inventor silently did not take fails the recipe with the numbers it read.
+We read back placement and joint poses, joint limits, circular patterns and flexible moves. A recipe fails if Inventor does not retain the requested value.
 
 ## Running only some recipes (small machines)
 

@@ -1,0 +1,5 @@
+Script Inventor iLogic assembly recipes
+
+We port 43 assembly recipes to the rule, including placements, subassemblies, joints, patterns, flexible components, source edits, mirrors and iParts. We preserve the Inventor 2016 API boundary, verify poses and retain generated dependency files in each bundle.
+
+We add coverage and compatibility regressions, regenerate the published files and update the assembly documentation. Generation and whitespace checks pass; targeted tests remain for CI.

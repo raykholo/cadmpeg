@@ -1145,8 +1145,52 @@ class InventorAssemblyV2Tests(unittest.TestCase):
                 self.module.check(design)
         vb = next(t for p, t in emitter.emit(json.loads(REAL.read_text())).items() if p.endswith('.vb'))
         for key in ('place', 'subassembly', 'motion', 'mirror', 'suppress_constraint', 'flexible', 'move_child', 'edit_source', 'ipart'):
-            self.assertIn('"%s"' % key, vb.split('pythonOnly')[1][:400] if key == 'place' else vb)
-        self.assertIn('run from the Python builder (build_inventor.py)', vb)
+            self.assertIn('"%s"' % key, vb)
+        self.assertNotIn('run from the Python builder (build_inventor.py)', vb)
+        self.assertEqual(lint_vb(vb), [])
+
+    def test_ilogic_assembly_files_and_nested_state_are_preserved(self):
+        vb = next(t for p, t in emitter.emit(json.loads(REAL.read_text())).items() if p.endswith('.vb'))
+        refusals = vb.split('Sub Preflight(o As Object)')[1].split('End Sub')[0]
+        for key in ('place', 'subassembly', 'ipart'):
+            self.assertNotIn('assembly ' + key + ': run from', refusals)
+        for call in ('Occurrences.Add(target, matrix)', 'Occurrences.AddiPartMember(',
+                     'cd.CreateFactory()', 'factory.ExcelWorkSheet', 'book.Close(True)',
+                     'InteropCall("DistanceExtent", extent, "Distance", New Object() {}, True)',
+                     'BuildNestedAssemblyFile(', 'cd = parentCd', 'refs = parentRefs',
+                     'assemblyFiles.Add(', 'madeFiles.ToArray()',
+                     'New List(Of String)() From {native, stepFile}', 'Function BuildMotion(',
+                     'joint.Definition.AngularPosition', 'JointHealth(joint)',
+                     'Function AssemblyMirror(', 'occurrence.Flexible=',
+                     'child.SetTransformWithoutConstraints(', 'AddCircularPattern('):
+            self.assertIn(call, vb)
+        self.assertNotIn('Imports System.Linq', vb)
+        self.assertEqual(lint_vb(vb), [])
+
+    def test_ilogic_restores_all_43_eligible_assembly_recipes(self):
+        vb = next(t for p, t in emitter.emit(json.loads(REAL.read_text())).items() if p.endswith('.vb'))
+        assembly = [d for d in self.designs.values() if d['scripted'] and
+                    any(o['type'] == 'assembly' for o in d['ops'])]
+        restored = [d for d in assembly if any(
+            any(k in o for k in ('place', 'subassembly', 'motion', 'mirror',
+                                'suppress_constraint', 'flexible', 'move_child', 'edit_source', 'ipart'))
+            or 'circular' in o.get('pattern', {}) for o in d['ops'] if o['type'] == 'assembly')]
+        self.assertEqual(len(assembly), 66)
+        self.assertEqual(len(restored), 43)
+        self.assertFalse(self.designs['A23b']['scripted'])
+        self.assertNotIn('run from the Python builder', vb)
+        for key in ('place', 'subassembly', 'motion', 'mirror', 'suppress_constraint',
+                    'flexible', 'move_child', 'edit_source', 'ipart'):
+            self.assertIn('o.ContainsKey("' + key + '")', vb.split('Function BuildAssembly')[1])
+        for line in vb.splitlines():
+            if 'Environment.GetEnvironmentVariable(' in line:
+                self.assertEqual(line.count('Environment.GetEnvironmentVariable('),
+                                 line.count('If(Environment.GetEnvironmentVariable('), line)
+        self.assertIn('Array.IndexOf(kinds,kind)', vb)
+        self.assertIn('OffsetAxes(base,PoseRead(moving.Transformation))', vb)
+        self.assertIn('joint.Definition.LinearPositionEndLimit', vb)
+        self.assertIn('kind="planar" OrElse kind="ball"', vb)
+        self.assertIn('If Not PoseSame(PoseRead(moving.Transformation),want)', vb)
         self.assertEqual(lint_vb(vb), [])
 
 
