@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The planar and spatial sketches of a Fusion design (§6.1), restated from
 //! the decoder's sketch records. Each sketch is the operation of the feature
-//! that owns it. A sketch whose owner has no item of a listing timeline is
-//! placed before the first timeline item, or in an unordered `Group` where
-//! the document has no timeline (§5.2). A construction plane, axis, or point
+//! that owns it. A sketch whose owner has no item of a listing timeline
+//! takes a place in the history order of the first timeline from the state
+//! that its scope tail stores, else the first place with a loss, or is a
+//! member of an unordered `Group` where the document has no timeline (§5.2). A construction plane, axis, or point
 //! of a document without timeline items is a member of that group.
 //!
 //! A point entity that lies at the start, end, or center of a curve holds
@@ -213,23 +214,51 @@ pub(super) fn construction(operation: &LegacyOperation) -> bool {
         )
 }
 
-/// Place unlisted owners before timeline consumers, or in a root group
-/// where the document has no timeline (§5.2).
+/// The stream and scope record of each scope, by scope id.
+pub(super) type ScopeKeys<'a> = HashMap<&'a str, (&'a str, u64)>;
+
+/// Place unlisted owners in the history order of the first ordered container,
+/// or in a root group where the document has no timeline (§5.2).
+///
+/// An owner whose scope tail stores a state in the history of a listed item
+/// takes the place before the first such item whose state follows it, or after
+/// the last such item where none follows. An owner whose tail names no state
+/// of a listed item takes the first place, and a loss names it.
 pub(super) fn hold(
     ctx: &DecodeContext<'_>,
     prefix: &str,
     owners: Vec<Feature>,
+    (scopes, tails): (&ScopeKeys<'_>, &super::states::Tails<'_>),
     into: &mut timeline::Projected,
+    losses: &mut Vec<LossNote>,
 ) -> Result<(), CodecError> {
+    let items = &into.items;
     if let Some(Container::Ordered { members, .. }) = into
         .containers
         .iter_mut()
         .find(|container| matches!(container, Container::Ordered { .. }))
     {
-        members.splice(
-            0..0,
-            owners.iter().map(|owner| Member::Feature(owner.id.clone())),
-        );
+        let mut before = BTreeMap::<usize, Vec<Member>>::new();
+        for owner in &owners {
+            let index = place(owner, (scopes, tails), members, items).unwrap_or_else(|| {
+                losses.push(F3dLossCode::HistorySketchOwnerAssumed.note(format!(
+                    "the scope tail of sketch owner {} stores no state of a timeline item, and the owner takes the first place of the history order",
+                    owner.id.as_str()
+                )));
+                0
+            });
+            before
+                .entry(index)
+                .or_default()
+                .push(Member::Feature(owner.id.clone()));
+        }
+        let mut ordered = Vec::with_capacity(members.len() + owners.len());
+        for (index, member) in std::mem::take(members).into_iter().enumerate() {
+            ordered.extend(before.remove(&index).unwrap_or_default());
+            ordered.push(member);
+        }
+        ordered.extend(before.into_values().flatten());
+        *members = ordered;
         into.features.extend(owners);
         return Ok(());
     }
@@ -245,6 +274,39 @@ pub(super) fn hold(
     });
     into.features.extend(owners);
     Ok(())
+}
+
+/// The index of `members` that `owner` precedes, from the state that its
+/// scope tail stores in the history of a listed item: `None` where the tail
+/// names no state of a listed item.
+fn place(
+    owner: &Feature,
+    (scopes, tails): (&ScopeKeys<'_>, &super::states::Tails<'_>),
+    members: &[Member],
+    items: &BTreeMap<FeatureId, (String, u64)>,
+) -> Option<usize> {
+    let own = tails.get(scopes.get(owner.native_ref.as_deref()?)?)?;
+    let (history, state) = (own.history?, own.state.or(own.previous)?);
+    let mut after = None;
+    for (index, member) in members.iter().enumerate() {
+        let Member::Feature(id) = member else {
+            continue;
+        };
+        let Some((stream, record)) = items.get(id) else {
+            continue;
+        };
+        let Some(tail) = tails.get(&(stream.as_str(), *record)) else {
+            continue;
+        };
+        let Some(listed) = tail.state.filter(|_| tail.history == Some(history)) else {
+            continue;
+        };
+        if listed > state {
+            return Some(index);
+        }
+        after = Some(index + 1);
+    }
+    after
 }
 
 /// The container of the sketches outside the timelines of the document at

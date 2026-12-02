@@ -747,6 +747,10 @@ pub(crate) enum F3dLossCode {
     /// history that the walk places it in, which its scope tail does not
     /// state.
     HistoryStateInferred,
+    /// A sketch whose owner no timeline item lists takes the first place of
+    /// the history order because the scope tail stores no state of a listed
+    /// item that places it.
+    HistorySketchOwnerAssumed,
     /// A timeline item matches its v10 feature by its position in its Design stream because no scope record states the pairing.
     HistoryItemMatchedByPosition,
     /// An archive member's feature does not name the component that owns it, because the member's scope does not span the owner's definition.
@@ -2172,6 +2176,7 @@ impl F3dLossCode {
                 "feature.coordinate-system-construction-native"
             }
             Self::CoordinateSystemConstructionDropped => {
+            Self::HistorySketchOwnerAssumed => "history.sketch-owner-assumed",
                 "feature.coordinate-system-construction-dropped"
             }
             Self::CoordinateSystemFrameUnresolved => "feature.coordinate-system-frame-unresolved",
@@ -3279,6 +3284,7 @@ impl F3dLossCode {
             | Self::HistoryDependencyUnprojected
             | Self::HistoryDependencyAmbiguous
             | Self::HistoricalFaceSelectionUnbound
+            | Self::HistorySketchOwnerAssumed
             | Self::HistoryDeleteFaceMemberOrderAssumed
             | Self::HistoricalEdgeMidpointsUnresolved
             | Self::HistoricalFilletEdgeInferred
@@ -4090,6 +4096,7 @@ impl F3dLossCode {
             | Self::HistoricalEdgeMidpointsUnresolved
             | Self::HistoricalFilletEdgeInferred
             | Self::HistoricalEdgeSelectionInferred
+            | Self::HistorySketchOwnerAssumed
             | Self::HistoricalEdgeSelectionDeletedSetAssumed
             | Self::HistoricalEdgeSelectionLeftoverAssumed
             | Self::HistoricalEdgeSelectionFirstSidePairAssumed
@@ -5034,6 +5041,7 @@ mod tests {
                 "history.edge-midpoints-unresolved",
                 "history.fillet-edge-inferred",
                 "history.edge-selection-inferred",
+                "history.sketch-owner-assumed",
                 "history.edge-selection-deleted-set-assumed",
                 "history.edge-selection-leftover-assumed",
                 "history.edge-selection-first-side-pair-assumed",
