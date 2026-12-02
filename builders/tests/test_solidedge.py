@@ -1241,9 +1241,11 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(stamp.group(1).decode(),hashlib.sha256((ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.vb').read_bytes()).hexdigest(),
                          'FixtureBuilder-SolidEdge.exe is stale: rebuild it on Windows with builders/solidedge/compile_exe.ps1')
         sys.path.insert(0,str(ROOT/'builders/solidedge'));import pack_exe
-        with tempfile.TemporaryDirectory(dir=self.tmp.name) as again:   # the zip is exactly what pack_exe.py makes of this exe
-            (Path(again)/'x.exe').write_bytes(binary)
-            self.assertEqual(pack_exe.pack(Path(again)/'x.exe',Path(again)/'z.zip').read_bytes(),(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.zip').read_bytes())
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as again:   # the zip holds what pack_exe.py packs (entries and bytes;
+            (Path(again)/'x.exe').write_bytes(binary)                     # the deflate bytes differ between zlib builds)
+            with zipfile.ZipFile(pack_exe.pack(Path(again)/'x.exe',Path(again)/'z.zip')) as fresh,zipfile.ZipFile(ROOT/'builders/dist/solidedge/FixtureBuilder-SolidEdge.zip') as stored:
+                self.assertEqual([(i.filename,i.date_time) for i in fresh.infolist()],[(i.filename,i.date_time) for i in stored.infolist()])
+                for name in fresh.namelist():self.assertEqual(fresh.read(name),stored.read(name),name)
         self.assertNotIn(b'RSDS',binary);self.assertNotRegex(binary.replace(b'\x00',b''),rb'(?i)[a-z]:\\users\\(?!public)')
         # parts of 20 in the builder's order, each in its own folder and zip, rows say part k/n; the next part is remembered
         self.assertIn('Public Const PartSize As Integer = 20',HOST);self.assertIn('Dim first As Integer = (part - 1) * PartSize',HOST)

@@ -1,10 +1,11 @@
 # compile_exe.ps1: builds FixtureBuilder-SolidEdge.exe from the generated FixtureBuilder-SolidEdge.vb with the .NET Framework
 # 4.x VB compiler every Windows has (the same compiler Add-Type uses for build_solidedge.ps1). Operator tool: volunteers get
-# the finished exe. Warnings are errors, as under Add-Type. The source's SHA-256 is stamped into the exe's informational
-# version, so a test can tell which source an exe was built from.
+# the finished exe, packed by pack_exe.py into dist\solidedge\FixtureBuilder-SolidEdge.zip. Warnings are errors, as under
+# Add-Type. The source's SHA-256 is stamped into the exe's informational version, so a test can tell which source an exe
+# was built from.
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File compile_exe.ps1 [-Source <vb>] [-Out <exe>]
 param([string]$Source = (Join-Path $PSScriptRoot '..\dist\solidedge\FixtureBuilder-SolidEdge.vb'),
-      [string]$Out = (Join-Path $PSScriptRoot '..\dist\solidedge\FixtureBuilder-SolidEdge.exe'))
+      [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'FixtureBuilder-SolidEdge.exe'))
 $ErrorActionPreference = 'Stop'
 $vbc = Join-Path ([Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()) 'vbc.exe'
 if (-not (Test-Path $vbc)) { throw ('no VB compiler at ' + $vbc) }
