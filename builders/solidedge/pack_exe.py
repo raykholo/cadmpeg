@@ -11,10 +11,11 @@ RUN_ME_FIRST='''Solid Edge Fixture Builder: run it inside Solid Edge (no PowerSh
 2. Start Solid Edge 2026. Save and close your own documents first: the builder opens and closes its own
    documents in this window.
 3. In Solid Edge: Tools tab > Macros group > Run Macro. Pick FixtureBuilder-SolidEdge.exe and click Open.
-   If Windows asks whether to run a downloaded program, choose Run.
+   The program is not code-signed. If Windows shows "Windows protected your PC", click More info, then
+   Run anyway. If it asks whether to run a downloaded program, choose Run.
 4. A box asks how to run:
      Yes    = build every recipe (about 15 minutes on a fast PC, longer in a virtual machine)
-     No     = build in short parts of 20 recipes (about 5 minutes each); it asks which part and offers the next one
+     No     = build in short parts of about 20 recipes (about 5 minutes each); it asks which part and offers the next one
      Cancel = stop
    Use parts on a virtual machine that resets when it goes down: each part has its own folder and zip.
 5. Leave Solid Edge alone while it builds. The last box says "Attach this file in the DM:" and shows the zip

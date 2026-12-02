@@ -165,11 +165,14 @@ Check 'zip: entries under the run folder, forward slashes' (@($entries | Where-O
 Check 'zip: removed files are not in it' ($entries -notcontains ($top + '/A01a.asm') -and $entries -notcontains ($top + '/sub/A12-sub.asm'))
 [IO.File]::Delete($zip)
 
-# 7. Parts of 20 in order, and the Desktop as Windows resolves it.
+# 7. Parts of about 20 in order, a family of variants never split, and the Desktop as Windows resolves it.
 $list = '[' + ((1..45 | ForEach-Object { '{"id":"R' + $_ + '"}' }) -join ',') + ']'
 $p3 = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([SolidEdgeFixtureHost]::PartPayload($list, 3))
 Check 'parts: 45 recipes make 3 parts, part 3 holds R41 to R45' ([SolidEdgeFixtureHost]::PartCount($list) -eq 3 -and @($p3).Count -eq 5 -and $p3[0]['id'] -eq 'R41')
 Check 'parts: part 0 is the whole run' ([SolidEdgeFixtureHost]::PartPayload($list, 0) -eq $list)
+$fam = '[' + (((1..19 | ForEach-Object { '{"id":"R' + $_ + '"}' }) + @('{"id":"F20a"}', '{"id":"F20b"}', '{"id":"F20c"}') + (21..25 | ForEach-Object { '{"id":"R' + $_ + '"}' })) -join ',') + ']'
+$f1 = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([SolidEdgeFixtureHost]::PartPayload($fam, 1))
+Check 'parts: a family is never split (F20a to F20c stay in part 1 of 2)' ([SolidEdgeFixtureHost]::PartCount($fam) -eq 2 -and @($f1).Count -eq 22 -and $f1[21]['id'] -eq 'F20c')
 $desk = [SolidEdgeFixtureHost]::DesktopFolder()
 Check 'Desktop: resolved by Windows, an existing folder' ($desk -and [IO.Directory]::Exists($desk))
 

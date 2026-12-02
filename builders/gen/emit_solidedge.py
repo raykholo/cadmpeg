@@ -1298,7 +1298,10 @@ _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, runnin
 # The same builder runs inside Solid Edge as FixtureBuilder-SolidEdge.exe (Tools > Macros > Run Macro); this script is the
 # console route. Everything around the recipes (build folder, preflight, parts, privacy sweep, zip, Desktop copy) is the
 # VB host module SolidEdgeFixtureHost, shared by both.
-param([string]$OutputFolder = '', [int]$Part = 0)
+# -Part k builds part k of N (about 20 recipes each, a family of variants never split); -Whole builds every recipe; with
+# neither, a person is asked (the next part is remembered) and an unattended run builds every recipe.
+param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped,
+      [string]$PartTemplate = '', [string]$SheetMetalTemplate = '', [string]$AssemblyTemplate = '', [string]$DraftTemplate = '')
 $ErrorActionPreference = 'Stop'
 function Hide-PrivatePath([string]$text) {
     if ('SolidEdgeFixtureHost' -as [type]) { return [SolidEdgeFixtureHost]::HidePrivatePath($text, $false) }
@@ -1321,11 +1324,25 @@ __VB__
     $designs = @'
 __DESIGNS__
 '@
-    $parts = [SolidEdgeFixtureHost]::PartCount($designs)
-    if ($Part -lt 0 -or $Part -gt $parts) { throw ('-Part takes 1 to ' + $parts + ' (parts of ' + [SolidEdgeFixtureHost]::PartSize + ' recipes), or 0 for the whole run.') }
-    # A redirected or scheduled run is unattended: no Desktop copy, no Explorer window (the operator's runs on a shared PC).
+    # A redirected or scheduled run is unattended: no question, no Desktop copy, no Explorer window (the operator's runs on a shared PC).
     if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }
+    if ($PartSize -gt 0) { [SolidEdgeFixtureHost]::PartSize = $PartSize }
+    [SolidEdgeFixtureBuilder]::RetrySkipped = [bool]$RetrySkipped
+    $templates = @{ 'SolidEdge.PartDocument' = $PartTemplate; 'SolidEdge.SheetMetalDocument' = $SheetMetalTemplate; 'SolidEdge.AssemblyDocument' = $AssemblyTemplate; 'SolidEdge.DraftDocument' = $DraftTemplate }
+    foreach ($kind in $templates.Keys) { if ($templates[$kind]) { [SolidEdgeFixtureBuilder]::TemplateOverrides[$kind] = $templates[$kind] } }
+    $parts = [SolidEdgeFixtureHost]::PartCount($designs)
+    if ($Whole) { $Part = 0 }
+    if ($Part -lt 0) {
+        $Part = 0
+        if (-not [SolidEdgeFixtureHost]::Unattended() -and $parts -gt 1) {
+            $next = [SolidEdgeFixtureHost]::RememberedNextPart($parts)
+            $answer = Read-Host ('Build in ' + $parts + ' short parts of about ' + [SolidEdgeFixtureHost]::PartSize + ' recipes? Enter = yes, part ' + $next + ' of ' + $parts + ' next; N = every recipe in one run')
+            if ($answer -notmatch '^\s*n') { $Part = $next }
+        }
+    }
+    if ($Part -gt $parts) { throw ('-Part takes 1 to ' + $parts + ' (parts of about ' + [SolidEdgeFixtureHost]::PartSize + ' recipes), or -Whole for the whole run.') }
     try { [SolidEdgeFixtureHost]::Launch($OutputFolder, $designs, $Part) } catch { throw (Get-Inner $_) }
+    [SolidEdgeFixtureHost]::RememberFinishedPart($Part, $parts)
     foreach ($line in [SolidEdgeFixtureHost]::Lines) { Write-Output $line }
     Write-Output 'Next: attach this zip in your Discord direct message to Dutchy:'
     Write-Output (Hide-PrivatePath ([SolidEdgeFixtureHost]::HandedOver))
@@ -4011,6 +4028,10 @@ __DRAFT_VB__
     Private templateChoice As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
     ' Set by the program Solid Edge starts (a file picker); Nothing in the console script and in unattended runs.
     Public TemplatePicker As Func(Of String, String, String) = Nothing
+    ' Templates named by the person (-PartTemplate, --part-template, ...), keyed by document ProgID: first in the chain.
+    Public TemplateOverrides As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
+    ' -RetrySkipped / --retry-skipped: build the recipes an earlier run of this version skipped for the time budget.
+    Public RetrySkipped As Boolean = False
     Private Function NewDocument(ByVal app As Object, ByVal progid As String) As Object
         Dim t As String = ""
         If templateChoice.ContainsKey(progid) Then t = templateChoice(progid)
@@ -4054,48 +4075,96 @@ __DRAFT_VB__
             End If
         End Try
     End Function
-    ' Installed templates of one kind: Solid Edge's Template folder, ProgramData\Siemens*, and template folders under
-    ' C:\Users\Public (never the builder's own output). Bounded: 6 levels, 20000 entries. ISO Metric first, then metric.
-    Private Function TemplateCandidates(ByVal suffix As String) As List(Of String)
-        Dim found As New List(Of String)()
-        Dim roots As New List(Of KeyValuePair(Of String, Boolean))()
-        If programFolder IsNot Nothing Then roots.Add(New KeyValuePair(Of String, Boolean)(Path.Combine(Path.GetDirectoryName(programFolder), "Template"), False))
+    ' Folders where Solid Edge templates live: its File Locations (every ApplicationGlobalConstants entry whose name holds
+    ' "Template", read with GetGlobalParameter), the install's Template folder and the install, ProgramData\Siemens* and
+    ' ProgramData\Solid Edge*, the Siemens folder in the programs folder, and C:\Users\Public (never the builder's own output).
+    Private Function TemplateFolders(ByVal app As Object) As List(Of String)
+        Dim folders As New List(Of String)()
         Try
-            For Each d As String In Directory.GetDirectories(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Siemens*")
-                roots.Add(New KeyValuePair(Of String, Boolean)(d, True))
+            Dim constants As Type = ApiType("ApplicationGlobalConstants")
+            For Each name As String In [Enum].GetNames(constants)
+                If name.IndexOf("Template", StringComparison.OrdinalIgnoreCase) < 0 Then Continue For
+                Try
+                    Dim value As Object = Nothing
+                    app.GetGlobalParameter([Enum].Parse(constants, name), value)
+                    If TypeOf value Is String Then
+                        For Each one As String In CStr(value).Split(";"c)
+                            If one.Trim() <> "" AndAlso Not folders.Contains(one.Trim()) Then folders.Add(one.Trim())
+                        Next
+                    End If
+                Catch
+                End Try
+            Next
+        Catch ex As Exception
+            LogMessage("templates: File Locations not read: " & SafeError(ex))
+        End Try
+        If programFolder IsNot Nothing Then
+            Dim install As String = Path.GetDirectoryName(programFolder)
+            folders.Add(Path.Combine(install, "Template"))
+            folders.Add(install)
+        End If
+        Try
+            For Each d As String In Directory.GetDirectories(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData))
+                Dim leaf As String = Path.GetFileName(d)
+                If leaf.StartsWith("Siemens", StringComparison.OrdinalIgnoreCase) OrElse leaf.StartsWith("Solid Edge", StringComparison.OrdinalIgnoreCase) Then folders.Add(d)
             Next
         Catch
         End Try
-        roots.Add(New KeyValuePair(Of String, Boolean)(Path.GetDirectoryName(SolidEdgeFixtureHost.PublicRoot()), True))
-        Dim budget() As Integer = {20000}
-        For Each r As KeyValuePair(Of String, Boolean) In roots
-            CollectTemplates(r.Key, suffix, 0, r.Value, budget, found)
-        Next
-        Dim ranked As New List(Of String)()
-        For Each pass As String In New String() {"iso metric", "metric", ""}
-            For Each f As String In found
-                If Not ranked.Contains(f) AndAlso (pass = "" OrElse Path.GetFileName(f).IndexOf(pass, StringComparison.OrdinalIgnoreCase) >= 0) Then ranked.Add(f)
-            Next
-        Next
-        Return ranked
+        Dim programs As String = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)
+        If programs <> "" Then folders.Add(Path.Combine(programs, "Siemens"))
+        folders.Add(Path.GetDirectoryName(SolidEdgeFixtureHost.PublicRoot()))
+        Return folders
     End Function
-    Private Sub CollectTemplates(ByVal folder As String, ByVal suffix As String, ByVal depth As Integer, ByVal needTemplateFolder As Boolean, ByVal budget() As Integer, ByVal found As List(Of String))
-        If depth > 6 OrElse budget(0) <= 0 OrElse Not Directory.Exists(folder) Then Return
+    ' Lower is better: a file in a folder named Template first, then a metric one (ISO Metric first for drafts: the builder's
+    ' sheet sizes and first-angle views; then ANSI Metric), then one named Normal.
+    Public Function TemplateRank(ByVal file As String, ByVal progid As String) As Integer
+        Dim lower As String = file.ToLowerInvariant().Replace("/", "\")
+        Dim name As String = Path.GetFileName(lower)
+        Dim rank As Integer = 0
+        If lower.IndexOf("\template\") < 0 Then rank += 100
+        If progid = "SolidEdge.DraftDocument" AndAlso name.StartsWith("iso metric") Then Return rank
+        If name.IndexOf("iso metric") >= 0 Then Return rank + 1
+        If name.IndexOf("ansi metric") >= 0 Then Return rank + 2
+        If name.IndexOf("metric") >= 0 Then Return rank + 3
+        If name.StartsWith("normal") Then Return rank + 4
+        Return rank + 10
+    End Function
+    ' Installed templates of one kind, best first (TemplateRank). Bounded: 8 levels, 20000 entries in all.
+    Private Function TemplateCandidates(ByVal app As Object, ByVal progid As String) As List(Of String)
+        Dim found As New List(Of String)()
+        Dim budget() As Integer = {20000}
+        For Each folder As String In TemplateFolders(app)
+            CollectTemplates(folder, KindSuffix(progid), 0, budget, found)
+        Next
+        found.Sort(Function(x As String, y As String) If(TemplateRank(x, progid) <> TemplateRank(y, progid), TemplateRank(x, progid).CompareTo(TemplateRank(y, progid)), String.Compare(x, y, StringComparison.OrdinalIgnoreCase)))
+        Return found
+    End Function
+    Private Sub CollectTemplates(ByVal folder As String, ByVal suffix As String, ByVal depth As Integer, ByVal budget() As Integer, ByVal found As List(Of String))
+        If depth > 8 OrElse budget(0) <= 0 OrElse Not Directory.Exists(folder) Then Return
         If folder.StartsWith(SolidEdgeFixtureHost.PublicRoot(), StringComparison.OrdinalIgnoreCase) Then Return
-        Dim inTemplates As Boolean = Not needTemplateFolder OrElse folder.IndexOf("template", StringComparison.OrdinalIgnoreCase) >= 0
         Try
             For Each f As String In Directory.GetFiles(folder)
                 budget(0) -= 1
-                If inTemplates AndAlso String.Equals(Path.GetExtension(f), suffix, StringComparison.OrdinalIgnoreCase) Then found.Add(f)
+                If String.Equals(Path.GetExtension(f), suffix, StringComparison.OrdinalIgnoreCase) AndAlso Not found.Contains(f) Then found.Add(f)
             Next
             For Each d As String In Directory.GetDirectories(folder)
                 budget(0) -= 1
                 If budget(0) <= 0 Then Return
-                CollectTemplates(d, suffix, depth + 1, needTemplateFolder, budget, found)
+                CollectTemplates(d, suffix, depth + 1, budget, found)
             Next
         Catch
         End Try
     End Sub
+    ' A template under a user folder would put that folder into every document made from it: it is copied into
+    ' C:\Users\Public\FixtureOut\templates first, and the copy is used and remembered.
+    Public Function NeutralTemplate(ByVal template As String) As String
+        If template = "" OrElse Not PrivatePattern().IsMatch(template) Then Return template
+        Dim folder As String = Path.Combine(SolidEdgeFixtureHost.PublicRoot(), "templates")
+        Directory.CreateDirectory(folder)
+        Dim copy As String = Path.Combine(folder, Path.GetFileName(template))
+        If Not File.Exists(copy) Then File.Copy(template, copy)
+        Return copy
+    End Function
     Private Function RememberedTemplates() As Dictionary(Of String, String)
         Dim saved As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
         Try
@@ -4118,9 +4187,28 @@ __DRAFT_VB__
         End Try
     End Sub
     ' "" when a document of this kind can be made (the choice is kept for the run), else the one thing to do about it.
+    ' The chain: (a) -PartTemplate and the like, then the installed ISO Metric draft for drafts, then Solid Edge's own default
+    ' (also its built-in blank document); (c) the template chosen in an earlier run; (b) the bounded search; (c) one file
+    ' picker, only with a person at the screen; otherwise (f) stop with the fix. Each is proved by one test document.
     Private Function ResolveTemplate(ByVal app As Object, ByVal progid As String) As String
         Dim kind As String = KindName(progid)
         Dim tried As New List(Of String)()
+        Dim why As String
+        If TemplateOverrides.ContainsKey(progid) AndAlso TemplateOverrides(progid) <> "" Then
+            Dim given As String = TemplateOverrides(progid)
+            If Not File.Exists(given) Then
+                tried.Add("the " & kind & " template you named: no such file")
+            Else
+                given = NeutralTemplate(given)
+                why = TryTemplate(app, progid, given)
+                If why = "" Then
+                    templateChoice(progid) = given
+                    LogMessage("template for " & kind & ": the one named on the command line")
+                    Return ""
+                End If
+                tried.Add("the " & kind & " template you named: " & why)
+            End If
+        End If
         Dim preferred As String = ""
         ' Drawings are checked against the ISO Metric draft template (first-angle views): it comes first when installed.
         If progid = "SolidEdge.DraftDocument" AndAlso programFolder IsNot Nothing Then
@@ -4128,33 +4216,58 @@ __DRAFT_VB__
             If File.Exists(iso) Then preferred = iso
         End If
         Dim firstError As String = TryTemplate(app, progid, preferred)
+        If firstError <> "" AndAlso preferred <> "" Then
+            tried.Add(Path.GetFileName(preferred) & ": " & firstError)
+            preferred = ""
+            firstError = TryTemplate(app, progid, preferred)
+        End If
         If firstError = "" Then
             templateChoice(progid) = preferred
             Return ""
         End If
+        tried.Add("Solid Edge's default: " & firstError)
         Dim remembered As Dictionary(Of String, String) = RememberedTemplates()
         If remembered.ContainsKey(progid) AndAlso File.Exists(remembered(progid)) AndAlso TryTemplate(app, progid, remembered(progid)) = "" Then
             templateChoice(progid) = remembered(progid)
             LogMessage("template for " & kind & ": the one chosen before")
             Return ""
         End If
-        For Each candidate As String In TemplateCandidates(KindSuffix(progid))
-            If TryTemplate(app, progid, candidate) = "" Then
-                templateChoice(progid) = candidate
-                LogMessage("template for " & kind & ": " & Path.GetFileName(candidate) & " (Solid Edge's default could not be used: " & firstError & ")")
+        Dim tests As Integer = 0
+        For Each candidate As String In TemplateCandidates(app, progid)
+            ' At most five test documents from the search: the best-ranked ones.
+            tests += 1
+            If tests > 5 Then Exit For
+            Dim usable As String = NeutralTemplate(candidate)
+            If TryTemplate(app, progid, usable) = "" Then
+                templateChoice(progid) = usable
+                RememberTemplate(progid, usable)
+                LogMessage("template for " & kind & ": " & Path.GetFileName(candidate) & " (found by search; Solid Edge's default could not be used: " & firstError & ")")
                 Return ""
             End If
             tried.Add(Path.GetFileName(candidate))
         Next
         If TemplatePicker IsNot Nothing Then
             Dim picked As String = TemplatePicker(kind, KindSuffix(progid))
-            If Not String.IsNullOrEmpty(picked) AndAlso TryTemplate(app, progid, picked) = "" Then
-                templateChoice(progid) = picked
-                RememberTemplate(progid, picked)
-                Return ""
+            If Not String.IsNullOrEmpty(picked) Then
+                picked = NeutralTemplate(picked)
+                If TryTemplate(app, progid, picked) = "" Then
+                    templateChoice(progid) = picked
+                    RememberTemplate(progid, picked)
+                    LogMessage("template for " & kind & ": picked")
+                    Return ""
+                End If
+                tried.Add("the file you picked")
             End If
         End If
-        Return "Solid Edge has no " & kind & " template it can use (its default: " & firstError & If(tried.Count > 0, "; also tried " & String.Join(", ", tried.ToArray()), "") & "). Fix: run the Solid Edge installer > Modify and add the templates" & If(progid = "SolidEdge.SheetMetalDocument", ", and check that your Solid Edge licence includes sheet metal", If(progid = "SolidEdge.AssemblyDocument", ", and check that your Solid Edge licence includes assemblies", "")) & "."
+        Return "Solid Edge has no " & kind & " template it can use (tried " & String.Join("; ", tried.ToArray()) & "). Fix: run the Solid Edge installer > Modify and add the templates" & If(progid = "SolidEdge.SheetMetalDocument", ", and check that your Solid Edge licence includes sheet metal", If(progid = "SolidEdge.AssemblyDocument", ", and check that your Solid Edge licence includes assemblies", "")) & ". Or name one with " & KindSwitch(progid) & " <a " & KindSuffix(progid) & " file>."
+    End Function
+    Private Function KindSwitch(ByVal progid As String) As String
+        Select Case progid
+            Case "SolidEdge.PartDocument" : Return "-PartTemplate"
+            Case "SolidEdge.SheetMetalDocument" : Return "-SheetMetalTemplate"
+            Case "SolidEdge.AssemblyDocument" : Return "-AssemblyTemplate"
+        End Select
+        Return "-DraftTemplate"
     End Function
     ' Once, before recipe 1: Solid Edge's type libraries, the run folder, and a template for every kind of document the
     ' selected recipes make. Every problem found goes into one message and nothing is built.
@@ -4239,7 +4352,7 @@ __DRAFT_VB__
             Dim skipFile As String = Path.Combine(output, ".skipped-" & BuilderVersion & ".txt")
             Dim skippedBefore As New Dictionary(Of String, String)(StringComparer.OrdinalIgnoreCase)
             Try
-                If File.Exists(skipFile) Then
+                If File.Exists(skipFile) AndAlso Not RetrySkipped Then
                     For Each line As String In File.ReadAllLines(skipFile)
                         Dim tab As Integer = line.IndexOf(ControlChars.Tab)
                         If tab > 0 Then skippedBefore(line.Substring(0, tab)) = line.Substring(tab + 1)
@@ -4260,7 +4373,7 @@ __DRAFT_VB__
                 Try
                     If CBool(design("scripted")) AndAlso skippedBefore.ContainsKey(id) Then
                         ' An earlier run of this builder version went over the budget on this recipe: it is not tried again.
-                        Dim again As New Exception("skipped: an earlier run of this builder version went over the " & CStr(SolidEdgeFixtureHost.RecipeBudgetSeconds) & " s budget on it (" & skippedBefore(id) & ")")
+                        Dim again As New Exception("skipped: an earlier run of this builder version went over the " & CStr(SolidEdgeFixtureHost.RecipeBudgetSeconds) & " s budget on it (" & skippedBefore(id) & "); -RetrySkipped tries it again")
                         again.Data("Budget") = skippedBefore(id)
                         Throw again
                     End If
@@ -4324,6 +4437,7 @@ __DRAFT_VB__
                     If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail",If(ex.Data.Contains("NotScripted"),"not_scripted","failed"))
                     If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
                     row("error") = If(ex.Data.Contains("NotScripted"), SafeError(ex), errorText)
+                    If ex.Data.Contains("Budget") Then row("skipped") = If(skippedBefore.ContainsKey(id), "time budget, earlier run", "time budget")
                     If ex.Data.Contains("Budget") AndAlso Not skippedBefore.ContainsKey(id) Then
                         Try
                             File.AppendAllText(skipFile, id & ControlChars.Tab & "after step " & CStr(ex.Data("Budget")) & Environment.NewLine)

@@ -1,20 +1,10 @@
 ' The program Solid Edge starts: FixtureBuilder-SolidEdge.exe, picked in Solid Edge with Tools > Macros > Run Macro (its
 ' file filter is *.exe;*.dll, measured in Solid Edge 2026's umacro.dll). No PowerShell, no terminal, no admin rights: it
 ' attaches to the Solid Edge that started it, asks whole run or one part, builds, and ends with a box naming the zip on
-' the Desktop. Arguments, for an operator's unattended run: --output <folder> --part <k> --unattended
+' the Desktop. Arguments (an operator's run, or a shortcut's Target): --output <folder> --part <k> | --whole, --part-size <n>,
+' --retry-skipped, --part-template / --sheet-metal-template / --assembly-template / --draft-template <file>, --unattended
 Public Module FixtureBuilderProgram
     Private Const Title As String = "Solid Edge Fixture Builder"
-    Private Function NextPartFile() As String
-        Return Path.Combine(SolidEdgeFixtureHost.PublicRoot(), ".next-part-" & SolidEdgeFixtureBuilder.BuilderVersion & ".txt")
-    End Function
-    Private Function RememberedNextPart(ByVal parts As Integer) As Integer
-        Try
-            Dim n As Integer = CInt(File.ReadAllText(NextPartFile()).Trim())
-            If n >= 1 AndAlso n <= parts Then Return n
-        Catch
-        End Try
-        Return 1
-    End Function
     Private Function Box(ByVal text As String, ByVal style As MsgBoxStyle) As MsgBoxResult
         Return MsgBox(text, style Or MsgBoxStyle.MsgBoxSetForeground Or MsgBoxStyle.SystemModal, Title & " " & SolidEdgeFixtureBuilder.BuilderVersion)
     End Function
@@ -37,6 +27,13 @@ Public Module FixtureBuilderProgram
             Select Case args(i).ToLowerInvariant()
                 Case "--output" : If i + 1 < args.Length Then output = args(i + 1) : i += 1
                 Case "--part" : If i + 1 < args.Length Then part = CInt(args(i + 1)) : i += 1
+                Case "--whole" : part = 0
+                Case "--part-size" : If i + 1 < args.Length Then SolidEdgeFixtureHost.PartSize = CInt(args(i + 1)) : i += 1
+                Case "--retry-skipped" : SolidEdgeFixtureBuilder.RetrySkipped = True
+                Case "--part-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.PartDocument") = args(i + 1) : i += 1
+                Case "--sheet-metal-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.SheetMetalDocument") = args(i + 1) : i += 1
+                Case "--assembly-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.AssemblyDocument") = args(i + 1) : i += 1
+                Case "--draft-template" : If i + 1 < args.Length Then SolidEdgeFixtureBuilder.TemplateOverrides("SolidEdge.DraftDocument") = args(i + 1) : i += 1
                 Case "--unattended" : Environment.SetEnvironmentVariable("FIXTURE_UNATTENDED", "1")
             End Select
         Next
@@ -46,10 +43,10 @@ Public Module FixtureBuilderProgram
         Dim count As Integer = SolidEdgeFixtureHost.DesignCount(payload)
         Try
             If person AndAlso part < 0 Then
-                Dim nextPart As Integer = RememberedNextPart(parts)
+                Dim nextPart As Integer = SolidEdgeFixtureHost.RememberedNextPart(parts)
                 Dim answer As MsgBoxResult = Box(CStr(count) & " recipes. Before you start: save and close your own Solid Edge documents." & vbCrLf & vbCrLf & _
                     "Yes: build all of them now (about 15 minutes on a fast PC, longer on a virtual machine)." & vbCrLf & _
-                    "No: build in " & CStr(parts) & " short parts of " & CStr(SolidEdgeFixtureHost.PartSize) & " recipes (about 5 minutes each). Part " & CStr(nextPart) & " is next." & vbCrLf & _
+                    "No: build in " & CStr(parts) & " short parts of about " & CStr(SolidEdgeFixtureHost.PartSize) & " recipes (about 5 minutes each). Part " & CStr(nextPart) & " is next." & vbCrLf & _
                     "Cancel: stop now.", MsgBoxStyle.YesNoCancel Or MsgBoxStyle.Question)
                 If answer = MsgBoxResult.Cancel Then Return 2
                 If answer = MsgBoxResult.Yes Then
@@ -69,13 +66,7 @@ Public Module FixtureBuilderProgram
             If part > parts Then Throw New Exception("--part takes 1 to " & CStr(parts) & ", or 0 for the whole run")
             If person Then SolidEdgeFixtureBuilder.TemplatePicker = AddressOf PickTemplate
             SolidEdgeFixtureHost.Launch(output, payload, part)
-            If part > 0 Then
-                Try
-                    Directory.CreateDirectory(SolidEdgeFixtureHost.PublicRoot())
-                    File.WriteAllText(NextPartFile(), CStr(If(part < parts, part + 1, 1)))
-                Catch
-                End Try
-            End If
+            SolidEdgeFixtureHost.RememberFinishedPart(part, parts)
         Catch ex As Exception
             ' Launch's own message is already the person's (the preflight's words, or "The builder stopped: ..."), names hidden.
             Dim text As String = SolidEdgeFixtureHost.HidePrivatePath(ex.Message, False)

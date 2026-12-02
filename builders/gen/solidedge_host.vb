@@ -301,7 +301,8 @@ Public Module SolidEdgeFixtureHost
 
     ' ---- the run ----
     Public Const RecipeBudgetSeconds As Integer = 120
-    Public Const PartSize As Integer = 20
+    ' About this many recipes per part (--part-size / -PartSize); a family of variants is never split.
+    Public PartSize As Integer = 20
     ' One line per outcome, what the console prints or the Done box shows.
     Public Lines As New List(Of String)()
     Public ZipPath As String = ""
@@ -310,26 +311,67 @@ Public Module SolidEdgeFixtureHost
         Return Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED") = "1" OrElse Not Environment.UserInteractive
     End Function
     Public Function DesignCount(ByVal payload As String) As Integer
+        Return PayloadDesigns(payload).Length
+    End Function
+    ' The recipe family: P05 for P05a..P05f. A variant is checked against its base in the same run (differs_from).
+    Public Function RecipeFamily(ByVal id As String) As String
+        Return System.Text.RegularExpressions.Regex.Match(id, "^[A-Z]+[0-9]+").Value
+    End Function
+    ' The parts, in the builder's order: a new part starts once the current one holds PartSize recipes and the family
+    ' changes, so a variant always lands in the same part as its base.
+    Public Function PartGroups(ByVal all As Object()) As List(Of List(Of Object))
+        Dim groups As New List(Of List(Of Object))()
+        Dim current As New List(Of Object)()
+        Dim last As String = Nothing
+        For Each design As Object In all
+            Dim family As String = RecipeFamily(CStr(CType(design, Dictionary(Of String, Object))("id")))
+            If current.Count >= Math.Max(1, PartSize) AndAlso family <> last Then
+                groups.Add(current)
+                current = New List(Of Object)()
+            End If
+            current.Add(design)
+            last = family
+        Next
+        If current.Count > 0 Then groups.Add(current)
+        Return groups
+    End Function
+    Private Function PayloadDesigns(ByVal payload As String) As Object()
         Dim serializer As New JavaScriptSerializer()
         serializer.MaxJsonLength = Integer.MaxValue
-        Return CType(serializer.DeserializeObject(payload), Object()).Length
+        Return CType(serializer.DeserializeObject(payload), Object())
     End Function
     Public Function PartCount(ByVal payload As String) As Integer
-        Return CInt(Math.Ceiling(DesignCount(payload) / CDbl(PartSize)))
+        Return PartGroups(PayloadDesigns(payload)).Count
     End Function
-    ' Part k of n: recipes (k-1)*20+1 .. k*20 in the builder's order; part 0 is the whole run.
+    ' Part k of n (PartGroups); part 0 is the whole run.
     Public Function PartPayload(ByVal payload As String, ByVal part As Integer) As String
         If part <= 0 Then Return payload
+        Dim groups As List(Of List(Of Object)) = PartGroups(PayloadDesigns(payload))
+        If part > groups.Count Then Throw New Exception("there is no part " & CStr(part) & ": the run has " & CStr(groups.Count) & " parts")
         Dim serializer As New JavaScriptSerializer()
         serializer.MaxJsonLength = Integer.MaxValue
-        Dim all As Object() = CType(serializer.DeserializeObject(payload), Object())
-        Dim first As Integer = (part - 1) * PartSize
-        If first >= all.Length Then Throw New Exception("there is no part " & CStr(part) & ": the run has " & CStr(PartCount(payload)) & " parts")
-        Dim count As Integer = Math.Min(PartSize, all.Length - first)
-        Dim slice(count - 1) As Object
-        Array.Copy(all, first, slice, 0, count)
-        Return serializer.Serialize(slice)
+        Return serializer.Serialize(groups(part - 1).ToArray())
     End Function
+    ' The part a run builds next, remembered per builder version in C:\Users\Public\FixtureOut (names no one).
+    Private Function NextPartFile() As String
+        Return Path.Combine(PublicRoot(), ".next-part-" & SolidEdgeFixtureBuilder.BuilderVersion & ".txt")
+    End Function
+    Public Function RememberedNextPart(ByVal parts As Integer) As Integer
+        Try
+            Dim n As Integer = CInt(System.IO.File.ReadAllText(NextPartFile()).Trim())
+            If n >= 1 AndAlso n <= parts Then Return n
+        Catch
+        End Try
+        Return 1
+    End Function
+    Public Sub RememberFinishedPart(ByVal part As Integer, ByVal parts As Integer)
+        If part <= 0 Then Return
+        Try
+            Directory.CreateDirectory(PublicRoot())
+            System.IO.File.WriteAllText(NextPartFile(), CStr(If(part < parts, part + 1, 1)))
+        Catch
+        End Try
+    End Sub
     ' The whole run: build folder, preflight, recipes, sweep, zip, hand-over. Throws with a message meant for the person.
     Public Sub Launch(ByVal outputFolder As String, ByVal payload As String, ByVal part As Integer)
         Lines.Clear() : Notes.Clear() : Dropped.Clear() : ZipPath = "" : HandedOver = ""

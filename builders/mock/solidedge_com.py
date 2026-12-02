@@ -1187,6 +1187,67 @@ def user_path_in(file,profile,user=''):
     return ''
 
 
+# ---- Run host twin (solidedge_host.vb and the builder module's template chain); test_solidedge_host.py keeps them in step.
+PART_SIZE=20
+KIND_SUFFIX={'SolidEdge.PartDocument':'.par','SolidEdge.SheetMetalDocument':'.psm','SolidEdge.AssemblyDocument':'.asm','SolidEdge.DraftDocument':'.dft'}
+
+
+class TemplateStop(Exception):
+    """ResolveTemplate's message: no template of this kind can be used; the preflight stops the run with it."""
+
+
+def recipe_family(ident):
+    """RecipeFamily: P05 for P05a..P05f."""
+    return re.match(r'^[A-Z]+[0-9]+',ident).group(0)
+
+
+def part_groups(designs,size=PART_SIZE):
+    """PartGroups: the builder's order; a new part once the current one holds size recipes and the family changes."""
+    groups,current,last=[],[],None
+    for d in designs:
+        family=recipe_family(d['id'])
+        if len(current)>=max(1,size) and family!=last:groups.append(current);current=[]
+        current.append(d);last=family
+    if current:groups.append(current)
+    return groups
+
+
+def template_rank(file,progid):
+    """TemplateRank: a file in a Template folder first, then ISO Metric (first for drafts), ANSI Metric, metric, Normal."""
+    lower=file.lower().replace('/','\\');name=lower.rsplit('\\',1)[-1];rank=0 if '\\template\\' in lower else 100
+    if progid=='SolidEdge.DraftDocument' and name.startswith('iso metric'):return rank
+    for extra,word in ((1,'iso metric'),(2,'ansi metric'),(3,'metric')):
+        if word in name:return rank+extra
+    return rank+(4 if name.startswith('normal') else 10)
+
+
+def neutral_template(template,profile=''):
+    r"""NeutralTemplate: a template under a user folder is used from its copy in C:\Users\Public\FixtureOut\templates."""
+    if not template or not private_pattern(profile).search(template):return template
+    return 'C:\\Users\\Public\\FixtureOut\\templates\\'+template.replace('/','\\').rsplit('\\',1)[-1]
+
+
+def resolve_template(progid,works,override='',files=(),iso_draft='',remembered='',found=(),picker=None,profile=''):
+    """ResolveTemplate: (a) the named template, the ISO Metric draft for drafts, Solid Edge's default (''); the one chosen
+    before; (b) the best five found by the search; (c) the picker (a person only); else stop. works(template) is the test
+    document. Returns (template, tests made)."""
+    tests=[]
+    def proved(t):
+        tests.append(t);return works(t)
+    if override and override in files and proved(neutral_template(override,profile)):return neutral_template(override,profile),tests
+    preferred=iso_draft if progid=='SolidEdge.DraftDocument' else ''
+    if proved(preferred):return preferred,tests
+    if preferred and proved(''):return '',tests
+    if remembered and remembered in files and proved(remembered):return remembered,tests
+    suffix=KIND_SUFFIX[progid]
+    ranked=sorted((f for f in found if f.lower().endswith(suffix)),key=lambda f:(template_rank(f,progid),f.lower()))
+    for f in ranked[:5]:
+        if proved(neutral_template(f,profile)):return neutral_template(f,profile),tests
+    picked=picker() if picker else ''
+    if picked and proved(neutral_template(picked,profile)):return neutral_template(picked,profile),tests
+    raise TemplateStop('Solid Edge has no template it can use. Fix: run the Solid Edge installer > Modify and add the templates')
+
+
 def run(designs, app, output):
     """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
     old = app.alerts

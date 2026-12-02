@@ -1092,7 +1092,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(rows['A01a']['status'],'ok')
         # the generated host: neutral default folder, the same check before the failure cleanup, text logs scrubbed before the zip
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
-        self.assertIn("param([string]$OutputFolder = '', [int]$Part = 0)",ps);self.assertIn('Return Path.Combine(pub, "FixtureOut")',HOST)
+        self.assertIn("param([string]$OutputFolder = '', [int]$Part = -1, [switch]$Whole, [int]$PartSize = 20, [switch]$RetrySkipped,",ps);self.assertIn('Return Path.Combine(pub, "FixtureOut")',HOST)
         self.assertLess(source.index('Dim hit As String = UserPathIn(f)'),source.index("' Close first: Windows may lock a partially saved document."))
         self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)',source)
         self.assertIn("System.IO.File.GetLastWriteTimeUtc(f) >= rowStart",source)
@@ -1247,25 +1247,39 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertEqual([(i.filename,i.date_time) for i in fresh.infolist()],[(i.filename,i.date_time) for i in stored.infolist()])
                 for name in fresh.namelist():self.assertEqual(fresh.read(name),stored.read(name),name)
         self.assertNotIn(b'RSDS',binary);self.assertNotRegex(binary.replace(b'\x00',b''),rb'(?i)[a-z]:\\users\\(?!public)')
-        # parts of 20 in the builder's order, each in its own folder and zip, rows say part k/n; the next part is remembered
-        self.assertIn('Public Const PartSize As Integer = 20',HOST);self.assertIn('Dim first As Integer = (part - 1) * PartSize',HOST)
+        # parts of about 20 in the builder's order, a family of variants never split (a variant is checked against its base in
+        # the same run), each in its own folder and zip, rows say part k/n; the next part is remembered (exe and script alike)
+        self.assertIn('Public PartSize As Integer = 20',HOST)
+        self.assertIn('If current.Count >= Math.Max(1, PartSize) AndAlso family <> last Then',HOST);self.assertIn('Regex.Match(id, "^[A-Z]+[0-9]+")',HOST)
         self.assertIn('If(PartLabel = "", "", "-part" & PartLabel.Replace("/", "of"))',ps);self.assertIn('If PartLabel <> "" Then row("part") = PartLabel',ps)
-        self.assertIn('Then run part " & CStr(part + 1)',HOST);self.assertIn('NextPartFile()',MAIN)
+        self.assertIn('Then run part " & CStr(part + 1)',HOST)
+        self.assertIn('SolidEdgeFixtureHost.RememberedNextPart(parts)',MAIN);self.assertIn('SolidEdgeFixtureHost.RememberFinishedPart(part, parts)',MAIN)
+        self.assertIn('[SolidEdgeFixtureHost]::RememberedNextPart($parts)',ps);self.assertIn('[SolidEdgeFixtureHost]::RememberFinishedPart($Part, $parts)',ps)
+        self.assertIn('if ($Whole) { $Part = 0 }',ps)
+        for arg in ('--whole','--part-size','--retry-skipped','--part-template','--sheet-metal-template','--assembly-template','--draft-template'):self.assertIn('Case "'+arg+'"',MAIN)
         # a 120 s budget per recipe, checked between steps, thrown again at every later step, remembered per builder version
         self.assertIn('Public Const RecipeBudgetSeconds As Integer = 120',HOST)
         self.assertIn('budgetClock.Elapsed.TotalSeconds > SolidEdgeFixtureHost.RecipeBudgetSeconds',ps)
         self.assertIn('".skipped-" & BuilderVersion & ".txt"',ps);self.assertIn('skippedBefore.ContainsKey(id)',ps)
+        self.assertIn('If File.Exists(skipFile) AndAlso Not RetrySkipped Then',ps)   # -RetrySkipped / --retry-skipped
+        self.assertIn('row("skipped") = If(skippedBefore.ContainsKey(id), "time budget, earlier run", "time budget")',ps)
         self.assertLess(ps.index('budgetClock = clock'),ps.index('BuildDesign(doc, id)'))
         self.assertLess(ps.index('                    budgetClock = Nothing\n'),ps.index('stepName = "Close"'))   # Close is never cut short
         # the preflight runs once before recipe 1 and stops the run with one message
         run_src=ps[ps.index('Public Sub Run('):]
         self.assertLess(run_src.index('Preflight(app, designs)'),run_src.index('For Each design As Object In designs'))
         self.assertIn('halt.Data("Preflight") = True',ps);self.assertIn('If ex.Data.Contains("Preflight") Then Return ex.Message',ps)
-        # every new document comes from the template the preflight chose: default, remembered, found on disk, picked, or stop
+        # every new document comes from the template the preflight chose: named, default, remembered, found, picked, or stop
         self.assertEqual(len(re.findall(r'Documents\.Add\(',ps)),4)               # only NewDocument and TryTemplate call it
-        for text in ('Private Function NewDocument(','TemplateCandidates(KindSuffix(progid))','RememberedTemplates()','TemplatePicker(kind, KindSuffix(progid))',
-                     'run the Solid Edge installer > Modify and add the templates','Directory.GetDirectories(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Siemens*")',
-                     'If depth > 6 OrElse budget(0) <= 0'):
+        resolve=ps[ps.index('Private Function ResolveTemplate('):ps.index('Private Function KindSwitch(')]
+        order=['TemplateOverrides.ContainsKey(progid)','"iso metric draft.dft"','TryTemplate(app, progid, preferred)','RememberedTemplates()',
+               'TemplateCandidates(app, progid)','TemplatePicker(kind, KindSuffix(progid))','run the Solid Edge installer > Modify and add the templates']
+        self.assertEqual([resolve.index(t) for t in order],sorted(resolve.index(t) for t in order))
+        self.assertEqual(resolve.count('NeutralTemplate('),3)                     # named, found and picked templates
+        for text in ('Private Function NewDocument(','app.GetGlobalParameter([Enum].Parse(constants, name), value)','ApiType("ApplicationGlobalConstants")',
+                     'leaf.StartsWith("Siemens", StringComparison.OrdinalIgnoreCase) OrElse leaf.StartsWith("Solid Edge", StringComparison.OrdinalIgnoreCase)',
+                     'If depth > 8 OrElse budget(0) <= 0','If tests > 5 Then Exit For',
+                     'If template = "" OrElse Not PrivatePattern().IsMatch(template) Then Return template','Path.Combine(SolidEdgeFixtureHost.PublicRoot(), "templates")'):
             self.assertIn(text,ps,text)
         self.assertIn('AddressOf PickTemplate',MAIN)
         # the Desktop copy: as Windows resolves it, never from the profile path, never in an unattended run; the Done box
