@@ -154,8 +154,8 @@ class SpecTest(unittest.TestCase):
 
     def test_a_component_that_is_not_scripted_makes_the_assembly_not_scripted(self):
         ops = [{'type': 'assembly', 'insert': {'recipe': 'P15a', 'name': 'x', 'at': [0, 0, 0], 'grounded': True}}]
-        why = runtime.static_reason(ops, {'P15a': {'ops': ROWS['P15a']['ops'], 'expect': {}}})
-        self.assertTrue(why.startswith('component P15a: appearance'), why)
+        why = runtime.static_reason(ops, {'P15a': {'ops': [{'type': 'app_specific', 'op': 'unsupported'}], 'expect': {}}})
+        self.assertTrue(why.startswith('component P15a: unsupported'), why)
         self.assertIn('not a part recipe', runtime.static_reason(ops, {}))
 
     def test_a_row_carries_the_parts_it_places_and_nothing_else(self):

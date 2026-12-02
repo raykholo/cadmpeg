@@ -532,12 +532,12 @@
   "why_not": ""
  },
  "P15a": {
-  "scripted": false,
-  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
+  "scripted": true,
+  "why_not": ""
  },
  "P15b": {
-  "scripted": false,
-  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
+  "scripted": true,
+  "why_not": ""
  },
  "P16a": {
   "scripted": true,
@@ -769,7 +769,7 @@
  },
  "X09a": {
   "scripted": false,
-  "why_not": "interpolation_spline_sketch: a spline sketch entity (interpolated-spline geometry with its through points) is stored in the sketch's own entity list, which the feature specs do not describe"
+  "why_not": "interpolation_spline_sketch: the builder lacks the interpolated spline entity serialization; the cached feature specs do not describe sketch entities. This is an implementation gap, not an Onshape limitation"
  },
  "X10a": {
   "scripted": true,
@@ -793,7 +793,7 @@
  },
  "X10f": {
   "scripted": false,
-  "why_not": "coil size type spiral (a flat spiral) has no Helix equivalent scripted"
+  "why_not": "coil size type spiral (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior"
  },
  "X10g": {
   "scripted": true,

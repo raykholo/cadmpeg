@@ -197,7 +197,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('P15a', 'appearance'), ('X09a', 'spline'), ('X10f', 'spiral'), ('S05a', 'Refold'),
+        for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S05a', 'Refold'),
                                 ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
