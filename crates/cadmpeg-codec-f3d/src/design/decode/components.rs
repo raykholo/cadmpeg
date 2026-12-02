@@ -164,7 +164,8 @@ pub(crate) fn decode_component_occurrences(
         losses.extend(admitted.losses);
         given_up.extend(admitted.given_up);
         superseded += admitted.superseded;
-        ambiguous_current_poses += bind_current_poses(&mut stream_occurrences, &poses);
+        ambiguous_current_poses +=
+            bind_current_poses(&mut stream_occurrences, &poses, &path_carriers);
         paths.extend(component_paths(&scope, &stream_occurrences, path_carriers));
         occurrences.extend(stream_occurrences);
     }
@@ -430,10 +431,14 @@ fn unregistered_source_loss(
 
 /// Give each occurrence the pose of the one component-path carrier in its
 /// Design stream that names its component and carrier records; return how
-/// many occurrences two or more carriers name.
+/// many occurrences two or more carriers name. A carrier states the pose of
+/// one instance of its occurrence: when another carrier of the stream names
+/// the same occurrence record under a different instance discriminator, the
+/// occurrence has several instances and no one pose is its own.
 pub(crate) fn bind_current_poses(
     occurrences: &mut [DesignComponentOccurrence],
     poses: &[crate::xref::LocalComponentPathPose],
+    carriers: &[crate::xref::ComponentPathCarrier],
 ) -> usize {
     let mut ambiguous = 0;
     for occurrence in occurrences {
@@ -452,6 +457,24 @@ pub(crate) fn bind_current_poses(
                 continue;
             }
         };
+        let discriminator = |carrier: &crate::xref::ComponentPathCarrier| {
+            carrier
+                .elements
+                .iter()
+                .find(|(record, _)| *record == pose.occurrence_record_index)
+                .map(|(_, discriminator)| *discriminator)
+        };
+        let own = carriers
+            .iter()
+            .find(|carrier| carrier.carrier_record_index == pose.carrier_record_index)
+            .and_then(discriminator);
+        if carriers.iter().any(|carrier| {
+            carrier.carrier_record_index != pose.carrier_record_index
+                && discriminator(carrier).is_some_and(|other| Some(other) != own)
+        }) {
+            ambiguous += 1;
+            continue;
+        }
         let Ok(transform) = pose
             .transform
             .map(crate::records::xref::XrefPlacementTransform::try_from)
