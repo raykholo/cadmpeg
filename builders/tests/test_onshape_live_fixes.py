@@ -1,5 +1,6 @@
 """Builder rows that failed live on 2026-11-26 and 2026-11-27 (P04d, P04e, P08a, P08b, S02a): what each posts now, and that the mock
 refuses the old post."""
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -39,6 +40,15 @@ class ExtrudeDraftTest(unittest.TestCase):
         self.assertEqual(p['operationType']['value'], 'NEW')
         self.assertIs(p['oppositeDirection']['value'], False)
 
+    def test_e01f_volume_from_inward_draft(self):
+        # A(z) = (20 - 2*z*tan(5 deg))*(30 - 2*z*tan(5 deg)).
+        t = math.tan(math.radians(5))
+        inward = 6000 - 5000*t + (4000/3)*t*t
+        outward = 6000 + 5000*t + (4000/3)*t*t
+        self.assertAlmostEqual(inward, 5572.76, places=2)
+        self.assertAlmostEqual(outward, 6447.649005957, places=6)
+        self.assertAlmostEqual(outward - inward, 10000*t, places=6)
+
     def test_other_e01_extents_do_not_enable_draft(self):
         for design_id in ('E01a', 'E01b', 'E01c', 'E01d', 'E01e'):
             row, client = build(design_id)
@@ -57,6 +67,14 @@ class VariableFilletTest(unittest.TestCase):
             self.assertEqual((p['blendControlType']['enumName'], p['blendControlType']['value']), ('BlendControlType', 'RADIUS'))
             self.assertIs(p['smoothTransition']['value'], False)  # the UI's own default for "Smooth radius transition"
             self.assertEqual(p['pointOnEdgeSettings']['items'], [])
+            items = p['vertexSettings']['items']
+            expected = ('1.0 mm', '3.0 mm') if design_id == 'P04d' else ('3.0 mm', '1.0 mm')
+            for item, radius in zip(items, expected):
+                v = {x['parameterId']: x for x in item['parameters']}
+                self.assertEqual(v['vertexRadius']['expression'], radius)
+                self.assertEqual(v['variableMagnitude']['expression'], '0.5')
+                self.assertEqual(v['variableRho']['expression'], '0.5')
+                self.assertEqual(len(v['vertex']['queries']), 1)
             # The edge radius is the recipe's start radius (P04d starts at 1 mm, P04e at 3 mm).
             self.assertEqual(p['radius']['expression'], {'P04d': '1.0 mm', 'P04e': '3.0 mm'}[design_id])
             self.assertEqual(spec_errors(fillet['parameters'], SPECS['fillet'], design_id), [])
@@ -103,6 +121,12 @@ class SheetMetalStartTest(unittest.TestCase):
         start = [f for f in client.features if f['featureType'] == 'sheetMetalStart'][-1]
         p = params(start)
         self.assertLessEqual(self.UI_PARAMETERS, set(p))
+        self.assertEqual(p['minimalClearance']['expression'], '0.5 mm')
+        self.assertEqual(p['clearance']['expression'], '0.0 mm')
+        self.assertEqual(p['radius']['expression'], '1.0 mm')
+        self.assertEqual(p['kFactor']['expression'], '0.44')
+        self.assertEqual(p['defaultRoundReliefDiameter']['expression'], '4.0 mm')
+        self.assertEqual(p['regions']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
         self.assertEqual(p['bends']['queries'], [])  # "Edges or cylinders to bend", left empty as in the UI
         self.assertEqual((p['defaultBendReliefStyle']['enumName'], p['defaultBendReliefStyle']['value']), ('SMBendStrategyType', 'OBROUND'))
         self.assertEqual((p['process']['value'], p['thickness']['expression'], p['defaultCornerStyle']['value']), ('THICKEN', '2.0 mm', 'SIZED_ROUND'))
