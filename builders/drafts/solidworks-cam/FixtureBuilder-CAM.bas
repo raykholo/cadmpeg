@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.3-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.4-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -548,46 +548,114 @@ Private Function ExpectedJson(ByVal id As String) As String
 End Function
 
 ' ---------------------------------------------------------------- the part template
-' A fresh SolidWorks can have no default part template set (field run 2026-12-01: every recipe stopped there). Found once
-' per run, in this order: the default part template; Part.prtdot, then any .prtdot, in the document-template folders
-' (Tools > Options > File Locations); the same in SolidWorks' own ProgramData templates folder for this version; and in
-' the install's language folder. The template's own path still goes through the personal-folder check.
+' A fresh SolidWorks can have no default part template set, and its templates folder can be empty (field runs 2026-12-01).
+' Found once per run, in this order:
+'  1. SolidWorks itself: the default part template, then ISldWorks.GetDocumentTemplate for a part;
+'  2. a recursive search (any case, *.prtdot) of the document-template folders (Tools > Options > File Locations),
+'     ProgramData\SOLIDWORKS* (every version) and the SolidWorks install folder;
+'  3. a choice remembered from an earlier run, else one file picker: "Pick any SolidWorks part template (.prtdot)";
+'  4. last resort: ISldWorks.NewPart, SolidWorks' own blank part (BuildPart uses it when foundTemplate is "<NewPart>").
+' A template in a personal folder is still refused by BuildPart.
 Private Function PartTemplate() As String
-    Dim fs As Object, folders As String, folder As Variant, tried As String, found As String, install As String, swYear As String
+    Dim fs As Object, folders As String, folder As Variant, tried As String, found As String, install As String
+    Dim pd As String, sub1 As Object, picked As String, budget As Long
     If Len(foundTemplate) > 0 Then PartTemplate = foundTemplate: Exit Function
     Set fs = CreateObject("Scripting.FileSystemObject")
     On Error Resume Next
     found = app.GetUserPreferenceStringValue(swDefaultTemplatePart)
-    If Len(found) > 0 Then
-        tried = found
-        If Not fs.FileExists(found) Then found = ""
+    tried = "default part template"
+    If Len(found) > 0 Then If Not fs.FileExists(found) Then found = ""
+    If Len(found) = 0 Then
+        found = app.GetDocumentTemplate(1, "", 0, 0#, 0#)
+        tried = tried & "; GetDocumentTemplate"
+        If Len(found) > 0 Then If Not fs.FileExists(found) Then found = ""
     End If
+    Err.Clear
     If Len(found) = 0 Then
         folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
-        swYear = CStr(CLng(Split(app.RevisionNumber(), ".")(0)) + 1992)
-        If Len(Environ$("ProgramData")) > 0 Then folders = folders & ";" & Environ$("ProgramData") & "\SOLIDWORKS\SOLIDWORKS " & swYear & "\templates"
+        pd = Environ$("ProgramData")
+        If Len(pd) > 0 Then
+            If fs.FolderExists(pd) Then
+                For Each sub1 In fs.GetFolder(pd).SubFolders
+                    If UCase$(Left$(sub1.Name, 10)) = "SOLIDWORKS" Then folders = folders & ";" & sub1.Path
+                Next sub1
+            End If
+        End If
         install = app.GetExecutablePath()
         If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
-        If Len(install) > 0 Then folders = folders & ";" & fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+        If Len(install) > 0 Then folders = folders & ";" & install
         Err.Clear
+        budget = 20000
         For Each folder In Split(folders, ";")
             folder = Trim$(CStr(folder))
             If Len(folder) > 0 And Len(found) = 0 Then
-                tried = tried & IIf(Len(tried) > 0, "; ", "") & folder
-                If fs.FileExists(fs.BuildPath(folder, "Part.prtdot")) Then
-                    found = fs.BuildPath(folder, "Part.prtdot")
-                ElseIf fs.FolderExists(folder) Then
-                    If Len(Dir$(fs.BuildPath(folder, "*.prtdot"))) > 0 Then found = fs.BuildPath(folder, Dir$(fs.BuildPath(folder, "*.prtdot")))
-                End If
+                tried = tried & "; " & folder & " (and below)"
+                found = FindPrtdot(fs, CStr(folder), 0, budget)
             End If
         Next folder
     End If
     Err.Clear
+    If Len(found) = 0 Then
+        picked = GetSetting("DutchmanFixtures", "SolidWorksCAM", "PartTemplate", "")
+        If Len(picked) > 0 Then If fs.FileExists(picked) Then found = picked
+    End If
+    If Len(found) = 0 And Not IsUnattended() Then
+        found = PickTemplate()
+        If Len(found) > 0 Then
+            SaveSetting "DutchmanFixtures", "SolidWorksCAM", "PartTemplate", found
+            tried = tried & "; picked by the user"
+        End If
+    End If
+    Err.Clear
     On Error GoTo 0
-    If Len(found) = 0 Then Err.Raise 5, , "No part template found (looked in: " & tried & "). Set one under Tools > Options > Default Templates."
-    AppendLog "setup", "part template", "using " & fs.GetFileName(found)
+    If Len(found) = 0 Then
+        AppendLog "setup", "part template", "none found (looked in: " & tried & "); using ISldWorks.NewPart"
+        found = "<NewPart>"
+    Else
+        AppendLog "setup", "part template", "using " & fs.GetFileName(found) & " (" & tried & ")"
+    End If
     foundTemplate = found
     PartTemplate = found
+End Function
+
+Private Function FindPrtdot(ByVal fs As Object, ByVal path As String, ByVal depth As Long, ByRef budget As Long) As String
+    ' Depth-first, at most 8 levels and 20000 entries in all; the first *.prtdot (any case), preferring a file named Part.
+    Dim fileItem As Object, dirItem As Object, hit As String
+    On Error Resume Next
+    If depth > 8 Or budget <= 0 Then Exit Function
+    If Not fs.FolderExists(path) Then Exit Function
+    For Each fileItem In fs.GetFolder(path).Files
+        budget = budget - 1
+        If LCase$(fs.GetExtensionName(fileItem.Name)) = "prtdot" Then
+            If LCase$(fileItem.Name) = "part.prtdot" Then FindPrtdot = fileItem.Path: Exit Function
+            If Len(hit) = 0 Then hit = fileItem.Path
+        End If
+    Next fileItem
+    If Len(hit) > 0 Then FindPrtdot = hit: Exit Function
+    For Each dirItem In fs.GetFolder(path).SubFolders
+        budget = budget - 1
+        hit = FindPrtdot(fs, dirItem.Path, depth + 1, budget)
+        If Len(hit) > 0 Then FindPrtdot = hit: Exit Function
+        If budget <= 0 Then Exit Function
+    Next dirItem
+End Function
+
+Private Function PickTemplate() As String
+    ' One file picker. SolidWorks' own open dialog first; else the Windows browse dialog that also lists files.
+    Dim s As String, item As Object
+    On Error Resume Next
+    MsgBox "SolidWorks has no part template set, and none was found on this computer." & vbLf & _
+        "In the next window, pick any SolidWorks part template (a .prtdot file), then click Open." & vbLf & _
+        "It is remembered for next time.", vbInformation, "SolidWorks CAM fixtures"
+    s = app.GetOpenFileName("Pick any SolidWorks part template (.prtdot)", "", "Part templates (*.prtdot)|*.prtdot|", 0, "", "")
+    If Err.Number <> 0 Then
+        Err.Clear
+        Set item = CreateObject("Shell.Application").BrowseForFolder(0, "Pick any SolidWorks part template (.prtdot)", 16400, 17)   ' 16400 = browse-include-files + edit box
+        If Not item Is Nothing Then s = item.Self.Path
+    End If
+    Err.Clear
+    If LCase$(Right$(s, 7)) <> ".prtdot" Then s = ""
+    PickTemplate = s
 End Function
 
 ' ---------------------------------------------------------------- the part (regular SolidWorks API only)
@@ -595,10 +663,15 @@ Private Sub BuildPart(ByVal id As String)
     Dim template As String, why As String
     stepLabel = id & ": PartTemplate"
     template = PartTemplate()
-    why = PersonalWhy(template)
-    If Len(why) > 0 Then Err.Raise 5, , "The part template was refused because " & why & ". Pick a template in a neutral folder under Tools > Options > Default Templates. Nothing was built."
-    stepLabel = id & ": NewDocument"
-    Set doc = app.NewDocument(template, 0, 0#, 0#)
+    If template = "<NewPart>" Then
+        stepLabel = id & ": NewPart"
+        Set doc = app.NewPart()
+    Else
+        why = PersonalWhy(template)
+        If Len(why) > 0 Then Err.Raise 5, , "The part template was refused because " & why & ". Pick a template in a neutral folder under Tools > Options > Default Templates. Nothing was built."
+        stepLabel = id & ": NewDocument"
+        Set doc = app.NewDocument(template, 0, 0#, 0#)
+    End If
     If doc Is Nothing Then Err.Raise 5, , "NewDocument returned nothing"
     Select Case Kind(id)
         Case "dome": BuildDome
