@@ -1,0 +1,9 @@
+Add F42 split-face recipe with a dependent pocket
+
+Define exact dimensions, analytic geometry, and face-supported pocket history.
+Add recipe specifications for Fusion, Inventor, Onshape, and SolidWorks,
+and include the recipe in Solid Edge's shared builds.
+Record the missing SolidWorks Split Line adapter and update recipe regressions.
+
+Generated distributions and targeted validation remain outstanding because
+no build worker was available. The booklet PDF also needs rebuilding.
