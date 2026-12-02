@@ -7,7 +7,10 @@ import re
 import unittest
 from pathlib import Path
 
-import test_solidworks_vba_lint as lint
+try:
+    from . import test_solidworks_vba_lint as lint
+except ImportError:
+    import test_solidworks_vba_lint as lint
 
 DRAFT = Path(__file__).resolve().parents[1] / 'drafts' / 'solidworks-cam'
 MACRO = DRAFT / 'FixtureBuilder-CAM.bas'
@@ -187,7 +190,7 @@ class CamDraftTests(unittest.TestCase):
 
     def test_the_version_constant_and_the_finish_message(self):
         src = macro_text()
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.01.20-cam-draft"', src)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.12.02.21-cam-draft"', src)
         self.assertIn('Succeeded. Attach this file in the DM:', src)
         self.assertIn('FixtureBuilder-CAM.log', src)
         self.assertIn('results.json', src)
@@ -531,6 +534,32 @@ class JsonNumberTests(unittest.TestCase):
         num = body[body.index('Private Function Num('):]
         num = num[:num.index('End Function')]
         self.assertIn('If Right$(s, 1) = "." Then s = Left$(s, Len(s) - 1)', num)
+
+
+
+class ControlledPairTests(unittest.TestCase):
+    def test_each_variant_changes_exactly_one_field(self):
+        import json
+        data = json.loads((DRAFT / 'controlled-pairs.json').read_text())
+        recipes = data['recipes']
+        src = macro_text()
+        self.assertEqual(len(recipes), 18)
+        for name, values in recipes.items():
+            self.assertEqual(len(values), len(data['fields']), name)
+            self.assertIn('Case "' + name + '": PairValues = Split("' + ';'.join(values) + '"', src)
+            self.assertIn(name, proc(src, 'RecipeList'))
+            if not name.endswith('-base'):
+                base = recipes[name.split('-')[0] + '-base']
+                self.assertEqual(sum(a != b for a, b in zip(base, values)), 1, name)
+
+    def test_new_calls_are_guarded_and_optional(self):
+        body = proc(macro_text(), 'CamPairChanges')
+        guarded = body[body.index('If Risky('):body.index('RiskyDone')]
+        for member in ('SetMillSetUpOrigin', '.Axis =', '.CutDiameter =', '.NoOfFlutes =', '.StnNo =', '.XYFeed =', '.SetController '):
+            self.assertIn(member, guarded)
+        self.assertIn('""optional"":true', body)
+        self.assertIn('outcome = "not_done"', body)
+        self.assertIn('applied_unverified', body)
 
 
 if __name__ == '__main__':

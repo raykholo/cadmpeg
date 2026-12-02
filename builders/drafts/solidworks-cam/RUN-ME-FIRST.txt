@@ -23,9 +23,9 @@ B. Round 1: the scan (about 1 minute; it reads names only and changes nothing)
  3. In the Project list on the left, open Modules > CamApiProbe. Click anywhere inside "Sub main" and press F5.
  4. A message says "Done" and names the file:
       SolidWorksCAM-API.txt on your Desktop (or in C:\Users\Public\Documents\FixtureBuilder)
-    Attach that file in your Discord DM with Dutchy. Your user and computer names are stripped from it.
+    Send back that file. Your user and computer names are stripped from it.
 
-C. Round 2: the CAM build (about 15 to 30 minutes, all by the macro)
+C. Round 2: the CAM build (about 90 minutes, all by the macro)
  1. Tools > Macro > New, save as FixtureBuilder-CAM.swp, File > Import File... > FixtureBuilder-CAM.bas,
     then run its main the same way (click inside "Sub main", F5). Then leave SolidWorks alone: the macro
     builds every part, sets up SOLIDWORKS CAM, makes the toolpaths and saves the files without asking anything.
@@ -34,6 +34,8 @@ C. Round 2: the CAM build (about 15 to 30 minutes, all by the macro)
     That is expected; the real parts follow.
  2. At the end a message says how many recipes succeeded and which zip to send
     (FixtureBuilder-SolidWorksCAM-<version>.zip on your Desktop; if the Desktop cannot be written, in
-    C:\Users\Public\Documents\FixtureBuilder). The macro writes the zip itself. Attach it in your DM with Dutchy.
+    C:\Users\Public\Documents\FixtureBuilder). The macro writes the zip itself. Send back that zip.
     If some recipes fail, still send the zip: its FixtureBuilder-CAM.log says which CAM step failed and why,
     and that is what we fix next.
+
+Round .21 adds 18 controlled parts before the existing recipes. Allow about 90 minutes for the complete run (roughly two minutes per part, plus saving and preflight). Send back the output zip including parts, results.json, logs and crash marker/skip files. After a crash, restart the macro so the marked optional step is skipped.

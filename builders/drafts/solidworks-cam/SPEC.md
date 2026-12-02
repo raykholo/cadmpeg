@@ -100,3 +100,25 @@ Manifest row fields (`results.json`): `id`, `fusion_id`, `status` (`ok` every CA
 - Native `.sldprt` files hold the Windows user name; text files and STEP are scrubbed, native cannot be. The Fusion/SolidWorks builder sends native files only after a check; here the native file is the deliverable. Decide whether volunteers run under a neutral Windows account or the zip goes to a private folder first.
 - The CAM members come from the type library only (no API help text); the values whose meaning it does not settle are listed in API-COVERAGE.md with how the macro checks them. The first volunteer run's `FixtureBuilder-CAM.log` says which candidate won; fixing the order afterwards is a one-line change per step.
 - Fusion's 2D / 3D Adaptive, Parallel and Scallop are mapped to the nearest SOLIDWORKS CAM operations (table above); a reader comparing across systems should compare strategy family and the parameters, not the operation name.
+
+## Controlled pairs
+
+| Pair id | Base | ONE changed value (from -> to) | Open item |
+|---|---|---|---|
+| SW-P01-stock | SW-P01-base | top: 1 -> 2 | EV-80/81 |
+| SW-P01-originX | SW-P01-base | originX: 0 -> 1 | EV-80/81 |
+| SW-P01-originY | SW-P01-base | originY: 0 -> 1 | EV-80/81 |
+| SW-P01-originZ | SW-P01-base | originZ: 8 -> 9 | EV-80/81 |
+| SW-P02-axisX | SW-P02-base | axisX: 0 -> 1 | EV-81 |
+| SW-P02-axisY | SW-P02-base | axisY: 0 -> 1 | EV-81 |
+| SW-P02-axisZ | SW-P02-base | axisZ: 1 -> -1 | EV-81 |
+| SW-P03-diameter | SW-P03-base | diameter: 6 -> 7 | EV-82 |
+| SW-P03-flutes | SW-P03-base | flutes: 3 -> 4 | EV-82 |
+| SW-P03-station | SW-P03-base | station: 1 -> 5 | EV-82 |
+| SW-P04-contour | SW-P04-base | geometry: pocket -> contour | EV-83 |
+| SW-P04-feed | SW-P04-base | feed: 800 -> 900 | EV-83 |
+| SW-P05-post | SW-P05-base | post: M3AXIS-TUTORIAL -> second installed post | EV-87 |
+
+All series request the same plate, box stock, one setup, machine, crib and tutorial post. Each base is rebuilt identically; compare readback before treating a pair as controlled. Whole-part planning may choose different tools automatically. Operation type pocket vs contour comes from geometry: the contour profile extends outside the plate, making an open perimeter cut. No operations are inserted. ActiveDocGOP and GenerateToolpath remain the only planning route.
+
+Origin coordinates target the stock centre (0,0,8 mm), then one component moves 1 mm. Explicit coordinate origin mode and axis property writes are experimental, not field proven. Direction variants change one direction component; these are direction probes, not a verified complete orthonormal frame rotation. All new origin, axis, existing planned tool diameter/flutes/station, feed and post mutations run under Risky/RiskyDone. The existing cam-crash-marker.txt and cam-crash-skips.txt protect restarts. Each step records optional=true and not_done or applied_unverified in results.json; a successful setter is not proof of persistence. Readback is the evidence. The first planned operation supplies the existing tool and feed target. No new tool or operation is inserted by the pair mutation. A missing second post records not_done without failing the run. Requested fields are in controlled-pairs.json and pair_requested in results.json.

@@ -20,7 +20,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.20-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.02.21-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -442,7 +442,33 @@ End Sub
 ' ---------------------------------------------------------------- recipes
 Private Function RecipeList() As String
     ' The Fusion ids (portal/cam-recipes.json) plus two SolidWorks-only ids (M12a chamfer, M13a Hole Wizard holes). Files are named SW-<id>.
-    RecipeList = "M01a,M01b,M01c,M01d,M01e,M01f,M02a,M02b,M03a,M03b,M04a,M04b,M05a,M05b,M06a,M06b,M07a,M07b,M08a,M08b,M09a,M09b,M10a,M11a,M11b,M12a,M13a"
+    RecipeList = "P01-base,P01-stock,P01-originX,P01-originY,P01-originZ,P02-base,P02-axisX,P02-axisY,P02-axisZ,P03-base,P03-diameter,P03-flutes,P03-station,P04-base,P04-contour,P04-feed,P05-base,P05-post,M01a,M01b,M01c,M01d,M01e,M01f,M02a,M02b,M03a,M03b,M04a,M04b,M05a,M05b,M06a,M06b,M07a,M07b,M08a,M08b,M09a,M09b,M10a,M11a,M11b,M12a,M13a"
+End Function
+
+
+' Controlled recipe fields: top,originX,originY,originZ,axisX,axisY,axisZ,diameter,flutes,station,geometry,feed,post
+Private Function PairValues(ByVal id As String) As Variant
+    Select Case id
+        Case "P01-base": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P01-stock": PairValues = Split("2;0;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P01-originX": PairValues = Split("1;1;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P01-originY": PairValues = Split("1;0;1;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P01-originZ": PairValues = Split("1;0;0;9;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P02-base": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P02-axisX": PairValues = Split("1;0;0;8;1;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P02-axisY": PairValues = Split("1;0;0;8;0;1;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P02-axisZ": PairValues = Split("1;0;0;8;0;0;-1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P03-base": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P03-diameter": PairValues = Split("1;0;0;8;0;0;1;7;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P03-flutes": PairValues = Split("1;0;0;8;0;0;1;6;4;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P03-station": PairValues = Split("1;0;0;8;0;0;1;6;3;5;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P04-base": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P04-contour": PairValues = Split("1;0;0;8;0;0;1;6;3;1;contour;800;M3AXIS-TUTORIAL", ";")
+        Case "P04-feed": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;900;M3AXIS-TUTORIAL", ";")
+        Case "P05-base": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;800;M3AXIS-TUTORIAL", ";")
+        Case "P05-post": PairValues = Split("1;0;0;8;0;0;1;6;3;1;pocket;800;second installed post", ";")
+        Case Else: PairValues = Empty
+    End Select
 End Function
 
 Private Function NotScriptedReason(ByVal id As String) As String
@@ -460,6 +486,12 @@ Private Function Kind(ByVal id As String) As String
 End Function
 
 Private Function TopOffset(ByVal id As String) As Double
+    Dim values As Variant
+    If Left$(id, 1) = "P" Then
+        values = PairValues(id)
+        TopOffset = Val(values(0))
+        Exit Function
+    End If
     If id = "M01b" Then TopOffset = 2 Else TopOffset = 1
 End Function
 
@@ -475,7 +507,12 @@ End Function
 
 Private Function OriginXyz(ByVal id As String) As String
     ' Part coordinates in mm; the plate sits at z 0..15 (dome 0..20) with the sketch plane on Front (XY), +Z up the extrusion.
-    Dim top As Double
+    Dim top As Double, values As Variant
+    If Left$(id, 1) = "P" Then
+        values = PairValues(id)
+        OriginXyz = values(1) & "," & values(2) & "," & values(3)
+        Exit Function
+    End If
     top = TopOffset(id) + PartHeight(id)
     Select Case id
         Case "M01c": OriginXyz = "-32,-22," & Trim$(Str$(top))
@@ -502,6 +539,14 @@ Private Function Ops(ByVal id As String, ByVal setupNo As Long) As String
     ' scallop: stepover.
     Dim adaptive As String
     adaptive = "adaptive3d;1;10000;1000;optimal load 1, stepdown 2, stock to leave radial 0.5 axial 0.5;1;2;0.5;0.5"
+    If Left$(id, 1) = "P" Then
+        If id = "P04-contour" Then
+            Ops = "contour;1;10000;800;whole-part plan;3;1;0"
+        Else
+            Ops = "pocket;1;10000;800;whole-part plan;2.4;2"
+        End If
+        Exit Function
+    End If
     Select Case id
         Case "M02a": Ops = "face;1;10000;1000;stepover 4.5;4.5"
         Case "M02b": Ops = "face;1;10000;1000;stepover 3;3"
@@ -537,6 +582,7 @@ Private Function OutName(ByVal id As String) As String
 End Function
 
 Private Function PostName(ByVal id As String) As String
+    If Left$(id, 1) = "P" Then PostName = "M3AXIS-TUTORIAL"
     If id = "M11a" Then PostName = "Fanuc"
     If id = "M11b" Then PostName = "Haas"
 End Function
@@ -579,7 +625,7 @@ Private Sub RunRecipe(ByVal id As String)
         status = "ok"
     End If
     stepLabel = id & ": GeometryCheck"
-    GeometryCheck id
+    If id <> "P04-contour" Then GeometryCheck id
     If Len(geometryProblem) > 0 Then
         status = "failed"
         message = geometryProblem & IIf(Len(message) > 0, "; " & message, "")
@@ -700,6 +746,7 @@ Private Sub PersistRow(ByVal id As String, ByVal status As String, ByVal message
         ",""app"":""SolidWorks CAM"",""builder"":" & Quote(BUILDER_VERSION) & ",""solidworks_revision"":" & Quote(app.RevisionNumber()) & _
         ",""cam_route"":" & Quote(camRoute) & ",""cam_steps"":[" & stepJson & "]"
     If status <> "not_scripted" Then row = row & ",""expected"":" & ExpectedJson(id) & ",""readback"":" & IIf(Len(readbackJson) > 0, readbackJson, "null")
+    If Left$(id, 1) = "P" Then row = row & ",""pair_requested"":" & Quote(Join(PairValues(id), ";"))
     If Len(rowNotes) > 0 Then row = row & ",""notes"":" & Quote(rowNotes)
     If Len(geometryJson) > 0 Then row = row & ",""geometry"":" & geometryJson
     If Len(holeNote) > 0 Then row = row & ",""hole_wizard"":" & Quote(holeNote)
@@ -1268,6 +1315,12 @@ Private Sub BuildPlate(ByVal how As String)
     stepLabel = currentId & ": Pocket ISketchManager.InsertSketch"
     FaceSketchBegin
     stepLabel = currentId & ": Pocket ISketchManager.CreateLine"
+    If currentId = "P04-contour" Then
+        SkLine -0.04, -0.01, 0.015, 0.01, -0.01
+        SkLine 0.01, -0.01, 0.015, 0.01, 0.01
+        SkLine 0.01, 0.01, 0.015, -0.04, 0.01
+        SkLine -0.04, 0.01, 0.015, -0.04, -0.01
+    Else
     SkLine -0.01, -0.01, 0.015, 0.01, -0.01
     SkLine 0.015, -0.005, 0.015, 0.015, 0.005
     SkLine 0.01, 0.01, 0.015, -0.01, 0.01
@@ -1277,6 +1330,7 @@ Private Sub BuildPlate(ByVal how As String)
     SkArc 0.01, 0.005, 0.015, 0.005, 0.01, 0.01, 0.015
     SkArc -0.01, 0.005, -0.01, 0.01, -0.015, 0.005, 0.015
     SkArc -0.01, -0.005, -0.015, -0.005, -0.01, -0.01, 0.015
+    End If
     FaceSketchEnd
     stepLabel = currentId & ": Pocket IFeatureManager.FeatureCut4"
     Set f = doc.FeatureManager.FeatureCut4(True, False, False, swEndCondBlind, 0, 0.005, 0.01, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, False, False, False, 0, 0#, False, False)
@@ -1537,7 +1591,7 @@ Private Sub RunCam(ByVal id As String)
     If HasTools(id) Then CamTools id
     CamFeatures id
     CamSetups id
-    CamOrigins id
+    If Left$(id, 1) <> "P" Then CamOrigins id
     If Len(PostName(id)) > 0 Then CamPost id
     For setupNo = 1 To Setups(id)
         If Len(Ops(id, setupNo)) > 0 Then
@@ -1555,6 +1609,7 @@ Private Sub RunCam(ByVal id As String)
         If Len(Ops(id, setupNo)) > 0 Then k = k + 1
     Next setupNo
     If opObjs.Count = 0 And k > 0 Then CamPlanFallback
+    If Left$(id, 1) = "P" Then CamPairChanges id
     If opObjs.Count > 0 Then CamToolpaths
     If Len(PostName(id)) > 0 Then CamPostFile id
     CamReadback id
@@ -2975,6 +3030,62 @@ End Sub
 ' C13 and R1..R3: read the answer-key values back from CAM into the results.json row (tool table, stock, setups, operations, post).
 ' The listing has no member that writes the tool library to a file (ICWToolcrib4.SaveActiveToolCribAs writes into the volunteer's
 ' TechDB, which the macro must not change), so the tool table is read back here instead of exported.
+
+Private Sub CamPairChanges(ByVal id As String)
+    Dim v As Variant, op As Variant, tool As Object, nc As Object, action As Variant
+    Dim outcome As String, why As String, e As Long, posts As Variant, candidate As Variant, chosenPost As String
+    v = PairValues(id)
+    For Each action In Array("origin", "axis", "diameter", "flutes", "station", "feed", "post")
+        outcome = "not_done": why = "crash skip"
+        If Risky("controlled pair " & CStr(action)) Then
+            On Error Resume Next
+            Err.Clear
+            Select Case CStr(action)
+                Case "origin"
+                    ' Explicit coordinates are experimental; type 0 is not field verified.
+                    Q(cwOpSetup(1), "ICWOpSetup3").SetMillSetUpOrigin 0, "", Cu(Val(v(1))), Cu(Val(v(2))), Cu(Val(v(3)))
+                Case "axis"
+                    Q(cwSetup(1), "ICWBaseSetup").Axis = Vec3(Val(v(4)), Val(v(5)), Val(v(6)))
+                Case "post"
+                    If id = "P05-post" Then
+                        posts = Q(cwMach, "ICWMachine5").GetPostProcessorList(False)
+                        chosenPost = ""
+                        If IsArray(posts) Then
+                            For Each candidate In posts
+                                If InStr(LCase$(CStr(candidate)), "m3axis-tutorial") = 0 And Len(chosenPost) = 0 Then chosenPost = CStr(candidate)
+                            Next candidate
+                        End If
+                        If Len(chosenPost) = 0 Then
+                            Err.Raise CHECK_ERR, , "second installed post unavailable; tutorial post retained"
+                        Else
+                            Q(cwMach, "ICWMachine5").SetController chosenPost, ""
+                        End If
+                    End If
+                Case Else
+                    If opObjs.Count = 0 Then Err.Raise CHECK_ERR, , "whole-part plan has no operation"
+                    If Err.Number = 0 Then
+                        Set op = opObjs.Item(1)
+                        Set tool = Q(op, "ICWOperation").IGetTool()
+                        Select Case CStr(action)
+                            Case "diameter": Q(tool, "ICWTool").CutDiameter = Cu(Val(v(7)))
+                            Case "flutes": Q(tool, "ICWMillTool").NoOfFlutes = Val(v(8))
+                            Case "station": Q(tool, "ICWTool").StnNo = Val(v(9))
+                            Case "feed"
+                                Set nc = Q(op, "ICWMillOperation3").IGetNCParam()
+                                Q(nc, "ICWNCParam4").XYFeed = Cu(Val(v(11)))
+                        End Select
+                    End If
+            End Select
+            e = Err.Number: why = Err.Description
+            RiskyDone
+            On Error GoTo 0
+            If e = 0 Then outcome = "applied_unverified"
+        End If
+        If Len(stepJson) > 0 Then stepJson = stepJson & ","
+        stepJson = stepJson & "{""step"":" & Quote("pair " & CStr(action)) & ",""optional"":true,""status"":" & Quote(outcome) & ",""reason"":" & Quote(why) & "}"
+    Next action
+End Sub
+
 Private Sub CamReadback(ByVal id As String)
     Dim s As String, wp As Object, x0 As Double, y0 As Double, z0 As Double, x1 As Double, y1 As Double, z1 As Double, ok As Boolean
     Dim n As Long, ox As Double, oy As Double, oz As Double, t As Variant, k As Long, op As Variant, nc As Object, tool As Object, part As String
