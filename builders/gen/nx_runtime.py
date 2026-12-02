@@ -1,6 +1,16 @@
 # NX runtime: never log exception strings (NX errors can contain local paths).
-def new_output_folder(parent):
-    stem = Path(__file__).stem + '-NX-' + BUILDER_VERSION
+# Run in parts: 'all' runs every design in one go. Put a part number here (or in part.txt beside this journal, or set
+# FIXTURE_PART) to run only that part: about 20 scripted designs, its own folder and zip, "part k of N" in results.json.
+# Each design has a 120 s time budget, checked between steps. The finished zip is copied to the Desktop and shown.
+RUN_PART = 'all'
+LAST_RUN = {}   # what the last run made, for the finish step: the zip (or None) and the part numbers
+
+
+BY_ID = {d['id']: d for d in DESIGNS}
+
+
+def new_output_folder(parent, suffix=''):
+    stem = Path(__file__).stem + '-NX-' + BUILDER_VERSION + suffix
     for index in range(1, 100000):
         path = Path(parent) / (stem if index == 1 else stem + '-' + str(index))
         try:
@@ -236,8 +246,11 @@ def build_part(session, nx, out, row):
     try:
         state = dict(sketches={})
         for op in row['ops']:
+            budget_step('feature ' + str(op['type']))
             apply_op(part, nx, uf, op, state)
+        budget_step('before the save')
         save_and_export(session, nx, out, part, row['id'])
+        budget_step('after the save and STEP export')
         # Measure actual solid bodies, never substitute recipe expectations.
         bodies = list(part.Bodies)
         units = [part.UnitCollection.FindObject(n) for n in ('SquareMilliMeter', 'CubicMilliMeter', 'Kilogram', 'MilliMeter')]
@@ -274,6 +287,7 @@ def build_assembly(session, nx, out, row):
     opened = []
     def make(ident, ops):
         for op in ops:
+            budget_step('component ' + str(sorted(set(op) - {'type'})[:1]))
             if 'subassembly' in op:
                 sub = op['subassembly']
                 names[sub['file']] = row['id'] + '-' + sub['file']
@@ -288,7 +302,12 @@ def build_assembly(session, nx, out, row):
                 at = [70, 0, 0] if ins['at'] == 'off_to_side_default' else ins['at']
                 key = names.get(ins['recipe'], ins['recipe'])
                 if key not in MEASURED:
-                    raise RuntimeError('component missing')
+                    # Run in parts: the part this assembly places was built in another part. Build it here too, so this part's
+                    # zip is complete on its own. (It has no row of its own here; its files ride in the zip.)
+                    needed = BY_ID.get(key)
+                    if needed is None:
+                        raise RuntimeError('component missing')
+                    (build_assembly if key[0] == 'A' else build_part)(session, nx, out, needed)
                 base, load = session.Parts.OpenBase(str(out / (key + '.prt')))
                 load.Dispose()
                 opened.append(base)
@@ -344,16 +363,41 @@ def sweep(out, ident, held):
     return kinds_seen
 
 
+def preflight_nx(session, nx):
+    """One check before design 1: NX can make a part. NX Open's Parts.NewDisplay makes a part without any template file, so there
+    is no template to look for; what can be missing is a licence for the Modeling application. The message carries no detail
+    from NX (it can hold a path)."""
+    try:
+        probe = session.Parts.NewDisplay('FixtureBuilderProbe', nx.Part.Units.Millimeters)
+    except Exception:
+        return ('NX could not make a new part, so no design can be built. Check that this NX has a licence for the Modeling '
+                'application (Help > Licensing in NX shows the licences in use; ask whoever installed NX if Modeling is not '
+                'listed), then run the journal again. Nothing was started.')
+    try:
+        probe.Close(nx.BasePart.CloseWholeTree.FalseValue, nx.BasePart.CloseModified.CloseModified, None)
+    except Exception:
+        pass
+    return ''
+
+
 def run(session=None, parent=None, ident=None):
     import NXOpen as nx
     session = session or nx.Session.GetSession()
     ident = ident or privacy_identity()
+    designs = DESIGNS
+    request = ho_part_request(globals().get('__file__'), injected=globals().get('PART'), constant=RUN_PART)
+    designs, part_no, part_count = ho_select_part(designs, request, ho_part_size(injected=globals().get('PART_SIZE')),
+                                                  lambda d: not d.get('not_scripted'))
+    LAST_RUN.clear()
+    LAST_RUN.update(archive=None, part=part_no, count=part_count)
     parent = Path(parent or os.environ.get('FIXTURE_OUTPUT') or privacy_default_parent(ident, Path('/var/tmp/FixtureOut')))
     if ident.get('home') and (parent.resolve() == Path(ident['home']).resolve() or Path(ident['home']).resolve() in parent.resolve().parents):
         raise PrivacyRefusal('Choose an output parent outside your home folder')
     privacy_check_output(parent, ident, Path('/var/tmp/FixtureOut'))
+    ho_preflight([lambda: preflight_nx(session, nx)])
     parent.mkdir(parents=True, exist_ok=True)
-    out = new_output_folder(parent)
+    out = new_output_folder(parent, ho_part_suffix(part_no, part_count))
+    ho_preflight([lambda: ho_output_probe(out, 'Set FIXTURE_OUTPUT to another folder.')])
     rows, held = [], set()
     MEASURED.clear()
     release = 'unknown'
@@ -365,23 +409,33 @@ def run(session=None, parent=None, ident=None):
     release = privacy_scrub_text(str(release), ident)
     release = release if re.fullmatch(r'(?:NX\s*)?\d[\d. -]*', release) else 'unknown'
     try:
-        for design in DESIGNS:
+        for design in designs:
             row = dict(id=design['id'], status='not_scripted', volume=None, bbox=None, error=design.get('not_scripted', ''))
+            ho_stamp_row(row, part_no, part_count)
             rows.append(row)
             if row['error']:
                 continue
+            budget_start()
             try:
-                row['volume'], row['bbox'] = (build_assembly if design['id'][0] == 'A' else build_part)(session, nx, out, design)
+                if design['id'] in MEASURED:   # already built as a component of an assembly in this part
+                    row['volume'], row['bbox'] = MEASURED[design['id']]
+                else:
+                    row['volume'], row['bbox'] = (build_assembly if design['id'][0] == 'A' else build_part)(session, nx, out, design)
                 row['status'] = 'ok'
+            except BudgetExceeded as exc:
+                budget_row(row, exc)
             except Exception:
                 row.update(status='failed', error='NX operation failed')
+            finally:
+                budget_stop()
     finally:
         kinds = sweep(out, ident, held)
         for row in rows:
             if any(name.startswith(row['id'] + '.') for name in held):
                 row.update(status='failed', error='privacy hold')
         (out/'results.json').write_text(json.dumps(rows, indent=2)+'\n', encoding='utf-8')
-        (out/'FixtureBuilder.log').write_text('NX release: '+release+'\nPrivacy fields: '+', '.join(sorted(kinds))+'\n', encoding='utf-8')
+        (out/'FixtureBuilder.log').write_text('NX release: '+release+'\nPrivacy fields: '+', '.join(sorted(kinds))+'\n'
+                                              + (ho_part_label(part_no, part_count) + '\n' if part_no else ''), encoding='utf-8')
         sweep(out, ident, held)
     # Only scanned files enter the archive; archive lives beside the run folder.
     archive = out.with_name(out.name + '-NX-' + release.replace(' ', '-') + '.zip')
@@ -389,6 +443,7 @@ def run(session=None, parent=None, ident=None):
         for path in sorted(out.iterdir()):
             if path.is_file():
                 z.write(path, path.name)
+    LAST_RUN['archive'] = archive
     try:
         kinds, unread = privacy_scan_file(archive, ident)
     except Exception:
@@ -397,14 +452,51 @@ def run(session=None, parent=None, ident=None):
         private = out.with_name(out.name+'-private')
         private.mkdir(exist_ok=True)
         archive.rename(private/archive.name)
+        LAST_RUN['archive'] = None
     return out, rows
+
+
+def finish(session, nx, rows):
+    """A person is running the journal: copy the checked zip to the Desktop, show it, and end with the attach line. The text goes
+    to NX's Information window (and a message box); the log files never get the Desktop path."""
+    attach, note = None, 'a privacy check held it back, so there is no zip to send; the run folder stays private'
+    if LAST_RUN.get('archive'):
+        attach, note = ho_hand_off(LAST_RUN['archive'])
+    if attach is None:
+        text = ho_finish_message(rows, 'nothing to attach: ' + note, LAST_RUN.get('part', 0), LAST_RUN.get('count', 1), '', 'FixtureBuilder.log')
+    else:
+        text = ho_finish_message(rows, attach, LAST_RUN.get('part', 0), LAST_RUN.get('count', 1), note, 'FixtureBuilder.log')
+    try:
+        window = session.ListingWindow
+        window.Open()
+        for line in text.splitlines():
+            window.WriteLine(line)
+    except Exception:
+        pass
+    try:
+        nx.UI.GetUI().NXMessageBox.Show('Fixture Builder', nx.NXMessageBox.DialogType.Information, text)
+    except Exception:
+        pass
+    return text
 
 
 def main():
     # Journals execute inside NX; NX has no additional start/finish dialogs here.
     # FIXTURE_UNATTENDED=1 is accepted for the same unattended workflow as peers.
     try:
-        return run()
+        import NXOpen as nx
+        result = run()
+        if os.environ.get('FIXTURE_UNATTENDED', '').strip() != '1':
+            finish(nx.Session.GetSession(), nx, result[1])
+        return result
+    except PreflightStop as exc:
+        # One clear message, once: what to change. Nothing else was started.
+        try:
+            import NXOpen as nx
+            nx.UI.GetUI().NXMessageBox.Show('Fixture Builder', nx.NXMessageBox.DialogType.Error, str(exc))
+        except Exception:
+            pass
+        raise PreflightStop(str(exc)) from None
     except BaseException:
         raise RuntimeError('NX journal stopped; keep the run folder private') from None
 

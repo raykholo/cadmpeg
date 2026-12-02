@@ -1,15 +1,18 @@
 """Recording stand-in for the Alibre Design API call plan (no Alibre needed).
 
 SIGNATURES lists, for every AlibreX member the generated builder calls, its argument count as read from the
-installed Alibre Design 28.1.1 (alibre-api.dll, IADPartFeatures and friends). Tests count the arguments of every
-call in the generated script against this table, so the script cannot drift from the real signatures.
+installed Alibre Design 28.1.1 (AlibreX.dll interop interfaces, listed through reflection on the test PC). Tests count the arguments
+of every call in the generated script (Python, parsed with ast) against this table, so the script cannot drift from the real signatures.
+ENUM_ARGS lists the argument positions that are AlibreX enumerations: IronPython does not turn a number into an enum value, so every one of
+them must be passed through en(...) (a test checks it).
 plan() is the ordered list of those members a design needs; run() is the coverage oracle: it accepts a design when
 its whole plan is made of known members and carries the not_scripted reasons through unchanged.
 """
+import ast
 import re
 
 SIGNATURES = {
-    'CreateEmptyPart': 2,
+    'CreateEmptyPartEx': 3,
     'AddSketch': 3,
     'CreateAtOffsetToPlane': 4,
     'AddRectangle': 4,
@@ -34,16 +37,16 @@ SIGNATURES = {
     'SaveAs': 2,
     'ExportAP214': 1,
     'Close': 1,
-    'CreateEmptyAssembly': 1,
+    'CreateEmptyAssemblyEx': 2,
     'CreateTranslationTransformByXYZ': 3,
     'Occurrences.Add': 2,
     'NewTargetProxy': 2,
     'AddConstraint': 7,
-    'AddConstraintEx': 9,
+    'AddConstraintEx': 10,
     'CreateTransform': 1,
     'SuppressConstraints': 1,
     'AddConfiguration': 2,
-    'OpenFile': 1,
+    'OpenFileEx': 2,
     'RegenerateDesign': 1,
     'Save': 0,
     'Delete': 0,
@@ -62,9 +65,9 @@ def _assembly_calls(ops):
     calls = []
     for op in ops:
         if 'subassembly' in op:
-            calls += ['CreateEmptyAssembly'] + _assembly_calls(op['subassembly']['ops']) + ['SaveAs', 'ExportAP214', 'Close']
+            calls += ['CreateEmptyAssemblyEx'] + _assembly_calls(op['subassembly']['ops']) + ['SaveAs', 'ExportAP214', 'Close']
         elif 'part_file' in op:
-            calls += ['CreateEmptyPart', 'PhysicalProperties']
+            calls += ['CreateEmptyPartEx', 'PhysicalProperties']
             for _ in op['part_file']['configurations']:
                 calls += ['AddConfiguration', 'RegenerateDesign', 'PhysicalProperties', 'RegenerateDesign', 'PhysicalProperties']
             calls += ['SaveAs', 'Close']
@@ -84,9 +87,9 @@ def _assembly_calls(ops):
         elif 'suppress_constraint' in op:
             calls.append('SuppressConstraints')
         elif 'reopen' in op:
-            calls += ['SaveAs', 'Close', 'OpenFile']
+            calls += ['SaveAs', 'Close', 'OpenFileEx']
         elif 'source_edit' in op:
-            calls += ['SaveAs', 'Close', 'OpenFile', 'RegenerateDesign', 'Save', 'Close', 'OpenFile', 'GetExtents']
+            calls += ['SaveAs', 'Close', 'OpenFileEx', 'RegenerateDesign', 'Save', 'Close', 'OpenFileEx', 'GetExtents']
     return calls
 
 
@@ -94,8 +97,8 @@ def plan(design):
     """Ordered AlibreX members one scripted design calls (names only)."""
     ops = design['ops']
     if ops and ops[0]['type'] == 'assembly':
-        return ['CreateEmptyAssembly'] + _assembly_calls(ops) + ['SaveAs', 'ExportAP214', 'Close']
-    calls = ['CreateEmptyPart']
+        return ['CreateEmptyAssemblyEx'] + _assembly_calls(ops) + ['SaveAs', 'ExportAP214', 'Close']
+    calls = ['CreateEmptyPartEx']
     for op in ops:
         t = op['type']
         if t == 'sketch':
@@ -134,30 +137,39 @@ def plan(design):
     return calls + ['PhysicalProperties', 'GetExtents', 'SaveAs', 'ExportAP214', 'Close']
 
 
+ENUM_ARGS = {
+    'PhysicalProperties': (0,), 'AddConstraint': (2,), 'AddConstraintEx': (2, 3), 'AddEdgeChamferFeature': (1,), 'NewParameter': (1,),
+    'AddExtrudedBoss': (2, 6), 'AddExtrudedCutout': (2, 6), 'AddSweptBoss': (3,), 'AddLoftBoss': (5,), 'AddCounterBoredHole': (7,), 'AddSimpleHole': (5,),
+}
+
+
+def _member_name(func):
+    """'Add' of x.Occurrences.Add is the member 'Occurrences.Add'; any other x.Member is 'Member'."""
+    if not isinstance(func, ast.Attribute):
+        return None
+    if func.attr == 'Add' and isinstance(func.value, ast.Attribute) and func.value.attr == 'Occurrences':
+        return 'Occurrences.Add'
+    return func.attr
+
+
+def calls_of(script):
+    """[(member, [argument nodes])] for every call of an AlibreX member name (SIGNATURES) in a Python script."""
+    out = []
+    for node in ast.walk(ast.parse(script)):
+        if isinstance(node, ast.Call):
+            name = _member_name(node.func)
+            if name in SIGNATURES:
+                if any(isinstance(a, ast.Starred) for a in node.args):
+                    raise ValueError('a starred argument hides the argument count of ' + name)
+                out.append((name, node.args))
+    return out
+
+
 def argument_counts(script):
-    """{member: set of argument counts} for every SIGNATURES member called as .Member( in a PowerShell script."""
+    """{member: set of argument counts} for every SIGNATURES member called as x.Member(...) in the Python script."""
     found = {}
-    for name in SIGNATURES:
-        for m in re.finditer(r'\.' + name.replace('.', r'\.') + r'\(', script):
-            depth, args, i, seen = 1, 1, m.end(), False
-            quote = None
-            while depth and i < len(script):
-                c = script[i]
-                if quote:
-                    if c == quote:
-                        quote = None
-                elif c in '\'"':
-                    quote = c
-                elif c in '([{':
-                    depth += 1
-                elif c in ')]}':
-                    depth -= 1
-                elif c == ',' and depth == 1:
-                    args += 1
-                if c not in ' \t\n)' or depth > 1:
-                    seen = True
-                i += 1
-            found.setdefault(name, set()).add(args if seen else 0)
+    for name, args in calls_of(script):
+        found.setdefault(name, set()).add(len(args))
     return found
 
 

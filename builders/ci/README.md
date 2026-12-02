@@ -58,6 +58,26 @@ declarations/references in a temporary copy, requires **exit 1** from each gate,
 and checks the diagnostic (timeouts or missing tools cannot satisfy the proof).
 Malformed VBA and VB.NET controls additionally exercise syntax rejection at EOF.
 
+## Real VBA compiler (before shipping any .bas)
+
+The gates above run on Linux and cannot use Microsoft's VBA compiler. VBA compiles
+on demand: a test that runs one entry point compiles only the procedures it
+touches, so an error such as "Expected array" in another procedure passes unseen.
+Before a `.bas` builder goes to volunteers, run the full compile on a Windows
+machine with 64-bit Excel:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File builders\ci\vba-full-compile.ps1 -Dir <folder with the .bas files>
+```
+
+It turns `CompileOnDemand` off (and restores it), imports each module into a fresh
+workbook, appends an empty procedure to that same module and runs it, so VBA
+compiles every procedure of the module. `As`/`Is` host types (SolidWorks,
+Inventor, Solid Edge) become Object and `Application.SldWorks` is reached late, so
+early-bound modules compile outside their host. One line per module, OK or FAIL;
+the exit status is the number of failing modules. Check it with a known-bad module:
+a negative control must FAIL. This step is manual because CI has no Windows runner.
+
 ## Pins, downloads and licenses
 
 * SDK image: `mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim` at

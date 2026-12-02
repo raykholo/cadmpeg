@@ -36,6 +36,119 @@ var PERSONAL_FOLDER = 'Not started: Creo\'s working directory is inside your use
   'user folder), put your hand-made files in it, select it in File, Manage Session, Select Working Directory, and click Run again.';
 
 function NotScripted(reason) { this.reason = reason; }
+// A design past its time budget, found between steps. A call that hangs inside Creo cannot be cut short from
+// Creo.JS: running in parts limits what such a hang costs.
+function OverBudget(step, seconds) { this.step = step; this.seconds = seconds; }
+// A broken precondition (no part template, a folder Creo cannot save in, no STEP export): the whole run stops once,
+// before the first design, with what to do.
+function Stop(text) { this.text = text; }
+
+// The names that would point at this person, as far as Creo.JS can tell them (for the zip's privacy scan, which
+// runs in this page; never written anywhere).
+var WHO_KEYS = ['USERNAME', 'USERPROFILE', 'COMPUTERNAME', 'USERDOMAIN', 'LOGONSERVER', 'OneDrive', 'OneDriveCommercial',
+                'OneDriveConsumer', 'HOMESHARE'];
+function whoAmI(session) {
+  var who = {};
+  WHO_KEYS.forEach(function (k) {
+    var v = null;
+    try { if (typeof process !== 'undefined' && process.env) v = process.env[k]; } catch (e) { }
+    try { if (!v && typeof session.GetEnvironmentVariable === 'function') v = session.GetEnvironmentVariable(k); } catch (e) { }
+    if (typeof v === 'string' && v) who[k] = v;
+  });
+  return who;
+}
+
+// Millimeters. A new part takes Creo's default part template (config option template_solidpart). On a fresh
+// install that can be an inch template, or missing. Resolved once per run, in this order: the template the person
+// chose on the page, the configured one, its millimeter sibling (inlbs -> mmns), Creo's own
+// templates folder, a mmns_part_solid_abs.prt in the working folder; then any template, with the new part switched
+// to millimeters keeping its numbers (SetPrincipalUnits, same dimensions). If none of that makes a part: stop.
+var UNIT_TEMPLATES = { part: { option: 'template_solidpart', file: 'mmns_part_solid_abs.prt', make: 'CreatePart' },
+                       assembly: { option: 'template_designasm', file: 'mmns_asm_design_abs.asm', make: 'CreateAssembly' } };
+function lengthUnit(model) {
+  try { return String(model.GetPrincipalUnits().GetUnit(pfcUnitType.UNIT_LENGTH).Name).toLowerCase(); } catch (e) { return ''; }
+}
+function toMillimeters(model) {
+  if (lengthUnit(model) === 'mm') return true;
+  try {
+    var mm = seq(model.ListUnitSystems()).filter(function (s) { return /mmNs|millimeter/i.test(String(s.Name)); })[0];
+    if (!mm) return false;
+    model.SetPrincipalUnits(mm, pfcStatic('pfcUnitConversionOptions', 'Create', pfcUnitDimensionConversion.UNITCONVERT_SAME_DIMS));
+  } catch (e) { return false; }
+  return lengthUnit(model) === 'mm';
+}
+function dropModel(model) {
+  try { model.Delete(); } catch (e) { try { model.Erase(); } catch (e2) { } }
+}
+// {how, convert, template} for a kind, or throws Stop. Tries each candidate with a throwaway model.
+function resolveTemplate(session, kind, chosen, notes) {
+  var t = UNIT_TEMPLATES[kind];
+  var configured = '';
+  try { configured = String(session.GetConfigOption(t.option) || ''); } catch (e) { }
+  var folder = '';
+  try { folder = String(session.GetConfigOption('template_directory') || ''); } catch (e) { }
+  var candidates = [];
+  [chosen, configured, configured.replace(/inlbs/gi, 'mmns'), '$PRO_DIRECTORY\\templates\\' + t.file,
+   folder ? folder.replace(/[\\\/]+$/, '') + '\\' + t.file : '', t.file].forEach(function (c) {
+    if (c && candidates.indexOf(c) < 0) candidates.push(c);
+  });
+  var anyMade = false, lastError = '';
+  var tryMake = function () {
+    var m = session[t.make]('fixture_precheck_' + kind);
+    anyMade = true;
+    var unit = lengthUnit(m);
+    var converted = unit !== 'mm' && toMillimeters(m);
+    dropModel(m);
+    return { mm: unit === 'mm', converts: converted };
+  };
+  var fallback = null;
+  for (var i = 0; i < candidates.length; i++) {
+    try {
+      if (candidates[i] !== configured) session.SetConfigOption(t.option, candidates[i]);
+      var r = tryMake();
+      if (r.mm) { notes.push(kind + ' template: ' + scrubText(candidates[i])); return { template: candidates[i], convert: false, configured: configured }; }
+      if (r.converts && !fallback) fallback = candidates[i];
+    } catch (e) { lastError = errorText(e); }
+  }
+  if (fallback) {
+    try { session.SetConfigOption(t.option, fallback); } catch (e) { }
+    notes.push(kind + ' template: ' + scrubText(fallback) + ', switched to millimeters on each new ' + kind);
+    return { template: fallback, convert: true, configured: configured };
+  }
+  try { session.SetConfigOption(t.option, configured); } catch (e) { }
+  if (!anyMade) {
+    throw new Stop('Creo could not make a new ' + kind + ' (' + (lastError || 'no template') + '). It has no ' + kind + ' template it can use.\n' +
+      'Next: in Creo, File > Options > Configuration Editor, set ' + t.option + ' to a template that exists (' + t.file +
+      ' in the templates folder of your Creo install, under Common Files). If that folder has no templates, run the Creo ' +
+      'installer > Modify and add them. Or type a template\'s full path in "Part template" on this page. Then click Run again.');
+  }
+  throw new Stop('Creo makes new ' + kind + 's in inches here and could not switch them to millimeters.\n' +
+    'Next: in Creo, File > Options > Configuration Editor, set ' + t.option + ' to ' + t.file + ' (in the templates folder of ' +
+    'your Creo install), or type its full path in "Part template" on this page. Then click Run again.');
+}
+
+// Checked once, before the first design: a part can be made in millimeters, saved in this folder and exported to
+// STEP. Returns {notes, units: {part: ...}}; a broken one throws Stop.
+function preflight(session, opts) {
+  var notes = [];
+  var units = { part: resolveTemplate(session, 'part', opts.template || '', notes) };
+  var test;
+  try { test = session.CreatePart('fixture_precheck'); } catch (e) { throw new Stop('Creo could not make a test part: ' + errorText(e)); }
+  if (units.part.convert) toMillimeters(test);
+  blankPersonal(test);
+  try { test.Save(); } catch (e) {
+    dropModel(test);
+    throw new Stop('Creo could not save a test part in the working folder: ' + errorText(e) + '\nNext: pick a folder you can write to ' +
+                   '(C:\\Users\\Public\\FixtureOut\\creo-1) in File, Manage Session, Select Working Directory, and click Run again.');
+  }
+  try { test.ExportIntf3D('fixture_precheck', pfcExportType.EXPORT_STEP, void 0); } catch (e) {
+    dropModel(test);
+    throw new Stop('Creo could not export STEP: ' + errorText(e) + '\nNext: STEP export needs the data exchange (Interface) part of ' +
+                   'your Creo licence; check File > Save a Copy > Type lists STEP. Then click Run again.');
+  }
+  dropModel(test);
+  return { notes: notes, units: units };
+}
 
 // Paths that name a person become placeholders; any other drive path is cut down to its file name.
 function scrubText(text) {
@@ -67,10 +180,26 @@ function paramValue(kind, value) {
 }
 function seq(s) { var out = []; if (!s) return out; for (var i = 0; i < s.Count; i++) out.push(s.Item(i)); return out; }
 
-function makeContext(session, design, built, log) {
+function makeContext(session, design, built, log, run) {
+  var t0 = Date.now();
   var ctx = {
     session: session, design: design, kit: KIT, built: built,
-    log: function (step) { log(design.id, step); },
+    // Each step is a checkpoint: past the time budget, the design stops here and is skipped.
+    log: function (step) { log(design.id, step); ctx.check(step); },
+    check: function (step) {
+      var s = (Date.now() - t0) / 1000;
+      if (run.budget && s > run.budget) throw new OverBudget(step, Math.round(s));
+    },
+    // A new, empty part or assembly in millimeters, named after this design (or `name`), from the template the
+    // run resolved (see resolveTemplate).
+    newPart: function (name) { return ctx.newModel('part', name); },
+    newAssembly: function (name) { return ctx.newModel('assembly', name); },
+    newModel: function (kind, name) {
+      if (!run.units[kind]) run.units[kind] = resolveTemplate(session, kind, kind === 'part' ? run.template : '', run.notes);
+      var model = session[UNIT_TEMPLATES[kind].make](name || design.file.replace(/\.(prt|asm)$/, ''));
+      if (run.units[kind].convert && !toMillimeters(model)) throw new Error('could not switch the new ' + kind + ' to millimeters');
+      return model;
+    },
     notScripted: function (reason) { throw new NotScripted(reason); },
     // A file in the working folder (made by hand, or a template), retrieved into the session; null if absent.
     open: function (fileName) {
@@ -257,114 +386,266 @@ function obtain(ctx, design, opts) {
   // 3. A twin whose only change is one number, from its base built in this run.
   var change = design.single_change;
   var base = design.twin_of || design.builds_on;
-  if (change && base && ctx.built[base]) {
-    var twin = ctx.copyAs(ctx.built[base]);
+  // The base comes from this run, or from the folder when an earlier part of the run built it.
+  var baseRow = base && KIT.designs.filter(function (d) { return d.id === base; })[0];
+  var baseModel = base && (ctx.built[base] || (baseRow && ctx.open(baseRow.file)));
+  if (change && baseModel) {
+    var twin = ctx.copyAs(baseModel);
     ctx.setDimension(twin, change.from, change.to);
     return { model: twin, how: 'twin of ' + base };
   }
+  if (change && base) throw new NotScripted('its base ' + base + ' is not built: run ' + base + ' first (it is in an earlier part, or ' +
+                                            'failed), in this same folder');
   throw new NotScripted('no Creo.JS function for this design yet: write ' + design.id + ' in creo_recipes.creojs, or make ' +
                         design.file + ' by hand from its steps and run the builder again');
 }
 
+// One run: a part of the kit (opts.part, 1-based; 0 = everything) or the designs in opts.only.
+// Returns JSON {finish, saved, results, log, slow, part, parts, who, stopped}.
 function runBuilder(optionsText) {
   var opts = JSON.parse(optionsText || '{}');
   if (opts.useExisting === undefined) opts.useExisting = true;
   var session = pfcGetCurrentSession();
   var here = '';
   try { here = String(session.GetCurrentDirectory() || ''); } catch (e) { }
-  if (personalFolder(here)) return JSON.stringify({ finish: PERSONAL_FOLDER, saved: false, results: '[]', log: '' });
+  var parts = KIT.parts.length;
+  var part = opts.part ? Math.max(1, Math.min(parts, opts.part | 0)) : 0;
+  var label = part ? 'part ' + part + ' of ' + parts : 'all designs';
+  var empty = function (finish) { return JSON.stringify({ finish: finish, saved: false, results: '[]', log: '', slow: [], part: part, parts: parts, stopped: true }); };
+  if (personalFolder(here)) return empty(PERSONAL_FOLDER);
   var lines = [];
   var log = function (id, step) { lines.push(new Date().toISOString() + ' builder=' + BUILDER_VERSION + ' recipe=' + id + ' step=' + step); };
   var only = (opts.only || '').split(/[\s,]+/).filter(Boolean);
-  var rows = [], built = {};
-  log('-', 'start designs=' + KIT.designs.length + (only.length ? ' only=' + only.join(',') : ''));
-  KIT.designs.forEach(function (design) {
-    if (only.length && only.indexOf(design.id) < 0) return;
-    var t0 = Date.now();
-    var row = { id: design.id, status: 'not_scripted', error: '', files: [], app: 'Creo', version: opts.version || 'unknown',
-                build: opts.build || '', builder: BUILDER_VERSION, output_folder: opts.folder || '' };
-    var ctx = makeContext(session, design, built, log);
-    try {
-      // The booklet's Creo tool table says Creo cannot make this one; the reason is its skip line.
-      if (design.creo_skip) throw new NotScripted('Creo cannot make this: ' + design.creo_skip + ' (booklet, Creo tools)');
-      var got = obtain(ctx, design, opts);
-      row.made = got.how;
-      log(design.id, 'made ' + got.how);
-      var m = design.kind !== 'assembly' ? measure(got.model, design.expect)
-            : design.expect.assembly ? measureAssembly(session, got.model, design.expect.assembly) : null;
-      if (m) {
-        row.measured = m.found;
-        if (m.problems.length) throw new Error('does not match the answer key: ' + m.problems.join('; '));
+  if (!only.length && part) only = KIT.parts[part - 1].slice();
+  var skip = opts.skip || [];
+  var run = { budget: opts.budget === undefined ? 120 : opts.budget, template: opts.template || '', units: {}, notes: [] };
+  log('-', 'start ' + label + ' designs=' + (only.length || KIT.designs.length) + (opts.only ? ' only=' + only.join(',') : ''));
+  // The first failure decides the whole run: a broken precondition stops here, once, with what to do.
+  var stopped = '';
+  var configured = {};
+  ['template_solidpart', 'template_designasm'].forEach(function (o) { try { configured[o] = session.GetConfigOption(o); } catch (e) { } });
+  try {
+    var pre = preflight(session, opts);
+    run.units = pre.units;
+    run.notes = pre.notes;
+    pre.notes.forEach(function (n) { log('-', 'preflight ' + n); });
+    log('-', 'preflight ok: a part in millimeters, saved here, exported to STEP');
+  } catch (e) {
+    stopped = e instanceof Stop ? e.text : 'The check before the first design failed: ' + errorText(e);
+  }
+  var rows = [], built = {}, slow = [];
+  var streak = { error: '', count: 0 };
+  if (!stopped) {
+    var todo = KIT.designs.filter(function (d) { return !only.length || only.indexOf(d.id) >= 0; });
+    for (var i = 0; i < todo.length && !stopped; i++) {
+      var design = todo[i];
+      var t0 = Date.now();
+      var row = { id: design.id, status: 'not_scripted', error: '', files: [], app: 'Creo', version: opts.version || 'unknown',
+                  build: opts.build || '', builder: BUILDER_VERSION, output_folder: opts.folder || '', part: part ? part + '/' + parts : '' };
+      var ctx = makeContext(session, design, built, log, run);
+      try {
+        // The booklet's Creo tool table says Creo cannot make this one; the reason is its skip line.
+        if (design.creo_skip) throw new NotScripted('Creo cannot make this: ' + design.creo_skip + ' (booklet, Creo tools)');
+        if (skip.indexOf(design.id) >= 0) throw new NotScripted('skipped: it ran over the ' + run.budget + ' s budget in an earlier run ' +
+                                                                '(tick "Retry slow designs" to try it again)');
+        var got = obtain(ctx, design, opts);
+        row.made = got.how;
+        ctx.log('made ' + got.how);
+        if (lengthUnit(got.model) && lengthUnit(got.model) !== 'mm') {
+          throw new Error('it is in ' + lengthUnit(got.model) + ', not millimeters: make it from a mmns template (' + design.template + ')');
+        }
+        var m = design.kind !== 'assembly' ? measure(got.model, design.expect)
+              : design.expect.assembly ? measureAssembly(session, got.model, design.expect.assembly) : null;
+        ctx.check('measured');
+        if (m) {
+          row.measured = m.found;
+          if (m.problems.length) throw new Error('does not match the answer key: ' + m.problems.join('; '));
+        }
+        blankPersonal(got.model);
+        got.model.Save();
+        ctx.log('saved');
+        got.model.ExportIntf3D(design.file.replace(/\.(prt|asm)$/, ''), pfcExportType.EXPORT_STEP, void 0);
+        ctx.log('step exported');
+        built[design.id] = got.model;
+        row.status = 'ok';
+        row.files = [design.file, design.step];
+      } catch (e) {
+        if (e instanceof OverBudget) {
+          row.status = 'failed';
+          row.error = 'over the ' + run.budget + ' s budget (' + e.seconds + ' s, at "' + e.step + '"): stopped and skipped; the next run skips it too';
+          slow.push(design.id);
+        } else {
+          row.status = e instanceof NotScripted ? 'not_scripted' : 'failed';
+          row.error = errorText(e);
+        }
+        log(design.id, row.status + ' ' + row.error);
       }
-      blankPersonal(got.model);
-      got.model.Save();
-      log(design.id, 'saved');
-      got.model.ExportIntf3D(design.file.replace(/\.(prt|asm)$/, ''), pfcExportType.EXPORT_STEP, void 0);
-      log(design.id, 'step exported');
-      built[design.id] = got.model;
-      row.status = 'ok';
-      row.files = [design.file, design.step];
-    } catch (e) {
-      row.status = e instanceof NotScripted ? 'not_scripted' : 'failed';
-      row.error = errorText(e);
-      log(design.id, row.status + ' ' + row.error);
+      row.seconds = Math.round((Date.now() - t0) / 10) / 100;
+      rows.push(row);
+      // Three designs in a row failing with the same error is the setup, not the designs: stop and say it once.
+      if (row.status === 'failed' && slow.indexOf(row.id) < 0) {
+        streak.count = row.error === streak.error ? streak.count + 1 : 1;
+        streak.error = row.error;
+        if (streak.count >= 3) stopped = 'Stopped: ' + streak.count + ' designs in a row failed the same way, so it is the setup, not ' +
+                                         'the designs:\n' + row.error + '\nNext: fix that and click Run again.';
+      } else streak = { error: '', count: 0 };
     }
-    row.seconds = Math.round((Date.now() - t0) / 10) / 100;
-    rows.push(row);
+  }
+  ['template_solidpart', 'template_designasm'].forEach(function (o) {
+    if (configured[o] !== undefined) { try { session.SetConfigOption(o, configured[o]); } catch (e) { } }
   });
   var counts = { ok: 0, failed: 0, not_scripted: 0 };
   rows.forEach(function (r) { counts[r.status]++; });
-  var finish = rows.length + ' recipe' + (rows.length === 1 ? '' : 's') + ': ' + counts.ok + ' built, ' + counts.failed + ' failed, ' +
-               counts.not_scripted + ' not scripted (details in FixtureBuilder.log).\n' +
-               'Next: run pack_creo.ps1 in this folder; it zips it and names the zip to send to Dutchy in a Discord direct message.';
+  var head = (part ? 'Part ' + part + ' of ' + parts + ': ' : '') + rows.length + ' recipe' + (rows.length === 1 ? '' : 's') + ': ' +
+             counts.ok + ' built, ' + counts.failed + ' failed, ' + counts.not_scripted + ' not scripted (details in FixtureBuilder.log).';
+  var finish = stopped ? (rows.length ? head + '\n' : '') + stopped
+             : head + '\nNext: click "Make the zip" below, pick this working folder, and save the zip on your Desktop.';
   lines.push(new Date().toISOString() + ' builder=' + BUILDER_VERSION + ' recipe=- step=finish ' + finish.split('\n')[0]);
+  if (stopped) lines.push(new Date().toISOString() + ' builder=' + BUILDER_VERSION + ' recipe=- step=stopped ' + scrubText(stopped.replace(/\n/g, ' ')));
   var results = JSON.stringify(rows, null, 1);
   var saved = false;
   if (typeof writeFileAsString === 'function') {
     try { writeFileAsString('results.json', results); writeFileAsString('FixtureBuilder.log', lines.join('\n') + '\n'); saved = true; } catch (e) { }
   }
-  return JSON.stringify({ finish: finish, saved: saved, results: results, log: lines.join('\n') + '\n' });
+  return JSON.stringify({ finish: finish, saved: saved, results: results, log: lines.join('\n') + '\n', slow: slow, part: part,
+                          parts: parts, who: whoAmI(session), stopped: !!stopped });
 }
 </script>
 <script>
-  function save(name, text) {
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    a.download = name;
-    a.click();
-  }
+/* @@CREO_PACK@@ */
+</script>
+<script>
+  // The kit's parts: about 20 designs each, a family never split, so a run can be short and resumed.
+  var PARTS = __PARTS__;
+  var BUILDER = '__BUILDER_VERSION__';
   var last = null;
+  // What this page remembers between runs (parts done, designs over the time budget, the fields), in this browser
+  // only. Never needed: everything works without it.
+  function memory() { try { return JSON.parse(localStorage.getItem('creo-fixture-builder') || '{}') || {}; } catch (e) { return {}; } }
+  function remember(m) { try { localStorage.setItem('creo-fixture-builder', JSON.stringify(m)); } catch (e) { } }
+  function el(id) { return document.getElementById(id); }
+  function save(name, data, type) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([data], { type: type || 'text/plain' }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { document.body.removeChild(a); }, 1000);
+  }
   // The same as scrubText in the builder: people screenshot this page.
   function pageScrub(text) {
-    return text.replace(/(?:[A-Za-z]:)?[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users|Shared)([\\\/"]|$))[^\\\/"'<>|\r\n]+(?:[^"'<>|\r\n\\]|\\(?!"))*/gi, '%USERPROFILE%')
-      .replace(/\/(home|Users)\/(?!(Shared|Public)(\/|$))[^\/"'<>|\r\n]+(?:[^"'<>|\r\n\\]|\\(?!"))*/g, '/%USERPROFILE%').replace(/OneDrive(?:[^"'<>|\r\n\\]|\\(?!"))*/gi, '%OneDrive%').replace(/\\\\[^\\\/"'<>|\r\n]+\\(?:[^"'<>|\r\n\\]|\\(?!"))*/g, '%SHARE%');
+    return new CreoPack.Privacy(last && last.who).scrub(String(text));
+  }
+  function setup() {
+    var m = memory();
+    var select = el('part');
+    select.innerHTML = '';
+    PARTS.forEach(function (ids, i) {
+      var o = document.createElement('option');
+      o.value = i + 1;
+      o.textContent = 'Part ' + (i + 1) + ' of ' + PARTS.length + ': ' + ids[0] + ' to ' + ids[ids.length - 1] + ' (' + ids.length + ')' +
+                      ((m.done || []).indexOf(i + 1) >= 0 ? ', done' : '');
+      select.appendChild(o);
+    });
+    var all = document.createElement('option');
+    all.value = 0; all.textContent = 'Everything at once (long)';
+    select.appendChild(all);
+    var next = 1;
+    while ((m.done || []).indexOf(next) >= 0 && next < PARTS.length) next++;
+    select.value = next;
+    ['version', 'build', 'template'].forEach(function (k) { if (m[k]) el(k).value = m[k]; });
+    el('slowcount').textContent = (m.slow || []).length ? ' (' + m.slow.length + ' skipped so far: ' + m.slow.join(' ') + ')' : '';
   }
   function run() {
-    var opts = { version: document.getElementById('version').value.trim(), build: document.getElementById('build').value.trim(),
-                 only: document.getElementById('only').value.trim(), useExisting: document.getElementById('existing').checked };
-    document.getElementById('summary').textContent = 'Running. Leave Creo alone until this line changes.';
+    var m = memory();
+    var opts = { version: el('version').value.trim(), build: el('build').value.trim(), only: el('only').value.trim(),
+                 part: +el('part').value, template: el('template').value.trim(), useExisting: el('existing').checked,
+                 skip: el('retry').checked ? [] : (m.slow || []) };
+    m.version = opts.version; m.build = opts.build; m.template = opts.template;
+    remember(m);
+    el('summary').textContent = 'Running. Leave Creo alone until this line changes.';
+    el('step2').style.display = 'none';
+    el('done').textContent = '';
     try {
       CreoJS.runBuilder(JSON.stringify(opts)).then(function (text) {
         last = JSON.parse(text);
-        document.getElementById('summary').textContent = last.finish +
-          (last.saved ? '' : '\n(Creo did not let the page write files: click Save results and Save log, and put both in the working folder.)');
-        document.getElementById('out').value = last.results;
-      }, function (e) { document.getElementById('summary').textContent = 'The builder stopped: ' + pageScrub(String(e)); });
-    } catch (e) { document.getElementById('summary').textContent = 'Creo.JS is not reachable from this page: ' + pageScrub(String(e)) + '. Is creojs.js next to it?'; }
+        last.opts = opts;
+        var mem = memory();
+        mem.slow = (el('retry').checked ? [] : (mem.slow || [])).concat(last.slow || []).filter(function (id, i, a) { return a.indexOf(id) === i; });
+        remember(mem);
+        el('summary').textContent = pageScrub(last.finish);
+        el('out').value = last.results;
+        el('step2').style.display = last.stopped && last.results === '[]' ? 'none' : 'block';
+        setup();
+        el('part').value = opts.part;
+      }, function (e) { el('summary').textContent = 'The builder stopped: ' + pageScrub(String(e)); });
+    } catch (e) {
+      el('summary').textContent = 'Creo.JS is not reachable from this page: ' + pageScrub(String(e)) + '. Is creojs.js next to it?';
+    }
   }
+  function readFile(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(new Uint8Array(r.result)); };
+      r.onerror = function () { reject(r.error); };
+      r.readAsArrayBuffer(file);
+    });
+  }
+  // The zip, made here: the files the person picked (the working folder), scanned and packed by CreoPack. Saved
+  // through the browser's own download; the person puts it on their Desktop and attaches it in the DM.
+  function makeZip() {
+    if (!last) return;
+    var rows = JSON.parse(last.results);
+    var wanted = {};
+    rows.forEach(function (r) { (r.files || []).forEach(function (f) { wanted[f.toLowerCase().replace(/\.[^.]+$/, '')] = true; }); });
+    var picked = Array.prototype.slice.call(el('pick').files || []).filter(function (f) {
+      var m = /^([^\\\/]+?)\.(prt|asm|stp|step)(\.\d+)?$/i.exec(f.name);
+      return m && wanted[m[1].toLowerCase()];
+    });
+    el('done').textContent = 'Packing ' + picked.length + ' files...';
+    Promise.all(picked.map(readFile)).then(function (datas) {
+      var files = {};
+      picked.forEach(function (f, i) { files[f.name] = datas[i]; });
+      var o = last.opts;
+      var name = ('Creo-' + (o.version || 'unknown') + (o.build ? '-Build-' + o.build : '') + '-builder-' + BUILDER +
+                  (last.part ? '-part-' + last.part + '-of-' + last.parts : '')).replace(/[^A-Za-z0-9.-]+/g, '-');
+      var packed = CreoPack.pack(rows, last.log, files, last.who || {}, name);
+      save(name + '.zip', packed.zip, 'application/zip');
+      var m = memory();
+      if (last.part && !last.stopped) { m.done = (m.done || []).concat([last.part]); remember(m); }
+      var lines = ['Saved the zip: ' + name + '.zip. When Creo asks where, pick your Desktop.',
+                   'Attach this file in the DM to Dutchy: ' + name + '.zip'];
+      if (packed.left.length) lines.push('Left out of the zip (it contains a folder or name that points at you): ' + packed.left.join(', '));
+      if (packed.missing.length) lines.push('Not in the files you picked: ' + packed.missing.join(', ') + ' (pick the whole working folder and click again)');
+      if (last.part && last.part < last.parts) lines.push('Then: choose part ' + (last.part + 1) + ' of ' + last.parts + ' above and click Run.');
+      el('done').textContent = lines.join('\n');
+      setup();
+    }, function (e) { el('done').textContent = 'Could not read the files: ' + pageScrub(String(e)) + '. Pick the working folder again.'; });
+  }
+  window.onload = setup;
 </script>
 </head>
 <body>
 <h1>Creo Fixture Builder</h1>
-<p class="muted">Working directory: a new, empty folder (File, Manage Session, Select Working Directory). Your own models are not opened.</p>
+<p class="muted">Working directory: a new, empty folder outside your user folder, such as C:\Users\Public\FixtureOut\creo-1
+   (File, Manage Session, Select Working Directory). Your own models are not opened.</p>
 <p><label>Creo release <input id="version" placeholder="10.0.3.0"></label>
    <label>Build (optional) <input id="build" placeholder=""></label></p>
-<p><label>Only these designs (optional) <input id="only" size="40" placeholder="P01a P01b"></label>
-   <label><input id="existing" type="checkbox" checked> Use files already in the folder (made by hand)</label></p>
+<p><label>Run <select id="part"></select></label>
+   <span class="muted">Each part is about 20 designs. Send each part's zip before the next.</span></p>
+<p><label>Only these designs (optional, instead of a part) <input id="only" size="30" placeholder="P01a P01b"></label></p>
+<p><label>Part template (optional) <input id="template" size="40" placeholder="full path of mmns_part_solid_abs.prt"></label></p>
+<p><label><input id="existing" type="checkbox" checked> Use files already in the folder (made by hand)</label>
+   <label><input id="retry" type="checkbox"> Retry slow designs</label><span id="slowcount" class="muted"></span></p>
 <p><button onclick="run()">Run</button>
    <button onclick="last && save('results.json', last.results)">Save results</button>
    <button onclick="last && save('FixtureBuilder.log', last.log)">Save log</button></p>
 <pre id="summary"></pre>
+<div id="step2" style="display:none">
+  <p><b>Make the zip:</b> pick this run's working folder (all of it), then click the button.</p>
+  <p><input id="pick" type="file" webkitdirectory multiple> <button onclick="makeZip()">Make the zip</button></p>
+  <pre id="done"></pre>
+</div>
 <textarea id="out" readonly></textarea>
 </body>
 </html>
