@@ -18,11 +18,31 @@ TMPDIR, and cache are mounted at their original absolute paths. The checkout is
 read-only. Each direct script is also a one-command gate on a machine with the
 pinned tools installed. All scratch files live beneath TMPDIR.
 
-CI adds a `builders` job beside the existing Rust and worker jobs. No builder job
-existed in the checked-in workflow. It runs all builder tests, then `proof.sh`:
+CI runs all builder tests in four `builders-unit` matrix shards, then the required
+`builders` job runs `proof.sh`:
 positive compilation and negative controls for both VBA gates, plus a Roslyn
 negative control. The checkout uses the existing workflow's event-SHA pattern.
-CI itself needs no Docker daemon inside its job container.
+CI itself needs no Docker daemon inside its job container. `builders` runs even
+when a dependency fails and explicitly requires the combined unit-shard result
+to be successful before running the proof. The required names `ci / test` and
+`ci / builders` stay unchanged. Matrix fail-fast is disabled so every shard runs.
+
+`python3 builders/ci/unit.py --shard 0 --shards 4` runs one shard. Sorted
+`test*.py` files are assigned by index modulo the shard count; `--list` prints
+that partition. No test files are excluded, and each file runs once.
+
+## Unit-test setup
+
+The SolidWorks round-specific and API test classes generate their unchanged
+artifacts and compile the Python front end once per class. Every test executes
+that code with fresh globals and receives a separate artifact mapping; mutable
+mock state is never shared. Class teardown releases the cached source and code.
+Tests that emit changed specifications or compare repeated generation still
+call the emitter directly.
+
+The fake-home generation regression uses the configured temporary directory.
+Set `TMPDIR` to a writable directory outside your home for the unit suite; the
+regression creates its own synthetic home beneath it.
 
 ## What is checked
 

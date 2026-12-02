@@ -18,7 +18,7 @@ from unittest.mock import patch
 
 from builders.mock import solidworks_com as sw
 from builders.mock.solidworks_signatures import METHODS, validate_call
-from builders.tests.test_solidworks import runtime, source_spec, lint_vba
+from builders.tests.test_solidworks import runtime, source_spec, lint_vba, GeneratedSolidWorksTests
 from builders.tests.test_solidworks_api import validate_vba_dispatch
 
 NEW = ('S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S04a S04b S04f S04g '
@@ -29,13 +29,13 @@ STILL_NOT = {
 }
 
 
-class Round4Base(unittest.TestCase):
+class Round4Base(GeneratedSolidWorksTests):
     def setUp(self):
         self.assertTrue(os.environ.get('TMPDIR'), 'set lane TMPDIR before tests')
         modules = patch.dict(sys.modules, sw.install_pywin32())
         modules.start()
         self.addCleanup(modules.stop)
-        self.scope, self.artifacts = runtime(source_spec())
+        self.scope, self.artifacts = self.fresh_runtime()
         self.designs = list(self.scope['DESIGNS'])
 
     def build(self, ids, revision='26.5.0', geometry=None, setup=None, **flags):

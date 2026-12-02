@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 class GenerateWithTmpdirUnderHome(unittest.TestCase):
     def test_generation_succeeds_with_tmpdir_inside_a_fake_home(self):
-        with tempfile.TemporaryDirectory(dir='/var/tmp' if os.path.isdir('/var/tmp') else None) as base:
+        with tempfile.TemporaryDirectory() as base:
             home = Path(base) / 'home' / 'alex'
             tmp = home / 'builds' / 'tmp'
             out = Path(base) / 'out'

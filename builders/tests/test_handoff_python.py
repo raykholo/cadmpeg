@@ -28,7 +28,9 @@ import test_freecad as fc_base  # noqa: E402
 import test_fusion as fusion_base  # noqa: E402
 
 TMP = os.environ.get('TMPDIR')
-OUTSIDE_HOME = '/var/tmp' if Path('/var/tmp').is_dir() else None
+OUTSIDE_HOME = tempfile.gettempdir()
+if Path(OUTSIDE_HOME).is_relative_to(Path.home()):
+    OUTSIDE_HOME = '/var/tmp' if Path('/var/tmp').is_dir() else None
 SHARED = BUILDERS / 'gen' / 'handoff_runtime.py'
 
 
