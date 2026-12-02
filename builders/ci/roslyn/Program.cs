@@ -2,7 +2,9 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.VisualBasic;
 
-var path = Path.GetFullPath(args[0]);
+// "--smoke <rule.vb>": run the iLogic rule's Main() on .NET 8 against stub objects with every FIXTURE_* variable unset.
+var smoke = args[0] == "--smoke";
+var path = Path.GetFullPath(args[smoke ? 1 : 0]);
 // The Solid Edge program source (FixtureBuilder-SolidEdge.vb) is the console script's VB module plus a program entry: the same
 // Framework stubs, no here-string to cut out, and Windows Forms dialog stubs (the .NET 8 SDK has no Windows Forms).
 var program = path.EndsWith("FixtureBuilder-SolidEdge.vb", StringComparison.OrdinalIgnoreCase);
@@ -39,21 +41,168 @@ foreach (var line in input.Split('\n')) {
         body.Add(line);
     }
 }
+// The smoke run only executes; the 4.5 compile above already refuses a LINQ call without its import, so the smoke wrapper may import it.
+if (smoke) imports.Add("Imports System.Linq");
 var header = options.Concat(imports.Distinct());
 // Compile, never execute. Stub the iLogic host and Framework-only serializer,
 // active COM lookup and type-library importer APIs absent from .NET 8.
 // Keep all builder statements and check VB10 semantics against those signatures.
-var source = string.Join("\n", header) + (solidEdge ? "\n" : "\nPublic Class FixtureRule\nPrivate ThisApplication As Object\n") +
-    string.Join("\n", body) + (solidEdge ? "\n" : "\nEnd Class\n") + """
-Namespace System.Web.Script.Serialization
-    Public Class JavaScriptSerializer
-        Public Property MaxJsonLength As Integer
+var smokeMembers = smoke ? """
+
+' --- smoke run: dialogs never open; the first message of the run is recorded, Main() runs on the stub below ---
+Private Function InputBox(prompt As String, Optional title As String = "", Optional defaultResponse As String = "") As String
+    If prompt.StartsWith("Output folder") Then Return SmokeLog.Folder
+    Return ""
+End Function
+Private Function MsgBox(prompt As Object, Optional buttons As MsgBoxStyle = MsgBoxStyle.OkOnly, Optional title As Object = Nothing) As MsgBoxResult
+    SmokeLog.Messages.Add(CStr(prompt))
+    Console.WriteLine("MSGBOX: " & CStr(prompt))
+    Return MsgBoxResult.Ok
+End Function
+""" : "";
+var serializerStub = smoke ? """
+        Public Function Serialize(value As Object) As String
+            Return System.Text.Json.JsonSerializer.Serialize(value)
+        End Function
+        Public Function DeserializeObject(value As String) As Object
+            Using doc As System.Text.Json.JsonDocument = System.Text.Json.JsonDocument.Parse(value)
+                Return ToValue(doc.RootElement)
+            End Using
+        End Function
+        Private Shared Function ToValue(e As System.Text.Json.JsonElement) As Object
+            Select Case e.ValueKind
+                Case System.Text.Json.JsonValueKind.Object
+                    Dim d As New System.Collections.Generic.Dictionary(Of String, Object)()
+                    For Each p In e.EnumerateObject()
+                        d(p.Name) = ToValue(p.Value)
+                    Next
+                    Return d
+                Case System.Text.Json.JsonValueKind.Array
+                    Dim l As New System.Collections.Generic.List(Of Object)()
+                    For Each item In e.EnumerateArray()
+                        l.Add(ToValue(item))
+                    Next
+                    Return l.ToArray()
+                Case System.Text.Json.JsonValueKind.String
+                    Return e.GetString()
+                Case System.Text.Json.JsonValueKind.True
+                    Return True
+                Case System.Text.Json.JsonValueKind.False
+                    Return False
+                Case System.Text.Json.JsonValueKind.Number
+                    Dim i As Integer
+                    If e.TryGetInt32(i) Then Return i
+                    Return e.GetDecimal()
+                Case Else
+                    Return Nothing
+            End Select
+        End Function
+""" : """
         Public Function Serialize(value As Object) As String
             Throw New NotSupportedException()
         End Function
         Public Function DeserializeObject(value As String) As Object
             Throw New NotSupportedException()
         End Function
+""";
+var smokeStubs = smoke ? """
+Public Class SmokeLog
+    Public Shared Messages As New System.Collections.Generic.List(Of String)()
+    Public Shared Folder As String = ""
+    Public Shared Reached As Boolean = False
+End Class
+Public Class SmokeStopException
+    Inherits Exception
+    Public Sub New()
+        MyBase.New("SMOKE-STOP: reached Inventor document creation")
+    End Sub
+End Class
+' Only what the rule touches before its first call that makes or opens an Inventor document (Inventor 2016 = major 20).
+Public Class SmokeVersion
+    Public ReadOnly Property Major As Integer
+        Get
+            Return 20
+        End Get
+    End Property
+    Public ReadOnly Property DisplayVersion As String
+        Get
+            Return "2016"
+        End Get
+    End Property
+    Public ReadOnly Property BuildIdentifier As String
+        Get
+            Return "smoke"
+        End Get
+    End Property
+End Class
+Public Class SmokeAddIn
+    Public ReadOnly Property Activated As Boolean
+        Get
+            Return True
+        End Get
+    End Property
+    Public Sub Activate()
+    End Sub
+End Class
+Public Class SmokeAddIns
+    Public Function ItemById(id As String) As Object
+        Return New SmokeAddIn()
+    End Function
+End Class
+Public Class SmokeFileManager
+    Public Function GetTemplateFile(docType As Object, Optional system As Object = Nothing) As String
+        Return ""
+    End Function
+End Class
+Public Class SmokeOptions
+    Public Property UserName As String
+End Class
+Public Class SmokeDocuments
+    Public Function Add(docType As Object, template As Object, visible As Object) As Object
+        SmokeLog.Reached = True
+        Throw New SmokeStopException()
+    End Function
+End Class
+Public Class SmokeApp
+    Public ReadOnly Property SoftwareVersion As Object
+        Get
+            Return New SmokeVersion()
+        End Get
+    End Property
+    Public ReadOnly Property TransientGeometry As Object
+        Get
+            Return New Object()
+        End Get
+    End Property
+    Public ReadOnly Property ApplicationAddIns As Object
+        Get
+            Return New SmokeAddIns()
+        End Get
+    End Property
+    Public ReadOnly Property FileManager As Object
+        Get
+            Return New SmokeFileManager()
+        End Get
+    End Property
+    Public ReadOnly Property GeneralOptions As Object
+        Get
+            Return New SmokeOptions()
+        End Get
+    End Property
+    Public ReadOnly Property Documents As Object
+        Get
+            Return New SmokeDocuments()
+        End Get
+    End Property
+    Public Property SilentOperation As Boolean
+End Class
+""" : "";
+var source = string.Join("\n", header) + (solidEdge ? "\n" : "\nPublic Class FixtureRule\nPrivate ThisApplication As Object\n") +
+    string.Join("\n", body) + (solidEdge ? "\n" : smokeMembers + "\nEnd Class\n") + smokeStubs + "\n" + """
+Namespace System.Web.Script.Serialization
+    Public Class JavaScriptSerializer
+        Public Property MaxJsonLength As Integer
+""" + "\n" + serializerStub + "\n" + """
     End Class
 End Namespace
 """;
@@ -119,7 +268,7 @@ End Namespace
 // them; System.Web.Extensions stays stubbed above. Without them an iLogic rule is refused, never checked against .NET 8.
 var netfx = Environment.GetEnvironmentVariable("NETFX45_REFS");
 IEnumerable<MetadataReference> refs;
-if (!solidEdge) {
+if (!solidEdge && !smoke) {
     if (string.IsNullOrEmpty(netfx) || !File.Exists(Path.Combine(netfx, "mscorlib.dll")))
         throw new Exception("NETFX45_REFS (the .NET Framework 4.5 reference assemblies) is required to check an iLogic rule");
     refs = Directory.GetFiles(netfx, "*.dll")
@@ -131,13 +280,14 @@ if (!solidEdge) {
     refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
         .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
 }
-var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(Microsoft.CodeAnalysis.VisualBasic.LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : " (iLogic stub wrapper)"));
+var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(Microsoft.CodeAnalysis.VisualBasic.LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : smoke ? " (iLogic smoke wrapper)" : " (iLogic stub wrapper)"));
 var compilation = VisualBasicCompilation.Create("FixtureRule", new[] { tree }, refs,
     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off));
 using var output = new MemoryStream();
 var result = compilation.Emit(output);
 foreach (var d in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)) Console.Error.WriteLine(d);
 if (!result.Success) return 1;
+if (smoke) return RunSmoke(output.ToArray(), path);
 Console.WriteLine("PASS Roslyn VB.NET compile: " + path);
 // A script may also carry a C# here-string ($privacy = @' ... '@) that Windows PowerShell 5.1 compiles with its C# 5 compiler.
 var csMarker = "$privacy = @'\n";
@@ -155,3 +305,36 @@ if (solidEdge && csBegin >= 0) {
     Console.WriteLine("PASS Roslyn C# 5 compile: " + path);
 }
 return 0;
+
+// Runs FixtureRule.Main() with no FIXTURE_* variable set. PASS: the run ends at the stub's document-creation stop or at a
+// deliberate preflight stop message ("Stopped before recipe 1: ..."). FAIL: Main throws, or any other message (the rule shows an
+// unexpected exception's text in a message box).
+static int RunSmoke(byte[] image, string path) {
+    foreach (System.Collections.DictionaryEntry v in Environment.GetEnvironmentVariables())
+        if (((string)v.Key).StartsWith("FIXTURE_", StringComparison.OrdinalIgnoreCase)) Environment.SetEnvironmentVariable((string)v.Key, null);
+    var asm = System.Reflection.Assembly.Load(image);
+    var log = asm.GetType("SmokeLog")!;
+    var folder = Path.Combine(Path.GetTempPath(), "fixture-smoke-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(folder);
+    log.GetField("Folder")!.SetValue(null, folder);
+    var all = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+    var rule = Activator.CreateInstance(asm.GetType("FixtureRule")!)!;
+    rule.GetType().GetField("ThisApplication", all)!.SetValue(rule, Activator.CreateInstance(asm.GetType("SmokeApp")!));
+    try {
+        var task = Task.Run(() => rule.GetType().GetMethod("Main", all)!.Invoke(rule, null));
+        if (!task.Wait(TimeSpan.FromSeconds(120))) { Console.Error.WriteLine("FAIL smoke run: Main() did not finish in 120 seconds: " + path); return 1; }
+    } catch (Exception e) {
+        Console.Error.WriteLine("FAIL smoke run: Main() threw before any Inventor call finished: " + path);
+        Console.Error.WriteLine((e is AggregateException a ? a.InnerException! : e).ToString());
+        return 1;
+    } finally {
+        try { Directory.Delete(folder, true); } catch (Exception) { }
+    }
+    var messages = (List<string>)log.GetField("Messages")!.GetValue(null)!;
+    var reached = (bool)log.GetField("Reached")!.GetValue(null)!;
+    var unexpected = messages.Where(m => !m.StartsWith("Stopped before recipe 1: ", StringComparison.Ordinal)).ToList();
+    if (unexpected.Count > 0) { Console.Error.WriteLine("FAIL smoke run: unexpected message from Main(): " + path + "\n" + string.Join("\n", unexpected)); return 1; }
+    if (!reached && messages.Count == 0) { Console.Error.WriteLine("FAIL smoke run: Main() ended without reaching document creation or a preflight stop: " + path); return 1; }
+    Console.WriteLine("PASS smoke run (FIXTURE_* unset): " + (reached ? "reached Inventor document creation" : "stopped in preflight") + ": " + path);
+    return 0;
+}
