@@ -227,7 +227,7 @@ mod circular_profile {
         },
     }
 
-    fn entity(name: &str, geometry: SolvedGeometry) -> SolvedEntity {
+    fn entity(name: &str, geometry: &SolvedGeometry) -> SolvedEntity {
         SolvedEntity::new(
             SketchEntityId::mint(format!("onshape:model:entity#{name}")).unwrap(),
             SketchId::mint("onshape:model:sketch#s".to_owned()).unwrap(),
@@ -245,7 +245,7 @@ mod circular_profile {
     fn circle(name: &str) -> SolvedEntity {
         entity(
             name,
-            SolvedGeometry::Circle {
+            &SolvedGeometry::Circle {
                 center: Point2 { u: 3.0, v: 4.0 },
                 radius: 2.0,
             },
@@ -255,7 +255,7 @@ mod circular_profile {
     fn line(name: &str, start: [f64; 2], end: [f64; 2]) -> SolvedEntity {
         entity(
             name,
-            SolvedGeometry::Line {
+            &SolvedGeometry::Line {
                 start: Point2 {
                     u: start[0],
                     v: start[1],
