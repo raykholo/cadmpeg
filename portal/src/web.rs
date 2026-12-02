@@ -15592,6 +15592,8 @@ mod tests {
         assert!(html.contains("Your own files"));
         assert!(html.contains("STEP: AP242 if available, otherwise AP214"));
         assert!(html.contains(crate::pairs::DXF_SETTINGS));
+        // A Fusion design with linked components needs an .f3z: the page says how to export one.
+        assert!(html.contains("Fusion Archive Files (*.f3z)"));
         assert!(html.contains("one.FCStd"));
         assert!(html.contains("id=\"received\""));
         assert!(html.contains("FreeCAD"));
