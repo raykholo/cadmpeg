@@ -6,6 +6,14 @@ Option Explicit
 Private Const LAUNCHER_VERSION As String = "1"
 Private Const MANIFEST_URL As String = "https://fixtures.dutchmancad.xyz/builders/solidworks/latest.json"
 Private Const BAS_URL As String = "https://fixtures.dutchmancad.xyz/builders/solidworks/FixtureBuilder.bas"
+' SHA-256 through Windows' CryptoAPI (advapi32, present on every Windows); .NET's SHA256Managed only as the fallback, since
+' its COM class needs .NET 3.5, which a fresh Windows 10/11 does not have turned on.
+Private Declare PtrSafe Function CryptAcquireContextW Lib "advapi32.dll" (ByRef phProv As LongPtr, ByVal pszContainer As LongPtr, ByVal pszProvider As LongPtr, ByVal dwProvType As Long, ByVal dwFlags As Long) As Long
+Private Declare PtrSafe Function CryptCreateHash Lib "advapi32.dll" (ByVal hProv As LongPtr, ByVal Algid As Long, ByVal hKey As LongPtr, ByVal dwFlags As Long, ByRef phHash As LongPtr) As Long
+Private Declare PtrSafe Function CryptHashData Lib "advapi32.dll" (ByVal hHash As LongPtr, ByRef pbData As Byte, ByVal dwDataLen As Long, ByVal dwFlags As Long) As Long
+Private Declare PtrSafe Function CryptGetHashParam Lib "advapi32.dll" (ByVal hHash As LongPtr, ByVal dwParam As Long, ByRef pbData As Byte, ByRef pdwDataLen As Long, ByVal dwFlags As Long) As Long
+Private Declare PtrSafe Function CryptDestroyHash Lib "advapi32.dll" (ByVal hHash As LongPtr) As Long
+Private Declare PtrSafe Function CryptReleaseContext Lib "advapi32.dll" (ByVal hProv As LongPtr, ByVal dwFlags As Long) As Long
 Private Const SETTINGS_APP As String = "DutchmanFixtures"
 Private Const SETTINGS_SECTION As String = "SolidWorksBuilder"
 Private Const BUILDER_MODULE As String = "FixtureBuilder"
@@ -38,6 +46,8 @@ Public Sub main()
     runPath = PatchOutputRoot(basPath)
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LastZip", ""
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LastFinish", ""
+    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LastSend", ""
+    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LastFolder", ""
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "LaunchedBy", "launcher"
     outcome = RunBuilder(runPath, basPath)
     ' The builder clears this itself; clear it here too in case it never ran (manual route, import refused).
@@ -60,6 +70,11 @@ Public Sub settings()
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "RunMode", "left"))
     answer = LCase$(Trim$(answer))
     If answer = "left" Or answer = "full" Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "RunMode", answer
+    ' Running in parts: the builder asks "Run in parts?" at the start of each run unless this answer decides it (the builder reads PartPlan).
+    answer = InputBox("Run in parts. Leave empty to be asked each run (the usual choice), or type all (never ask, everything at once) or parts (never ask Yes or No, go straight to which part).", "Dutchman Fixtures", _
+        GetSetting(SETTINGS_APP, SETTINGS_SECTION, "PartPlan", ""))
+    answer = LCase$(Trim$(answer))
+    If answer = "all" Or answer = "parts" Or Len(answer) = 0 Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "PartPlan", answer
     answer = InputBox("Folder for the builder's output. Leave empty for " & DefaultOutputRoot() & "." & vbLf & _
         "SolidWorks keeps the full path of the files it references inside every assembly and drawing it saves, so a folder in your user profile or OneDrive would put your user name in the files you send. Those folders are refused.", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))
@@ -214,17 +229,7 @@ Private Sub PrepareFolder()
     LoadLink
 End Sub
 
-' ---------------------------------------------------------------- files and PowerShell
-
-Private Function Q(ByVal text As String) As String
-    Q = "'" & Replace(text, "'", "''") & "'"
-End Function
-
-Private Function RunPs(ByVal script As String) As Long
-    Dim shellApp As Object
-    Set shellApp = CreateObject("WScript.Shell")
-    RunPs = shellApp.Run("powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command " & Chr$(34) & script & Chr$(34), 0, True)
-End Function
+' ---------------------------------------------------------------- files (no PowerShell, no terminal: the launcher uses only COM objects Windows ships)
 
 Private Function ReadText(ByVal filePath As String) As String
     Dim fs As Object, ts As Object
@@ -254,30 +259,107 @@ Private Sub DeleteIfThere(ByVal filePath As String)
     If fs.FileExists(filePath) Then fs.DeleteFile filePath, True
 End Sub
 
-' Downloads url to dest. Returns 0 ok, 44 not found (404), anything else = could not download (offline, blocked).
+' Downloads url to dest. Returns 0 ok, 44 not found (404), anything else = could not download (offline, blocked). WinHttp, no helper program.
 Private Function Fetch(ByVal url As String, ByVal dest As String) As Long
-    Dim errFile As String, script As String, code As Long
-    errFile = gDir & "\fetch.err"
+    Dim http As Object, stream As Object, status As Long
     DeleteIfThere dest
-    DeleteIfThere errFile
-    script = "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ProgressPreference = 'SilentlyContinue'; " & _
-        "try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri " & Q(url) & " -OutFile " & Q(dest) & "; exit 0 } " & _
-        "catch { $c = 0; if ($_.Exception.Response) { $c = [int]$_.Exception.Response.StatusCode }; " & _
-        "('HTTP ' + $c + ' ' + $_.Exception.Message) | Out-File -Encoding ascii " & Q(errFile) & "; " & _
-        "if ($c -eq 404) { exit 44 } else { exit 1 } }"
-    code = RunPs(script)
-    If code <> 0 Then LogLine "download " & url & " failed (exit " & CStr(code) & "): " & OneLine(ReadText(errFile))
-    Fetch = code
+    On Error GoTo Failed
+    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+    On Error Resume Next
+    http.Option(9) = 2048        ' WinHttpRequestOption_SecureProtocols: TLS 1.2
+    Err.Clear
+    On Error GoTo Failed
+    http.SetTimeouts 60000, 60000, 60000, 60000
+    http.Open "GET", url, False
+    http.Send
+    status = http.Status
+    If status = 404 Then
+        LogLine "download " & url & " failed (exit 44): HTTP 404"
+        Fetch = 44
+        Exit Function
+    End If
+    If status <> 200 Then
+        LogLine "download " & url & " failed (exit 1): HTTP " & CStr(status)
+        Fetch = 1
+        Exit Function
+    End If
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1
+    stream.Open
+    stream.Write http.ResponseBody
+    stream.SaveToFile dest, 2
+    stream.Close
+    Fetch = 0
+    Exit Function
+Failed:
+    LogLine "download " & url & " failed (exit 1): " & OneLine(Err.Description)
+    Fetch = 1
 End Function
 
-' SHA-256 (lower case hex) of a file, or "" when it cannot be computed.
+' SHA-256 (lower case hex) of a file, or "" when it cannot be computed: Windows' CryptoAPI first, then .NET SHA256Managed
+' through COM; no helper program.
 Private Function FileSha256(ByVal filePath As String) As String
-    Dim outFile As String, code As Long
-    outFile = gDir & "\hash.txt"
-    DeleteIfThere outFile
+    Dim stream As Object, sha As Object, hash() As Byte, i As Long, text As String
+    text = CryptoSha256(filePath)
+    If Len(text) = 64 Then
+        FileSha256 = text
+        Exit Function
+    End If
+    text = ""
+    On Error GoTo Failed
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1
+    stream.Open
+    stream.LoadFromFile filePath
+    Set sha = CreateObject("System.Security.Cryptography.SHA256Managed")
+    hash = sha.ComputeHash_2(stream.Read)
+    stream.Close
+    For i = 0 To UBound(hash)
+        text = text & Right$("0" & Hex$(hash(i)), 2)
+    Next i
+    FileSha256 = LCase$(text)
+    Exit Function
+Failed:
+    LogLine "sha-256 could not be computed: " & OneLine(Err.Description)
     FileSha256 = ""
-    code = RunPs("(Get-FileHash -Algorithm SHA256 -LiteralPath " & Q(filePath) & ").Hash | Out-File -Encoding ascii " & Q(outFile))
-    If code = 0 Then FileSha256 = LCase$(OneLine(ReadText(outFile)))
+End Function
+
+Private Function CryptoSha256(ByVal filePath As String) As String
+    ' The AES provider by name (with no name the default provider of type 24 refused CALG_SHA_256: NTE_BAD_ALGID, rog 2026-12-01),
+    ' PROV_RSA_AES (24), CRYPT_VERIFYCONTEXT (&HF0000000), CALG_SHA_256 (&H800C), HP_HASHVAL (2).
+    Dim prov As LongPtr, h As LongPtr, data() As Byte, n As Long, channel As Integer, out(0 To 31) As Byte, size As Long, i As Long, text As String
+    On Error GoTo Failed
+    channel = FreeFile
+    Open filePath For Binary Access Read As #channel
+    n = LOF(channel)
+    If n > 0 Then
+        ReDim data(0 To n - 1)
+        Get #channel, 1, data
+    End If
+    Close #channel
+    If CryptAcquireContextW(prov, 0, StrPtr("Microsoft Enhanced RSA and AES Cryptographic Provider"), 24, &HF0000000) = 0 Then Exit Function
+    If CryptCreateHash(prov, &H800C&, 0, 0, h) <> 0 Then
+        If n = 0 Then
+            ReDim data(0 To 0)
+        End If
+        If CryptHashData(h, data(0), n, 0) <> 0 Then
+            size = 32
+            If CryptGetHashParam(h, 2, out(0), size, 0) <> 0 And size = 32 Then
+                For i = 0 To 31
+                    text = text & Right$("0" & Hex$(out(i)), 2)
+                Next i
+            End If
+        End If
+        CryptDestroyHash h
+    End If
+    CryptReleaseContext prov, 0
+    CryptoSha256 = LCase$(text)
+    Exit Function
+Failed:
+    On Error Resume Next
+    Close #channel
+    LogLine "sha-256 by CryptoAPI could not be computed: " & OneLine(Err.Description)
+    CryptoSha256 = ""
 End Function
 
 Private Function JsonString(ByVal doc As String, ByVal key As String) As String
@@ -709,6 +791,18 @@ Private Function PrivacyScrub(ByVal text As String) As String
     PrivacyScrub = result
 End Function
 
+Private Function BoxText(ByVal text As String, ByVal keepPath As String) As String
+    ' The text of a finish box: everything goes through PrivacyScrub except the one path to the file to attach, which is shown whole because only
+    ' this computer sees the box (the Desktop path carries the user name). Logs never use this: they get PrivacyScrub's text.
+    Dim p As Long
+    If Len(keepPath) > 0 Then p = InStr(1, text, keepPath, vbBinaryCompare)
+    If p = 0 Then
+        BoxText = PrivacyScrub(text)
+    Else
+        BoxText = PrivacyScrub(Left$(text, p - 1)) & keepPath & PrivacyScrub(Mid$(text, p + Len(keepPath)))
+    End If
+End Function
+
 
 ' ---------------------------------------------------------------- step 3: load and run
 
@@ -812,7 +906,7 @@ End Sub
 ' ---------------------------------------------------------------- step 4: zip and upload
 
 Private Sub FinishRun()
-    Dim zipPath As String, fs As Object, finishText As String
+    Dim zipPath As String, fs As Object, finishText As String, sendPath As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     zipPath = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastZip", "")
     If Len(zipPath) = 0 Or Not fs.FileExists(zipPath) Then
@@ -820,6 +914,8 @@ Private Sub FinishRun()
         ' The builder's own finish text says how to zip the folder by hand when it could not make the zip.
         finishText = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastFinish", "")
         If Len(finishText) = 0 Then finishText = "The builder finished but no zip was recorded. Look in the output folder it names, and send the zip to Dutchy in a Discord direct message."
+        ' The same selection as the builder's: the folder when no zip was made.
+        RevealFolder GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastFolder", "")
         MsgBox Scrub(finishText), vbExclamation, "Dutchman Fixtures"
         Exit Sub
     End If
@@ -828,11 +924,15 @@ Private Sub FinishRun()
         UploadZip zipPath
     Else
         LogLine "upload is off: zip left for sending by hand"
+        ' The file to send is the builder's Desktop copy of the zip when it made one (LastSend), else the zip where it is.
+        sendPath = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastSend", "")
+        If Len(sendPath) = 0 Or Not fs.FileExists(sendPath) Then sendPath = zipPath
         finishText = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastFinish", "")
-        If Len(finishText) = 0 Then finishText = "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
-        ' A person is at the screen: show the zip in Explorer, then the same text the builder logged.
-        RevealZip zipPath
-        MsgBox Scrub(finishText), vbInformation, "Dutchman Fixtures"
+        If Len(finishText) = 0 Then finishText = "Attach this file in the DM:" & vbLf & sendPath
+        ' A person is at the screen: select the file in Explorer, then the same text the builder shows. Its path is shown whole (only this computer
+        ' sees the box); everything else in it goes through the privacy scrub.
+        RevealZip sendPath
+        MsgBox BoxText(finishText, sendPath), vbInformation, "Dutchman Fixtures"
     End If
 End Sub
 
@@ -842,23 +942,79 @@ Private Sub RevealZip(ByVal zipPath As String)
     CreateObject("WScript.Shell").Run "explorer.exe /select,""" & zipPath & """", 1, False
 End Sub
 
-Private Sub UploadZip(ByVal zipPath As String)
-    Dim fs As Object, folder As String, fileName As String, outFile As String, code As Long, receipt As String, url As String
+Private Sub RevealFolder(ByVal folderPath As String)
+    ' Never waits; if Explorer will not start, carry on.
+    If Len(folderPath) = 0 Then Exit Sub
+    On Error Resume Next
+    CreateObject("WScript.Shell").Run "explorer.exe """ & folderPath & """", 1, False
+End Sub
+
+Private Function PostFile(ByVal url As String, ByVal filePath As String, ByRef receipt As String) As Long
+    ' A multipart/form-data POST of one file (field "bundle") with WinHttp. 0 when the portal answers 200 or 201, else 1; receipt is its JSON answer (or
+    ' the error). The portal always answers JSON, also on refusal ({status, error, message, fix_url}), so the body is kept.
+    Dim http As Object, head As Object, body As Object, data As Object, boundary As String, fs As Object
+    On Error GoTo Failed
     Set fs = CreateObject("Scripting.FileSystemObject")
-    folder = fs.GetParentFolderName(zipPath)
+    boundary = "----FixtureUpload" & Format$(Now, "yyyymmddhhnnss") & CStr(Int(Rnd * 100000))
+    Set head = CreateObject("ADODB.Stream")
+    head.Type = 2
+    head.Charset = "iso-8859-1"
+    head.Open
+    head.WriteText "--" & boundary & vbCrLf & "Content-Disposition: form-data; name=""bundle""; filename=""" & fs.GetFileName(filePath) & """" & vbCrLf & _
+        "Content-Type: application/zip" & vbCrLf & vbCrLf
+    head.Position = 0
+    head.Type = 1
+    Set body = CreateObject("ADODB.Stream")
+    body.Type = 1
+    body.Open
+    body.Write head.Read
+    head.Close
+    Set data = CreateObject("ADODB.Stream")
+    data.Type = 1
+    data.Open
+    data.LoadFromFile filePath
+    body.Write data.Read
+    data.Close
+    Set head = CreateObject("ADODB.Stream")
+    head.Type = 2
+    head.Charset = "iso-8859-1"
+    head.Open
+    head.WriteText vbCrLf & "--" & boundary & "--" & vbCrLf
+    head.Position = 0
+    head.Type = 1
+    body.Write head.Read
+    head.Close
+    body.Position = 0
+    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+    On Error Resume Next
+    http.Option(9) = 2048
+    Err.Clear
+    On Error GoTo Failed
+    http.SetTimeouts 60000, 60000, 60000, 900000
+    http.Open "POST", url, False
+    http.SetRequestHeader "Accept", "application/json"
+    http.SetRequestHeader "Content-Type", "multipart/form-data; boundary=" & boundary
+    http.Send body.Read
+    receipt = OneLine(CStr(http.ResponseText))
+    If http.Status = 200 Or http.Status = 201 Then
+        PostFile = 0
+    Else
+        receipt = receipt & " (HTTP " & CStr(http.Status) & ")"
+        PostFile = 1
+    End If
+    Exit Function
+Failed:
+    receipt = OneLine(Err.Description)
+    PostFile = 1
+End Function
+
+Private Sub UploadZip(ByVal zipPath As String)
+    Dim fs As Object, fileName As String, code As Long, receipt As String, url As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
     fileName = fs.GetFileName(zipPath)
-    outFile = gDir & "\upload.out"
-    DeleteIfThere outFile
     url = LoadLink() & "/builder"
     LogLine "uploading " & zipPath & " to " & MaskToken(gLink) & "/builder"
-    ' curl.exe ships with Windows 10+. Run from the zip's folder so -F needs no path quoting.
-    ' No -f: the portal always answers JSON, also on refusal ({status, error, message, fix_url}), so keep the
-    ' body and judge success by the HTTP status (201 new batch, 200 already recorded).
-    code = RunPs("Set-Location -LiteralPath " & Q(folder) & "; " & _
-        "$http = & curl.exe -sS --max-time 900 -H 'Accept: application/json' -F " & Q("bundle=@" & fileName) & _
-        " -o " & Q(outFile) & " -w '%{http_code}' " & Q(url) & " 2>&1; " & _
-        "if ($http -match '^20[01]$') { exit 0 } else { Add-Content -LiteralPath " & Q(outFile) & " (' (HTTP ' + $http + ')'); exit 1 }")
-    receipt = OneLine(ReadText(outFile))
+    code = PostFile(url, zipPath, receipt)
     LogLine "upload exit " & CStr(code) & " receipt: " & receipt
     If code = 0 Then
         MsgBox Scrub("Uploaded. Receipt:" & vbCrLf & Left$(Scrub(receipt), 600) & vbCrLf & vbCrLf & "Zip kept at: " & zipPath), vbInformation, "Dutchman Fixtures"

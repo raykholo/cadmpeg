@@ -108,7 +108,12 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.12.01.1'
+LAST_SEND = []
+LAST_PART = []
+BUILDER_VERSION = '2026.12.02.1'
+PART_SIZE = 20
+BUDGET_SECONDS = 120
+BUDGET_FILE = 'overbudget.txt'
 sw_major = 26
 BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
@@ -194,6 +199,25 @@ def set_step(label, procedure=''):
         step += ' inputs(mm)=' + api_inputs
     if call_inputs and geometric_call:
         step += ' call(m)=' + call_inputs
+    budget_check()
+
+class BudgetExceeded(Exception):
+    """The recipe has used its time budget; raised at the next step, and again at every later step of that recipe (a ladder that swallows it is stopped at its next call)."""
+budget = dict(start=0.0, on=False, tripped='')
+
+def budget_begin():
+    budget.update(start=time.perf_counter(), on=True, tripped='')
+
+def budget_end():
+    budget['on'] = False
+
+def budget_check():
+    """Stop the recipe at this step when it has run over BUDGET_SECONDS: no further candidates or retries."""
+    if not budget['on'] or time.perf_counter() - budget['start'] <= BUDGET_SECONDS:
+        return
+    if not budget['tripped']:
+        budget['tripped'] = 'time budget: over %d s at %s' % (BUDGET_SECONDS, step)
+    raise BudgetExceeded(budget['tripped'])
 
 def create_entity(sm, method, *args):
     global call_inputs, step
@@ -228,40 +252,276 @@ class NotScripted(Exception):
 
 class TemplateError(RuntimeError):
     pass
+BUILTIN_TEMPLATES = ('<NewPart>', '<NewAssembly>', '<Empty>', '<EmptyDrawing>')
+TEMPLATE_SEARCH_DEPTH = 8
+TEMPLATE_SEARCH_BUDGET = 20000
+template_cache = {}
+template_pending = []
+template_root = []
+
+def template_say(text):
+    if run_folder:
+        log_line(run_folder[0], 'template', text)
+    else:
+        template_pending.append(text)
+
+def find_by_ext(path, ext, standard, depth, budget, first):
+    """A recursive, case-insensitive search of path for files named *.ext (depth 8, a shared budget of entries): the file named `standard` wins
+    wherever it is; else the first other file is left in `first`."""
+    if depth > TEMPLATE_SEARCH_DEPTH or budget[0] <= 0:
+        return ''
+    try:
+        entries = sorted(pathlib.Path(path).iterdir())
+    except OSError:
+        return ''
+    for item in entries:
+        budget[0] -= 1
+        try:
+            hit = item.is_file() and item.suffix.lower() == '.' + ext
+        except OSError:
+            continue
+        if hit:
+            if item.name.lower() == standard.lower():
+                return str(item)
+            if not first:
+                first.append(str(item))
+    for item in entries:
+        if budget[0] <= 0:
+            break
+        budget[0] -= 1
+        try:
+            folder = item.is_dir() and (not item.is_symlink())
+        except OSError:
+            continue
+        if folder:
+            hit = find_by_ext(item, ext, standard, depth + 1, budget, first)
+            if hit:
+                return hit
+    return ''
+
+def program_roots():
+    """Where SolidWorks keeps what it ships: every %ProgramData%\\SOLIDWORKS* folder and %ProgramFiles%\\SOLIDWORKS Corp."""
+    roots = []
+    data = environment_value('PROGRAMDATA')
+    if data:
+        try:
+            roots += [str(p) for p in sorted(pathlib.Path(data).iterdir()) if p.name.upper().startswith('SOLIDWORKS') and p.is_dir()]
+        except OSError:
+            pass
+    files = environment_value('PROGRAMFILES')
+    if files:
+        roots.append(str(pathlib.Path(files) / 'SOLIDWORKS Corp'))
+    return roots
+
+def search_roots(app):
+    """The folders searched when the usual places hold no template: the File Locations template folders, every %ProgramData%\\SOLIDWORKS* folder,
+    %ProgramFiles%\\SOLIDWORKS Corp and %PUBLIC%."""
+    set_step('GetUserPreferenceStringValue', 'search_roots')
+    roots = [p.strip() for p in str(app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)).split(';') if p.strip()]
+    roots += program_roots()
+    if environment_value('PUBLIC'):
+        roots.append(environment_value('PUBLIC'))
+    return roots
+
+def shipped_part():
+    """A .sldprt that ships with SolidWorks (Program Files\\SOLIDWORKS Corp, or a ProgramData\\SOLIDWORKS* folder), or ''."""
+    budget, first = ([2 * TEMPLATE_SEARCH_BUDGET], [])
+    for root in program_roots():
+        hit = find_by_ext(root, 'sldprt', '', 0, budget, first)
+        if first:
+            return first[0]
+    return ''
+
+def make_part_template(app):
+    """Last route for a part: open a part that ships with SolidWorks read-only, delete every feature after the origin so no body is left and save it
+    as FixtureBuilder-Part.prtdot in a template folder under the neutral output root (never under the user's folder). Returns the path or ''."""
+    import pythoncom
+    from win32com.client import VARIANT
+    source = shipped_part()
+    if not source:
+        template_say('part template: no part shipped with SolidWorks was found to make a template from')
+        return ''
+    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    set_step('OpenDoc6', 'make_part_template')
+    part = app.OpenDoc6(source, swDocPART, 3, '', errors, warnings)
+    if part is None:
+        template_say('part template: could not open %s (error %s)' % (pathlib.Path(source).name, errors.value))
+        return ''
+    set_step('GetTitle', 'make_part_template')
+    title = part.GetTitle()
+    try:
+        set_step('ClearSelection2', 'make_part_template')
+        part.ClearSelection2(True)
+        set_step('FirstFeature', 'make_part_template')
+        feature, after_origin = (part.FirstFeature(), False)
+        while feature is not None:
+            if after_origin:
+                set_step('Select2', 'make_part_template')
+                feature.Select2(True, -1)
+            set_step('GetTypeName2', 'make_part_template')
+            if feature.GetTypeName2() == 'OriginProfileFeature':
+                after_origin = True
+            set_step('GetNextFeature', 'make_part_template')
+            feature = feature.GetNextFeature()
+        try:
+            set_step('DeleteSelection2', 'make_part_template')
+            deleted = part.Extension.DeleteSelection2(3)
+        except Exception:
+            deleted = False
+        if not deleted:
+            set_step('EditDelete', 'make_part_template')
+            part.EditDelete()
+        set_step('ForceRebuild3', 'make_part_template')
+        part.ForceRebuild3(False)
+        set_step('GetBodies2', 'make_part_template')
+        if part.GetBodies2(0, False):
+            template_say('part template: %s still has a body after its features were deleted; not used' % pathlib.Path(source).name)
+            return ''
+        folder = pathlib.Path(template_root[0]) / 'template' if template_root else None
+        if folder is None or personal_why(str(folder)):
+            template_say('part template: no neutral folder to save the made template in')
+            return ''
+        folder.mkdir(parents=True, exist_ok=True)
+        out = folder / 'FixtureBuilder-Part.prtdot'
+        set_step('SaveAs', 'make_part_template')
+        if not part.Extension.SaveAs(str(out), 0, 1, None, errors, warnings) or not out.is_file():
+            template_say('part template: saving the made template failed (error %s)' % errors.value)
+            return ''
+        template_say('part template: made FixtureBuilder-Part.prtdot from %s (features deleted, no body)' % pathlib.Path(source).name)
+        return str(out)
+    finally:
+        try:
+            set_step('CloseDoc', 'make_part_template')
+            app.CloseDoc(title)
+        except Exception:
+            pass
+
+def built_in_document(app, kind):
+    """One test document from SolidWorks' own new-document calls, closed again; the stand-in that works, or ''."""
+    if kind == 'part':
+        set_step('NewPart', 'built_in_document')
+        tries = [('<NewPart>', lambda: app.NewPart()), ('<Empty>', lambda: app.NewDocument('', 0, 0.0, 0.0))]
+    elif kind == 'assembly':
+        set_step('NewAssembly', 'built_in_document')
+        tries = [('<NewAssembly>', lambda: app.NewAssembly()), ('<Empty>', lambda: app.NewDocument('', 0, 0.0, 0.0))]
+    else:
+        set_step('NewDocument', 'built_in_document')
+        tries = [('<EmptyDrawing>', lambda: app.NewDocument('', 12, 0.2794, 0.4318))]
+    for name, make in tries:
+        try:
+            test = make()
+        except Exception as exc:
+            template_say('%s template: %s gave nothing (%s)' % (kind, name, safe_error(exc)))
+            continue
+        if test is None:
+            template_say('%s template: %s gave nothing' % (kind, name))
+            continue
+        try:
+            set_step('CloseDoc', 'built_in_document')
+            app.CloseDoc(test.GetTitle())
+        except Exception:
+            pass
+        template_say("%s template: SolidWorks' own %s made one test document: used for every recipe" % (kind, name))
+        return name
+    return ''
+
+def new_document(app, template):
+    """app.NewDocument for a resolved template: a file path, or one of the built-in stand-ins."""
+    if template == '<NewPart>':
+        set_step('NewPart', 'new_document')
+        return app.NewPart()
+    if template == '<NewAssembly>':
+        set_step('NewAssembly', 'new_document')
+        return app.NewAssembly()
+    if template == '<Empty>':
+        set_step('NewDocument', 'new_document')
+        return app.NewDocument('', 0, 0.0, 0.0)
+    if template == '<EmptyDrawing>':
+        set_step('NewDocument', 'new_document')
+        return app.NewDocument('', 12, 0.2794, 0.4318)
+    set_step('NewDocument', 'new_document')
+    return app.NewDocument(template, 0, 0.0, 0.0)
 
 def resolve_template(app, kind):
-    override, preference, filename = {'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot'), 'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot'), 'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot')}[kind]
+    """The template for a kind, once per run: the override, the default preference, GetDocumentTemplate, the File Locations folders (the standard
+    name, then any template of the kind, then the install's language folders), a recursive search, then SolidWorks' own new document (and, for a
+    part, a template made from a part that ships with SolidWorks). The log says what was used and where it looked."""
+    if kind in template_cache:
+        if isinstance(template_cache[kind], Exception):
+            raise template_cache[kind]
+        return template_cache[kind]
+    try:
+        found = find_template(app, kind)
+    except TemplateError as exc:
+        template_cache[kind] = exc
+        raise
+    template_cache[kind] = found
+    return found
+
+def find_template(app, kind):
+    override, preference, filename, mode = {'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot', 1), 'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot', 2), 'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot', 3)}[kind]
     tried = []
 
-    def existing(path):
+    def existing(path, how):
         tried.append(str(path))
-        return pathlib.Path(path).is_file()
+        if pathlib.Path(path).is_file():
+            template_say('%s template: %s (%s)' % (kind, pathlib.Path(path).name, how))
+            return True
+        return False
     if override:
-        if existing(override):
+        if existing(override, 'the override in the macro'):
             return override
-    set_step('GetUserPreferenceStringValue', 'resolve_template')
+    set_step('GetUserPreferenceStringValue', 'find_template')
     default = app.GetUserPreferenceStringValue(preference)
-    if default and existing(default):
+    if default and existing(default, 'the default template'):
         return default
-    set_step('GetUserPreferenceStringValue', 'resolve_template')
+    try:
+        set_step('GetDocumentTemplate', 'find_template')
+        asked = str(app.GetDocumentTemplate(mode, '', 0, 0.0, 0.0) or '')
+    except Exception:
+        asked = ''
+    tried.append('GetDocumentTemplate')
+    if asked and existing(asked, 'GetDocumentTemplate'):
+        return asked
+    set_step('GetUserPreferenceStringValue', 'find_template')
     folders = [p.strip() for p in app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates).split(';') if p.strip()]
     install = pathlib.Path(app.GetExecutablePath())
     if install.suffix.lower() == '.exe':
         install = install.parent
-    set_step('GetCurrentLanguage', 'resolve_template')
+    set_step('GetCurrentLanguage', 'find_template')
     language = install / 'lang' / app.GetCurrentLanguage()
     folders += [language, language / 'Tutorial']
     for folder in folders:
         folder = pathlib.Path(folder)
         canonical = folder / filename
-        if existing(canonical):
+        if existing(canonical, 'in a template folder'):
             return str(canonical)
         pattern = '*' + pathlib.Path(filename).suffix
         tried.append(str(folder / pattern))
         for path in sorted(folder.glob(pattern)):
-            if path != canonical and existing(path):
+            if path != canonical and existing(path, 'in a template folder'):
                 return str(path)
-    raise TemplateError(kind.capitalize() + ' template unavailable. Paths tried: ' + '; '.join(tried))
+    roots = search_roots(app)
+    budget, first, hit = ([TEMPLATE_SEARCH_BUDGET], [], '')
+    for root in roots:
+        tried.append(root + ' (and below)')
+        hit = find_by_ext(root, pathlib.Path(filename).suffix[1:], filename, 0, budget, first)
+        if hit:
+            break
+    hit = hit or (first[0] if first else '')
+    if hit:
+        template_say('%s template: %s (found by searching below %s)' % (kind, pathlib.Path(hit).name, '; '.join(roots)))
+        return hit
+    template_say("%s template: none found (looked in: %s); trying SolidWorks' own new document" % (kind, '; '.join(tried)))
+    built_in = built_in_document(app, kind)
+    if built_in:
+        return built_in
+    if kind == 'part':
+        made = make_part_template(app)
+        if made:
+            return made
+    raise TemplateError('SolidWorks has no %s template installed: run the SolidWorks installer > Modify and add templates' % kind)
 
 def xyz(p):
     return tuple((float(x) * MM for x in (list(p) + [0, 0, 0])[:3]))
@@ -841,9 +1101,11 @@ def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(dump_json(entry) + '\n')
+ATTACH_LINE = 'Attach this file in the DM:'
 
-def finish_message(rows, zip_path, zip_made=True, folder=None):
-    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
+def finish_message(rows, zip_path, zip_made=True, folder=None, part=None):
+    """The outcome and the next step, in plain words. zip_path is the file to attach (the Desktop copy of the zip when there is one, else the zip itself).
+    If the zip could not be made, the person is told to zip the folder by hand. part is [k, N] on a part run."""
 
     def count(status):
         return sum((1 for row in rows if row['status'] == status))
@@ -851,11 +1113,14 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     counts = '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '')
     counts += emptied_line()
     if private_stuck:
-        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent.'
+        return counts + '\nKept in place, not zipped: could not move to the -private folder (see the row error); nothing was sent. There is no file to attach: tell Dutchy what this box says.'
     if sweep_failed:
-        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent. There is no file to attach: tell Dutchy what this box says.'
+    if zip_made and part:
+        k, n = part
+        return counts + '\nPart %d of %d done. %s\n%s\n%s' % (k, n, ATTACH_LINE, zip_path, 'Then run the macro again for part %d.' % (k + 1) if k < n else 'That was the last part.')
     if zip_made:
-        return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
+        return counts + '\n' + ATTACH_LINE + '\n' + str(zip_path)
     return counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s' % (folder, folder)
 
 def emptied_line():
@@ -968,6 +1233,64 @@ def reveal_file(path):
         subprocess.Popen(['explorer', '/select,' + str(path)])
     except Exception:
         pass
+
+def desktop_folder():
+    """The Desktop as Windows resolves it: WScript.Shell SpecialFolders('Desktop'), then Shell.Application's Desktop namespace when that is empty.
+    Never a typed or USERPROFILE-built path. '' when neither answers."""
+    import win32com.client
+    asks = (lambda: win32com.client.Dispatch('WScript.Shell').SpecialFolders('Desktop'), lambda: win32com.client.Dispatch('Shell.Application').Namespace(0).Self.Path)
+    for ask in asks:
+        try:
+            found = str(ask() or '').strip()
+        except Exception:
+            found = ''
+        if found:
+            return found
+    return ''
+
+def copy_to_desktop(folder, archive):
+    """Copy the run's checked zip, and nothing else, to the Desktop. Returns the copy's path, or None (the zip stays where it is; the reason is
+    logged without a path). Only a zip that exists, holds something and that no check held back is ever copied. Never raises."""
+    archive = pathlib.Path(archive)
+    try:
+        if sweep_failed or private_stuck or archive.suffix.lower() != '.zip' or (not zip_ready(archive)):
+            log_line(folder, 'desktop', 'Desktop copy: not made (no checked zip to copy)')
+            return None
+        desktop = desktop_folder()
+        if not desktop:
+            log_line(folder, 'desktop', 'Desktop copy: not made (Windows names no Desktop folder); the zip stays in the output folder')
+            return None
+        if not pathlib.Path(desktop).is_dir():
+            log_line(folder, 'desktop', 'Desktop copy: not made (the Desktop folder is missing); the zip stays in the output folder')
+            return None
+        target = pathlib.Path(desktop) / archive.name
+        import win32com.client
+        try:
+            win32com.client.Dispatch('Scripting.FileSystemObject').CopyFile(str(archive), str(target), True)
+            same = target.is_file() and target.stat().st_size == archive.stat().st_size
+        except Exception as exc:
+            same = False
+            log_line(folder, 'desktop', 'Desktop copy: not made (%s); the zip stays in the output folder' % safe_error(exc))
+        else:
+            if not same:
+                log_line(folder, 'desktop', 'Desktop copy: not made (the copy is not the same size); the zip stays in the output folder')
+        if not same:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            return None
+        log_line(folder, 'desktop', 'copied to the Desktop')
+        return target
+    except Exception as exc:
+        log_line(folder, 'desktop', 'Desktop copy: not made (%s); the zip stays in the output folder' % safe_error(exc))
+        return None
+
+def finish_log_text(text, send, copied, archive):
+    """The finish text for the log: the Desktop path is never written; <Desktop>\\<zip name> stands in for it."""
+    if copied:
+        return text.replace(str(send), '<Desktop>\\' + pathlib.Path(str(archive)).name)
+    return text
 
 def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
@@ -4590,8 +4913,7 @@ class Builder:
         from win32com.client import VARIANT
         file = p['file']
         top = self.doc
-        set_step('NewDocument', 'subassembly')
-        sub_doc = check(self.app.NewDocument(resolve_template(self.app, 'assembly'), 0, 0.0, 0.0), 'Template could not be opened for the subassembly ' + file)
+        sub_doc = check(new_document(self.app, resolve_template(self.app, 'assembly')), 'Template could not be opened for the subassembly ' + file)
         set_step('ShowFeatureErrorDialog', 'subassembly')
         sub_doc.ShowFeatureErrorDialog = False
         inner = Builder(self.app, sub_doc, self.folder)
@@ -4626,8 +4948,7 @@ class Builder:
         import pythoncom
         from win32com.client import VARIANT
         file, top = (p['file'], self.doc)
-        set_step('NewDocument', 'build_part')
-        part_doc = check(self.app.NewDocument(resolve_template(self.app, 'part'), 0, 0.0, 0.0), 'Template could not be opened for the component ' + file)
+        part_doc = check(new_document(self.app, resolve_template(self.app, 'part')), 'Template could not be opened for the component ' + file)
         set_step('ShowFeatureErrorDialog', 'build_part')
         part_doc.ShowFeatureErrorDialog = False
         inner = Builder(self.app, part_doc, self.folder)
@@ -7801,12 +8122,100 @@ def confirm_user_name_notice():
         return (True, 'user name notice: not shown (unattended run)')
     return (bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel'))
 
-def check_templates(app):
-    """A template under a personal path is refused before anything is built (a drawing keeps its template path)."""
+def templates_needed(designs):
+    """The kinds of template the recipes of this run will ask for."""
+    kinds = set()
+    for design in designs:
+        if design.get('scripted', True):
+            ops = [o['kind'] for o in design['ops']]
+            kinds.add('drawing' if 'drawing' in ops else 'assembly' if 'assembly' in ops else 'part')
+    return kinds
+
+class PreflightStop(RuntimeError):
+    """A precondition that would fail every recipe (no template at all, an output folder that cannot be written): the run stops once, with the fix."""
+
+def error_hex(exc):
+    return '0x%X' % ((getattr(exc, 'hresult', None) or getattr(exc, 'errno', None) or 0) & 4294967295)
+
+def writable_probe(folder):
+    """Makes and deletes one small file in folder; the exception when that cannot be done, else None."""
+    try:
+        probe = pathlib.Path(folder) / '.fixture-write-test'
+        probe.write_text('x', encoding='ascii')
+        probe.unlink()
+    except Exception as exc:
+        return exc
+    return None
+
+def preflight_output(output):
+    """Before the run folder is made: the neutral output folder must be writable, else the run stops once with what to do."""
+    try:
+        pathlib.Path(output).mkdir(parents=True, exist_ok=True)
+        failure = writable_probe(output)
+    except Exception as exc:
+        failure = exc
+    if failure is not None:
+        raise PreflightStop("The output folder cannot be written (%s, error %s). Fix: choose a folder this Windows account can write to (the launcher's settings, or OUTPUT_FOLDER at the top of the macro), but not one in your user profile or OneDrive. Nothing was built." % (safe_error(failure), error_hex(failure)))
+
+def preflight_run(app, folder, kinds, wants_desktop=True):
+    """The short check before the first recipe (about 5 s), one `preflight` log line each: the templates resolve, one throw-away part is made and closed
+    without saving, STEP AP214 is set, the output folder and the Desktop are writable. Anything wrong is logged and the recipes still run: a broken
+    precondition that would fail every recipe has already stopped the run (preflight_output, the template check)."""
+    global current_identity
+    saved, current_identity = (current_identity, 'preflight')
+
+    def say(name, failure=None, detail=''):
+        if failure is None:
+            log_line(folder, 'preflight', 'preflight: %s: ok%s' % (name, ' (%s)' % detail if detail else ''))
+        else:
+            log_line(folder, 'preflight', 'preflight: %s: error %s %s' % (name, error_hex(failure), safe_error(failure)))
+    try:
+        for kind in ('part', 'assembly', 'drawing'):
+            if kind in kinds:
+                try:
+                    found = resolve_template(app, kind)
+                    say(kind + ' template', None, found if found in BUILTIN_TEMPLATES else 'a template file')
+                except Exception as exc:
+                    say(kind + ' template', exc)
+        if 'part' in kinds:
+            try:
+                test = check(new_document(app, resolve_template(app, 'part')), 'no part was made')
+                set_step('CloseDoc', 'preflight_run')
+                app.CloseDoc(test.GetTitle())
+                say('throw-away part')
+            except Exception as exc:
+                say('throw-away part', exc)
+        if 'part' in kinds or 'assembly' in kinds:
+            try:
+                set_step('GetUserPreferenceIntegerValue', 'preflight_run')
+                check(app.GetUserPreferenceIntegerValue(78) == 214, 'STEP AP214 is not set')
+                say('STEP AP214')
+            except Exception as exc:
+                say('STEP AP214', exc)
+        say('output folder', writable_probe(folder))
+        if wants_desktop:
+            desktop = desktop_folder()
+            if not desktop or not pathlib.Path(desktop).is_dir():
+                say('Desktop', RuntimeError('no Desktop folder: the zip will stay in the output folder'))
+            else:
+                say('Desktop', writable_probe(desktop))
+    finally:
+        current_identity = saved
+
+def check_templates(app, designs=None):
+    """A template under a personal path is refused before anything is built (a drawing keeps its template path). A kind the run needs that has no
+    template and no built-in way to make a document stops the run at once with what to do."""
+    needed = templates_needed(DESIGNS if designs is None else designs)
     for kind in ('part', 'assembly', 'drawing'):
         try:
             path = resolve_template(app, kind)
+        except TemplateError:
+            if kind in needed:
+                raise
+            continue
         except Exception:
+            continue
+        if path in BUILTIN_TEMPLATES:
             continue
         reason = personal_template_reason(kind, path)
         if reason:
@@ -7897,7 +8306,42 @@ def readback_text():
         return 'summary info read-back: no file was saved'
     return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
 
-def run(app, output=None, run_mode='left', previous=None):
+def part_plan(designs=None):
+    """(N, chunks): the recipe list, in its own order, cut into N chunks of about PART_SIZE recipes (N = ceil(recipes / PART_SIZE); the chunks differ by at most one)."""
+    designs = list(DESIGNS if designs is None else designs)
+    count = max(1, -(-len(designs) // PART_SIZE))
+    size, extra = divmod(len(designs), count)
+    chunks, at = ([], 0)
+    for number in range(count):
+        end = at + size + (1 if number < extra else 0)
+        chunks.append(designs[at:end])
+        at = end
+    return (count, chunks)
+
+def part_designs(part, designs=None):
+    """(the recipes part `part` (1-based) builds, the ids of its own chunk's first and last recipe, the ids it adds). The part's own chunk, plus every
+    recipe a chunk member opens from the output folder (a part, an assembly's component, a drawing's model) that another chunk holds: a part opens its
+    files from its own folder. The list keeps its own order, so a needed recipe still comes before the one that opens it."""
+    designs = list(DESIGNS if designs is None else designs)
+    count, chunks = part_plan(designs)
+    if not 1 <= part <= count:
+        raise ValueError('part %d is not between 1 and %d' % (part, count))
+    chunk = chunks[part - 1]
+    by_id = {d['id']: d for d in designs}
+    own = {d['id'] for d in chunk}
+    wanted, pending = (set(own), list(chunk))
+    while pending:
+        for dependency in design_dependencies(pending.pop()):
+            if dependency in by_id and dependency not in wanted:
+                wanted.add(dependency)
+                pending.append(by_id[dependency])
+    added = [d['id'] for d in designs if d['id'] in wanted and d['id'] not in own]
+    first, last = (chunk[0]['id'], chunk[-1]['id']) if chunk else ('-', '-')
+    return ([d for d in designs if d['id'] in wanted], (first, last), added)
+
+def run(app, output=None, run_mode='left', previous=None, part=None):
+    if part is not None and (not 1 <= part <= part_plan()[0]):
+        raise ValueError('part %s is not between 1 and %d' % (part, part_plan()[0]))
     run_folder.clear()
     swept.clear()
     run_results.clear()
@@ -7908,6 +8352,9 @@ def run(app, output=None, run_mode='left', previous=None):
     reason = personal_path_reason(output)
     if reason:
         raise PersonalPathError(reason)
+    template_cache.clear()
+    template_pending.clear()
+    template_root[:] = [str(output)]
     go, notice_note = confirm_user_name_notice()
     if not go:
         raise UserCancelled('Canceled at the user name notice; nothing was built.')
@@ -7938,7 +8385,7 @@ def run(app, output=None, run_mode='left', previous=None):
                     set_step('SetUserPreferenceIntegerValue', 'run')
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
                     try:
-                        return run_quiet(app, output, run_mode, previous)
+                        return run_quiet(app, output, run_mode, previous, part)
                     finally:
                         final_sweep()
                 finally:
@@ -7954,8 +8401,8 @@ def run(app, output=None, run_mode='left', previous=None):
         set_step('SetUserPreferenceToggle', 'run')
         app.SetUserPreferenceToggle(swInputDimValOnCreate, old_input)
 
-def new_output_folder(parent):
-    base = 'FixtureBuilder-SolidWorks-' + BUILDER_VERSION
+def new_output_folder(parent, suffix=''):
+    base = 'FixtureBuilder-SolidWorks-' + BUILDER_VERSION + suffix
     parent = pathlib.Path(parent)
     parent.mkdir(parents=True, exist_ok=True)
     number = 1
@@ -7990,6 +8437,9 @@ MARKER = 'inprogress.txt'
 CRASHED = 'crashed.txt'
 
 class SkippedCrashed(Exception):
+    pass
+
+class SkippedOverBudget(Exception):
     pass
 
 def process_died():
@@ -8038,6 +8488,29 @@ def scan_crashes(parent, exclude, version, build):
                 crashed.setdefault((fields[0], fields[1]), folder.name)
     return (crashed, notes)
 
+def over_budget_write(folder, recipe, version, build):
+    with (pathlib.Path(folder) / BUDGET_FILE).open('a', encoding='utf-8') as stream:
+        stream.write('\t'.join((recipe, '-', 'time budget', version, build)) + '\n')
+
+def scan_over_budget(parent, exclude, version, build):
+    over, notes = ({}, [])
+    for folder in sorted((p for p in pathlib.Path(parent).iterdir() if p.is_dir() and p.name.startswith(OUTPUT_PREFIX) and (p.name != exclude))):
+        try:
+            text = (folder / BUDGET_FILE).read_text(encoding='utf-8-sig')
+        except OSError:
+            continue
+        for line in text.splitlines():
+            fields = line.rstrip('\r').split('\t')
+            if len(fields) < 2 or not fields[0]:
+                continue
+            recorded_version = fields[3] if len(fields) > 3 else ''
+            recorded_build = fields[4] if len(fields) > 4 else ''
+            same = (not recorded_version or recorded_version == version) and (not recorded_build or recorded_build == build)
+            notes.append('known over time budget (%s): %s (in %s)' % (BUDGET_FILE, fields[0], folder.name) + ('' if same else '; recorded on SolidWorks %s build %s, not this one, so not skipped' % (recorded_version, recorded_build)))
+            if same:
+                over.setdefault(fields[0], folder.name)
+    return (over, notes)
+
 def design_dependencies(design, assemblies_only=False):
     if not design.get('scripted', True):
         return []
@@ -8073,7 +8546,12 @@ def resolve_skips(designs, built):
                     changed = True
     return (skip, rebuilt)
 
-def run_quiet(app, output, run_mode='left', previous=None):
+def add_part(row, part, parts_count):
+    if part:
+        row.update(part=part, parts=parts_count)
+    return row
+
+def run_quiet(app, output, run_mode='left', previous=None, part=None):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
     set_step('RevisionNumber', 'run_quiet')
@@ -8084,10 +8562,21 @@ def run_quiet(app, output, run_mode='left', previous=None):
     version = str(major + 1992)
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
     check_templates(app)
-    folder = new_output_folder(output)
+    preflight_output(output)
+    todo, parts_count, added = (list(DESIGNS), 0, [])
+    if part:
+        parts_count = part_plan()[0]
+        todo, own_range, added = part_designs(part)
+    folder = new_output_folder(output, '-part%dof%d' % (part, parts_count)) if part else new_output_folder(output)
     run_folder[:] = [folder]
     swept.clear()
     log_setup(folder, revision)
+    LAST_PART[:] = [part, parts_count] if part else []
+    if part:
+        log_line(folder, 'setup', 'part %d of %d, recipes %s..%s%s' % (part, parts_count, own_range[0], own_range[1], '; plus %d needed from other parts: %s' % (len(added), ' '.join(added)) if added else ''))
+    for note in template_pending:
+        log_line(folder, 'template', note)
+    template_pending.clear()
     log_line(folder, 'setup', 'template path: neutral')
     for note in notices:
         log_line(folder, 'setup', note)
@@ -8098,10 +8587,15 @@ def run_quiet(app, output, run_mode='left', previous=None):
     crashed, crash_notes = scan_crashes(folder.parent, folder.name, version, build)
     for note in crash_notes:
         log_line(folder, 'crash guard', note)
+    over_budget = {}
+    if run_mode != 'full':
+        over_budget, budget_notes = scan_over_budget(folder.parent, folder.name, version, build)
+        for note in budget_notes:
+            log_line(folder, 'time budget', note)
     skip = {}
     if run_mode == 'left':
         built = load_built(folder.parent, folder.name, version, build, previous)
-        skip, rebuilt = resolve_skips(DESIGNS, built)
+        skip, rebuilt = resolve_skips(todo, built)
         if not built:
             log_line(folder, 'run mode', 'run mode: left (no previous results found; building everything)')
         else:
@@ -8115,10 +8609,11 @@ def run_quiet(app, output, run_mode='left', previous=None):
     try:
         set_step('SetUserPreferenceIntegerValue', 'run_quiet')
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
-        for design in DESIGNS:
+        preflight_run(app, folder, templates_needed(todo))
+        for design in todo:
             if design['id'] in skip:
                 current_identity = design['id']
-                results.append(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations={}))
+                results.append(add_part(dict(id=design['id'], status='skipped_built', error='', built_in=skip[design['id']], files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations={}), part, parts_count))
                 write_results(folder, results)
                 log_line(folder, 'skipped', 'built in ' + skip[design['id']])
                 continue
@@ -8127,7 +8622,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
             current_identity = design['id']
             set_step('preflight')
             start = time.perf_counter()
-            row = dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations=mitigations)
+            budget_begin()
+            row = add_part(dict(id=design['id'], status='failed', error='', files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations=mitigations), part, parts_count)
             doc = None
             builder = None
             old_feature_errors = None
@@ -8160,6 +8656,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     set_step('GetTitle', 'run_quiet')
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
+                if design['id'] in over_budget:
+                    raise SkippedOverBudget('went over the %d s time budget in %s on this SolidWorks version and build; skipped (run mode full tries it again)' % (BUDGET_SECONDS, over_budget[design['id']]))
                 names = probe_candidates(design)
                 probing = bool(names)
                 if not probing and (design['id'], '-') in crashed:
@@ -8169,6 +8667,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                 outcomes = row.get('probes')
                 full_errors = []
                 for number, candidate in enumerate(names or [''], 1):
+                    if budget['tripped'] and row.get('probe_kept') is None:
+                        break
                     if probing and row['probe_kept'] is not None and (time.perf_counter() - start > PROBE_SECONDS):
                         reason = 'skipped: the recipe had already used %d s (limit %d s for probes after the first success)' % (time.perf_counter() - start, PROBE_SECONDS)
                         outcomes.append(probe_entry(candidate, False, reason))
@@ -8187,8 +8687,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     try:
                         crash_marker_write(folder, design['id'], candidate, 'attempt', version, build)
                         log_line(folder, 'start', 'start %s candidate %s' % (design['id'], candidate or '-'))
-                        set_step('NewDocument', 'run_quiet')
-                        doc = app.NewDocument(template, 0, 0.0, 0.0)
+                        doc = new_document(app, template)
                         if doc is None:
                             raise TemplateError('Template could not be opened. Paths tried: ' + template)
                         if is_drawing:
@@ -8208,6 +8707,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                                     raise
                                 log_error(folder, exc)
                                 raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                            budget_check()
                         try:
                             if not is_drawing:
                                 set_step('EditRebuild3', 'run_quiet')
@@ -8278,6 +8778,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             if row['probe_kept'] is None:
                                 (folder / (design['id'] + extension)).unlink(missing_ok=True)
                     finally:
+                        if budget['tripped']:
+                            budget_end()
                         if not process_died():
                             crash_marker_clear(folder)
                             probe_candidate = ''
@@ -8294,10 +8796,20 @@ def run_quiet(app, output, run_mode='left', previous=None):
             except SkippedCrashed as exc:
                 log_line(folder, 'crash guard', 'skipped %s: %s' % (design['id'], exc))
                 row.update(status='failed', error=str(exc))
+            except SkippedOverBudget as exc:
+                log_line(folder, 'time budget', 'skipped %s: %s' % (design['id'], exc))
+                row.update(status='failed', error=str(exc))
             except Exception as exc:
                 log_error(folder, exc)
-                row.update(status='failed', error=diagnostic_error(exc))
+                row.update(status='failed', error=budget['tripped'] or diagnostic_error(exc))
+                if budget['tripped']:
+                    log_line(folder, 'time budget', 'stopped %s: %s' % (design['id'], budget['tripped']))
+                    try:
+                        over_budget_write(folder, design['id'], version, build)
+                    except OSError as write_error:
+                        log_line(folder, 'time budget', 'could not record it: ' + safe_error(write_error))
             finally:
+                budget_end()
                 if not process_died():
                     row['seconds'] = round(time.perf_counter() - start, 4)
                     results.append(row)
@@ -8321,6 +8833,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
             counts[r['status']] = counts.get(r['status'], 0) + 1
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join(('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built'))))
+        if part:
+            log_line(folder, 'summary', 'part %d of %d, recipes %s..%s' % (part, parts_count, own_range[0], own_range[1]))
         degraded = [r['id'] for r in results if r.get('degraded')]
         if degraded:
             log_line(folder, 'summary', 'degraded (limits not stored, the motion is free): %d recipe%s: %s' % (len(degraded), '' if len(degraded) == 1 else 's', ' '.join(degraded)))
@@ -8338,10 +8852,13 @@ def run_quiet(app, output, run_mode='left', previous=None):
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)
+        desktop_copy = copy_to_desktop(folder, archive) if zip_made else None
+        send = desktop_copy or (archive if zip_made else None)
         LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_SEND[:] = [send] if send else []
         LAST_FOLDER[:] = [folder]
-        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
-        log_line(folder, 'summary', LAST_FINISH[0])
+        LAST_FINISH[:] = [finish_message(results, send or archive, zip_made, folder, [part, parts_count] if part else None)]
+        log_line(folder, 'summary', finish_log_text(LAST_FINISH[0], send, desktop_copy, archive))
     except Exception as exc:
         swept.clear()
         log_error(folder, exc)
@@ -8357,11 +8874,11 @@ if __name__ == '__main__':
     set_step('Visible')
     application.Visible = True
     try:
-        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None)
+        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None, part=int(sys.argv[2]) if len(sys.argv) > 2 else None)
     except Exception as exc:
         print(scrubbed_traceback(exc), file=sys.stderr)
         raise SystemExit(1)
     if LAST_FINISH:
         print(LAST_FINISH[0])
         if not unattended():
-            reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])
+            reveal_file(LAST_SEND[0] if LAST_SEND else LAST_FOLDER[0])

@@ -105,7 +105,7 @@ def undeclared(src):
 LAUNCHER = MACRO.with_name('FixtureLauncher.bas')
 DRAWINGS = MACRO.with_name('FixtureDrawings.bas')
 # VBA keywords, built-in functions and constants, and the host's globals: names a macro may use undeclared.
-VBA_BUILTINS = set("""
+VBA_BUILTINS = set("""strptr varptr objptr clngptr 
 and as call case const dim do each else elseif empty end erase error exit explicit false for friend function get global gosub goto if
 in is let like loop me mod new next not nothing null on option optional or preserve private property public redim rem resume return
 select set static step stop sub then to true type typeof until wend while with xor byval byref paramarray withevents line input output
@@ -118,7 +118,7 @@ ucase val vartype weekday year collection inputbox enum
 vbcr vblf vbcrlf vbnewline vbtab vbnullstring vbbinarycompare vbtextcompare vbyes vbno vbyesno vbyesnocancel vbcancel vbok vbokonly
 vbokcancel vbquestion vbinformation vbexclamation vbcritical vbdefaultbutton1 vbdefaultbutton2 vbobjecterror vbhide vbnormalfocus
 application sldworks
-access lof put read ascw chrw
+access lof put read ascw chrw seek vbfromunicode
 """.split())
 
 
@@ -147,6 +147,9 @@ def undeclared_reads(src):
             continue
         t_ = re.match(r'^\s*(?:Private |Public )?Type\s+(\w+)', s, re.I)
         if t_: module.add(t_.group(1).lower())
+        dec = re.match(r'^\s*(?:Private |Public )?Declare\s+(?:PtrSafe\s+)?(?:Function|Sub)\s+(\w+)', s, re.I)
+        if dec:
+            module.add(dec.group(1).lower()); continue
         m = proc.match(s)
         if m:
             module.add(m.group(1).lower())
@@ -170,6 +173,7 @@ def undeclared_reads(src):
                 continue
             s = re.sub(r'"[^"]*"', '', s)
             s = re.sub(r'\bAs\s+(?:New\s+)?\w+(?:\.\w+)?', '', s, flags=re.I)
+            s = re.sub(r'&[Hh][0-9A-Fa-f]+&?', '0', s)  # hex literals (&H800C&) are numbers, not names
             for m in re.finditer(r'(?<![\w.!#])([A-Za-z_]\w*)[$%&#!@]?(?!\s*:=)', s):
                 if m.group(1).lower() not in module and m.group(1).lower() not in names:
                     found.add(m.group(1))
