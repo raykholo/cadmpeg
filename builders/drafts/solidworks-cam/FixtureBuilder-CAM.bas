@@ -18,7 +18,7 @@ Private overBudget As String
 ' The part template, found once per run (PartTemplate).
 Private foundTemplate As String
 Private sendPath As String
-Private Const BUILDER_VERSION As String = "2026.12.01.10-cam-draft"
+Private Const BUILDER_VERSION As String = "2026.12.01.11-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
@@ -34,6 +34,12 @@ Private Const swSelFACES As Long = 2
 Private Const swEndCondBlind As Long = 0
 Private Const swEndCondThroughAll As Long = 1
 Private Const swChamferAngleDistance As Long = 1
+Private Const swInputDimValOnCreate As Long = 10
+Private Const swShowErrorsEveryRebuild As Long = 77
+Private Const swWarnSaveUpdateErrors As Long = 329
+Private Const swRebuildErrorAction As Long = 306
+Private Const swContinueResponse_Stop As Long = 1
+Private Const swStepAP As Long = 78
 Private Const swFeatureFilletUniformRadius As Long = 2
 Private Const swFeatureFilletPropagate As Long = 1
 Private Const swWzdHole As Long = 2
@@ -121,6 +127,13 @@ Private sketchAddToDB As Boolean
 Private camTlb As LongPtr
 Private qCache As Object
 Private qHeld As Collection
+' SolidWorks settings the run changes (as the main builder does) and puts back at the end.
+Private prefsSaved As Boolean
+Private oldInputDim As Boolean
+Private oldShowErrors As Boolean
+Private oldWarnSave As Boolean
+Private oldRebuildAction As Long
+Private oldStepAP As Long
 Private app As Object
 Private doc As Object
 Private currentId As String
@@ -198,6 +211,7 @@ Public Sub main()
     AppendLog "setup", "CAM C01", camNote
     stepLabel = "main CamQuiet"
     CamQuiet True
+    SolidWorksQuiet True
     ids = Split(RecipeList(), ",")
     ' The part template is found once, before any recipe: without one nothing can be built, so the run stops with the reason.
     stepLabel = "main PartTemplate"
@@ -211,6 +225,7 @@ Public Sub main()
     AppendLog "setup", "summary", "ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & " not_scripted=" & CStr(CountStatus("not_scripted"))
     AppendLog "setup", "summary info", "SolidWorks stamps the saving user's name in each .sldprt; the STEP files and text files are scrubbed of the user name, the .sldprt files cannot be."
     CamQuiet False
+    SolidWorksQuiet False
     stepLabel = "main Sweep"
     ScrubFolder fs, folder
     zipMade = MakeZip(folder)
@@ -231,6 +246,7 @@ Cleanup:
     ReleaseCam
     CloseRecipeDoc
     CamQuiet False
+    SolidWorksQuiet False
     Err.Clear
     If Len(finalMessage) > 0 And Len(runFolder) > 0 Then
         ' A stop after the folder was made: the log and results so far are still zipped, so the run is not lost.
@@ -322,6 +338,47 @@ Private Function CamConnect() As String
     camRoute = note
     CamConnect = note & "; ICWApp5.GetVersion " & ver & "; ICWApp5.GetServicePack " & CStr(cwApp.GetServicePack())
     Err.Clear
+End Function
+
+Private Sub SolidWorksQuiet(ByVal quiet As Boolean)
+    ' The main builder's unattended settings: no dimension-value box, no rebuild-error box, no save-with-errors box,
+    ' rebuild errors stop instead of asking, and STEP AP214. Read first, put back at the end (also after a fatal stop).
+    On Error Resume Next
+    If quiet Then
+        oldInputDim = app.GetUserPreferenceToggle(swInputDimValOnCreate)
+        oldShowErrors = app.GetUserPreferenceToggle(swShowErrorsEveryRebuild)
+        oldWarnSave = app.GetUserPreferenceToggle(swWarnSaveUpdateErrors)
+        oldRebuildAction = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
+        oldStepAP = app.GetUserPreferenceIntegerValue(swStepAP)
+        prefsSaved = (Err.Number = 0)
+        Err.Clear
+        app.SetUserPreferenceToggle swInputDimValOnCreate, False
+        app.SetUserPreferenceToggle swShowErrorsEveryRebuild, False
+        app.SetUserPreferenceToggle swWarnSaveUpdateErrors, False
+        app.SetUserPreferenceIntegerValue swRebuildErrorAction, swContinueResponse_Stop
+        app.SetUserPreferenceIntegerValue swStepAP, 214
+        AppendLog "setup", "SolidWorks settings", IIf(Err.Number = 0, "unattended settings on (put back at the end); STEP AP214", "some unattended settings refused: " & ErrText(Err.Number, Err.Description))
+    ElseIf prefsSaved Then
+        app.SetUserPreferenceToggle swInputDimValOnCreate, oldInputDim
+        app.SetUserPreferenceToggle swShowErrorsEveryRebuild, oldShowErrors
+        app.SetUserPreferenceToggle swWarnSaveUpdateErrors, oldWarnSave
+        app.SetUserPreferenceIntegerValue swRebuildErrorAction, oldRebuildAction
+        app.SetUserPreferenceIntegerValue swStepAP, oldStepAP
+        prefsSaved = False
+    End If
+    Err.Clear
+End Sub
+
+Private Function PickEdge(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal appendSel As Boolean) As Boolean
+    ' SelectByID2 can return False yet select (main builder, select4-false-but-selected): the selection count decides.
+    Dim before As Long, ok As Boolean
+    On Error Resume Next
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If Not appendSel Then before = 0
+    ok = doc.Extension.SelectByID2("", "EDGE", x, y, z, appendSel, 0, Nothing, 0)
+    If Not ok Then ok = (doc.SelectionManager.GetSelectedObjectCount2(-1) > before)
+    Err.Clear
+    PickEdge = ok
 End Function
 
 Private Sub CamQuiet(ByVal quiet As Boolean)
@@ -1265,16 +1322,25 @@ Plain:
 End Sub
 
 Private Sub ChamferTop()
-    Dim f As Object
-    doc.ClearSelection2 True
-    stepLabel = currentId & ": Chamfer IModelDocExtension.SelectByID2"
-    If Not doc.Extension.SelectByID2("", "EDGE", 0#, 0.02, 0.015, False, 0, Nothing, 0) Then Err.Raise CHECK_ERR, , "chamfer edge 1 not selected"
-    If Not doc.Extension.SelectByID2("", "EDGE", 0#, -0.02, 0.015, True, 0, Nothing, 0) Then Err.Raise CHECK_ERR, , "chamfer edge 2 not selected"
-    If Not doc.Extension.SelectByID2("", "EDGE", 0.03, 0#, 0.015, True, 0, Nothing, 0) Then Err.Raise CHECK_ERR, , "chamfer edge 3 not selected"
-    If Not doc.Extension.SelectByID2("", "EDGE", -0.03, 0#, 0.015, True, 0, Nothing, 0) Then Err.Raise CHECK_ERR, , "chamfer edge 4 not selected"
-    stepLabel = currentId & ": Chamfer IFeatureManager.InsertFeatureChamfer"
-    Set f = doc.FeatureManager.InsertFeatureChamfer(0, swChamferAngleDistance, 0.001, PI_OVER_4, 0#, 0#, 0#, 0#)
-    If f Is Nothing Then Err.Raise CHECK_ERR, , "InsertFeatureChamfer returned no feature"
+    ' 1 x 45 on the four top outer edges. Options 4 (tangent propagation) as the main builder, then its flip retry (5),
+    ' then 0 and 1; the first that makes a feature is kept and logged.
+    Dim f As Object, opts As Variant, i As Long
+    opts = Array(4, 5, 0, 1)
+    For i = 0 To UBound(opts)
+        doc.ClearSelection2 True
+        stepLabel = currentId & ": Chamfer IModelDocExtension.SelectByID2"
+        If Not PickEdge(0#, 0.02, 0.015, False) Then Err.Raise CHECK_ERR, , "chamfer edge 1 not selected"
+        If Not PickEdge(0#, -0.02, 0.015, True) Then Err.Raise CHECK_ERR, , "chamfer edge 2 not selected"
+        If Not PickEdge(0.03, 0#, 0.015, True) Then Err.Raise CHECK_ERR, , "chamfer edge 3 not selected"
+        If Not PickEdge(-0.03, 0#, 0.015, True) Then Err.Raise CHECK_ERR, , "chamfer edge 4 not selected"
+        stepLabel = currentId & ": Chamfer IFeatureManager.InsertFeatureChamfer"
+        Set f = doc.FeatureManager.InsertFeatureChamfer(CLng(opts(i)), swChamferAngleDistance, 0.001, PI_OVER_4, 0#, 0#, 0#, 0#)
+        If Not f Is Nothing Then
+            If i > 0 Then AppendLog currentId, "chamfer", "made with options " & CStr(opts(i))
+            Exit Sub
+        End If
+    Next i
+    Err.Raise CHECK_ERR, , "InsertFeatureChamfer returned no feature (options 4, 5, 0, 1)"
 End Sub
 
 ' A sketch on a face has its own frame: points are given in model metres and mapped through the active sketch's
@@ -1373,7 +1439,7 @@ Private Sub BuildDome()
     doc.ClearSelection2 True
     stepLabel = currentId & ": Dome IModelDocExtension.SelectByID2"
     For i = 0 To 3
-        If Not doc.Extension.SelectByID2("", "EDGE", xs(i), ys(i), 0.02, (i > 0), 0, Nothing, 0) Then Err.Raise CHECK_ERR, , "top edge " & CStr(i + 1) & " not selected"
+        If Not PickEdge(CDbl(xs(i)), CDbl(ys(i)), 0.02, (i > 0)) Then Err.Raise CHECK_ERR, , "top edge " & CStr(i + 1) & " not selected"
     Next i
     stepLabel = currentId & ": Dome IFeatureManager.FeatureFillet3"
     Set f = doc.FeatureManager.FeatureFillet3(swFeatureFilletUniformRadius Or swFeatureFilletPropagate, 0.01, 0#, 0#, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
@@ -3472,6 +3538,7 @@ Private Function FinishMessage(ByVal folder As String, ByVal zipMade As Boolean)
     counts = CStr(total) & " recipes: " & CStr(CountStatus("ok")) & " built with CAM, " & CStr(CountStatus("failed")) & " failed, " & _
         CStr(CountStatus("not_scripted")) & " not scripted (details in FixtureBuilder-CAM.log)."
     If Len(overBudget) > 0 Then counts = counts & vbLf & "Stopped after 2 minutes and skipped: " & overBudget & "."
+    counts = counts & vbLf & "The .sldprt files carry your SolidWorks user name; they are shared privately with us only."
     If zipMade Then
         FinishMessage = counts & vbLf & "Succeeded. Attach this file in the DM:" & vbLf & vbLf & sendPath
     Else
