@@ -293,6 +293,15 @@ class NoSeparateScripts(unittest.TestCase):
         self.assertRegex(readme, r'blocks terminals, PowerShell or `\.bat` files, use the route inside Inventor')
 
 
+class EnvironmentReads(unittest.TestCase):
+    def test_an_unset_environment_variable_never_reaches_trim(self):
+        # 2026.12.01.1: CStr(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE")).Trim() threw NullReferenceException
+        # whenever the variable was unset (every volunteer): CStr keeps a String Nothing as Nothing.
+        rule = (DIST / 'inventor/build_inventor.vb').read_text()
+        self.assertNotIn('CStr(Environment.GetEnvironmentVariable(', rule)
+        self.assertNotRegex(rule, r'GetEnvironmentVariable\([^()]*\)\.')
+
+
 class Versions(unittest.TestCase):
     def test_the_builders_carry_a_new_version(self):
         self.assertIn('2026.12.02.1', (DIST / 'inventor/build_inventor.py').read_text())

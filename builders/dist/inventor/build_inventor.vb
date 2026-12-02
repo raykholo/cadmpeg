@@ -261,11 +261,11 @@ Sub RunRecipes(major As Integer, output As String)
     ' Optional subset and shared folder (environment: FIXTURE_RECIPES, FIXTURE_SHARED_FOLDER): see RecipeFilter.
     Dim only As List(Of String) = RecipeFilter()
     designs = SelectDesigns(designs, only)
-    Dim sharedFolder As Boolean = (CStr(Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER")).Trim() = "1")
-    Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")
+    Dim sharedFolder As Boolean = (If(Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER"), "").Trim() = "1")
+    Dim unattended As Boolean = sharedFolder OrElse (If(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED"), "").Trim() = "1")
     ' Run in parts: FIXTURE_PART_SIZE (recipes per part), else a question for a person; every part is its own folder and zip, "part k of N" in results.json.
     Dim partSize As Integer = 0
-    Dim sizeText As String = CStr(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE")).Trim()
+    Dim sizeText As String = If(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"), "").Trim()
     If sizeText = "" AndAlso Not unattended Then
         sizeText = InputBox("Recipes per part? About 20 takes about 5 minutes, and every part gives its own zip to send. Leave empty to run everything in one go.", "Inventor fixtures", "")
     End If
@@ -293,7 +293,7 @@ Sub RunRecipes(major As Integer, output As String)
                 partDone.Add(CInt(doneNumber))
             Next
         End If
-        Integer.TryParse(CStr(Environment.GetEnvironmentVariable("FIXTURE_PART")).Trim(), partK)
+        Integer.TryParse(If(Environment.GetEnvironmentVariable("FIXTURE_PART"), "").Trim(), partK)
         If partK > partN Then
             Throw New InvalidOperationException(StopPrefix & "There are only " & CStr(partN) & " parts: FIXTURE_PART must be 1 to " & CStr(partN) & ".")
         End If
@@ -1252,15 +1252,15 @@ Function TemplateSearchRoots() As List(Of String)
         End If
     Catch ex As Exception
     End Try
-    Dim common As String = CStr(Environment.GetEnvironmentVariable("PROGRAMDATA"))
+    Dim common As String = If(Environment.GetEnvironmentVariable("PROGRAMDATA"), "")
     If Not String.IsNullOrEmpty(common) Then
         roots.Add(Path.Combine(common, "Autodesk"))
     End If
-    Dim publicRoot As String = CStr(Environment.GetEnvironmentVariable("PUBLIC"))
+    Dim publicRoot As String = If(Environment.GetEnvironmentVariable("PUBLIC"), "")
     If Not String.IsNullOrEmpty(publicRoot) Then
         roots.Add(Path.Combine(Path.Combine(publicRoot, "Documents"), "Autodesk"))
     End If
-    Dim programs As String = CStr(Environment.GetEnvironmentVariable("PROGRAMFILES"))
+    Dim programs As String = If(Environment.GetEnvironmentVariable("PROGRAMFILES"), "")
     If Not String.IsNullOrEmpty(programs) Then
         roots.Add(Path.Combine(programs, "Autodesk"))
     End If
@@ -1347,7 +1347,7 @@ Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Bool
     ' One template kind, once per run: configured, default, a bounded search of the known folders, the remembered choice or one picker, the API's
     ' blank document. Each choice after Inventor's own default is proved with a test document. When all of that fails the run stops once.
     Dim kind As String = TemplateKind(docType)
-    Dim configured As String = CStr(Environment.GetEnvironmentVariable("FIXTURE_TEMPLATE_" & kind.ToUpperInvariant())).Trim().Trim(""""c)
+    Dim configured As String = If(Environment.GetEnvironmentVariable("FIXTURE_TEMPLATE_" & kind.ToUpperInvariant()), "").Trim().Trim(""""c)
     If configured <> "" Then
         If Not File.Exists(configured) Then
             Throw New InvalidOperationException(StopPrefix & "FIXTURE_TEMPLATE_" & kind.ToUpperInvariant() & " names a file that is not there. Fix the name or clear the setting, then run this again.")
