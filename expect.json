@@ -433,6 +433,22 @@
     20
    ]
   },
+ "P18a": {
+  "volume": 12811.5,
+  "bbox": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    90,
+    40,
+    10
+   ]
+  ],
+  "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10)."
+ },
   "X01a": {
    "volume": 2000,
    "bbox": [

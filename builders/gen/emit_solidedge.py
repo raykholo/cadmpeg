@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.1'
-LAST_PUBLISHED='2026.12.02.1'
+BUILDER_VERSION = '2026.12.02.2'
+LAST_PUBLISHED = '2026.12.02.1'
 
 
 def next_version(last_published=None, today=None):
@@ -178,6 +178,12 @@ def ops_of(design):
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    ops = ops_of(design)
+    for index, op in enumerate(ops):
+        if op['type'] == 'extrude' and op.get('op') == 'cut' and sum(
+                previous['type'] == 'extrude' and previous.get('op') == 'new'
+                for previous in ops[:index]) > 1:
+            return 'The ordered builder does not map an explicit earlier-body target for a cut after a separate new-body extrusion.'
     seen_extrude=False;seen_before=False
     if any(o['type']=='drawing' for o in design['ops']):return draft_reason(design)
     for index,o in enumerate(ops_of(design)):

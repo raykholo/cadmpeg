@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.84 — 2026-12-02
+- Add P18: a three-instance linear feature pattern of a plate cut made after a separate new-body block exists. We specify both solids, the history order and analytic geometry.
+- Script P18 for Inventor, SolidWorks, Fusion, Onshape and FreeCAD; Solid Edge reports the missing earlier-body target mapping, and Alibre and NX retain their precise unsupported-operation reasons.
+
+
 ## v1.83 — 2026-11-25
 - D13 to D18 are also marked for Onshape ("Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape only"). The Onshape builder makes them: it builds the part (P03a, P03b, P07a, P08a, P06a, P06b) in a Part Studio, makes the drawing with its four views, section A-A and linear dimensions, sets the title block, and exports the PDF, the DXF and the drawing JSON. The Onshape spec mirror (`builders/spec/recipes/onshape.json`) and the generated files follow. The builder hardening follows (`builders/docs/onshape.md`): a 429 stops the whole run, status polls back off from 1 s to 15 s for at most 180 s, a drawing needs a call reserve of 162 or is not started (a not_scripted row that names the --max-calls it needs), a throttle error names no Onshape id, a failed drawing design deletes its drawing and Part Studio (leftovers of a stopped run are listed in `leftovers.json` and deleted at the next run), a refused request names the fields it sent, and the DRAWING_JSON export is taken once per drawing state. The PDF of this version is rebuilt.
 

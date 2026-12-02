@@ -85,6 +85,13 @@ class CommonTests(unittest.TestCase):
                 self.assertTrue(row['why_not'].strip(), row['id'])
                 self.assertEqual(row['ops'], [], row['id'])
 
+    def test_p18_patterns_cut_after_second_new_body(self):
+        self.feature_calls('P18a')
+        row = next(r for r in emitter._rows(SPEC) if r['id'] == 'P18a')
+        self.assertEqual([op['op'] for op in row['ops'] if op['type'] == 'extrude'],
+                         ['new', 'new', 'cut'])
+        self.assertEqual(row['ops'][-1]['feature'], row['ops'][-2]['name'])
+
     # P: one per feature kind.
     def test_p05_chamfer_distance_angle_picks_the_face_by_measuring(self):
         log = self.feature_calls('P05e')
