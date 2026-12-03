@@ -69,11 +69,11 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made"
+  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made; this recipe requires ring suppressed only in second, saved with master active"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made"
+  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made; this recipe requires ring suppressed only in second, saved with second active"
  },
  "A09a": {
   "scripted": false,
@@ -237,11 +237,11 @@
  },
  "A24a": {
   "scripted": false,
-  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only"
+  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only; this recipe requires pair2/pin translated by [6, 0, 0] mm relative to its saved subassembly pose"
  },
  "A24b": {
   "scripted": false,
-  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only"
+  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only; this recipe requires pair2/pin translated by [6, 0, 0] mm relative to its saved subassembly pose, pair1/pin translated by [-6, 0, 0] mm relative to its saved subassembly pose"
  },
  "A25a": {
   "scripted": true,

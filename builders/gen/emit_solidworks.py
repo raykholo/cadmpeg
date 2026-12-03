@@ -1969,7 +1969,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -7192,7 +7192,7 @@ class Builder:
             elif kind in ('pattern_rect', 'pattern_circ'):
                 seed = self.reference(op['feature'])
                 directions = [op[k] for k in ('dir1', 'dir2') if k in op] if kind == 'pattern_rect' else [op]
-                axes = [self.world_axis(d['axis']) for d in directions]
+                axes = [self.reference(d['axis_feature']) if 'axis_feature' in d else self.world_axis(d['axis']) for d in directions]
                 doc.ClearSelection2(True)
                 for i, a in enumerate(axes):
                     check(a.Select2(i > 0, i+1), 'pattern axis selection failed')
@@ -7239,6 +7239,8 @@ class Builder:
                     feature = self.configuration(params)
                 elif op['op'] == 'display_state':
                     feature = self.display_state(params)
+                elif op['op'] == 'world_axis':
+                    feature = self.world_axis(params['axis'])
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
                 elif op['op'] == 'appearance':
@@ -7328,6 +7330,8 @@ class Builder:
         if kind == 'extrude' and op.get('distance_expression'):
             display = check(feature.GetFirstDisplayDimension(), 'the extrude has no depth dimension to drive')
             self.drive(check(display.GetDimension2(0), 'depth dimension unavailable'), op['distance_expression'], 'extrude depth')
+        if op.get('feature_name'):
+            feature.Name = op['feature_name']
         self.last = feature
         self.refs[op.get('name', op.get('id', str(self.index)))] = feature
         self.index += 1
@@ -20817,7 +20821,10 @@ def _vb_raw(ops, helpers):
         elif kind in ('pattern_rect', 'pattern_circ'):
             directions = [op[k] for k in ('dir1', 'dir2') if k in op] if kind == 'pattern_rect' else [op]
             for i, direction in enumerate(directions):
-                lines.append('    Set axis' + str(i+1) + ' = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](direction['axis']))) + ')')
+                if 'axis_feature' in direction:
+                    lines.append('    Set axis' + str(i+1) + ' = Ref(' + _vb(direction['axis_feature']) + ')')
+                else:
+                    lines.append('    Set axis' + str(i+1) + ' = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](direction['axis']))) + ')')
             lines.append('    doc.ClearSelection2 True')
             for i in range(len(directions)):
                 lines.append('    If Not axis%d.Select2(%s, %d) Then Err.Raise 5, , "Pattern axis selection failed"' % (i+1, _vb(i > 0), i+1))
@@ -20882,6 +20889,8 @@ def _vb_raw(ops, helpers):
         elif kind == 'app_specific' and op['op'] == 'plane_normal_to_curve':
             params = op['params']
             lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
+        elif kind == 'app_specific' and op['op'] == 'world_axis':
+            lines.append('    Set feature = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](op['params']['axis']))) + ')')
         elif kind == 'app_specific':
             params = op['params']
             value = dict(base=params['plane'], offset=params.get('offset',0)) if op['op'] == 'work_plane' else params['plane']
@@ -20942,6 +20951,9 @@ def _vb_raw(ops, helpers):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
         elif kind in ('fillet', 'chamfer'):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
+        if op.get('feature_name'):
+            lines.append('    Require feature, "Named feature missing"')
+            lines.append('    feature.Name = ' + _vb(op['feature_name']))
         if kind == 'app_specific' and op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
             lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
         else:

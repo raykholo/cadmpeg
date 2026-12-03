@@ -31,6 +31,24 @@ class FusionRoundTwoTests(unittest.TestCase):
             self.assertLess(position,len(log),'Missing ordered call: '+repr(call))
             position += 1
 
+    def test_thin_and_body_move_use_native_inputs(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F20d', 'F22c')]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertTrue(all(r['status'] == 'ok' for r in results), results)
+        self.assertIn(('thin_extrude', 0, '2 mm'), log)
+        self.assertIn(('free_move', 0, 2, 0), log)
+        self.assertIn(('feature', 'move'), log)
+
+    def test_native_history_refusals_name_api_limit(self):
+        source = base.emitter.emit({'recipes': []})['builders/dist/fusion/fixture_job.py']
+        ns = {'__name__': 'test'}
+        exec(source, ns)
+        for action, member in (('primitive', 'TemporaryBRepManager'), ('align', 'AlignFeatures'),
+                               ('emboss', 'EmbossFeatures.createInput')):
+            with self.assertRaisesRegex(Exception, member):
+                ns['translate']([{'type': 'app_specific', 'app': 'fusion', 'op': action, 'params': {}}])
+
     def test_countersinks_multiple_points_and_native_depth_tips(self):
         points = [[-5,-5,10],[5,5,10]]
         rows = []
@@ -96,7 +114,7 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertTrue(any(c[0]=='arc' for c in log))
         self.assertIn(('addFixed',),log)
 
-    def test_both_front_ends_all_184_designs(self):
+    def test_both_front_ends_all_188_designs(self):
         spec = json.loads(base.SPEC.read_text())
         _,standalone,calls,folder,_ = self.execute(spec)
         # Each front end needs its own output parent; preserve the first batch.
@@ -107,9 +125,12 @@ class FusionRoundTwoTests(unittest.TestCase):
         _,queue,queue_calls,_,_ = self.execute(spec,queue=True)
         self.assertEqual([(r['id'],r['status'],r['error'],r['files']) for r in standalone],
                          [(r['id'],r['status'],r['error'],r['files']) for r in queue])
-        # F45 adds two scripted To Object designs; unsupported designs are unchanged.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),140)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),44)
+        # F51 adds four scriptable API recipes to both front ends; real Fusion
+        # geometry remains manual and Join refusal is tested separately.
+        # F45 adds two scripted To Object designs.
+        self.assertEqual(len(queue),188)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),146)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,

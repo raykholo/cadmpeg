@@ -7258,6 +7258,137 @@
       "scripted": true
     },
     {
+      "id": "F51",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Two-sided All extrude with independent tapers and empty participants",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    5
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "two_sides",
+              "extent": "through_all",
+              "extent2": "through_all",
+              "taper": 5,
+              "taper2": 5,
+              "op": "new",
+              "participant_bodies": []
+            }
+          ],
+          "source_text": "Fusion onlyTwo-sided Extrude, both extents All, with no participant bodies. New design in mm with history on: a 40 × 40 square centered on XY, Extrude 10 along +Z, New Body (x and y −20…20, z 0…10). On an offset XY plane at z = 5, sketch a fully dimensioned 20 × 20 square centered at (0, 0, 5). Extrude this square: Direction Two Sides, Extent All on BOTH sides, Taper Angle 5° on each side, Operation New Body. The participant-body list must be empty.How: Make the seed block first. Construct → Offset Plane, XY, 5 mm; sketch the centered square on that plane. Finish Sketch, Create → Extrude. Set Two Sides, then All and the taper for each side independently. Clear every selected body in Objects to Cut / participant objects if the field is shown; do not hide or delete the seed block. Do not substitute a distance, auto-selected body, or another operation. If Fusion refuses these settings, record its exact message and which setting was refused; upload no substitute. For Join twins, attempt the same steps with Join and clear the participant objects again. If the dialog cannot keep that list empty, record that limitation. The seed block is exactly 16000 mm³ with 6 faces and bounding box (−20, −20, 0)…(20, 20, 10). Final geometry is checked manually: All with an empty participant list specifies no finite endpoint, so we do not assign a final volume, face count or bounding box. Other programs: not applicable; this recipe tests Fusion extent and participant-list history semantics."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "taper2": 10
+              }
+            }
+          ],
+          "source_text": "from a, change only side 2 taper to 10°; side 1 stays 5°"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "join"
+              }
+            }
+          ],
+          "source_text": "from a, Operation Join, participant objects cleared, both tapers 5°"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "join",
+                "taper2": 10
+              }
+            }
+          ],
+          "source_text": "from a, Operation Join, participant objects cleared, side 1 taper 5°, side 2 taper 10°"
+        }
+      },
+      "source_text": "Fusion onlyTwo-sided Extrude, both extents All, with no participant bodies. New design in mm with history on: a 40 × 40 square centered on XY, Extrude 10 along +Z, New Body (x and y −20…20, z 0…10). On an offset XY plane at z = 5, sketch a fully dimensioned 20 × 20 square centered at (0, 0, 5). Extrude this square: Direction Two Sides, Extent All on BOTH sides, Taper Angle 5° on each side, Operation New Body. The participant-body list must be empty.How: Make the seed block first. Construct → Offset Plane, XY, 5 mm; sketch the centered square on that plane. Finish Sketch, Create → Extrude. Set Two Sides, then All and the taper for each side independently. Clear every selected body in Objects to Cut / participant objects if the field is shown; do not hide or delete the seed block. Do not substitute a distance, auto-selected body, or another operation. If Fusion refuses these settings, record its exact message and which setting was refused; upload no substitute. For Join twins, attempt the same steps with Join and clear the participant objects again. If the dialog cannot keep that list empty, record that limitation. The seed block is exactly 16000 mm³ with 6 faces and bounding box (−20, −20, 0)…(20, 20, 10). Final geometry is checked manually: All with an empty participant list specifies no finite endpoint, so we do not assign a final volume, face count or bounding box. Other programs: not applicable; this recipe tests Fusion extent and participant-list history semantics.",
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        },
+        "b": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        },
+        "c": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        },
+        "d": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        }
+      },
+      "scripted": true
+    },
+    {
       "base": null,
       "variants": {
         "a": {
