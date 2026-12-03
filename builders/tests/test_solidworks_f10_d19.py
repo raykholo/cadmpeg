@@ -111,10 +111,10 @@ class SpecEntries(unittest.TestCase):
 
     def test_the_counts_follow_the_four_new_designs(self):
         # F10a, F10d, F10e and D19a: 166 + 4 designs; the three assemblies are scripted, and D19a is scripted in the spec (the package draws it).
-        self.assertEqual(len(DESIGNS), 171)  # 170 + P18a
+        self.assertEqual(len(DESIGNS), 178)  # 177 + P18a
         coverage = json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']
         # Scripted in the builder: F10a, F10d and F10e (+3, 146 -> 149); D19a is a recipe the builder never makes (the package draws it), so it is one more not-yet (20 -> 21).
-        self.assertEqual((coverage['designs'], coverage['scripted'], coverage['not_yet']), (171, 150, 21))  # + P18a, scripted
+        self.assertEqual((coverage['designs'], coverage['scripted'], coverage['not_yet']), (178, 157, 21))  # + P18a, scripted
         self.assertEqual(sorted(d['id'] for d in DESIGNS if d['id'] in ('F10a', 'F10d', 'F10e', 'D19a')), ['D19a', 'F10a', 'F10d', 'F10e'])
 
 

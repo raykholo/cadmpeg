@@ -1297,7 +1297,15 @@ def build(design, recipe, adsk, component=None):
                                                             meeting[1][0], near(meeting[1][1]), corner['r']/10)
                 dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(where.x, where.y, 0))
                 dim.parameter.expression = str(corner['r']) + ' mm'
-            if not obj.isFullyConstrained:
+            if 'text' in spec:
+                text = spec['text']
+                text_input = obj.sketchTexts.createInput2(text['value'], text['height']/10)
+                center = sketch_point(text['center'])
+                text_input.setAsMultiLine(core.Point3D.create(center.x-text['height']/10, center.y-text['height']/10, 0),
+                    core.Point3D.create(center.x+text['height']/10, center.y+text['height']/10, 0),
+                    core.HorizontalAlignments.CenterHorizontalAlignment, core.VerticalAlignments.MiddleVerticalAlignment, 0)
+                obj.sketchTexts.add(text_input)
+            if not obj.isFullyConstrained and 'text' not in spec:
                 raise RuntimeError('Sketch is not fully constrained')
             sketches.append(obj)
         elif kind == 'Sketch3D':
@@ -1451,12 +1459,37 @@ def build(design, recipe, adsk, component=None):
             if spec['direction'] == 'sym':
                 ok = inp.setSymmetricExtent(V(spec['distance']), spec.get('symmetric_measure') == 'whole', taper)
             elif spec['direction'] == 'two_sides':
-                ok = inp.setTwoSidesExtent(extent, fusion.DistanceExtentDefinition.create(V(spec['distance2'])), taper, taper)
+                second = (fusion.ThroughAllExtentDefinition.create() if spec.get('extent2', 'distance') == 'through_all'
+                          else fusion.DistanceExtentDefinition.create(V(spec['distance2'])))
+                taper2 = core.ValueInput.createByString(str(spec.get('taper2', spec.get('taper', 0)))+' deg')
+                ok = inp.setTwoSidesExtent(extent, second, taper, taper2)
             else:
                 ok = inp.setOneSideExtent(extent, direction, taper)
             if not ok:
                 raise RuntimeError('Extrude extent input failed')
-            obj = root.features.extrudeFeatures.add(inp)
+            if spec.get('thin'):
+                if not inp.setThinExtrude(fusion.ThinExtrudeWallLocation.Center, V(spec['thickness'])):
+                    raise RuntimeError('Thin extrude input failed')
+            try:
+                if 'participant_bodies' in spec:
+                    inp.participantBodies = []
+                obj = root.features.extrudeFeatures.add(inp)
+            except Exception as exc:
+                if spec.get('participant_bodies') == [] and spec.get('op') == 'join':
+                    raise NotScripted('Join with empty participantBodies refused: ' + str(exc) +
+                                      '; follow the booklet manual steps and record this refusal') from exc
+                raise
+        elif kind == 'MoveBody':
+            bodies = root.bRepBodies
+            if spec['body'] >= bodies.count:
+                raise RuntimeError('Move body index is out of range')
+            moves = root.features.moveFeatures
+            inp = moves.createInput2(collection([bodies.item(spec['body'])]))
+            transform = core.Matrix3D.create()
+            transform.translation = core.Vector3D.create(*[v/10 for v in spec['translation']])
+            if not inp.defineAsFreeMove(transform):
+                raise RuntimeError('Move body transform failed')
+            obj = moves.add(inp)
         elif kind == 'Revolve':
             if sketches[-1].profiles.count != 1:
                 raise NotScripted('Revolve last profile is ambiguous; explicit region selection is required')
@@ -2236,9 +2269,9 @@ def translate(ops):
     """Validate supported semantics before opening a document; never approximate."""
     features = []
     allowed = {
-        'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets'},
-        'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface'},
+        'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets', 'text'},
+        'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'thin', 'thickness', 'wall_location'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -2531,12 +2564,18 @@ def translate(ops):
                         if key in e:
                             e[key] = xyz(e[key])
                 entities.append(e)
-            if not entities:
+            if 'text' in op:
+                text = op['text']
+                if set(text) != {'value', 'height', 'center'} or not text['value'] or text['height'] <= 0 or len(text['center']) != 3:
+                    reject('Sketch text requires value, positive height and world XYZ center')
+            if not entities and 'text' not in op:
                 reject('Sketch has no supported entities')
             last_support = support
             if op.get('name'):
                 support_of[op['name']] = support
             result = dict(type='Sketch', plane=support, entities=entities)
+            if 'text' in op:
+                result['text'] = dict(op['text'])
             for item in op.get('project', []):
                 edge(item)
             if 'project' in op:
@@ -2549,6 +2588,11 @@ def translate(ops):
             if 'width_expression' in op:
                 result['width_expression'] = op['width_expression']
         elif kind == 'extrude':
+            if op.get('thin'):
+                if op.get('wall_location') != 'center' or op.get('thickness', 0) <= 0 or op.get('surface'):
+                    reject('Thin extrude requires positive thickness and center wall location on a solid profile')
+            elif 'thickness' in op or 'wall_location' in op:
+                reject('Thickness and wall location require thin extrude')
             if op.get('profile', 'last') != 'last':
                 picks = op['profile'] if isinstance(op['profile'], list) else [op['profile']]
                 if (not picks or any(not isinstance(p, dict) or set(p)-{'pick','sketch','region'}
@@ -2587,8 +2631,15 @@ def translate(ops):
                 plane(op['from_plane'])
                 if op.get('direction', '+') != '+':
                     reject('Extrude between runs from the first plane to the second')
-            if extent != 'distance' and op.get('direction', '+') in ('sym','two_sides'):
+            if extent != 'distance' and op.get('direction', '+') in ('sym','two_sides') and not (
+                    op.get('direction') == 'two_sides' and extent == 'through_all' and op.get('extent2') == 'through_all'):
                 reject('Two-sided or symmetric non-distance extrudes are not implemented')
+            if 'participant_bodies' in op and op['participant_bodies'] != []:
+                reject('Extrude participant_bodies currently supports only an explicit empty list')
+            if 'extent2' in op and (op.get('direction') != 'two_sides' or op['extent2'] not in ('distance', 'through_all')):
+                reject('Extrude extent2 requires two_sides and distance or through_all')
+            if 'taper2' in op and op.get('direction') != 'two_sides':
+                reject('Extrude taper2 requires two_sides')
             if op.get('symmetric_measure','each_side') not in ('each_side','whole'):
                 reject('Extrude symmetric measurement must be whole or each_side')
             if op.get('direction','+') != 'two_sides' and op.get('distance2',0) != 0:
@@ -2904,6 +2955,23 @@ def translate(ops):
                 if set(params)-{'at','angle','offset_z','point_ref'}:
                     reject('Joint-origin between-face or custom orientation semantics are not implemented')
                 result = dict(type='JointOrigin',params=params)
+            elif action == 'move_body':
+                if (set(params) != {'body', 'translation'} or not isinstance(params['body'], int)
+                        or params['body'] < 0 or len(params['translation']) != 3
+                        or any(not isinstance(v, (int, float)) for v in params['translation'])):
+                    reject('Body move requires a nonnegative body index and XYZ translation')
+                result = dict(type='MoveBody', **params)
+            elif action in ('primitive', 'align', 'base_feature', 'external_design', 'copy_component', 'combine', 'emboss'):
+                reasons = {
+                    'primitive': 'Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creates transient geometry without primitive timeline history',
+                    'align': 'Fusion has no public AlignFeatures.createInput/add API; MoveFeatures would record Move rather than Align history',
+                    'base_feature': 'BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API',
+                    'external_design': 'Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design',
+                    'copy_component': 'Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolved by this builder',
+                    'combine': 'CombineFeatures.createInput is available, but this builder does not resolve the named target and tool bodies across component contexts',
+                    'emboss': 'EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API documentation; we cannot substitute an extrude for native Emboss history',
+                }
+                reject(reasons[action])
             elif action == 'parameter' and set(params) == {'name','value','units'}:
                 result = dict(type='Parameter', params=params)
             elif action == 'mirror':
