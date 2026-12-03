@@ -130,19 +130,14 @@ class FlangeAlignmentPayloadTest(unittest.TestCase):
 
 
 class RemainingFlangeOptionsTest(unittest.TestCase):
-    def test_explicit_bend_relief_depth_is_scaled_by_sheet_thickness(self):
+    def test_bend_relief_depth_below_onshape_range_is_not_scripted(self):
+        # Recipe S02h posts defaultBendReliefDepthScale 0.5. sheetMetalStart.fs (library 3132) accepts 1.0 to 5.0.
+        from test_onshape import design
+        reason = design('S02h')['not_scripted']
+        self.assertIn('defaultBendReliefDepthScale accepts 1.0 to 5.0', reason)
         row, client = build('S02h')
-        self.assertEqual(row['status'], 'ok', row['error'])
-        payload = [f for f in client.features if f['featureType'] in ('sheetMetalStart', 'sheetMetalFlange')]
-        self.assertEqual(payload, json.loads(Path(__file__).with_name('onshape_flange_depth.json').read_text()))
-        start = [f for f in client.features if f['featureType'] == 'sheetMetalStart'][-1]
-        self.assertEqual(params(start)['defaultBendReliefDepthScale']['expression'], '0.5')
-        self.assertEqual(params(start)['defaultBendReliefScale']['expression'], '1.0625')
-        self.assertEqual(spec_errors(start['parameters'], SPECS['sheetMetalStart'], 'S02h'), [])
-        flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
-        self.assertEqual(params(flange)['flangeAlignment']['value'], 'INNER')
-        self.assertEqual(params(flange)['distance']['expression'], '20.0 mm')
-        self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], 'S02h'), [])
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertFalse(client.features)
 
     def test_unresolved_recipes_have_onshape_spec_evidence(self):
         from test_onshape import design
