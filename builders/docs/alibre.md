@@ -121,6 +121,16 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 - A24a, A24b: `IsFlexible` sets and reads back, but nothing moves a Mated child inside a flexible instance: `ApplyTransform`, `ApplyConstrainedTransformations` and `ApplyTransformations(..., true)` leave it in place, `ApplyTransformations(..., false)` throws "Not applicable for assembly with constrained or fixed occurrences", and a temporary top-level constraint on the child is rejected by the solver (HasError).
 - A23b: no embedded copy to break the link to: every placed part is a reference to its own file, and a part made inside an assembly (`AddEmptyPart`) is written as its own part file beside the assembly when it is saved, so no component is ever local to the assembly.
 
+### Gap audit (builder 2026.12.02.2)
+
+We retain 82 scripted booklet designs and 59 exclusions: 36 sheet-metal designs and 23 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 23 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
+
+For A08a and A08b, adding a configuration alone is insufficient: `ring` must be suppressed only in `second`, with `master` active in a and `second` active in b. The recorded `IsSuppressed` readback loses that distinction regardless of which configuration is saved active. The result reason now records the requested active state for each twin.
+
+For A24a, `pair2/pin` must move by (6, 0, 0) mm relative to the saved subassembly pose while `pair1` stays rigid. A24b additionally requires `pair1/pin` to move by (-6, 0, 0) mm while both instances are flexible. The recorded transform and solver failures block both twins; setting `IsFlexible` alone does not prove either displacement. The result reason now lists every requested child displacement, including both instances in b.
+
+The regression checks enumerate all 23 exclusions outside sheet metal and require the API blocker for each group, so an unverified operation cannot silently become scripted.
+
 ## Privacy
 
 Before each save the part number and description are blanked. The `.AD_PRT` file is an OLE compound file; its `VERSION` stream records the folder it was saved in and two GUIDs (the volume and the document), and `PROP_DATA` records the save time. The STEP header has blank author and organization. Keep the CAD files private; share results only.

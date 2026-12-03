@@ -159,3 +159,16 @@ A companion's drawing op has exactly:
 A companion is in the spec of the programs whose spec has the model recipe: Inventor and SolidWorks for the P and D04 models
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
+
+Onshape O-family: extrude `extent: up_to_next` emits native UP_TO_NEXT;
+fillet `tangent_propagation: true` extends the selected edge along its tangent loop.
+Parameter ops may retain `value_expression` alongside evaluated `value`; sketches
+may retain `height_expression` alongside numeric entity height. Expressions use
+previously assigned parameter names, converted to Onshape # references.
+
+Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
+`extent2: through_all` with independent `taper` and `taper2` (degrees).
+`participant_bodies: []` explicitly assigns an empty participant list; omission
+leaves the app default. Nonempty lists are not implemented. F51 tests these
+Fusion history semantics; other programs are not applicable. A refused Join
+is reported as not_scripted with the exact API exception and manual instructions.
