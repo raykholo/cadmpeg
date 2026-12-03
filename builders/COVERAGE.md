@@ -12,7 +12,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Fusion | 409 | 331 | 78 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 181 | 30 |
+| Onshape | 211 | 182 | 29 |
 | Solid Edge | 252 | 245 | 7 |
 | SolidWorks | 177 | 156 | 21 |
 | FreeCAD | 299 | 0 | 299 |
@@ -371,13 +371,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | X07b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X08a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X08b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X09a | — | scripted | scripted | — | not yet: interpolation_spline_sketch: the builder lacks the interpolated spline entity serialization; the cached feature specs… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X09a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10d | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10e | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURN… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10g | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
