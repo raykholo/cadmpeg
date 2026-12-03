@@ -665,19 +665,19 @@
  },
  "F14a": {
   "scripted": false,
-  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+  "why_not": "Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creates transient geometry without primitive timeline history"
  },
  "F14b": {
   "scripted": false,
-  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+  "why_not": "Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creates transient geometry without primitive timeline history"
  },
  "F14c": {
   "scripted": false,
-  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+  "why_not": "Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creates transient geometry without primitive timeline history"
  },
  "F14d": {
   "scripted": false,
-  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+  "why_not": "Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creates transient geometry without primitive timeline history"
  },
  "F15a": {
   "scripted": true,
@@ -789,11 +789,11 @@
  },
  "F19a": {
   "scripted": false,
-  "why_not": "Native Fusion base_feature feature/history semantics are not implemented"
+  "why_not": "BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API"
  },
  "F19b": {
   "scripted": false,
-  "why_not": "Native Fusion base_feature feature/history semantics are not implemented"
+  "why_not": "BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API"
  },
  "F20a": {
   "scripted": true,
@@ -808,20 +808,20 @@
   "why_not": ""
  },
  "F20d": {
-  "scripted": false,
-  "why_not": "Unsupported extrude settings: thickness, thin, wall_location"
+  "scripted": true,
+  "why_not": ""
  },
  "F21a": {
   "scripted": false,
-  "why_not": "Native Fusion emboss feature/history semantics are not implemented"
+  "why_not": "EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API documentation; we cannot substitute an extrude for native Emboss history"
  },
  "F21b": {
   "scripted": false,
-  "why_not": "Native Fusion emboss feature/history semantics are not implemented"
+  "why_not": "EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API documentation; we cannot substitute an extrude for native Emboss history"
  },
  "F21c": {
   "scripted": false,
-  "why_not": "Unsupported sketch settings: text"
+  "why_not": "EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API documentation; we cannot substitute an extrude for native Emboss history"
  },
  "F22a": {
   "scripted": true,
@@ -829,11 +829,11 @@
  },
  "F22b": {
   "scripted": false,
-  "why_not": "Native Fusion align feature/history semantics are not implemented"
+  "why_not": "Fusion has no public AlignFeatures.createInput/add API; MoveFeatures would record Move rather than Align history"
  },
  "F22c": {
-  "scripted": false,
-  "why_not": "Native Fusion move_body feature/history semantics are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F23a": {
   "scripted": true,
@@ -905,11 +905,11 @@
  },
  "F30a": {
   "scripted": false,
-  "why_not": "Native Fusion external_design feature/history semantics are not implemented"
+  "why_not": "Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design"
  },
  "F30b": {
   "scripted": false,
-  "why_not": "Native Fusion external_design feature/history semantics are not implemented"
+  "why_not": "Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design"
  },
  "F32a": {
   "scripted": true,
@@ -973,15 +973,15 @@
  },
  "F37e": {
   "scripted": false,
-  "why_not": "Native Fusion copy_component feature/history semantics are not implemented"
+  "why_not": "Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolved by this builder"
  },
  "F37f": {
   "scripted": false,
-  "why_not": "Native Fusion copy_component feature/history semantics are not implemented"
+  "why_not": "Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolved by this builder"
  },
  "F37g": {
   "scripted": false,
-  "why_not": "Native Fusion combine feature/history semantics are not implemented"
+  "why_not": "CombineFeatures.createInput is available, but this builder does not resolve the named target and tool bodies across component contexts"
  },
  "F38a": {
   "scripted": true,
@@ -1004,6 +1004,34 @@
   "why_not": ""
  },
  "F41a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F45a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F45b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F48a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F51a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F51b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F51c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F51d": {
   "scripted": true,
   "why_not": ""
  },
@@ -1388,36 +1416,36 @@
   "why_not": ""
  },
  "S08a": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S08b": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S09a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge with edge extents and preserving a failed feature; the known call creates a new contour flange from profiles and a distance"
  },
  "S09b": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge with edge extents and preserving a failed feature; the known call creates a new contour flange from profiles and a distance"
  },
  "S10a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for joining two existing sheet faces by a bend selected by two edges; an edge flange does not implement this recipe"
  },
  "S11a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary face; Component.createFlatPattern creates a separate flat pattern instead"
  },
  "S11b": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary face; Component.createFlatPattern creates a separate flat pattern instead"
  },
  "S12a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for Unfold and Refold around a cut through the flattened bend; Component.createFlatPattern cannot refold an edited flat pattern into the source body"
  },
  "S13a": {
   "scripted": true,
@@ -1436,16 +1464,16 @@
   "why_not": ""
  },
  "S14a": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S15a": {
   "scripted": true,
   "why_not": ""
  },
  "S15b": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "X01a": {
   "scripted": true,

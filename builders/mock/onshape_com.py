@@ -516,7 +516,7 @@ class Application:
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if len(path) != 1 or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
-            else:
+            elif feat["featureType"] == "mate":
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
