@@ -18,3 +18,7 @@ Run `bash zread/read.sh` from the worktree root. The script uses the supplied ex
 - Leader-owner operand windows show text framing and target-reference candidates. Add a leader record reader and neutral annotation after the text and target joins are confirmed. The current owner dispatch has no leader owner. `pmi.record-malformed` covers annotation grammar failures; `pmi.target-unresolved` covers unresolved target selections; `pmi.tolerance-unresolved` covers unsupported tolerance values.
 
 Read section 13.11 with sections 4, 12, and 13 and the frame-row, hole-flag, and bulk-envelope tables in `docs/layouts/inventor.toml`. No fixed layout is settled by this collection plan. Keep DE-15 open until its semantic questions are answered. Phase A changes no decoder, schema, specification, fixture, or wire version.
+
+## Phase B follow-up
+
+Run `bash zread/read2.sh` from the worktree root with the archive and executable installed. The outer limit is 2690 seconds with a 10-second termination grace. `read2-status.tsv` records only archive-member and part-member counts, or an archive-missing status. The script then runs the structural collection above. This separates an empty part selection from failed decoding or failed queries. All temporary extraction paths are under `.lane/`. The purpose is to obtain the missing structural projections before extending hole, frame, datum, or leader semantics. No additional byte layout is established by an empty summary.

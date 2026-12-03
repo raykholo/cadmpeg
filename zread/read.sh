@@ -8,7 +8,7 @@ fi
 root=$PWD
 mkdir -p "$root/.lane/zout"
 [[ -x zread/bin/cadmpeg && -f .lane/in.zip ]] || exit 2
-scratch=$(mktemp -d /var/tmp/inv-de15-XXXXXX)
+scratch=$(mktemp -d "$root/.lane/inv-de15-XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 trap 'exit 124' TERM INT
 python3 -I -c 'import zipfile,sys; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$root/.lane/in.zip" "$scratch/input" >/dev/null 2>&1
