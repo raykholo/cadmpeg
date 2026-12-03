@@ -1,47 +1,47 @@
 {
   "alibre": {
-    "designs": 142,
+    "designs": 141,
     "scripted": 82,
-    "not_yet": 60
+    "not_yet": 59
   },
   "fusion": {
-    "designs": 409,
-    "scripted": 332,
+    "designs": 408,
+    "scripted": 331,
     "not_yet": 77
   },
   "inventor": {
-    "designs": 220,
-    "scripted": 212,
+    "designs": 219,
+    "scripted": 211,
     "not_yet": 8
   },
   "nx": {
-    "designs": 140,
+    "designs": 139,
     "scripted": 30,
-    "not_yet": 110
+    "not_yet": 109
   },
   "onshape": {
-    "designs": 212,
-    "scripted": 179,
-    "not_yet": 33
+    "designs": 211,
+    "scripted": 181,
+    "not_yet": 30
   },
   "solidedge": {
-    "designs": 253,
+    "designs": 252,
     "scripted": 245,
-    "not_yet": 8
+    "not_yet": 7
   },
   "solidworks": {
-    "designs": 178,
-    "scripted": 157,
+    "designs": 177,
+    "scripted": 156,
     "not_yet": 21
   },
   "freecad": {
-    "designs": 300,
+    "designs": 299,
     "scripted": 0,
-    "not_yet": 300
+    "not_yet": 299
   },
   "creo": {
-    "designs": 142,
+    "designs": 141,
     "scripted": 0,
-    "not_yet": 142
+    "not_yet": 141
   }
 }
