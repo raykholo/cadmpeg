@@ -1360,7 +1360,7 @@ impl<'r> Reader<'r, '_> {
         let (stateless, role) = eligibility(self.ir, feature, configuration)?;
         let tail = self.tails.get(&(stream.as_str(), *record)).copied();
         let kind = match tail.map(|tail| (tail, tail.state)) {
-            _ if document_prefix(stream) != document_prefix(self.scope.definition.as_str()) => {
+            _ if document_prefix(stream) != history_prefix(self.scope.definition.as_str()) => {
                 Kind::Unresolved("its timeline item lies in another document".to_owned())
             }
             None if role == Role::Assembly => Kind::NoState,
@@ -1420,7 +1420,7 @@ impl<'r> Reader<'r, '_> {
             let Some(stream) = crate::ids::native_stream(binding.id()) else {
                 continue;
             };
-            if document_prefix(stream) != document_prefix(self.scope.definition.as_str()) {
+            if document_prefix(stream) != history_prefix(self.scope.definition.as_str()) {
                 continue;
             }
             let Some(at) = histories
@@ -1521,7 +1521,7 @@ impl<'r> Reader<'r, '_> {
                 .filter(|want| Some(want) != head.as_ref())
                 .collect();
             let keys = consumed[index].keys();
-            let prefix = document_prefix(self.scope.definition.as_str());
+            let prefix = history_prefix(self.scope.definition.as_str());
             let local_held = held[index]
                 .iter()
                 .map(|id| {
