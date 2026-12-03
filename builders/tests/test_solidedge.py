@@ -51,7 +51,8 @@ class SolidEdgeTests(unittest.TestCase):
             # Booklet v1.80 adds A11 to A26; the spec gets them with the builder.
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+44+111)
+        # P17a-f add six not-scripted thread designs.
+        self.assertEqual(len(self.designs),97+44+111+6)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -64,6 +65,7 @@ class SolidEdgeTests(unittest.TestCase):
             'S09b': 'AddByEdge is absent', 'S10a': 'Bends.Add',
             'F10h': 'Relations3d.AddAngular',
         }
+        checked.update({f'P17{letter}': 'standard-table designation lookup' for letter in 'abcdef'})
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
         for rid, member in checked.items():
             with self.subTest(recipe=rid):
@@ -1202,7 +1204,7 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_unsupported_semantics_and_fresh_run(self):
         d=copy.deepcopy(self.designs[0]);d['ops'].append({'type':'thread'})
-        self.assertIn('thread',reason(d));self.assertEqual(plan(d),[])
+        self.assertIn('thread',reason(d).lower());self.assertEqual(plan(d),[])
         d=copy.deepcopy(self.by_id['P04d']);d['ops'][-1]['intermediate_points']=[{'at':[10,15,5],'r':2}]
         self.assertIn('splitting',reason(d))
         for rid,text in [('S02i','bend-transition')]:self.assertIn(text,self.by_id[rid]['why_not'])

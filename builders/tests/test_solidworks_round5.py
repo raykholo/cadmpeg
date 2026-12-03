@@ -388,7 +388,8 @@ class SignaturesAndRegressionTests(Round4Base):
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.
         # Round 19b scripted A20 to A24 and A26 (15 designs), so only the four sheet-metal recipes remain.
-        self.assertEqual(still, {'S02i', 'S04c', 'S04d', 'S04e', 'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a'})
+        # P17a-f remain not scripted: the thread adapters are not implemented.
+        self.assertEqual(still, {'P17a', 'P17b', 'P17c', 'P17d', 'P17e', 'P17f', 'S02i', 'S04c', 'S04d', 'S04e', 'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a'})
 
 
 if __name__ == '__main__':
