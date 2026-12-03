@@ -1066,11 +1066,17 @@ fn owning_definition(
 ) -> Option<ProductDefinitionId> {
     let prefix = crate::ids::document_prefix(crate::ids::native_stream(&scope.id)?);
     match scope.product_owner.as_ref()? {
-        DesignScopeOwner::Component(id) => definitions
-            .iter()
-            .any(|definition| definition.id == *id)
-            .then(|| id.clone())
-            .or_else(|| scope_definition(definitions, prefix)),
+        DesignScopeOwner::Component(id) => {
+            let owner = id
+                .as_str()
+                .strip_suffix("/stored-frame")
+                .unwrap_or(id.as_str());
+            definitions
+                .iter()
+                .find(|definition| definition.id.as_str() == owner)
+                .map(|definition| definition.id.clone())
+                .or_else(|| scope_definition(definitions, prefix))
+        }
         DesignScopeOwner::Document if prefix.is_empty() => None,
         DesignScopeOwner::Document => scope_definition(definitions, prefix),
     }
