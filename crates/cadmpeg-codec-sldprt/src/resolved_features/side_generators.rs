@@ -245,6 +245,42 @@ fn same_corner(a: [f64; 2], b: [f64; 2]) -> bool {
     (a[0] - b[0]).abs() <= EPS_SAME_CORNER && (a[1] - b[1]).abs() <= EPS_SAME_CORNER
 }
 
+fn corner_points(
+    entities: &[&SketchEntity],
+    corner: [f64; 2],
+    first: &SketchEntityId,
+    second: &SketchEntityId,
+) -> Vec<SketchEntityId> {
+    let candidates = entities
+        .iter()
+        .copied()
+        .filter(|entity| {
+            let SketchGeometryDefinition::Point { position } = entity.geometry.definition() else {
+                return false;
+            };
+            let position = position.get();
+            !entity.construction && same_corner(corner, [position.u, position.v])
+        })
+        .collect::<Vec<_>>();
+    let lines = [first, second].map(|id| entities.iter().find(|entity| entity.id() == id));
+    let preferred = candidates
+        .iter()
+        .filter(|point| {
+            point.native_ref.as_ref().is_some_and(|reference| {
+                lines.iter().all(|line| {
+                    line.is_some_and(|line| line.endpoint_refs.contains(reference))
+                })
+            })
+        })
+        .map(|point| point.id().clone())
+        .collect::<Vec<_>>();
+    if preferred.len() == 1 {
+        preferred
+    } else {
+        candidates.iter().map(|point| point.id().clone()).collect()
+    }
+}
+
 /// Whether consecutive profile lines share a corner, including the last and first.
 fn contour_closes(records: &[Record]) -> bool {
     let shares = |left: &Record, right: &Record| match (&left.read, &right.read) {
@@ -436,8 +472,10 @@ impl SideGenerators {
             let (Some(first_face), Some(second_face)) = (faces[index], faces[next]) else {
                 continue;
             };
-            let (Some((first_start, first_end, _)), Some((second_start, second_end, _))) =
-                (&record.read, &records[next].read)
+            let (
+                Some((first_start, first_end, first_id)),
+                Some((second_start, second_end, second_id)),
+            ) = (&record.read, &records[next].read)
             else {
                 continue;
             };
@@ -450,18 +488,7 @@ impl SideGenerators {
             let [corner] = shared.as_slice() else {
                 continue;
             };
-            let points = entities
-                .iter()
-                .filter_map(|entity| {
-                    let SketchGeometryDefinition::Point { position } = entity.geometry.definition()
-                    else {
-                        return None;
-                    };
-                    let position = position.get();
-                    (!entity.construction && same_corner(*corner, [position.u, position.v]))
-                        .then(|| entity.id().clone())
-                })
-                .collect::<Vec<_>>();
+            let points = corner_points(entities, *corner, first_id, second_id);
             self.corners
                 .entry((
                     source,

@@ -3171,7 +3171,7 @@ For a one-sided blind extrusion or base flange from the profile plane, end-face
 local identifier 0 names the cap in the profile plane and identifier 1 names the
 cap at the sweep end. A side/end face pair names the edge of the side face's
 profile line on that cap. Two side faces of adjacent profile lines name the
-lateral edge swept from their shared profile endpoint.
+lateral edge swept from their shared profile endpoint. A unique nonconstruction point at that position whose native reference is a stored endpoint reference of both lines identifies the corner. Additional points at the same position do not change that identity. When no unique point has both endpoint references, the corner requires exactly one nonconstruction point at that position.
 
 Wrapping classes are `moLPatternSurfIdRep_c` (57: two instance indices),
 `moCirPatternSurfIdRep2_c` (124: instance, 0), `moCurvePatternSurfIdRep_c` (54:

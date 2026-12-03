@@ -476,3 +476,66 @@ fn straight_edges_bind_cap_lines_and_unique_corner_points() {
     assert_eq!(generators.edge_entity(&end, &classes, 45), None);
     assert_eq!(generators.edge_entity(&end, &classes, 46), None);
 }
+
+#[test]
+fn corner_point_prefers_shared_endpoint_and_preserves_ambiguity() {
+    use cadmpeg_ir::math::Point2;
+    use cadmpeg_ir::sketches::{SketchEntity, SketchGeometry, SketchGeometryDefinition, SketchId};
+
+    let sketch = SketchId::mint("synthetic:test:sketch#corner").unwrap();
+    let point = |name: &str| {
+        let mut point = SketchEntity::new(
+            entity(name),
+            sketch.clone(),
+            SketchGeometry::try_from(SketchGeometryDefinition::Point {
+                position: Point2::new(0.0, 0.0),
+            })
+            .unwrap(),
+        );
+        point.native_ref = Some(format!("synthetic:test:point#{name}"));
+        point
+    };
+    let line = |name: &str, end: Point2| {
+        SketchEntity::new(
+            entity(name),
+            sketch.clone(),
+            SketchGeometry::try_from(SketchGeometryDefinition::Line {
+                start: Point2::new(0.0, 0.0),
+                end,
+            })
+            .unwrap(),
+        )
+    };
+    let corner = point("corner");
+    let duplicate = point("duplicate");
+    let mut first = line("first", Point2::new(1.0, 0.0));
+    let mut second = line("second", Point2::new(0.0, 1.0));
+    let select = |first: &SketchEntity, second: &SketchEntity, points: &[&SketchEntity]| {
+        let mut entities = vec![first, second];
+        entities.extend_from_slice(points);
+        super::corner_points(&entities, [0.0, 0.0], first.id(), second.id())
+    };
+    assert_eq!(select(&first, &second, &[&corner]), vec![entity("corner")]);
+    assert_eq!(select(&first, &second, &[&corner, &duplicate]).len(), 2);
+    first.endpoint_refs = vec![corner.native_ref.clone().unwrap()];
+    assert_eq!(select(&first, &second, &[&corner, &duplicate]).len(), 2);
+    second.endpoint_refs = first.endpoint_refs.clone();
+    assert_eq!(
+        select(&first, &second, &[&duplicate, &corner]),
+        vec![entity("corner")]
+    );
+    first
+        .endpoint_refs
+        .push(duplicate.native_ref.clone().unwrap());
+    second.endpoint_refs = first.endpoint_refs.clone();
+    assert_eq!(select(&first, &second, &[&corner, &duplicate]).len(), 2);
+    let mut construction = corner.clone();
+    construction.construction = true;
+    assert!(select(&first, &second, &[&construction]).is_empty());
+    let mut away = corner.clone();
+    away.geometry = SketchGeometry::try_from(SketchGeometryDefinition::Point {
+        position: Point2::new(2.0, 0.0),
+    })
+    .unwrap();
+    assert!(select(&first, &second, &[&away]).is_empty());
+}
