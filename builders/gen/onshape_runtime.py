@@ -806,10 +806,11 @@ def analyse(ops, components=None):
                     raise NotScripted("a later flange needs a local relief override")
                 if app.get("bend_transition"):
                     raise NotScripted("Onshape cached sheetMetalFlange and sheetMetalStart specs expose no bend-transition parameter; flangeAlignment (INNER, OUTER, MIDDLE, BEND) controls alignment, not Arc/Straight Line transition")
-                if app.get("width_type"):
-                    raise NotScripted("Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check")
+                if app.get("width_type") and (app["width_type"] not in ("width", "offset") or
+                        len(app["edges"]) != 1 or app["edges"][0]["edge"].get("dir") != "X"):
+                    raise NotScripted("Onshape partial flange currently requires one X-directed edge; sheetMetalFlange firstBoundingEntity/secondBoundingEntity use explicit YZ planes")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap", "width_type", "width", "offset", "offset1", "offset2", "from_corner"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
@@ -1517,6 +1518,25 @@ class Builder:
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
+        bounds = []
+        if app.get("width_type"):
+            # Explicit world-coordinate planes avoid BLIND offsets whose origin
+            # depends on the selected edge's topological orientation.
+            box = self.measure()[0]
+            if app["width_type"] == "width":
+                first = app["from_corner"][0] + app["offset"]
+                second = first + app["width"]
+            else:
+                first = box["min"][0] + app["offset1"]
+                second = box["max"][0] - app["offset2"]
+            if not box["min"][0] <= first < second <= box["max"][0]:
+                raise NotScripted("partial flange bounds must lie within the base sheet")
+            bounds = [enum("chainType", "SMPartialFlangeChainType", "PER_EDGE"),
+                      boolean("hasSecondBound", True), boolean("flipFlangeBounds", False)]
+            for prefix, x in (("first", first), ("second", second)):
+                _, ids, _ = self.construction_plane("YZ", x)
+                bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
+                           qlist(prefix + "BoundingEntity", [ids_query(ids)])]
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
@@ -1525,7 +1545,7 @@ class Builder:
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
-                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", False)]))
+                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
             box = self.measure()[0]
             went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
             went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM

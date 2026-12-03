@@ -81,11 +81,35 @@ class RemainingFlangeOptionsTest(unittest.TestCase):
 
     def test_unresolved_recipes_have_onshape_spec_evidence(self):
         from test_onshape import design
-        for recipe, evidence in (('S02d', 'height-datum'), ('S02f', 'firstBoundOffset'),
-                                 ('S02g', 'flipFlangeBounds'), ('S02i', 'sheetMetalStart'),
+        for recipe, evidence in (('S02d', 'height-datum'), ('S02i', 'sheetMetalStart'),
                                  ('S04c', 'STRAIGHT, ROLLED and TEAR_DROP')):
             with self.subTest(recipe=recipe):
                 self.assertIn(evidence, design(recipe)['not_scripted'])
         self.assertEqual(SPECS['sheetMetalHem']['hemType']['options'], ['STRAIGHT', 'ROLLED', 'TEAR_DROP'])
         for name in ('sheetMetalStart', 'sheetMetalFlange'):
             self.assertFalse(any('transition' in key.lower() for key in SPECS[name]))
+
+
+class PartialFlangeTest(unittest.TestCase):
+    def test_partial_flange_payloads(self):
+        for recipe, first in (("S02f", "20.0 mm"), ("S02g", "10.0 mm")):
+            with self.subTest(recipe=recipe):
+                row, client = build(recipe)
+                self.assertEqual(row["status"], "ok", row["error"])
+                planes = [f for f in client.features if f["featureType"] == "cPlane"]
+                self.assertEqual([params(f)["offset"]["expression"] for f in planes],
+                                 [first, "70.0 mm"])
+                flange, = [f for f in client.features if f["featureType"] == "sheetMetalFlange"]
+                payload = [f for f in client.features if f["featureType"] in ("cPlane", "sheetMetalFlange")]
+                pinned = json.loads(Path(__file__).with_name("onshape_partial_flanges.json").read_text())
+                self.assertEqual(payload, pinned[recipe])
+                p = params(flange)
+                self.assertTrue(p["isPartialFlange"]["value"])
+                self.assertTrue(p["hasSecondBound"]["value"])
+                self.assertFalse(p["flipFlangeBounds"]["value"])
+                self.assertEqual(p["chainType"]["value"], "PER_EDGE")
+                for prefix in ("first", "second"):
+                    self.assertEqual(p[prefix + "BoundType"]["value"], "UP_TO_ENTITY")
+                    self.assertNotIn(prefix + "BoundOffset", p)
+                    self.assertTrue(p[prefix + "BoundingEntity"]["queries"][0]["deterministicIds"])
+                self.assertEqual(spec_errors(flange["parameters"], SPECS["sheetMetalFlange"], recipe), [])
