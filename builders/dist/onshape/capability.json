@@ -584,8 +584,8 @@
   "why_not": ""
  },
  "S02h": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "Onshape sheetMetalStart defaultBendReliefDepthScale accepts 1.0 to 5.0 times the sheet thickness (library 3132); the recipe needs 0.5"
  },
  "S02i": {
   "scripted": false,
