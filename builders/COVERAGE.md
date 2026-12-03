@@ -9,7 +9,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 401 | 322 | 79 |
+| Fusion | 401 | 324 | 77 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
 | Onshape | 211 | 170 | 41 |
@@ -214,10 +214,10 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F12l | — | scripted | — | — | — | — | — | — | — |
 | F13a | — | not yet: Coil settings are not implemented | — | — | — | — | — | — | — |
 | F13b | — | not yet: Coil settings are not implemented | — | — | — | — | — | — | — |
-| F14a | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F14b | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F14c | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F14d | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — | — | — |
+| F14a | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
+| F14b | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
+| F14c | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
+| F14d | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
 | F15a | — | scripted | — | — | — | — | — | — | — |
 | F15b | — | scripted | — | — | — | — | — | — | — |
 | F15c | — | scripted | — | — | — | — | — | — | — |
@@ -245,18 +245,18 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F18d | — | scripted | — | — | — | — | — | — | — |
 | F18e | — | scripted | — | — | — | — | — | — | — |
 | F18f | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — | — | — | — | — | — |
-| F19a | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F19b | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — | — | — | — | — |
+| F19a | — | not yet: BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API | — | — | — | — | — | — | — |
+| F19b | — | not yet: BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API | — | — | — | — | — | — | — |
 | F20a | — | scripted | — | — | — | — | — | — | — |
 | F20b | — | scripted | — | — | — | — | — | — | — |
 | F20c | — | scripted | — | — | — | — | — | — | — |
-| F20d | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — | — | — | — | — | — |
-| F21a | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F21b | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F21c | — | not yet: Unsupported sketch settings: text | — | — | — | — | — | — | — |
+| F20d | — | scripted | — | — | — | — | — | — | — |
+| F21a | — | not yet: EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API… | — | — | — | — | — | — | — |
+| F21b | — | not yet: EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API… | — | — | — | — | — | — | — |
+| F21c | — | not yet: EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API… | — | — | — | — | — | — | — |
 | F22a | — | scripted | — | — | — | — | — | — | — |
-| F22b | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F22c | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — | — | — | — | — | — |
+| F22b | — | not yet: Fusion has no public AlignFeatures.createInput/add API; MoveFeatures would record Move rather than Align history | — | — | — | — | — | — | — |
+| F22c | — | scripted | — | — | — | — | — | — | — |
 | F23a | — | scripted | — | — | — | — | — | — | — |
 | F24a | — | scripted | — | — | — | — | — | — | — |
 | F25a | — | scripted | — | — | — | — | — | — | — |
@@ -274,8 +274,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F29b | — | scripted | — | — | — | — | — | — | — |
 | F29c | — | scripted | — | — | — | — | — | — | — |
 | F29d | — | scripted | — | — | — | — | — | — | — |
-| F30a | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F30b | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — | — | — | — | — |
+| F30a | — | not yet: Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design | — | — | — | — | — | — | — |
+| F30b | — | not yet: Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design | — | — | — | — | — | — | — |
 | F32a | — | scripted | — | — | — | — | — | — | — |
 | F32b | — | scripted | — | — | — | — | — | — | — |
 | F32c | — | not yet: Unsupported chamfer settings: edges | — | — | — | — | — | — | — |
@@ -291,9 +291,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F37b | — | scripted | — | — | — | — | — | — | — |
 | F37c | — | scripted | — | — | — | — | — | — | — |
 | F37d | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — | — | — | — | — | — |
-| F37e | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F37f | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — | — | — | — | — |
-| F37g | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — | — | — | — | — | — |
+| F37e | — | not yet: Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolv… | — | — | — | — | — | — | — |
+| F37f | — | not yet: Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolv… | — | — | — | — | — | — | — |
+| F37g | — | not yet: CombineFeatures.createInput is available, but this builder does not resolve the named target and tool bodies across c… | — | — | — | — | — | — | — |
 | F38a | — | scripted | — | — | — | — | — | — | — |
 | F38b | — | scripted | — | — | — | — | — | — | — |
 | F39a | — | scripted | — | — | — | — | — | — | — |
