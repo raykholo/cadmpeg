@@ -171,8 +171,12 @@ class BrowserClient:
         bucket = rate_bucket(path)
         if getattr(self, "recipe", None):
             history = read_json(RECIPE_BUCKETS)
-            history[self.recipe] = sorted(set(history.get(self.recipe, [])) | {bucket})
-            RECIPE_BUCKETS.write_text(json.dumps(history, indent=1))
+            if bucket not in history.get(self.recipe, []):
+                history[self.recipe] = sorted(set(history.get(self.recipe, [])) | {bucket})
+                try:
+                    RECIPE_BUCKETS.write_text(json.dumps(history, indent=1))
+                except OSError:
+                    pass  # The history only lets later sittings skip early; it never stops a build.
             if bucket_waits().get(bucket, 0) > 0 and not is_export_bucket(bucket):
                 raise NearLimit("Onshape rate limit bucket %s is spent; deferring recipe" % bucket)
         if raw and accept == JSON_ACCEPT:
