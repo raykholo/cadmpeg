@@ -424,6 +424,14 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 
 **Need.** The kernel-entity link of each operand wrapper, joined to a body key of the state before the feature, with the faces of those bodies and of the new body. Features whose slot 3 or slot 5 has the other value, features whose slot-4 value differs from the largest gap that the stitch closes, a Stitch Surface whose slot-4 parameter has a resolved unit, and a pair of features that differ only in their outline value.
 
+### DE-32. Browser records outside the root participant tree
+
+**Question.** Which ownership relation places a typed feature when its label has no participant path from a model root?
+
+**Known.** A generic feature stores a content header and an ordered property-reference list. Its label stores an owner reference, an index, and participant references. Section 13.1 defines browser order through model-root labels and ordered participant paths. A label index alone supplies no root ownership relation. The decoder retains an unplaced feature and reports `feature.browser-history-unresolved`.
+
+**Need.** Save a part with a sketch and an extrusion, move the extrusion into a browser group, and compare the model-root label, group label, feature owner, and participant references before and after the move.
+
 ## 5. Adjacent envelopes
 
 ### EN-01. Other CFB and RSe versions
@@ -509,11 +517,3 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The Inventor goldens check two synthetic inputs, `structural` and `primary`, over the inspect and decode branches. The repository holds no `.ipt` or `.iam` fixture. The recorded Inventor evaluation covers 142 real files, whose bytes stay with the evaluator.
 
 **Need.** Golden coverage stays limited to constructed declarations until a committed fixture carries observed real-carrier layouts. Real-carrier behavior needs such a fixture to prove it.
-
-### DE-32. Browser records outside the root participant tree
-
-**Question.** Which ownership relation places a typed feature when its label has no participant path from a model root?
-
-**Known.** A generic feature stores a content header and an ordered property-reference list. Its label stores an owner reference, an index, and participant references. Section 13.1 defines browser order through model-root labels and ordered participant paths. A label index alone supplies no root ownership relation. The decoder retains an unplaced feature and reports `feature.browser-history-unresolved`.
-
-**Need.** Save a part with a sketch and an extrusion, move the extrusion into a browser group, and compare the model-root label, group label, feature owner, and participant references before and after the move.
