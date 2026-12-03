@@ -12,7 +12,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | NX | 139 | 30 | 109 |
 | Onshape | 211 | 170 | 41 |
 | Solid Edge | 252 | 245 | 7 |
-| SolidWorks | 170 | 149 | 21 |
+| SolidWorks | 177 | 156 | 21 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
 |---|---|---|---|---|---|---|---|
@@ -435,3 +435,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | W01f | — | — | — | — | — | — | scripted |
 | W01g | — | — | — | — | — | — | scripted |
 | W01h | — | — | — | — | — | — | scripted |
+| W02a | — | — | — | — | — | — | scripted |
+| W02b | — | — | — | — | — | — | scripted |
+| W02c | — | — | — | — | — | — | scripted |
+| W02d | — | — | — | — | — | — | scripted |
+| W02e | — | — | — | — | — | — | scripted |
+| W02f | — | — | — | — | — | — | scripted |
+| W02g | — | — | — | — | — | — | scripted |
