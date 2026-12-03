@@ -129,13 +129,29 @@ impl Fixture {
         bytes.extend_from_slice(&tail);
         indexed_header(&mut bytes, *b"259", 90);
         for (record, value) in &self.scalars {
-            let mut scalar = vec![0; 105];
+            let mut scalar = vec![0; if self.typed { 303 } else { 105 }];
             scalar[0..4].copy_from_slice(&3_u32.to_le_bytes());
             scalar[4..7].copy_from_slice(b"321");
             scalar[7..11].copy_from_slice(&record.to_le_bytes());
-            scalar[24] = 1;
-            scalar[25..29].copy_from_slice(&42_u32.to_le_bytes());
-            scalar[40..48].copy_from_slice(&value.to_le_bytes());
+            if self.typed {
+                scalar[19..24].copy_from_slice(&[1, 1, 0, 0, 0]);
+                let mut reference = |at: usize, target: u32, guid: &[u8; 36]| {
+                    scalar[at] = 1;
+                    scalar[at + 1..at + 9].copy_from_slice(&u64::from(target).to_le_bytes());
+                    scalar[at + 9..at + 13].copy_from_slice(&36_u32.to_le_bytes());
+                    scalar[at + 13..at + 49].copy_from_slice(guid);
+                };
+                for at in [24, 147, 252] {
+                    reference(at, 90, SHELL_TYPE_GUID.as_bytes().try_into().unwrap());
+                }
+                reference(88, record + 1, b"7A6A3D31-BE74-4E19-9115-20642944C2E4");
+                reference(200, record + 2, b"6CCF41D5-40BE-48ED-A834-18F3EAED6C57");
+                scalar[80..88].copy_from_slice(&value.to_le_bytes());
+            } else {
+                scalar[24] = 1;
+                scalar[25..29].copy_from_slice(&42_u32.to_le_bytes());
+                scalar[40..48].copy_from_slice(&value.to_le_bytes());
+            }
             bytes.extend_from_slice(&scalar);
             indexed_header(&mut bytes, *b"265", *record);
         }
