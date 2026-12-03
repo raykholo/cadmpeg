@@ -16604,7 +16604,8 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.83"));
+            let booklet = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+            assert_eq!(upload.booklet.as_deref(), Some(booklet.version.as_str()));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
