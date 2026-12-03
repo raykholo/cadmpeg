@@ -14,8 +14,8 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.4'
-LAST_PUBLISHED = '2026.12.02.3'
+BUILDER_VERSION = '2026.12.03.1'
+LAST_PUBLISHED = '2026.11.27.2'
 SCRIPT_NAME = 'build_onshape'
 
 SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer', 'shell', 'loft', 'sweep', 'app_specific', 'assembly'))
