@@ -73,6 +73,8 @@ parameter updates the thread. The native API is documented under
 [ThreadFeatureInput.threadLength](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ThreadFeatureInput_threadLength.htm)
 and [UserParameters.add](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/UserParameters_add.htm).
 
+We script F45a/b using ToEntityExtentDefinition.create(face, False), zero offset and setOneSideExtent. F45a selects the slab bottom; F45b selects the cylindrical face through its occurrence proxy (BRepFace.createForAssemblyContext), keeping the source and target in separate components. Start remains the profile plane and Operation is New Body. API references: https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ToEntityExtentDefinition_create.htm and https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/BRepFace_createForAssemblyContext.htm. Native Fusion validation remains required.
+
 F48 selects one atomic region of two shared-edge loops. We use the public `Profile.areaProperties(CalculationAccuracy.HighCalculationAccuracy)` and `AreaProperties.area` / `centroid`, transform the sketch centroid with `Sketch.sketchToModelSpace`, and pass the unique matching `Profile` to `RevolveFeatures.createInput`. References: https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Profile_areaProperties.htm and https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/AreaProperties.htm. We fail if no region or multiple regions match; we never select the union.
 
 For the shared sheet-metal recipes, we use the existing `FlangeFeatures.createContourFlangeInput`

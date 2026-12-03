@@ -49,6 +49,40 @@
    ],
    "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic 1/4-20 UNC: 3 faces; check standard-table diameter adjustment and live thread Length expression thread_len, standalone user parameter 8 mm, offset 0 from z=20. Changing thread_len to 6 mm must change length; restore 8 mm."
   },
+  "F45a": {
+   "volume": 2560,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     16
+    ]
+   ],
+   "faces": 12,
+   "solids": 2
+  },
+  "F45b": {
+   "volume": 7105.062406,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     20
+    ]
+   ],
+   "faces": 9,
+   "solids": 2
+  },
   "F48a": {
    "volume": 37699.11,
    "bbox": [
