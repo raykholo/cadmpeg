@@ -684,6 +684,9 @@
         },
         "on_face": {
           "$ref": "#/$defs/selector"
+        },
+        "height_expression": {
+          "type": "string"
         }
       },
       "required": [
@@ -727,7 +730,8 @@
             "distance",
             "through_all",
             "to_face",
-            "between"
+            "between",
+            "up_to_next"
           ]
         }
       },
@@ -860,6 +864,9 @@
             "required": []
           },
           "minItems": 1
+        },
+        "tangent_propagation": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1467,7 +1474,8 @@
             "inventor",
             "solidworks",
             "fusion",
-            "solidedge"
+            "solidedge",
+            "onshape"
           ]
         },
         "op": {
@@ -1647,7 +1655,7 @@
             "solidedge",
             "onshape",
             "alibre",
-        "nx"
+            "nx"
           ]
         },
         "title": {

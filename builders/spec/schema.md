@@ -168,6 +168,12 @@ all-body scope uses UseFeatScope false. Fusion uses participantBodies,
 Inventor uses SetAffectedBodies, and Onshape uses booleanScope with a
 qCreatedBy BODY query and defaultScope false for the selected-body twin.
 
+Onshape O-family: extrude `extent: up_to_next` emits native UP_TO_NEXT;
+fillet `tangent_propagation: true` extends the selected edge along its tangent loop.
+Parameter ops may retain `value_expression` alongside evaluated `value`; sketches
+may retain `height_expression` alongside numeric entity height. Expressions use
+previously assigned parameter names, converted to Onshape # references.
+
 Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
 `extent2: through_all` with independent `taper` and `taper2` (degrees).
 `participant_bodies: []` explicitly assigns an empty participant list; omission
