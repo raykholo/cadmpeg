@@ -94,9 +94,9 @@
 
 ### DR-1102. Member record fields and activation in larger families
 
-**Question.** What do the two words after the occurrence identifier of a replacement entry, the class identifiers of the two blocks, the bytes after the second list before the state word, and the last 3 bytes of a second-list entry state (§9.5)? What selects a later active member when the first record lacks state bit 1 and all later records have state 3? What do the other state bits state?
+**Question.** What do the two words after the occurrence identifier of a replacement entry and the bytes after the occurrence list before the state word state (§9.5)? What selects a later active member when the first record lacks state bit 1 and all later records have state 3? What does the counted identifier list after the replacements state? What do the other state bits state?
 
-**Known.** After the exclusion list a count precedes replacement triples and two zero words. Each block starts with `u32` `1` and ends with `u32` `0`. The last 3 bytes of an occurrence entry are zero. The state of each record after the first can be 3 with different members active. State 5 accompanies variable-length data after the occurrence list. `FamilyInfo` and the member table header can retain the first member name across activation changes.
+**Known.** After the exclusion list a count precedes replacement triples and a counted object-identifier list and a zero word. Each block starts with `u32` `1`, carries class identifier `f0d6d0b1-a0d8-11ce-8aa2-08003601e988`, and ends with `u32` `0`. The last 3 bytes of an occurrence entry are zero. The state of each record after the first can be 3 with different members active. State 5 accompanies variable-length data after the occurrence list. `FamilyInfo` and the member table header can retain the first member name across activation changes.
 
 **Need.** Two independent saves with component replacement in different members to check the replacement triples and resolve the two remaining words. Save a family with `FamilyInfo` naming a member other than the first. Vary member population and update controls separately, and compare the trailing data and state bits. Read the active member both before closing and after reopening.
 

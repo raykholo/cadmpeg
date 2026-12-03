@@ -780,15 +780,18 @@ name, followed by:
 | `c` entries, each a `u32` object identifier | 4 `c` |
 | `u32` replacement count `r` | 4 |
 | `r` replacement entries, each three `u32` words | 12 `r` |
-| two `u32` zero words | 8 |
+| a `u32` count followed by that many `u32` object identifiers | variable |
+| `u32` zero | 4 |
 | two blocks, each a `u32` `1`, a 16-byte class identifier and a `u32` `0` | 48 |
 | `u32` count `n` | 4 |
 | `n` entries | 111 `n` |
 | further bytes to the end of the record | |
 
-An entry of the second list is the `u32` identifier of a `CLSID_JAsmReference`
+Both blocks carry the class identifier `f0d6d0b1-a0d8-11ce-8aa2-08003601e988`.
+
+An entry of the occurrence list is the `u32` identifier of a `CLSID_JAsmReference`
 object, the 13 `f64` words of the placement of §9.2 (rotation, translation and
-the word `1`) and 3 bytes. A record ends before the next record tag or at the
+the word `1`) and 3 zero bytes. A record ends before the next record tag or at the
 end of the stream. The last `u32` of a record is its state word.
 
 The second list of every record names every occurrence of the family. The first list of a record names the
@@ -800,7 +803,7 @@ in every member storage that holds its object.
 
 A replacement entry starts with an occurrence identifier, followed by two
 `u32` words. The occurrence list follows the replacement entries and
-the two zero words. The member storage supplies the reference objects for
+the counted identifier list and the zero word. The member storage supplies the reference objects for
 that member.
 
 For state words 1 and 3, the first record has state 3 while the first

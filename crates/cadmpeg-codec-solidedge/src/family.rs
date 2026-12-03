@@ -15,9 +15,9 @@ const RECORD_TAG: [u8; 4] = *b"QQQ\0";
 /// Identifiers of members are `0xa000` plus a nonzero ordinal.
 const MEMBER_ID_BASE: u32 = 0xa000;
 /// Bytes of one entry of the list that precedes the occurrence list, and the
-/// bytes after the replacement entries.
+/// entries in the exclusion list.
 const PREFIX_ENTRY_LEN: usize = 4;
-const PREFIX_TAIL_LEN: usize = 8;
+
 const REPLACEMENT_ENTRY_LEN: usize = 12;
 /// Bytes of one block before the occurrence count: a `u32` `1`, a 16-byte
 /// class identifier and a `u32` `0`.
@@ -99,7 +99,7 @@ fn words_at(record: &[u8], at: usize, count: usize) -> Option<BTreeSet<u32>> {
 
 /// The record at `start` of `table`, which ends at `end`. After the name the
 /// record holds the exclusion count and identifiers, a replacement count and
-/// triples, `PREFIX_TAIL_LEN` bytes, two blocks of `BLOCK_LEN` bytes, a `u32`
+/// triples, a counted identifier list and a zero word, two blocks of `BLOCK_LEN` bytes, a `u32`
 /// count `n`, `n` entries of `ENTRY_LEN` bytes that start with the `u32`
 /// object identifier, and further bytes that end with a `u32` word.
 fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
@@ -111,10 +111,15 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
     let excluded = words_at(record, first_at, prefix)?;
     let replacement_at = first_at.checked_add(prefix.checked_mul(PREFIX_ENTRY_LEN)?)?;
     let replacements = usize::try_from(u32_at(record, replacement_at)?).ok()?;
-    let blocks = replacement_at
+    let identifiers_at = replacement_at
         .checked_add(4)?
-        .checked_add(replacements.checked_mul(REPLACEMENT_ENTRY_LEN)?)?
-        .checked_add(PREFIX_TAIL_LEN)?;
+        .checked_add(replacements.checked_mul(REPLACEMENT_ENTRY_LEN)?)?;
+    let identifiers = usize::try_from(u32_at(record, identifiers_at)?).ok()?;
+    let first_identifier = identifiers_at.checked_add(4)?;
+    (identifiers <= record.len().checked_sub(first_identifier)? / 4).then_some(())?;
+    let blocks = first_identifier
+        .checked_add(identifiers.checked_mul(4)?)?
+        .checked_add(4)?;
     for block in 0..2 {
         let at = blocks.checked_add(block * BLOCK_LEN)?;
         (u32_at(record, at)? == 1 && u32_at(record, at.checked_add(BLOCK_LEN - 4)?)? == 0)

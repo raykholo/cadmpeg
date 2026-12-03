@@ -1281,8 +1281,8 @@ mod assembly;
 pub(crate) use assembly::{
     assembly_document, assembly_document_with_structure, assembly_document_with_table,
     assembly_document_with_visibility, family_document, family_info, member_table, member_table_of,
-    member_table_with_replacements, structure_stream, visibility_stream, MemberSpec,
-    OccurrenceSpec, RecordSpec, SiteSpec,
+    member_table_with_identifier_list, member_table_with_replacements, structure_stream,
+    visibility_stream, MemberSpec, OccurrenceSpec, RecordSpec, SiteSpec,
 };
 
 mod flange;

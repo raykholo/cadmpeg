@@ -326,6 +326,29 @@ pub(crate) fn member_table_with_replacements(
     bytes
 }
 
+pub(crate) fn member_table_with_identifier_list(
+    records: &[RecordSpec<'_>],
+    identifiers: &[u32],
+) -> Vec<u8> {
+    let mut bytes = member_table_of(records);
+    let starts: Vec<usize> = bytes
+        .windows(4)
+        .enumerate()
+        .filter_map(|(at, tag)| (tag == b"QQQ\0").then_some(at))
+        .collect();
+    for (&start, record) in starts.iter().zip(records).rev() {
+        let at = start + 8 + unit_string(record.name).len() + 8 + record.excluded.len() * 4;
+        let mut entries = Vec::new();
+        entries.extend_from_slice(&u32::try_from(identifiers.len()).unwrap().to_le_bytes());
+        for id in identifiers {
+            entries.extend_from_slice(&id.to_le_bytes());
+        }
+        entries.extend_from_slice(&0_u32.to_le_bytes());
+        bytes.splice(at..at + 8, entries);
+    }
+    bytes
+}
+
 /// The member table with one record per `(name, listed)` member: no
 /// exclusion and the last word `3`.
 pub(crate) fn member_table(members: &[(&str, &[u32])]) -> Vec<u8> {

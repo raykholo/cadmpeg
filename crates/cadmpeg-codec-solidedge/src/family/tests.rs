@@ -202,3 +202,41 @@ fn replacement_count_must_fit_the_record() {
     table[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(select(&table, "delta").is_none());
 }
+
+#[test]
+fn counted_identifier_list_preserves_occurrences() {
+    use crate::test_support::member_table_with_identifier_list;
+
+    let records = [RecordSpec {
+        name: "delta",
+        excluded: &[41],
+        listed: &[40, 41],
+        word: 3,
+    }];
+    for identifiers in [&[73][..], &[81, 82][..]] {
+        let table = member_table_with_identifier_list(&records, identifiers);
+        let selection = select(&table, "delta").unwrap();
+        assert_eq!(ids(&selection.listed), [40, 41]);
+        assert_eq!(ids(&selection.excluded), [41]);
+        assert!(!selection.has_replacements);
+    }
+}
+
+#[test]
+fn identifier_list_count_must_fit_the_record() {
+    use crate::test_support::member_table_with_identifier_list;
+
+    let records = [RecordSpec {
+        name: "delta",
+        excluded: &[],
+        listed: &[40],
+        word: 3,
+    }];
+    let mut table = member_table_with_identifier_list(&records, &[]);
+    let at = table.windows(4).position(|tag| tag == b"QQQ\0").unwrap()
+        + 8
+        + family_info("delta").len()
+        + 8;
+    table[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(select(&table, "delta").is_none());
+}
