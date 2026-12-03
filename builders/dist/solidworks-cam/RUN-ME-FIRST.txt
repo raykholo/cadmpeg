@@ -1,0 +1,41 @@
+SOLIDWORKS CAM fixture pack (draft, macro-only)
+For SolidWorks 2026 with SOLIDWORKS CAM. Everything runs inside SolidWorks as a macro:
+no PowerShell, no terminal, no admin rights, no other program.
+
+There are two rounds. Round 1 was a 1-minute scan (CamApiProbe.bas); it is done, and the builder is now
+written from what it found. Round 2 is the CAM build itself: one macro, nothing to click or draw by hand.
+
+A. Fresh-install checklist (once)
+ 1. Start SolidWorks 2026. If it asks for units on first start, choose MMGS (millimeter, gram, second).
+ 2. Tools > Add-Ins. Find SOLIDWORKS CAM and tick BOTH boxes (left = on now, right = on at every start). OK.
+    A CAM tab now shows beside the FeatureManager tab. No CAM tab = the CAM add-in is not installed or not
+    licensed; tell us and stop here.
+ 3. Templates: leave the SolidWorks defaults (C:\ProgramData\SOLIDWORKS\SOLIDWORKS 2026\templates).
+    Do not point them at a folder under C:\Users\<your name>: SolidWorks writes that path into every file,
+    and the builder refuses it.
+ 4. Machine and post processor: nothing to choose by hand; the builder sets them.
+ 5. Output goes to C:\Users\Public\Documents\FixtureBuilder (a shared folder with no user name in its path).
+
+B. Round 1: the scan (about 1 minute; it reads names only and changes nothing)
+ 1. In SolidWorks: Tools > Macro > New. Save it as CamApiProbe.swp anywhere (Documents is fine).
+    The Visual Basic editor opens.
+ 2. In that editor: File > Import File..., pick CamApiProbe.bas.
+ 3. In the Project list on the left, open Modules > CamApiProbe. Click anywhere inside "Sub main" and press F5.
+ 4. A message says "Done" and names the file:
+      SolidWorksCAM-API.txt on your Desktop (or in C:\Users\Public\Documents\FixtureBuilder)
+    Send back that file. Your user and computer names are stripped from it.
+
+C. Round 2: the CAM build (about 90 minutes, all by the macro)
+ 1. Tools > Macro > New, save as FixtureBuilder-CAM.swp, File > Import File... > FixtureBuilder-CAM.bas,
+    then run its main the same way (click inside "Sub main", F5). Then leave SolidWorks alone: the macro
+    builds every part, sets up SOLIDWORKS CAM, makes the toolpaths and saves the files without asking anything.
+    If SOLIDWORKS CAM is not on, it stops at once with a message saying how to tick it (step A2), builds nothing.
+    First it runs a short self-test (about 10 seconds): one plate appears, gets CAM data and closes unsaved.
+    That is expected; the real parts follow.
+ 2. At the end a message says how many recipes succeeded and which zip to send
+    (FixtureBuilder-SolidWorksCAM-<version>.zip on your Desktop; if the Desktop cannot be written, in
+    C:\Users\Public\Documents\FixtureBuilder). The macro writes the zip itself. Send back that zip.
+    If some recipes fail, still send the zip: its FixtureBuilder-CAM.log says which CAM step failed and why,
+    and that is what we fix next.
+
+Round .21 adds 18 controlled parts before the existing recipes. Allow about 90 minutes for the complete run (roughly two minutes per part, plus saving and preflight). Send back the output zip including parts, results.json, logs and crash marker/skip files. After a crash, restart the macro so the marked optional step is skipped.
