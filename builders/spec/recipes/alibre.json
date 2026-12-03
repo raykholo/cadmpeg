@@ -2130,8 +2130,7 @@
           "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10)."
         }
       },
-      "scripted": false,
-      "why_not": "The public Alibre API has no call to create a native linear feature pattern."
+      "scripted": true
     },
   {
    "base": null,
