@@ -1,6 +1,7 @@
 import contextlib
 import json
 import math
+import re
 import sys
 import tempfile
 import unittest
@@ -225,17 +226,33 @@ KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity',
 
 
 def spec_errors(parameters, table, where):
-    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum name and value."""
+    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum values and cached quantity defaults."""
     errors = []
     for p in parameters:
         spec = table.get(p['parameterId'])
         if spec is None:
             errors.append('%s: no parameter %s' % (where, p['parameterId']))
             continue
-        if KINDS[p['btType']] != spec['kind']:
-            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS[p['btType']], spec['kind']))
+        if KINDS.get(p['btType']) != spec['kind']:
+            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS.get(p['btType'], p['btType']), spec['kind']))
         if spec['kind'] == 'enum' and (p['enumName'] != spec['enum'] or p['value'] not in spec['options']):
             errors.append('%s: %s %s=%s is not %s%s' % (where, p['parameterId'], p['enumName'], p['value'], spec['enum'], spec['options']))
+        default = spec.get('defaultValue', {})
+        if spec['kind'] == 'quantity' and default:
+            if p['btType'] != default['btType']:
+                errors.append('%s: %s differs from default quantity type' % (where, p['parameterId']))
+            # Check literal expressions only; formulas need FeatureScript evaluation.
+            literal = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*',
+                                   p.get('expression', ''))
+            if literal:
+                number, unit = literal.groups()
+                units = {'mm': 'meter', 'cm': 'meter', 'm': 'meter', 'in': 'meter',
+                         'deg': 'degree', 'rad': 'degree', '': ''}
+                if units.get(unit, unit) != default.get('units', ''):
+                    errors.append('%s: %s literal units differ from spec' % (where, p['parameterId']))
+                value = float(number)
+                if not math.isfinite(value) or (default.get('isInteger') and not value.is_integer()):
+                    errors.append('%s: %s literal is not a valid quantity value' % (where, p['parameterId']))
         if spec['kind'] == 'array':
             for item in p['items']:
                 errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
@@ -547,6 +564,25 @@ class InternalErrorTest(unittest.TestCase):
         # a second consecutive failure is an error
         client = RetryClient(design('O09a'), failures=2)
         self.assertEqual(build_with(client, 'O09a')['status'], 'failed')
+
+
+class QuantitySpecValidationTest(unittest.TestCase):
+    def test_flange_distance_requires_length_units(self):
+        for expression, valid in (('20 mm', True), ('0.02 m', True), ('20', False), ('20 deg', False)):
+            with self.subTest(expression=expression):
+                errors = spec_errors([runtime.qty('distance', expression)], SPECS['sheetMetalFlange'], 'flange')
+                self.assertEqual(bool(errors), not valid, errors)
+
+    def test_unknown_parameter_type_is_reported(self):
+        p = runtime.qty('distance', '20 mm')
+        p['btType'] = 'BTMParameterReal'
+        self.assertTrue(spec_errors([p], SPECS['sheetMetalFlange'], 'flange'))
+
+    def test_integer_quantity_defaults_reject_fractional_values(self):
+        table = {'count': {'kind': 'quantity', 'defaultValue': {
+            'btType': 'BTMParameterQuantity-147', 'units': '', 'isInteger': True}}}
+        self.assertEqual(spec_errors([runtime.qty('count', '2')], table, 'x'), [])
+        self.assertTrue(spec_errors([runtime.qty('count', '2.5')], table, 'x'))
 
 
 if __name__ == '__main__':
