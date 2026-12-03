@@ -8,15 +8,15 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Alibre Design | 142 | 82 | 60 |
+| Alibre Design | 141 | 82 | 59 |
 | Fusion | 406 | 329 | 77 |
-| Inventor | 220 | 212 | 8 |
-| NX | 140 | 30 | 110 |
-| Onshape | 212 | 179 | 33 |
-| Solid Edge | 253 | 245 | 8 |
-| SolidWorks | 178 | 157 | 21 |
-| FreeCAD | 300 | 0 | 300 |
-| Creo | 142 | 0 | 142 |
+| Inventor | 219 | 211 | 8 |
+| NX | 139 | 30 | 109 |
+| Onshape | 211 | 178 | 33 |
+| Solid Edge | 252 | 245 | 7 |
+| SolidWorks | 177 | 156 | 21 |
+| FreeCAD | 299 | 0 | 299 |
+| Creo | 141 | 0 | 141 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
 |---|---|---|---|---|---|---|---|---|---|
@@ -58,7 +58,6 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P15a | scripted | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P15a in creo_recipes.creojs, or make p15a.prt by hand from its steps a… |
 | P15b | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P15b in creo_recipes.creojs, or make p15b.prt by hand from its steps a… |
 | P16a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P16a in creo_recipes.creojs, or make p16a.prt by hand from its steps a… |
-| P18a | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: Only a new body extruded a distance in the positive sketch normal direction is made. | scripted | not yet: Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it h… | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P18a in creo_recipes.creojs, or make p18a.prt by hand from its steps a… |
 | S01a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S01a in creo_recipes.creojs, or make s01a.prt by hand from its steps a… |
 | S01b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base S01a is not built: run S01a first (it is in an earlier part, or failed), in this same folder |
 | S02a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02a in creo_recipes.creojs, or make s02a.prt by hand from its steps a… |
@@ -301,6 +300,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F39b | — | scripted | — | — | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — |
+| F48a | — | scripted | — | — | — | — | — | — | — |
 | F51a | — | scripted | — | — | — | — | — | — | — |
 | F51b | — | scripted | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — |
