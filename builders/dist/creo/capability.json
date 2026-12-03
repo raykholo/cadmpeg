@@ -1,0 +1,566 @@
+{
+ "A01a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A01a in creo_recipes.creojs, or make a01a.asm by hand from its steps and run the builder again"
+ },
+ "A01b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A01b in creo_recipes.creojs, or make a01b.asm by hand from its steps and run the builder again"
+ },
+ "A01c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A01c in creo_recipes.creojs, or make a01c.asm by hand from its steps and run the builder again"
+ },
+ "A01d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A01d in creo_recipes.creojs, or make a01d.asm by hand from its steps and run the builder again"
+ },
+ "A01e": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A01e in creo_recipes.creojs, or make a01e.asm by hand from its steps and run the builder again"
+ },
+ "A02a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A02a in creo_recipes.creojs, or make a02a.asm by hand from its steps and run the builder again"
+ },
+ "A02b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A02b in creo_recipes.creojs, or make a02b.asm by hand from its steps and run the builder again"
+ },
+ "A03a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A03a in creo_recipes.creojs, or make a03a.asm by hand from its steps and run the builder again"
+ },
+ "A03b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A03b in creo_recipes.creojs, or make a03b.asm by hand from its steps and run the builder again"
+ },
+ "A04a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A04a in creo_recipes.creojs, or make a04a.asm by hand from its steps and run the builder again"
+ },
+ "A04b": {
+  "scripted": false,
+  "why_not": "its base A04a is not built: run A04a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "A05a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A05a in creo_recipes.creojs, or make a05a.asm by hand from its steps and run the builder again"
+ },
+ "A05b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A05b in creo_recipes.creojs, or make a05b.asm by hand from its steps and run the builder again"
+ },
+ "A06a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A06a in creo_recipes.creojs, or make a06a.asm by hand from its steps and run the builder again"
+ },
+ "A06b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A06b in creo_recipes.creojs, or make a06b.asm by hand from its steps and run the builder again"
+ },
+ "A07a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A07a in creo_recipes.creojs, or make a07a.asm by hand from its steps and run the builder again"
+ },
+ "A07b": {
+  "scripted": false,
+  "why_not": "its base A07a is not built: run A07a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A08a in creo_recipes.creojs, or make a08a.asm by hand from its steps and run the builder again"
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A08b in creo_recipes.creojs, or make a08b.asm by hand from its steps and run the builder again"
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A09a in creo_recipes.creojs, or make a09a.asm by hand from its steps and run the builder again"
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A09b in creo_recipes.creojs, or make a09b.asm by hand from its steps and run the builder again"
+ },
+ "A10a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A10a in creo_recipes.creojs, or make a10a.asm by hand from its steps and run the builder again"
+ },
+ "A10b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A10b in creo_recipes.creojs, or make a10b.asm by hand from its steps and run the builder again"
+ },
+ "A11a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A11a in creo_recipes.creojs, or make a11a.asm by hand from its steps and run the builder again"
+ },
+ "A11b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A11b in creo_recipes.creojs, or make a11b.asm by hand from its steps and run the builder again"
+ },
+ "A11c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A11c in creo_recipes.creojs, or make a11c.asm by hand from its steps and run the builder again"
+ },
+ "A12a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A12a in creo_recipes.creojs, or make a12a.asm by hand from its steps and run the builder again"
+ },
+ "A12b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A12b in creo_recipes.creojs, or make a12b.asm by hand from its steps and run the builder again"
+ },
+ "A12c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A12c in creo_recipes.creojs, or make a12c.asm by hand from its steps and run the builder again"
+ },
+ "A13a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A13a in creo_recipes.creojs, or make a13a.asm by hand from its steps and run the builder again"
+ },
+ "A13b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A13b in creo_recipes.creojs, or make a13b.asm by hand from its steps and run the builder again"
+ },
+ "A14a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A14a in creo_recipes.creojs, or make a14a.asm by hand from its steps and run the builder again"
+ },
+ "A14b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A14b in creo_recipes.creojs, or make a14b.asm by hand from its steps and run the builder again"
+ },
+ "A14c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A14c in creo_recipes.creojs, or make a14c.asm by hand from its steps and run the builder again"
+ },
+ "A15a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A15a in creo_recipes.creojs, or make a15a.asm by hand from its steps and run the builder again"
+ },
+ "A15b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A15b in creo_recipes.creojs, or make a15b.asm by hand from its steps and run the builder again"
+ },
+ "A15c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A15c in creo_recipes.creojs, or make a15c.asm by hand from its steps and run the builder again"
+ },
+ "A16a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A16a in creo_recipes.creojs, or make a16a.asm by hand from its steps and run the builder again"
+ },
+ "A16b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A16b in creo_recipes.creojs, or make a16b.asm by hand from its steps and run the builder again"
+ },
+ "A16c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A16c in creo_recipes.creojs, or make a16c.asm by hand from its steps and run the builder again"
+ },
+ "A17a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A17a in creo_recipes.creojs, or make a17a.asm by hand from its steps and run the builder again"
+ },
+ "A17b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A17b in creo_recipes.creojs, or make a17b.asm by hand from its steps and run the builder again"
+ },
+ "A18a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A18a in creo_recipes.creojs, or make a18a.asm by hand from its steps and run the builder again"
+ },
+ "A18b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A18b in creo_recipes.creojs, or make a18b.asm by hand from its steps and run the builder again"
+ },
+ "A18c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A18c in creo_recipes.creojs, or make a18c.asm by hand from its steps and run the builder again"
+ },
+ "A19a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A19a in creo_recipes.creojs, or make a19a.asm by hand from its steps and run the builder again"
+ },
+ "A19b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A19b in creo_recipes.creojs, or make a19b.asm by hand from its steps and run the builder again"
+ },
+ "A19c": {
+  "scripted": false,
+  "why_not": "Creo cannot make this: Creo's Ball connection has no cone limit (booklet, Creo tools)"
+ },
+ "A20a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A20a in creo_recipes.creojs, or make a20a.asm by hand from its steps and run the builder again"
+ },
+ "A20b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A20b in creo_recipes.creojs, or make a20b.asm by hand from its steps and run the builder again"
+ },
+ "A20c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A20c in creo_recipes.creojs, or make a20c.asm by hand from its steps and run the builder again"
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A21a in creo_recipes.creojs, or make a21a.asm by hand from its steps and run the builder again"
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A21b in creo_recipes.creojs, or make a21b.asm by hand from its steps and run the builder again"
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A21c in creo_recipes.creojs, or make a21c.asm by hand from its steps and run the builder again"
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A22a in creo_recipes.creojs, or make a22a.asm by hand from its steps and run the builder again"
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A22b in creo_recipes.creojs, or make a22b.asm by hand from its steps and run the builder again"
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A23a in creo_recipes.creojs, or make a23a.asm by hand from its steps and run the builder again"
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "Creo cannot make this: Creo has no embedded copy to break the link to (booklet, Creo tools)"
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A23c in creo_recipes.creojs, or make a23c.asm by hand from its steps and run the builder again"
+ },
+ "A24a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A24a in creo_recipes.creojs, or make a24a.asm by hand from its steps and run the builder again"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A24b in creo_recipes.creojs, or make a24b.asm by hand from its steps and run the builder again"
+ },
+ "A25a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A25a in creo_recipes.creojs, or make a25a.asm by hand from its steps and run the builder again"
+ },
+ "A25b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A25b in creo_recipes.creojs, or make a25b.asm by hand from its steps and run the builder again"
+ },
+ "A25c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A25c in creo_recipes.creojs, or make a25c.asm by hand from its steps and run the builder again"
+ },
+ "A25d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A25d in creo_recipes.creojs, or make a25d.asm by hand from its steps and run the builder again"
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A26a in creo_recipes.creojs, or make a26a.asm by hand from its steps and run the builder again"
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write A26b in creo_recipes.creojs, or make a26b.asm by hand from its steps and run the builder again"
+ },
+ "P01a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P01a in creo_recipes.creojs, or make p01a.prt by hand from its steps and run the builder again"
+ },
+ "P01b": {
+  "scripted": false,
+  "why_not": "its base P01a is not built: run P01a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P02a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P02a in creo_recipes.creojs, or make p02a.prt by hand from its steps and run the builder again"
+ },
+ "P02b": {
+  "scripted": false,
+  "why_not": "its base P02a is not built: run P02a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P03a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P03a in creo_recipes.creojs, or make p03a.prt by hand from its steps and run the builder again"
+ },
+ "P03b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P03b in creo_recipes.creojs, or make p03b.prt by hand from its steps and run the builder again"
+ },
+ "P04a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04a in creo_recipes.creojs, or make p04a.prt by hand from its steps and run the builder again"
+ },
+ "P04b": {
+  "scripted": false,
+  "why_not": "its base P04a is not built: run P04a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P04c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04c in creo_recipes.creojs, or make p04c.prt by hand from its steps and run the builder again"
+ },
+ "P04d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04d in creo_recipes.creojs, or make p04d.prt by hand from its steps and run the builder again"
+ },
+ "P04e": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P04e in creo_recipes.creojs, or make p04e.prt by hand from its steps and run the builder again"
+ },
+ "P05a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P05a in creo_recipes.creojs, or make p05a.prt by hand from its steps and run the builder again"
+ },
+ "P05b": {
+  "scripted": false,
+  "why_not": "its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P05c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps and run the builder again"
+ },
+ "P05d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P05d in creo_recipes.creojs, or make p05d.prt by hand from its steps and run the builder again"
+ },
+ "P05e": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P05e in creo_recipes.creojs, or make p05e.prt by hand from its steps and run the builder again"
+ },
+ "P05f": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P05f in creo_recipes.creojs, or make p05f.prt by hand from its steps and run the builder again"
+ },
+ "P06a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P06a in creo_recipes.creojs, or make p06a.prt by hand from its steps and run the builder again"
+ },
+ "P06b": {
+  "scripted": false,
+  "why_not": "its base P06a is not built: run P06a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P07a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P07a in creo_recipes.creojs, or make p07a.prt by hand from its steps and run the builder again"
+ },
+ "P07b": {
+  "scripted": false,
+  "why_not": "its base P07a is not built: run P07a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P08a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P08a in creo_recipes.creojs, or make p08a.prt by hand from its steps and run the builder again"
+ },
+ "P08b": {
+  "scripted": false,
+  "why_not": "its base P08a is not built: run P08a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P09a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P09a in creo_recipes.creojs, or make p09a.prt by hand from its steps and run the builder again"
+ },
+ "P09b": {
+  "scripted": false,
+  "why_not": "its base P09a is not built: run P09a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P10a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P10a in creo_recipes.creojs, or make p10a.prt by hand from its steps and run the builder again"
+ },
+ "P10b": {
+  "scripted": false,
+  "why_not": "its base P10a is not built: run P10a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P11a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P11a in creo_recipes.creojs, or make p11a.prt by hand from its steps and run the builder again"
+ },
+ "P11b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P11b in creo_recipes.creojs, or make p11b.prt by hand from its steps and run the builder again"
+ },
+ "P12a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P12a in creo_recipes.creojs, or make p12a.prt by hand from its steps and run the builder again"
+ },
+ "P12b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P12b in creo_recipes.creojs, or make p12b.prt by hand from its steps and run the builder again"
+ },
+ "P13a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P13a in creo_recipes.creojs, or make p13a.prt by hand from its steps and run the builder again"
+ },
+ "P13b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P13b in creo_recipes.creojs, or make p13b.prt by hand from its steps and run the builder again"
+ },
+ "P14a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P14a in creo_recipes.creojs, or make p14a.prt by hand from its steps and run the builder again"
+ },
+ "P14b": {
+  "scripted": false,
+  "why_not": "its base P14a is not built: run P14a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "P15a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P15a in creo_recipes.creojs, or make p15a.prt by hand from its steps and run the builder again"
+ },
+ "P15b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P15b in creo_recipes.creojs, or make p15b.prt by hand from its steps and run the builder again"
+ },
+ "P16a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P16a in creo_recipes.creojs, or make p16a.prt by hand from its steps and run the builder again"
+ },
+ "S01a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S01a in creo_recipes.creojs, or make s01a.prt by hand from its steps and run the builder again"
+ },
+ "S01b": {
+  "scripted": false,
+  "why_not": "its base S01a is not built: run S01a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S02a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02a in creo_recipes.creojs, or make s02a.prt by hand from its steps and run the builder again"
+ },
+ "S02b": {
+  "scripted": false,
+  "why_not": "its base S02a is not built: run S02a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S02c": {
+  "scripted": false,
+  "why_not": "its base S02a is not built: run S02a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S02d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02d in creo_recipes.creojs, or make s02d.prt by hand from its steps and run the builder again"
+ },
+ "S02e": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02e in creo_recipes.creojs, or make s02e.prt by hand from its steps and run the builder again"
+ },
+ "S02f": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02f in creo_recipes.creojs, or make s02f.prt by hand from its steps and run the builder again"
+ },
+ "S02g": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02g in creo_recipes.creojs, or make s02g.prt by hand from its steps and run the builder again"
+ },
+ "S02h": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02h in creo_recipes.creojs, or make s02h.prt by hand from its steps and run the builder again"
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S02i in creo_recipes.creojs, or make s02i.prt by hand from its steps and run the builder again"
+ },
+ "S03a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S03a in creo_recipes.creojs, or make s03a.prt by hand from its steps and run the builder again"
+ },
+ "S03b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S03b in creo_recipes.creojs, or make s03b.prt by hand from its steps and run the builder again"
+ },
+ "S03c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S03c in creo_recipes.creojs, or make s03c.prt by hand from its steps and run the builder again"
+ },
+ "S03d": {
+  "scripted": false,
+  "why_not": "its base S03a is not built: run S03a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S03e": {
+  "scripted": false,
+  "why_not": "its base S03a is not built: run S03a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S03f in creo_recipes.creojs, or make s03f.prt by hand from its steps and run the builder again"
+ },
+ "S04a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S04a in creo_recipes.creojs, or make s04a.prt by hand from its steps and run the builder again"
+ },
+ "S04b": {
+  "scripted": false,
+  "why_not": "its base S04a is not built: run S04a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S04c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S04c in creo_recipes.creojs, or make s04c.prt by hand from its steps and run the builder again"
+ },
+ "S04d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S04d in creo_recipes.creojs, or make s04d.prt by hand from its steps and run the builder again"
+ },
+ "S04e": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S04e in creo_recipes.creojs, or make s04e.prt by hand from its steps and run the builder again"
+ },
+ "S04f": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S04f in creo_recipes.creojs, or make s04f.prt by hand from its steps and run the builder again"
+ },
+ "S04g": {
+  "scripted": false,
+  "why_not": "its base S04a is not built: run S04a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S05a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S05a in creo_recipes.creojs, or make s05a.prt by hand from its steps and run the builder again"
+ },
+ "S06a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S06a in creo_recipes.creojs, or make s06a.prt by hand from its steps and run the builder again"
+ },
+ "S06b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S06b in creo_recipes.creojs, or make s06b.prt by hand from its steps and run the builder again"
+ },
+ "S06c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S06c in creo_recipes.creojs, or make s06c.prt by hand from its steps and run the builder again"
+ },
+ "S06d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S06d in creo_recipes.creojs, or make s06d.prt by hand from its steps and run the builder again"
+ },
+ "S07a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S07a in creo_recipes.creojs, or make s07a.prt by hand from its steps and run the builder again"
+ },
+ "S07b": {
+  "scripted": false,
+  "why_not": "its base S07a is not built: run S07a first (it is in an earlier part, or failed), in this same folder"
+ },
+ "S07c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S07c in creo_recipes.creojs, or make s07c.prt by hand from its steps and run the builder again"
+ },
+ "S13a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S13a in creo_recipes.creojs, or make s13a.prt by hand from its steps and run the builder again"
+ },
+ "S13b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S13b in creo_recipes.creojs, or make s13b.prt by hand from its steps and run the builder again"
+ },
+ "S13c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S13c in creo_recipes.creojs, or make s13c.prt by hand from its steps and run the builder again"
+ },
+ "S13d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write S13d in creo_recipes.creojs, or make s13d.prt by hand from its steps and run the builder again"
+ }
+}
