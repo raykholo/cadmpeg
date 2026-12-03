@@ -383,18 +383,9 @@ pub(crate) fn looks_like_sldprt(
 ) -> Result<bool, CodecError> {
     if prefix.starts_with(&COMPOUND_FILE_MAGIC) {
         let probe = CompoundPrefixProbe::inspect(ctx, View::over_retained(prefix))?;
-        if let Some(paths) = probe.paths() {
-            for path in paths {
-                if path
-                    .rsplit('/')
-                    .next()
-                    .is_some_and(|name| name.eq_ignore_ascii_case("ISolidWorksInformation"))
-                {
-                    return Ok(true);
-                }
-            }
-        }
-        return Ok(false);
+        return Ok(probe
+            .paths()
+            .is_some_and(|paths| compound_identity(paths.iter().map(String::as_str)).is_some()));
     }
     if prefix.len() < outer_hdr::LEN + MARKER.len() {
         return Ok(false);
@@ -410,6 +401,43 @@ pub(crate) fn looks_like_sldprt(
     Ok(prefix[outer_hdr::LEN..]
         .windows(MARKER.len())
         .any(|w| w == MARKER))
+}
+
+fn compound_identity<'a>(paths: impl Iterator<Item = &'a str>) -> Option<bool> {
+    let paths = paths
+        .map(str::to_ascii_lowercase)
+        .collect::<std::collections::BTreeSet<_>>();
+    if paths
+        .iter()
+        .any(|path| path.rsplit('/').next() == Some("isolidworksinformation"))
+    {
+        return Some(false);
+    }
+    if !paths.contains("contents/cmgr") || !paths.contains("contents/definition") {
+        return None;
+    }
+    paths
+        .iter()
+        .any(|path| {
+            let Some(stem) = path.strip_suffix("-partition") else {
+                return false;
+            };
+            let Some(index) = stem.strip_prefix("contents/config-") else {
+                return false;
+            };
+            !index.is_empty()
+                && index.bytes().all(|byte| byte.is_ascii_digit())
+                && paths.contains(&format!("{stem}-resolvedfeatures"))
+        })
+        .then_some(true)
+}
+
+pub(crate) fn compound_identity_assumed(scan: &ContainerScan<'_>) -> bool {
+    compound_identity(
+        scan.compound_streams
+            .iter()
+            .map(|stream| stream.path.as_str()),
+    ) == Some(true)
 }
 
 fn completed_scan<'a>(

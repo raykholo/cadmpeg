@@ -991,3 +991,71 @@ fn the_retained_envelope_parses_under_the_session_ceilings() {
         Some("34000")
     );
 }
+
+#[test]
+fn compound_identity_requires_paired_configuration_streams() {
+    let paths = [
+        "Contents/CMgr",
+        "Contents/Definition",
+        "Contents/Config-7-Partition",
+        "Contents/Config-7-ResolvedFeatures",
+    ];
+    assert_eq!(super::compound_identity(paths.into_iter()), Some(true));
+    assert_eq!(super::compound_identity(paths[..3].iter().copied()), None);
+    assert_eq!(
+        super::compound_identity(paths[..2].iter().copied().chain([
+            "Contents/Config-7-Partition",
+            "Contents/Config-8-ResolvedFeatures",
+        ])),
+        None
+    );
+    assert_eq!(
+        super::compound_identity(paths.into_iter().chain(["ISolidWorksInformation"])),
+        Some(false)
+    );
+    assert_eq!(super::compound_identity(["Contents"].into_iter()), None);
+}
+
+#[test]
+fn compound_configuration_identity_is_detected_as_assumed() {
+    const SECTOR_SIZE: usize = 512;
+    const END: u32 = 0xffff_fffe;
+    const FAT: u32 = 0xffff_fffd;
+    const FREE: u32 = 0xffff_ffff;
+
+    let base = synthetic_compound_with_storage("Contents");
+    let mut file = vec![0; SECTOR_SIZE * 4];
+    file[..SECTOR_SIZE * 2].copy_from_slice(&base[..SECTOR_SIZE * 2]);
+    file[76..80].copy_from_slice(&2_u32.to_le_bytes());
+    let directory = &mut file[SECTOR_SIZE..SECTOR_SIZE * 3];
+    for entry in directory.chunks_exact_mut(128) {
+        entry[68..80].fill(0xff);
+    }
+    write_compound_directory_entry(directory, 0, "Root Entry", 5, 1);
+    write_compound_directory_entry(directory, 1, "Contents", 1, 2);
+    for (index, name) in [
+        (2, "CMgr"),
+        (3, "Definition"),
+        (4, "Config-7-Partition"),
+        (5, "Config-7-ResolvedFeatures"),
+    ] {
+        write_compound_directory_entry(directory, index, name, 2, FREE);
+        directory[index * 128 + 116..index * 128 + 120].copy_from_slice(&END.to_le_bytes());
+        if index < 5 {
+            directory[index * 128 + 72..index * 128 + 76]
+                .copy_from_slice(&u32::try_from(index + 1).unwrap().to_le_bytes());
+        }
+    }
+    let fat = &mut file[SECTOR_SIZE * 3..];
+    fat.fill(0xff);
+    fat[..4].copy_from_slice(&1_u32.to_le_bytes());
+    fat[4..8].copy_from_slice(&END.to_le_bytes());
+    fat[8..12].copy_from_slice(&FAT.to_le_bytes());
+
+    assert_eq!(
+        cadmpeg_test_support::detection::confidence(&SldprtCodec, &file),
+        Confidence::High
+    );
+    let scan = crate::test_support::container::scan(&file);
+    assert!(super::compound_identity_assumed(&scan));
+}

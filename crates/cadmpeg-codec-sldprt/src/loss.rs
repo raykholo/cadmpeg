@@ -351,6 +351,8 @@ pub(crate) enum SldprtLossCode {
     /// The compound document admits a noncanonical CFB encoding that every
     /// stream it names is read past.
     ContainerNoncanonical,
+    /// Compound identity follows configuration streams without the information stream.
+    ContainerIdentityAssumed,
     /// Preserved source image required for a byte-exact write was unavailable.
     SourcePreservedImageUnavailable,
     /// The document carries no usable `swVersion`, so no declared identity was
@@ -780,6 +782,7 @@ impl SldprtLossCode {
             Self::ContainerNoParasolidStream => "container.no-parasolid-stream",
             Self::ContainerParasolidProbeCapped => "container.parasolid-probe-capped",
             Self::ContainerNoncanonical => "container.noncanonical",
+            Self::ContainerIdentityAssumed => "container.identity-assumed",
             Self::SourcePreservedImageUnavailable => "source.preserved-image-unavailable",
             Self::SourceDialectUnverified => "source.dialect-unverified",
             Self::KernelDialectUnverified => "source.kernel-dialect-unverified",
@@ -1060,6 +1063,7 @@ impl SldprtLossCode {
             | Self::TopologyVertexRecordUnresolved
             | Self::TopologyPcurveCarrierOffSurface
             | Self::MaterialMetadataNotTransferred
+            | Self::ContainerIdentityAssumed
             | Self::ContainerNoncanonical
             | Self::ContainerParasolidProbeCapped
             | Self::SourceDialectUnverified
@@ -1308,6 +1312,7 @@ impl SldprtLossCode {
             | Self::PmiSwiftPresentationUnframed
             | Self::PmiSwiftFaceDocumentLayoutAssumed
             | Self::PmiSwiftFaceDocumentTailAssumed
+            | Self::ContainerIdentityAssumed
             | Self::ContainerNoncanonical
             | Self::HistoryRollbackMarkClassInferred => LossTaxonomy::DecodeDiagnostic,
             Self::HistoryApplicationNotTransferred
@@ -1680,6 +1685,7 @@ mod tests {
                 "container.no-parasolid-stream",
                 "container.parasolid-probe-capped",
                 "container.noncanonical",
+                "container.identity-assumed",
                 "source.preserved-image-unavailable",
                 "source.dialect-unverified",
                 "source.kernel-dialect-unverified",

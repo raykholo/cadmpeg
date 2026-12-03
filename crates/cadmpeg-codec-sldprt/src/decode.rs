@@ -4672,6 +4672,13 @@ fn append_parasolid_container_losses(
     scan: &ContainerScan<'_>,
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) {
+    if container::compound_identity_assumed(scan) {
+        losses.push(SldprtLossCode::ContainerIdentityAssumed.note(
+            "the compound directory identifies SolidWorks through Contents/CMgr, \
+             Contents/Definition and paired configuration partition and feature-input streams; \
+             ISolidWorksInformation is absent",
+        ));
+    }
     for deviation in &scan.noncanonical {
         losses.push(SldprtLossCode::ContainerNoncanonical.note(deviation.clone()));
     }
