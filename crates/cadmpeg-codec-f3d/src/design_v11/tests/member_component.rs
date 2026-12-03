@@ -136,3 +136,48 @@ fn a_scope_does_not_assign_features_to_a_definition_with_its_own_scope() {
     assert!(loss.message.contains(child));
     assert!(loss.message.contains("f3d:design:feature#child"));
 }
+
+#[test]
+fn a_stored_frame_feature_belongs_to_its_component_definition() {
+    let member = "f3d:xref:product-definition#outer.f3d";
+    let part = "f3d:outer.f3d@model:component#part";
+    let stored = format!("{part}/stored-frame");
+    let (mut ir, ids, mut owners) = component_document(
+        member,
+        [member, part, stored.as_str()]
+            .map(|id| definition(id, Storage::Embedded, &[]))
+            .to_vec(),
+        &[("stored", stored.as_str())],
+    );
+    let stream = "f3d:outer.f3d@FusionAssetName[Active]/Design1/BulkStream.dat";
+    let mut record = scope(stream, DesignFeatureKind::Extrude, 10);
+    record.product_owner = Some(crate::records::feature::owner::DesignScopeOwner::Component(
+        ProductDefinitionId::mint(&stored).unwrap(),
+    ));
+    let owner = super::super::owning_definition(&ir.model.product_definitions, &record).unwrap();
+    assert_eq!(owner.as_str(), part);
+    owners.insert(ir.design.features[0].id.clone(), owner);
+    let mut losses = Vec::new();
+    super::super::settle_components(
+        &mut ir,
+        &[(ProductDefinitionId::mint(member).unwrap(), ids)],
+        &owners,
+        &BTreeSet::new(),
+        &mut losses,
+    );
+    assert_eq!(
+        ir.design.features[0].component.as_ref().unwrap().as_str(),
+        part
+    );
+    assert!(losses.is_empty());
+
+    ir.model
+        .product_definitions
+        .retain(|definition| definition.id.as_str() != part);
+    assert_eq!(
+        super::super::owning_definition(&ir.model.product_definitions, &record)
+            .unwrap()
+            .as_str(),
+        member
+    );
+}
