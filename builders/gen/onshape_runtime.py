@@ -808,8 +808,16 @@ def analyse(ops, components=None):
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
-                    raise NotScripted("sheet metal flange datum, bend position or direction is not scripted")
+                if app.get("height_datum") != "default":
+                    raise NotScripted("Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: "
+                                      "flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; "
+                                      "BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. "
+                                      "None changes only the face from which the same 20 mm height is measured (S02d).")
+                if app.get("bend_position") not in ("default", "alternative_default_record_option"):
+                    raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
+                                      "this recipe bend position has no exact mapping")
+                if app.get("direction") not in ("+Z", "-Z"):
+                    raise NotScripted("sheetMetalFlange oppositeDirection reverses the bend; only +/-Z recipe directions are mapped")
                 if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
@@ -1511,11 +1519,15 @@ class Builder:
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
+        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
+        # bend position, never the height measurement datum requested by S02d.
+        # oppositeDirection is relative to the selected edge, so measure and
+        # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
