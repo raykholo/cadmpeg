@@ -8,8 +8,8 @@ try:
     from . import core, version_guard
 except ImportError:
     import core, version_guard
-BUILDER_VERSION = '2026.12.02.2'
-LAST_PUBLISHED = '2026.12.02.1'
+BUILDER_VERSION = '2026.12.03.2'
+LAST_PUBLISHED = '2026.11.28.1'
 SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'assembly')
 
 OPS_NOT_EXPRESSIBLE = {
