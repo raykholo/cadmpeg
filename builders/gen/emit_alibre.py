@@ -82,13 +82,16 @@ def reason(design):
             return R_MIRROR
         if op['type'] in ('pattern_rect', 'pattern_circ'):
             return R_PATTERN
+    drags = [op['drag'] for op in asm_ops(design['ops']) if 'drag' in op]
+    if drags:
+        return R_ASM_FLEX + '; this recipe requires ' + ', '.join(
+            '%s/%s translated by %s mm relative to its saved subassembly pose'
+            % (d['component'], d['child'], json.dumps(d['by'])) for d in drags)
     for op in asm_ops(design['ops']):
         if 'pattern' in op:
             return R_ASM_PATTERN
         if 'break_link' in op:
             return R_ASM_NO_EMBED
-        if 'drag' in op:
-            return R_ASM_FLEX
     for op in design['ops']:
         t = op['type']
         if t == 'pattern_rect' or t == 'pattern_circ':
@@ -103,7 +106,8 @@ def reason(design):
                     return 'a user parameter %s is not scripted for Alibre Design (only a length in mm)' % json.dumps(p)
                 continue
             if kind == 'model_state':
-                return R_ASM_STATE
+                return (R_ASM_STATE + '; this recipe requires %s suppressed only in %s, saved with %s active'
+                        % (', '.join(p.get('suppress', [])), p.get('name'), p.get('active')))
             if kind == 'sketch3d':
                 if any(e['type'] != 'line' for e in p.get('entities', [])):
                     return '3D sketch entity %s is not scripted for Alibre Design' % json.dumps(p['entities'])

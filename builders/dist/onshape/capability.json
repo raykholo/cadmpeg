@@ -37,11 +37,11 @@
  },
  "A04a": {
   "scripted": false,
-  "why_not": "constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and a Revolute mate can only limit an angle, not hold one on a free part"
+  "why_not": "constraint angle: Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json mate offers PLANAR (three freedoms) or FASTENED (zero) with rotationType ABOUT_X/Y/Z and rotation, but neither preserves the angle-only constraint freedoms; geometryMate only provides tangent contact"
  },
  "A04b": {
   "scripted": false,
-  "why_not": "constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and a Revolute mate can only limit an angle, not hold one on a free part"
+  "why_not": "constraint angle: Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json mate offers PLANAR (three freedoms) or FASTENED (zero) with rotationType ABOUT_X/Y/Z and rotation, but neither preserves the angle-only constraint freedoms; geometryMate only provides tangent contact"
  },
  "A05a": {
   "scripted": true,
@@ -52,44 +52,44 @@
   "why_not": ""
  },
  "A06a": {
-  "scripted": false,
-  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this builder does not post, and the solution cannot be read back"
+  "scripted": true,
+  "why_not": ""
  },
  "A06b": {
-  "scripted": false,
-  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this builder does not post, and the solution cannot be read back"
+  "scripted": true,
+  "why_not": ""
  },
  "A07a": {
-  "scripted": false,
-  "why_not": "assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "A07b": {
-  "scripted": false,
-  "why_not": "assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "A08a": {
   "scripted": false,
-  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
+  "why_not": "model_state: model states require an assembly List configuration and configured instance suppression; builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration write schema or configured suppressed property schema. Those REST payloads remain unverified offline"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
+  "why_not": "model_state: model states require an assembly List configuration and configured instance suppression; builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration write schema or configured suppressed property schema. Those REST payloads remain unverified offline"
  },
  "A09a": {
   "scripted": false,
-  "why_not": "view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "view_representation: view representations require saved assembly display states, not transient occurrence hidden flags; builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. REST write availability is unverified; this is not evidence that Onshape lacks it"
  },
  "A09b": {
   "scripted": false,
-  "why_not": "view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "view_representation: view representations require saved assembly display states, not transient occurrence hidden flags; builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. REST write availability is unverified; this is not evidence that Onshape lacks it"
  },
  "A10a": {
-  "scripted": false,
-  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
+  "scripted": true,
+  "why_not": ""
  },
  "A10b": {
-  "scripted": false,
-  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
+  "scripted": true,
+  "why_not": ""
  },
  "A11a": {
   "scripted": true,
@@ -357,31 +357,31 @@
  },
  "O01a": {
   "scripted": false,
-  "why_not": "The spline through four points has no sketch entity in the recipe vocabulary."
+  "why_not": "The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its four interpolation points; an offline-supported payload for this sketch is unavailable."
  },
  "O02a": {
   "scripted": true,
   "why_not": ""
  },
  "O03a": {
-  "scripted": false,
-  "why_not": "The final Up to next cut has no extent in the recipe vocabulary."
+  "scripted": true,
+  "why_not": ""
  },
  "O04a": {
   "scripted": true,
   "why_not": ""
  },
  "O05a": {
-  "scripted": false,
-  "why_not": "The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not state."
+  "scripted": true,
+  "why_not": ""
  },
  "O06a": {
   "scripted": false,
-  "why_not": "The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state."
+  "why_not": "The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no ISO M6 x 1 table path values; the native tapped-hole payload needs those values."
  },
  "O07a": {
-  "scripted": false,
-  "why_not": "Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary."
+  "scripted": true,
+  "why_not": ""
  },
  "O08a": {
   "scripted": true,
@@ -565,39 +565,39 @@
  },
  "S02d": {
   "scripted": false,
-  "why_not": "sheet metal flange datum, bend position or direction is not scripted"
+  "why_not": "Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. None changes only the face from which the same 20 mm height is measured (S02d)."
  },
  "S02e": {
-  "scripted": false,
-  "why_not": "sheet metal flange datum, bend position or direction is not scripted"
+  "scripted": true,
+  "why_not": ""
  },
  "S02f": {
   "scripted": false,
-  "why_not": "sheet metal flange option from_corner (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "why_not": "Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check"
  },
  "S02g": {
   "scripted": false,
-  "why_not": "sheet metal flange option offset1 (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "why_not": "Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check"
  },
  "S02h": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_depth (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S02i": {
   "scripted": false,
-  "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
+  "why_not": "Onshape cached sheetMetalFlange and sheetMetalStart specs expose no Arc/Straight Line bend-transition parameter; flangeAlignment controls alignment, not transition."
  },
  "S03a": {
   "scripted": true,
   "why_not": ""
  },
  "S03b": {
-  "scripted": false,
-  "why_not": "a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query cannot be fixed offline"
+  "scripted": true,
+  "why_not": ""
  },
  "S03c": {
-  "scripted": false,
-  "why_not": "a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query cannot be fixed offline"
+  "scripted": true,
+  "why_not": ""
  },
  "S03d": {
   "scripted": true,
@@ -608,8 +608,8 @@
   "why_not": ""
  },
  "S03f": {
-  "scripted": false,
-  "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+  "scripted": true,
+  "why_not": ""
  },
  "S04a": {
   "scripted": true,
@@ -621,7 +621,7 @@
  },
  "S04c": {
   "scripted": false,
-  "why_not": "Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem"
+  "why_not": "Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem; recipe leaves both lengths and gaps default and supplies no geometric answer key establishing equivalence of two consecutive hems"
  },
  "S04d": {
   "scripted": true,
@@ -644,20 +644,20 @@
   "why_not": ""
  },
  "S06a": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S06b": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S06c": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S06d": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S07a": {
   "scripted": true,

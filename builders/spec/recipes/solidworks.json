@@ -7934,6 +7934,758 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "id": "W02",
+      "base": null,
+      "rev": 1,
+      "app": "solidworks",
+      "title": "EV-05 controlled seed pattern pairs",
+      "source_text": "SolidWorks onlyControlled pattern-seed pairs: an 80 × 80 × 5 block on the XY plane with a Ø4 boss 3 tall at (15, 0) on its top face, and X and Z reference axes. Every twin repeats exactly these steps and appends only its pattern feature, so the pair differs only by that feature.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "name": "SeedBoss",
+              "feature_name": "SeedBoss"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            }
+          ],
+          "source_text": "The block, the seed boss and the two reference axes; no pattern."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "name": "SeedBoss",
+              "feature_name": "SeedBoss"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "SeedBoss",
+              "dir1": {
+                "axis": "X",
+                "axis_feature": "PatternAxisX",
+                "count": 2,
+                "spacing": 10
+              },
+              "name": "SeedLinear",
+              "feature_name": "SeedLinear"
+            }
+          ],
+          "source_text": "EV-05 base plus two-instance linear pattern, spacing 10 mm."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "name": "SeedBoss",
+              "feature_name": "SeedBoss"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            },
+            {
+              "type": "pattern_circ",
+              "feature": "SeedBoss",
+              "axis": "Z",
+              "axis_feature": "PatternAxisZ",
+              "count": 3,
+              "angle": 360,
+              "name": "SeedCircular",
+              "feature_name": "SeedCircular"
+            }
+          ],
+          "source_text": "EV-05 base plus three-instance circular pattern about Z."
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "name": "SeedBoss",
+              "feature_name": "SeedBoss"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "mirror",
+              "params": {
+                "plane": "YZ",
+                "features": [
+                  "SeedBoss"
+                ]
+              },
+              "name": "SeedMirror",
+              "feature_name": "SeedMirror"
+            }
+          ],
+          "source_text": "EV-05 base plus seed mirror about the Right Plane."
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "name": "SeedBoss",
+              "feature_name": "SeedBoss"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "SeedBoss",
+              "dir1": {
+                "axis": "X",
+                "axis_feature": "PatternAxisX",
+                "count": 2,
+                "spacing": 10
+              },
+              "name": "SeedLinear",
+              "feature_name": "SeedLinear"
+            },
+            {
+              "type": "pattern_circ",
+              "feature": "SeedBoss",
+              "axis": "Z",
+              "axis_feature": "PatternAxisZ",
+              "count": 3,
+              "angle": 360,
+              "name": "SeedCircular",
+              "feature_name": "SeedCircular"
+            }
+          ],
+          "source_text": "EV-05 base plus linear then circular seed patterns."
+        },
+        "f": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "cut",
+              "extent": "distance",
+              "name": "SeedCut",
+              "feature_name": "SeedCut"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            }
+          ],
+          "source_text": "EV-05 base block with a 3 mm deep pocket seed instead of the boss; identical common helpers."
+        },
+        "g": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 80,
+                  "h": 80
+                }
+              ],
+              "dims": true,
+              "name": "BlockSketch",
+              "feature_name": "BlockSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "BlockSketch",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "Block",
+              "feature_name": "Block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    15,
+                    0,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true,
+              "name": "SeedSketch",
+              "feature_name": "SeedSketch"
+            },
+            {
+              "type": "extrude",
+              "profile": "SeedSketch",
+              "distance": 3,
+              "direction": "+",
+              "op": "cut",
+              "extent": "distance",
+              "name": "SeedCut",
+              "feature_name": "SeedCut"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "X"
+              },
+              "name": "PatternAxisX",
+              "feature_name": "PatternAxisX"
+            },
+            {
+              "type": "app_specific",
+              "app": "solidworks",
+              "op": "world_axis",
+              "params": {
+                "axis": "Z"
+              },
+              "name": "PatternAxisZ",
+              "feature_name": "PatternAxisZ"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "SeedCut",
+              "dir1": {
+                "axis": "X",
+                "axis_feature": "PatternAxisX",
+                "count": 2,
+                "spacing": 10
+              },
+              "name": "SeedLinear",
+              "feature_name": "SeedLinear"
+            }
+          ],
+          "source_text": "EV-05 pocket seed plus two-instance linear pattern, spacing 10 mm; only the pattern differs from P17f."
+        }
+      },
+      "expect": {
+        "a": {
+          "solidworks_ev05": {
+            "total_feature_count": 13,
+            "pattern_feature_count": 0,
+            "instance_counts": {},
+            "seed_feature_name": "SeedBoss",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        },
+        "b": {
+          "solidworks_ev05": {
+            "total_feature_count": 14,
+            "pattern_feature_count": 1,
+            "instance_counts": {
+              "SeedLinear": 2
+            },
+            "seed_feature_name": "SeedBoss",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        },
+        "c": {
+          "solidworks_ev05": {
+            "total_feature_count": 14,
+            "pattern_feature_count": 1,
+            "instance_counts": {
+              "SeedCircular": 3
+            },
+            "seed_feature_name": "SeedBoss",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        },
+        "d": {
+          "solidworks_ev05": {
+            "total_feature_count": 14,
+            "pattern_feature_count": 1,
+            "instance_counts": {
+              "SeedMirror": 2
+            },
+            "seed_feature_name": "SeedBoss",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        },
+        "e": {
+          "solidworks_ev05": {
+            "total_feature_count": 15,
+            "pattern_feature_count": 2,
+            "instance_counts": {
+              "SeedLinear": 2,
+              "SeedCircular": 3
+            },
+            "seed_feature_name": "SeedBoss",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        },
+        "f": {
+          "solidworks_ev05": {
+            "total_feature_count": 13,
+            "pattern_feature_count": 0,
+            "instance_counts": {},
+            "seed_feature_name": "SeedCut",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        },
+        "g": {
+          "solidworks_ev05": {
+            "total_feature_count": 14,
+            "pattern_feature_count": 1,
+            "instance_counts": {
+              "SeedLinear": 2
+            },
+            "seed_feature_name": "SeedCut",
+            "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+          }
+        }
+      },
+      "scripted": true,
+      "app_notes": "SolidWorks 2026; default part template, mm, XY base plane. Common offset plane and X/Z reference axes in every member."
+    },
+    {
       "base": null,
       "variants": {
         "a": {
