@@ -9,7 +9,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 407 | 330 | 77 |
+| Fusion | 406 | 329 | 77 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
 | Onshape | 211 | 178 | 33 |
@@ -300,8 +300,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F39b | — | scripted | — | — | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — |
-| F45a | — | scripted | — | — | — | — | — | — | — |
-| F45b | — | scripted | — | — | — | — | — | — | — |
+| F48a | — | scripted | — | — | — | — | — | — | — |
 | F51a | — | scripted | — | — | — | — | — | — | — |
 | F51b | — | scripted | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — |

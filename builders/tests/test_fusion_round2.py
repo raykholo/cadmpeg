@@ -128,8 +128,9 @@ class FusionRoundTwoTests(unittest.TestCase):
         # F51 adds four scriptable API recipes to both front ends; real Fusion
         # geometry remains manual and Join refusal is tested separately.
         # F45 adds two scripted To Object designs.
-        self.assertEqual(len(queue),188)
-        self.assertEqual(sum(r['status']=='ok' for r in queue),146)
+        # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
+        self.assertEqual(len(queue),189)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),147)
         self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):

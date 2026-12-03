@@ -67,6 +67,8 @@ Privacy: the builder writes your home folder, and everything below it, as `%USER
 
 We script F45a/b using ToEntityExtentDefinition.create(face, False), zero offset and setOneSideExtent. F45a selects the slab bottom; F45b selects the cylindrical face through its occurrence proxy (BRepFace.createForAssemblyContext), keeping the source and target in separate components. Start remains the profile plane and Operation is New Body. API references: https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ToEntityExtentDefinition_create.htm and https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/BRepFace_createForAssemblyContext.htm. Native Fusion validation remains required.
 
+F48 selects one atomic region of two shared-edge loops. We use the public `Profile.areaProperties(CalculationAccuracy.HighCalculationAccuracy)` and `AreaProperties.area` / `centroid`, transform the sketch centroid with `Sketch.sketchToModelSpace`, and pass the unique matching `Profile` to `RevolveFeatures.createInput`. References: https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Profile_areaProperties.htm and https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/AreaProperties.htm. We fail if no region or multiple regions match; we never select the union.
+
 For the shared sheet-metal recipes, we use the existing `FlangeFeatures.createContourFlangeInput`
 path for S08a/b, `MirrorFeatures.createInput` for S14a, and
 `ThroughAllExtentDefinition.create` with an extrude cut for S15b. Their public reference pages are

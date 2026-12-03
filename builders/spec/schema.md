@@ -162,6 +162,8 @@ takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `C
 
 F45 uses `extrude` with `start: "profile"`, `extent: "to_face"`, `direction: "+"` and `op: "new"`. Its `to_face` selects a bounded face by point and local axial normal, with optional `component` name. F45a ends on a separate slab; F45b creates Target before Source using `assembly.component` with nested `ops`, and selects Target’s cylindrical face in assembly context. Neither twin joins the target.
 
+Fusion revolve profiles also accept `{area: 400, centroid: [25, 0, 20]}`: area in mm² and centroid in world mm. Exactly one atomic sketch region must match both within 1e-4 mm² and 1e-4 mm; no match or multiple matches fails. F48 uses this selector for shared-edge loops.
+
 Onshape O-family: extrude `extent: up_to_next` emits native UP_TO_NEXT;
 fillet `tangent_propagation: true` extends the selected edge along its tangent loop.
 Parameter ops may retain `value_expression` alongside evaluated `value`; sketches

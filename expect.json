@@ -35,6 +35,22 @@
    "faces": 9,
    "solids": 2
   },
+  "F48a": {
+   "volume": 37699.11,
+   "bbox": [
+    [
+     20,
+     -20,
+     0
+    ],
+    [
+     60,
+     20,
+     40
+    ]
+   ],
+   "manual": "One solid, four faces: two cylinders and two annular planes. Volume = π(20² − 10²) × 40 = 12000π mm³. Only region A is revolved; B remains sketch geometry."
+  },
   "F51a": {
    "volume": null,
    "bbox": null,

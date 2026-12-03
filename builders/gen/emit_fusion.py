@@ -1490,9 +1490,25 @@ def build(design, recipe, adsk, component=None):
                 raise RuntimeError('Move body transform failed')
             obj = moves.add(inp)
         elif kind == 'Revolve':
-            if sketches[-1].profiles.count != 1:
-                raise NotScripted('Revolve last profile is ambiguous; explicit region selection is required')
-            inp = root.features.revolveFeatures.createInput(sketches[-1].profiles.item(0),
+            sketch = sketches[-1]
+            ref = spec.get('profile', 'last')
+            if ref == 'last':
+                if sketch.profiles.count != 1:
+                    raise NotScripted('Revolve last profile is ambiguous; explicit region selection is required')
+                profile = sketch.profiles.item(0)
+            else:
+                matches = []
+                for candidate in sketch.profiles:
+                    props = candidate.areaProperties(fusion.CalculationAccuracy.HighCalculationAccuracy)
+                    center = sketch.sketchToModelSpace(props.centroid)
+                    # Fusion uses cm and cm²; the spec uses world mm and mm².
+                    if (abs(props.area * 100 - ref['area']) <= 1e-4
+                            and center.distanceTo(P(ref['centroid'])) <= 1e-5):
+                        matches.append(candidate)
+                if len(matches) != 1:
+                    raise RuntimeError('Revolve area/centroid region selection was not unique')
+                profile = matches[0]
+            inp = root.features.revolveFeatures.createInput(profile,
                 axis_at(spec['axis']), operation(spec))
             turn = spec['angle_degrees']/2 if spec['direction'] == 'sym' else spec['angle_degrees']
             angle = core.ValueInput.createByString(str(-turn if spec['direction'] == '-' else turn)+' deg')
@@ -2680,8 +2696,17 @@ def translate(ops):
                 result['from_plane'] = plane(op['from_plane'])
         elif kind == 'revolve':
             axis(op.get('axis','Z'))
-            if op.get('profile', 'last') != 'last' or op.get('op','new') not in ('new','join','cut','intersect'):
-                reject('Revolve profile or operation is not implemented')
+            ref = op.get('profile', 'last')
+            if ref != 'last':
+                if (not isinstance(ref, dict) or set(ref) != {'area', 'centroid'}
+                        or not isinstance(ref['area'], (int, float)) or isinstance(ref['area'], bool)
+                        or not math.isfinite(ref['area']) or ref['area'] <= 0
+                        or not isinstance(ref['centroid'], list) or len(ref['centroid']) != 3
+                        or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                               or not math.isfinite(v) for v in ref['centroid'])):
+                    reject('Revolve region requires positive area and a world XYZ centroid')
+            if op.get('op','new') not in ('new','join','cut','intersect'):
+                reject('Revolve operation is not implemented')
             if op.get('direction','+') not in ('+','-','one_side','two_sides','sym'):
                 reject('Revolve direction is not implemented')
             extent = op.get('extent','angle')
