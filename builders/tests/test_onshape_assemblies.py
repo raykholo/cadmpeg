@@ -31,13 +31,13 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle', 'A06a': 'tangent', 'A06b': 'tangent', 'A07a': 'pattern', 'A07b': 'pattern',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
-                'A10a': 'appearance', 'A10b': 'appearance', 'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
+                'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
                 'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror', 'A21a': 'Pattern', 'A21b': 'Pattern', 'A21c': 'Pattern',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23a': 'linked', 'A23b': 'virtual', 'A23c': 'references',
                 'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
@@ -827,3 +827,36 @@ class StaticTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class AssemblyAppearanceTest(unittest.TestCase):
+    def test_appearance_payloads_and_source_isolation(self):
+        client = mock_for(['A10a', 'A10b', 'A01a'])
+        posted = []
+        original = client.call
+
+        def record(method, path, query=None, body=None):
+            if method == 'POST' and path.startswith('/metadata/'):
+                posted.append((path, body))
+            return original(method, path, query, body)
+
+        client.call = record
+        class Elements:
+            def add(self, *args):
+                pass
+
+        shared = {}
+        for name in ['A10a', 'A10b', 'A01a']:
+            runtime.AssemblyRun(client, 'd' * 24, 'w' * 24, ROWS[name], shared, [], Elements()).build()
+        self.assertEqual(len(posted), 2)
+        for (_, body), color in zip(posted, [{'red': 0, 'green': 0, 'blue': 255},
+                                             {'red': 0, 'green': 255, 'blue': 0}]):
+            self.assertEqual(body, {'properties': [{'propertyId': '57f3fb8efa3416c06701d60c',
+                                                   'value': {'color': color, 'opacity': 255}}]})
+        self.assertNotEqual(posted[0][0].split('/e/')[1], posted[1][0].split('/e/')[1])
+
+    def test_shared_part_override_is_refused(self):
+        ops = ROWS['A10a']['ops']
+        duplicate = {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'another'}}
+        for sequence in (ops + [duplicate], ops[:2] + [duplicate] + ops[2:]):
+            with self.assertRaisesRegex(runtime.NotScripted, 'unique referenced part'):
+                runtime.parse_assembly(sequence)
