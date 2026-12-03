@@ -869,6 +869,10 @@ fn native_notice(app: &str) -> String {
 }
 
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
+/// The manual fallback on the front page and the builders index: the nine programs volunteers use by hand.
+/// FreeCAD is not one of them; we generate the FreeCAD sets ourselves.
+const HAND_PROGRAMS: &str = r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Programs you use by hand</h2><p>No script for your program or version? You can still make files by hand in any of these programs. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p><ul><li>Fusion</li><li>Inventor</li><li>SolidWorks</li><li>Creo</li><li>CATIA</li><li>NX</li><li>Solid Edge</li><li>Alibre Design</li><li>Onshape</li></ul><p>We generate the FreeCAD sets ourselves, so you never need to make them.</p></aside>"#;
+
 fn builder_cards() -> String {
     let mut cards = String::from("<div class=\"builder-grid\">");
     for app in [
@@ -911,8 +915,9 @@ async fn builders_index(State(_st): St) -> R {
     Ok(builder_page(
         "Fixture Builders",
         &format!(
-            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Choose your program</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p><aside class="manual"><h2>No script for your program or version?</h2><p><a href="/booklet.pdf">Make files by hand with the recipe booklet (PDF)</a>.</p></aside></div>"#,
-            cards = builder_cards()
+            r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Builders</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p>{hand}</div>"#,
+            cards = builder_cards(),
+            hand = HAND_PROGRAMS,
         ),
     ))
 }
@@ -1755,12 +1760,13 @@ async fn root(State(st): St) -> Html<String> {
         &format!(
             r##"<main class="builder-home">
 <section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
-<section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Choose your program</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
+<section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Builders</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
 <section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. Prefer not to use Discord? Post the zip yourself to your private link's <b>/builder</b> address (multipart field <b>bundle</b>, optional <b>consent</b> private or cc0); it answers with a JSON receipt. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
 <section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/recipes">Browse every recipe, its numbers and its status in each program →</a> · <a href="/scoreboard">See the progress scoreboard →</a></p></section>
-<aside class="manual"><h2>No script for your program or version?</h2><p>You can still make files by hand. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p></aside>
+{hand}
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
-            cards = builder_cards()
+            cards = builder_cards(),
+            hand = HAND_PROGRAMS,
         ),
     ))
 }
@@ -20615,6 +20621,12 @@ esac
                 "Please use a licensed copy.",
                 "No script for your program or version?",
                 "href=\"/booklet.pdf\"",
+                "\">Builders</h2>",
+                "Programs you use by hand",
+                "<li>CATIA</li>",
+                "<li>NX</li>",
+                "<li>Alibre Design</li>",
+                "We generate the FreeCAD sets ourselves",
             ] {
                 assert!(body.contains(text), "{path}: {text}");
             }
