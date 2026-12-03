@@ -754,9 +754,33 @@ fn closest_nurbs_point(
         let Some(at) = current else {
             return Ok(None);
         };
-        let Some(step) = at.step() else {
+        let Some(mut step) = at.step() else {
             return Ok(None);
         };
+        let blocked = |axis: usize, domain: [f64; 2]| {
+            (uv[axis] <= domain[0] && step[axis] < 0.0)
+                || (uv[axis] >= domain[1] && step[axis] > 0.0)
+        };
+        let blocked_u = blocked(0, u_domain);
+        let blocked_v = blocked(1, v_domain);
+        if blocked_u {
+            step[0] = 0.0;
+            let Some(free_step) = at.boundary_step(false) else {
+                return Ok(None);
+            };
+            step[1] = free_step;
+        }
+        if blocked_v {
+            step[1] = 0.0;
+            step[0] = if blocked_u {
+                0.0
+            } else {
+                let Some(free_step) = at.boundary_step(true) else {
+                    return Ok(None);
+                };
+                free_step
+            };
+        }
         let target = [
             (uv[0] + step[0]).clamp(u_domain[0], u_domain[1]),
             (uv[1] + step[1]).clamp(v_domain[0], v_domain[1]),
@@ -804,6 +828,17 @@ struct NurbsFoot {
 }
 
 impl NurbsFoot {
+    fn boundary_step(&self, along_u: bool) -> Option<f64> {
+        let tangent = if along_u { self.du } else { self.dv };
+        let metric = tangent.dot(tangent);
+        let curvature = self.second.map_or(0.0, |second| {
+            self.arm.dot(second[if along_u { 0 } else { 2 }])
+        });
+        let hessian = metric - curvature;
+        let denominator = if hessian > 0.0 { hessian } else { metric };
+        (denominator > 0.0).then(|| self.arm.dot(tangent) / denominator)
+    }
+
     /// The parameter step toward the closest point. It uses the surface's curvature where that
     /// describes a minimum of the distance, because the step without curvature slows to a crawl
     /// as the point nears a center of curvature.
@@ -1190,6 +1225,41 @@ mod tests {
             SurfaceGeometry::Solved(plane),
             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(wall)),
         ]
+    }
+
+    #[test]
+    fn closest_nurbs_contact_moves_along_a_constrained_boundary() {
+        let axis = || NurbsSurfaceAxis::new(1, vec![0.0, 0.0, 1.0, 1.0], false);
+        let patch = NurbsSurface::new(
+            axis(),
+            axis(),
+            NurbsPoleGrid::Polynomial {
+                rows: vec![
+                    vec![Point3::new(0.0, 0.0, 0.0), Point3::new(1.0, 1.0, 0.0)],
+                    vec![Point3::new(1.0, 0.0, 0.0), Point3::new(2.0, 1.0, 0.0)],
+                ],
+            },
+            false,
+        )
+        .unwrap();
+        let geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(patch));
+        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Nurbs(nurbs)) = &geometry else {
+            unreachable!();
+        };
+        for start in [None, Some([0.5, 0.5]), Some([0.0, 0.8])] {
+            let (foot, uv) = closest_nurbs_point(
+                EvaluationAdmission::Standard,
+                &geometry,
+                nurbs,
+                Point3::new(-0.2, 0.8, 1.0),
+                start,
+            )
+            .unwrap()
+            .unwrap();
+            assert!(foot.distance(Point3::new(0.3, 0.3, 0.0)) < 1.0e-9);
+            assert!(uv[0].abs() < 1.0e-9);
+            assert!((uv[1] - 0.3).abs() < 1.0e-9);
+        }
     }
 
     #[test]
