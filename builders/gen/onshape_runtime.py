@@ -801,16 +801,20 @@ def analyse(ops, components=None):
                 raise NotScripted("sheet metal %s without a sheet metal model is not scripted" % action)
             elif action == "flange":
                 if any(key in app and app[key] != sheet.get(key) for key in
-                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width")) and any(
+                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth")) and any(
                         prior.get("action") == "flange" for prior in ops[:ops.index(op)]):
                     raise NotScripted("a later flange needs a local relief override")
+                if app.get("bend_transition"):
+                    raise NotScripted("Onshape cached sheetMetalFlange and sheetMetalStart specs expose no bend-transition parameter; flangeAlignment (INNER, OUTER, MIDDLE, BEND) controls alignment, not Arc/Straight Line transition")
+                if app.get("width_type"):
+                    raise NotScripted("Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "bend_relief_width", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
                 if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
-                    raise NotScripted("sheet metal flange datum, bend position or direction is not scripted")
+                    raise NotScripted("Onshape sheetMetalFlange has flangeAlignment INNER/OUTER/MIDDLE/BEND and limitType BLIND/UP_TO_ENTITY/UP_TO_ENTITY_OFFSET, but no independent height-datum parameter; recipe alternative_default_record_option does not identify an inner/outer/virtual-sharp datum")
                 if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
@@ -821,7 +825,7 @@ def analyse(ops, components=None):
                     raise NotScripted("flat pattern must be saved folded")
             elif action == "hem":
                 if app.get("hem_type") == "double":
-                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem")
+                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem; recipe leaves both lengths and gaps default and supplies no geometric answer key establishing equivalence of two consecutive hems")
                 if app.get("hem_type") not in ("single", "teardrop", "rolled") or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
                     raise NotScripted("sheet metal hem type or direction is not scripted")
         elif t == "drawing":
@@ -1470,7 +1474,7 @@ class Builder:
         rule = dict(app)
         following = self.next_op or {}
         if following.get("type") == "sheetmetal" and following.get("action") == "flange":
-            for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width"):
+            for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth"):
                 if key in following["app"]:
                     rule[key] = following["app"][key]
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
@@ -1495,7 +1499,8 @@ class Builder:
                        qty("clearance", mm(0.0)), boolean("bendsIncluded", False), boolean("tangentPropagation", False),
                        enum("defaultBendReliefStyle", "SMBendStrategyType",
                             "RECTANGLE" if rule.get("bend_relief") == "straight" else "OBROUND"),
-                       qty("defaultBendReliefDepthScale", "2.0"),
+                       qty("defaultBendReliefDepthScale", repr(float(rule["bend_relief_depth"]) / thickness)
+                           if isinstance(rule.get("bend_relief_depth"), (int, float)) else "2.0"),
                        qty("defaultBendReliefScale", repr(float(rule["bend_relief_width"]) / thickness)
                            if isinstance(rule.get("bend_relief_width"), (int, float)) else "1.0625")]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
