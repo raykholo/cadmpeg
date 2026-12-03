@@ -3707,6 +3707,25 @@ mod tests {
     }
 
     #[test]
+    fn flagged_collection_keeps_word_above_listed_body_count() {
+        for word in [2_u32, 8, 16, 256] {
+            let (graph, mut record) = flagged_collection_with_entries(&[325, 189]);
+            record[25..29].copy_from_slice(&word.to_le_bytes());
+            let mut frame = sole_typed_frame(&graph, MESH_COLLECTION_TYPE_GUID);
+            frame.end = record.len();
+            let collection = super::parse_mesh_collection_record(&record, &graph.meta, frame)
+                .expect("valid collection")
+                .expect("nonempty collection");
+            assert_eq!(collection.body_records, [189, 325]);
+            assert_eq!(
+                collection.collection.flagged_data.as_ref().unwrap().word,
+                word
+            );
+            assert_eq!(record.len(), 81 + 11 * 2 + 15 * 2);
+        }
+    }
+
+    #[test]
     fn flagged_collection_rejects_invalid_entries_and_first_count() {
         for entries in [&[325, 400][..], &[325][..], &[325, 325][..]] {
             let (graph, record) = flagged_collection_with_entries(entries);

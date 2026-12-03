@@ -3177,7 +3177,11 @@ fn project_mesh_bodies(
         Ok(decoded) => decoded,
         Err(CodecError::ResourceLimit(e)) => return Err(CodecError::ResourceLimit(e)),
         Err(e) => {
-            let before = given_up.len();
+            push_loss_vec(
+                &mut report.losses,
+                F3dLossCode::MeshDesignUndecoded,
+                format_args!("Design mesh records could not be decoded: {e}"),
+            );
             let cause = Cause::Undecoded.of(&e);
             for entry in crate::container::paramesh_entries(scan) {
                 given_up.extend(scan.give_up_entry(
@@ -3189,13 +3193,6 @@ fn project_mesh_bodies(
                         format_args!("F3D mesh bodies could not be decoded: {e}"),
                     ),
                 )?);
-            }
-            if given_up.len() == before {
-                push_loss_vec(
-                    &mut report.losses,
-                    F3dLossCode::MeshContainerUndecoded,
-                    format_args!("mesh bodies could not be decoded: {e}"),
-                );
             }
             return Ok(MeshProjection {
                 count: 0,

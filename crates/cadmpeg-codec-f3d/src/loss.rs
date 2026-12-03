@@ -861,6 +861,8 @@ pub(crate) enum F3dLossCode {
     MeshContainerUnjoined,
     /// A mesh geometry container was not decoded.
     MeshContainerUndecoded,
+    /// Design mesh records could not be decoded.
+    MeshDesignUndecoded,
     /// A Design mesh body names a container that did not uniquely join.
     MeshContainerMissing,
     /// Mesh attribute channels have no settled stored-element layout.
@@ -1770,6 +1772,7 @@ impl F3dLossCode {
             Self::BrepBlobUndecoded => "geometry.brep-blob-undecoded",
             Self::MeshContainerUnjoined => "mesh.container-unjoined",
             Self::MeshContainerUndecoded => "mesh.container-undecoded",
+            Self::MeshDesignUndecoded => "mesh.design-undecoded",
             Self::MeshContainerMissing => "mesh.container-missing",
             Self::MeshAttributeNotTransferred => "mesh.attribute-not-transferred",
             Self::MeshGuidBytesUninterpreted => "mesh.guid-bytes-uninterpreted",
@@ -1991,6 +1994,7 @@ impl F3dLossCode {
             | Self::ParameterOrderBudgetExceeded
             | Self::HistoryRecordFramingFailed
             | Self::MeshContainerUndecoded
+            | Self::MeshDesignUndecoded
             | Self::MeshOnlyDesignUntransferred
             | Self::DesignRecordsUntransferred
             | Self::MissingGeometryStream
@@ -2992,6 +2996,7 @@ impl F3dLossCode {
                 LossTaxonomy::AssetNotTransferred
             }
             Self::MeshContainerUndecoded
+            | Self::MeshDesignUndecoded
             | Self::MeshBodyIdentityAssumed
             | Self::DialectLayerCollision
             | Self::FlaggedBaseFeatureBodySelected
@@ -3075,6 +3080,16 @@ mod tests {
         F3dLossCode::SketchOwnerConflict,
         F3dLossCode::DesignIntentUnreadable,
     ];
+
+    #[test]
+    fn mesh_design_failure_has_a_distinct_error_code() {
+        let note = F3dLossCode::MeshDesignUndecoded.note("synthetic Design mesh error");
+        assert_eq!(note.code, F3dLossCode::MeshDesignUndecoded.kind());
+        assert_eq!(note.code.local_code(), "mesh.design-undecoded");
+        assert_eq!(note.severity, cadmpeg_ir::report::Severity::Error);
+        assert_eq!(note.message, "synthetic Design mesh error");
+        assert_ne!(note.code, F3dLossCode::MeshContainerUndecoded.kind());
+    }
 
     #[test]
     fn only_broken_input_recoveries_pin_a_floor() {
