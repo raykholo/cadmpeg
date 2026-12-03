@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import sys
@@ -20,6 +21,21 @@ _spec = importlib.util.spec_from_file_location('build_onshape', ROOT / 'dist' / 
 runtime = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(runtime)
 
+
+@contextlib.contextmanager
+def output_scratch():
+    """A temporary output folder the builder's privacy guard accepts.
+
+    A random temporary name can contain the account name by chance; the guard refuses such a folder, so try another.
+    """
+    for _ in range(20):
+        with tempfile.TemporaryDirectory() as scratch:
+            if runtime.output_refusal(scratch):
+                continue
+            yield scratch
+            return
+    raise RuntimeError('Could not create a temporary output outside the account profile')
+
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 
 
@@ -41,7 +57,7 @@ class Recorder(Application):
 def build(design_id):
     d = design(design_id)
     client = Recorder(d)
-    with tempfile.TemporaryDirectory() as out:
+    with output_scratch() as out:
         [row] = runtime.run(client, out, designs=[d])
     return row, client
 
@@ -143,7 +159,7 @@ class PartOpsTest(unittest.TestCase):
         d['ops'][1]['axis'] = 'Y'
         d['ops'][1]['direction'] = '+'
         client = Recorder(d)
-        with tempfile.TemporaryDirectory() as out:
+        with output_scratch() as out:
             [row] = runtime.run(client, out, designs=[d])
         self.assertEqual(row['status'], 'ok', row['error'])
         plane, sketch, extrude = client.features
@@ -407,7 +423,7 @@ class StatusClient(Recorder):
 
 
 def build_with(client, design_id):
-    with tempfile.TemporaryDirectory() as out:
+    with output_scratch() as out:
         [row] = runtime.run(client, out, designs=[design(design_id)])
     return row
 
@@ -524,7 +540,7 @@ class InternalErrorTest(unittest.TestCase):
         client = RetryClient(design('O09a'))
         log = []
         d = design('O09a')
-        with tempfile.TemporaryDirectory() as out:
+        with output_scratch() as out:
             [row] = runtime.run(client, out, designs=[d])
         self.assertEqual(row['status'], 'ok', row['error'])
         self.assertEqual(client.failures, 0)
