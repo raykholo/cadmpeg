@@ -86,7 +86,7 @@ def record_failures(results):
     SKIP.write_text("".join("%s\t%s\n" % kv for kv in sorted(skip.items())))
 
 
-def rate_wait(export=False):
+def rate_wait(export=False, by_bucket=False):
     """Seconds to wait while any Onshape rate bucket (onshape_browser.rate_bucket) of this kind is at its margin.
 
     Onshape sends x-rate-limit-remaining alone (no limit, no reset). A bucket at its margin waits
@@ -99,21 +99,27 @@ def rate_wait(export=False):
     try:
         buckets = json.loads(RATE_FILE.read_text())
     except (OSError, ValueError):
-        return 0
+        return {} if by_bucket else 0
     try:
         backoff = json.loads(BACKOFF.read_text())
     except (OSError, ValueError):
         backoff = {}
     longest = 0
+    waits = {}
     for name, state in buckets.items():
         if not isinstance(state, dict) or is_export_bucket(name) != export:
+            continue
+        if state.get("spent_until", 0) > time.time():
+            waits[name] = state["spent_until"] - time.time()
+            longest = max(longest, waits[name])
             continue
         remaining, at = state.get("remaining"), state.get("at", time.time())
         if remaining is None or remaining > rate_margin(state):
             backoff.pop(name, None)
             continue
         if state.get("reset"):
-            longest = max(longest, int(state["reset"] - time.time()) + 60)
+            waits[name] = max(0, int(state["reset"] - time.time()) + 60)
+            longest = max(longest, waits[name])
             continue
         seen = backoff.get(name)
         if seen is None:
@@ -122,9 +128,10 @@ def rate_wait(export=False):
             wait = NO_RESET_WAIT_S if remaining > seen["remaining"] else min(MAX_WAIT_S, seen["wait"] * 2)
             seen = {"wait": wait, "at": at, "remaining": remaining}
         backoff[name] = seen
-        longest = max(longest, int(seen["at"] + seen["wait"] - time.time()))
+        waits[name] = max(0, int(seen["at"] + seen["wait"] - time.time()))
+        longest = max(longest, waits[name])
     BACKOFF.write_text(json.dumps(backoff, indent=1))
-    return max(0, longest)
+    return waits if by_bucket else max(0, longest)
 
 
 def step_queue():
@@ -228,14 +235,17 @@ def main():
                 time.sleep(until - time.time() + 60)
                 continue
         backfill_steps()
-        wait = rate_wait()
+        from onshape_browser import recipe_wait
+        waits = rate_wait(by_bucket=True)
+        ready = [i for i in remaining if not recipe_wait(i, waits)]
+        wait = min((recipe_wait(i, waits) for i in remaining), default=0) if not ready else 0
         if wait > 0:
             write_state(phase="pacing", until=datetime.fromtimestamp(time.time() + wait, timezone.utc).isoformat(),
                         **state)
             log("pacing: an Onshape rate bucket is low (%s); next sitting in %d min" % (RATE_FILE.read_text().replace("\n", " ")[:300], wait // 60))
             time.sleep(wait)
             continue
-        batch = remaining[:PER_SITTING]
+        batch = ready[:PER_SITTING]
         write_state(phase="building", sitting=batch, **state)
         log("sitting: %s" % " ".join(batch))
         name, proof = run_sitting(batch)
