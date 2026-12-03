@@ -4024,6 +4024,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         state["stopped"] = stopped
     shared = {"first": first}  # the document's own Part Studio, until a part design takes it; the Part Studios built for assemblies
     for index, design in enumerate(designs):
+        if hasattr(client, "begin_recipe") and client.begin_recipe(design["id"]):
+            log("%s deferred: rate limit bucket spent" % design["id"])
+            continue
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
@@ -4087,7 +4090,8 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         except (BudgetExceeded, Throttled) as exc:
             # stop the whole run: no later design and no cleanup call; what the design made stays in leftovers.json
             row.update(status="failed", error=str(exc))
-            stopped = str(exc)
+            if not getattr(exc, "bucket_local", False):
+                stopped = str(exc)
             if elements is not None and elements.made:
                 log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
         except Exception as exc:
