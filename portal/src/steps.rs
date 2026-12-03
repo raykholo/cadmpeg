@@ -664,6 +664,7 @@ pub fn title(recipe: &str) -> &'static str {
         "M10" => "Two setups",
         "M11" => "Post processor",
         "W01" => "Tube along a helix or spiral",
+        "W02" => "Pattern seed pairs",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -685,6 +686,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
+        Some('W') if recipe == "W02" => "Feature history",
         Some('W') => "Curves",
         Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
@@ -945,6 +947,7 @@ mod tests {
         // W01 (helix and spiral) is SolidWorks only.
         assert!(has(sw, "W01") && !has(inv, "W01"));
         assert_eq!(section("W01"), "Curves");
+        assert_eq!(section("W02"), "Feature history");
         assert!(!is_valid(
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")

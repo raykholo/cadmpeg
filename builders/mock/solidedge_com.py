@@ -1124,7 +1124,15 @@ def draft_run(d, app, folder, row):
         app.record('SheetSetup.SheetSizeOption',sheet['size'],sheet['orientation'])
         for view in sheet['views']:
             app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView','iso':'AddPartView'}[view['type']],n,view.get('scale'))
-        for dim in sheet['dimensions']:app.record('Dimensions.'+dim['type'],n,dim.get('value'))
+        for dim in sheet['dimensions']:
+            if dim['type']=='radius':
+                app.record('Dimensions.DimInitData')
+                app.record('DimInitData.ClearCreationData')
+                app.record('DimInitData.SetType',2)
+                app.record('DimInitData.SetNumberOfParents',1)
+                app.record('DimInitData.SetParentByIndex',0,'view circle',False,False,False,False,0.0,0.0,0.0)
+                app.record('Dimensions.AddDimension','radial')
+            app.record('Dimensions.'+dim['type'],n,dim.get('value'))
         if sheet.get('note'):app.record('Balloons.AddByTerminator',n,sheet['note']['text'])
         if sheet.get('parts_list'):app.record('PartsLists.Add',n,len(sheet.get('balloons') or []))
     tb=data['title_block']
