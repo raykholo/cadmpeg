@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import sys
@@ -20,6 +21,21 @@ _spec = importlib.util.spec_from_file_location('build_onshape', ROOT / 'dist' / 
 runtime = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(runtime)
 
+
+@contextlib.contextmanager
+def output_scratch():
+    """A temporary output folder the builder's privacy guard accepts.
+
+    A random temporary name can contain the account name by chance; the guard refuses such a folder, so try another.
+    """
+    for _ in range(20):
+        with tempfile.TemporaryDirectory() as scratch:
+            if runtime.output_refusal(scratch):
+                continue
+            yield scratch
+            return
+    raise RuntimeError('Could not create a temporary output outside the account profile')
+
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 
 
@@ -41,7 +57,7 @@ class Recorder(Application):
 def build(design_id):
     d = design(design_id)
     client = Recorder(d)
-    with tempfile.TemporaryDirectory() as out:
+    with output_scratch() as out:
         [row] = runtime.run(client, out, designs=[d])
     return row, client
 
@@ -143,7 +159,7 @@ class PartOpsTest(unittest.TestCase):
         d['ops'][1]['axis'] = 'Y'
         d['ops'][1]['direction'] = '+'
         client = Recorder(d)
-        with tempfile.TemporaryDirectory() as out:
+        with output_scratch() as out:
             [row] = runtime.run(client, out, designs=[d])
         self.assertEqual(row['status'], 'ok', row['error'])
         plane, sketch, extrude = client.features
@@ -198,14 +214,14 @@ class PartOpsTest(unittest.TestCase):
 
     def test_what_is_not_scripted_names_its_reason(self):
         for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A04a', 'angle')):
+                                ('S02g', 'firstBoundOffset'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
 SPECS = json.loads((ROOT / 'tests' / 'onshape_featurespecs.json').read_text(encoding='utf-8'))
 KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity', 'BTMParameterBoolean-144': 'boolean',
          'BTMParameterQueryList-148': 'query', 'BTMParameterString-149': 'string', 'BTMParameterArray-2025': 'array',
-         'BTMParameterFeatureList-1749': 'featureList'}
+         'BTMParameterFeatureList-1749': 'featureList', 'BTMParameterLookupTablePath-1419': 'LookupTablePath'}
 
 
 def spec_errors(parameters, table, where):
@@ -407,7 +423,7 @@ class StatusClient(Recorder):
 
 
 def build_with(client, design_id):
-    with tempfile.TemporaryDirectory() as out:
+    with output_scratch() as out:
         [row] = runtime.run(client, out, designs=[design(design_id)])
     return row
 
@@ -524,7 +540,7 @@ class InternalErrorTest(unittest.TestCase):
         client = RetryClient(design('O09a'))
         log = []
         d = design('O09a')
-        with tempfile.TemporaryDirectory() as out:
+        with output_scratch() as out:
             [row] = runtime.run(client, out, designs=[d])
         self.assertEqual(row['status'], 'ok', row['error'])
         self.assertEqual(client.failures, 0)

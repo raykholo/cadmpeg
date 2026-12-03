@@ -1,0 +1,268 @@
+[
+  {
+    "btType": "BTMFeature-134",
+    "featureType": "hole",
+    "name": "Hole 1",
+    "parameters": [
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "locations",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "point"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "scope",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "body"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "style",
+        "enumName": "HoleStyle",
+        "value": "SIMPLE"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "endStyle",
+        "enumName": "HoleEndStyle",
+        "value": "THROUGH"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "holeDiameter",
+        "expression": "5.0 mm"
+      }
+    ]
+  },
+  {
+    "btType": "BTMFeature-134",
+    "featureType": "hole",
+    "name": "Hole 1",
+    "parameters": [
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "locations",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "point"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "scope",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "body"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "style",
+        "enumName": "HoleStyle",
+        "value": "C_BORE"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "endStyle",
+        "enumName": "HoleEndStyle",
+        "value": "THROUGH"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "holeDiameter",
+        "expression": "6.0 mm"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "cBoreDiameter",
+        "expression": "10.0 mm"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "cBoreDepth",
+        "expression": "4.0 mm"
+      }
+    ]
+  },
+  {
+    "btType": "BTMFeature-134",
+    "featureType": "hole",
+    "name": "Hole 1",
+    "parameters": [
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "locations",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "point"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "scope",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "body"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "style",
+        "enumName": "HoleStyle",
+        "value": "C_SINK"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "endStyle",
+        "enumName": "HoleEndStyle",
+        "value": "THROUGH"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "holeDiameter",
+        "expression": "6.0 mm"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "cSinkDiameter",
+        "expression": "12.0 mm"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "cSinkAngle",
+        "expression": "90.0 deg"
+      }
+    ]
+  },
+  {
+    "btType": "BTMFeature-134",
+    "featureType": "hole",
+    "name": "Hole 1",
+    "parameters": [
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "locations",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "point"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterQueryList-148",
+        "parameterId": "scope",
+        "queries": [
+          {
+            "btType": "BTMIndividualQuery-138",
+            "deterministicIds": [
+              "body"
+            ]
+          }
+        ]
+      },
+      {
+        "btType": "BTMParameterBoolean-144",
+        "parameterId": "isV2",
+        "value": true
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "holeVersion",
+        "enumName": "HoleVersion",
+        "value": "LEGACY"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "unitsSystem",
+        "enumName": "UnitsSystem",
+        "value": "METRIC"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "styleV2",
+        "enumName": "HoleStyle",
+        "value": "SIMPLE"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "endStyleV2",
+        "enumName": "HoleEndStyleV2",
+        "value": "BLIND"
+      },
+      {
+        "btType": "BTMParameterEnum-145",
+        "parameterId": "threadStandard",
+        "enumName": "ThreadStandard",
+        "value": "ISO"
+      },
+      {
+        "btType": "BTMParameterLookupTablePath-1419",
+        "parameterId": "isoHoleTableEx",
+        "value": {
+          "holeType": "Tapped",
+          "type": "Straight tap",
+          "size": "M6",
+          "pitch": "1.00 mm (Coarse)",
+          "fit": "None"
+        }
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "holeDiameterV2",
+        "expression": "6.0 mm"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "tapDrillDiameterV2",
+        "expression": "5.0 mm"
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "holeDepth",
+        "expression": "12.0 mm"
+      },
+      {
+        "btType": "BTMParameterBoolean-144",
+        "parameterId": "showTappedDepth",
+        "value": true
+      },
+      {
+        "btType": "BTMParameterQuantity-147",
+        "parameterId": "tappedDepth",
+        "expression": "12.0 mm"
+      }
+    ]
+  }
+]

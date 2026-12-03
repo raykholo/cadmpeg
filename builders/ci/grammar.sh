@@ -52,7 +52,8 @@ fi
 # No argument: check the builder, the launcher and the optional drawings package; an argument checks that one file.
 if [[ $# -gt 0 ]]; then files=("$1"); else files=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/solidworks/FixtureLauncher.bas builders/dist/solidworks/FixtureDrawings.bas); fi
 for f in "${files[@]}"; do
-  timeout --kill-after=5s 90s java -Xmx768m -cp "$classes:$cache/antlr-4.9.3.jar" ParseVba "$f"
+  # 300 s: one parse took 41 s on a quiet runner and passed 90 s on a busy one; the job's 60-minute limit still caps the step.
+  timeout --kill-after=5s 300s java -Xmx768m -cp "$classes:$cache/antlr-4.9.3.jar" ParseVba "$f"
 done
 key=$(cat builders/ci/roslyn/* builders/ci/NuGet.Config | sha256sum | cut -d' ' -f1)
 roslyn="$cache/roslyn-8.0.408-$key"

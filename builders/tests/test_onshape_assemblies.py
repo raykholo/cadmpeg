@@ -31,13 +31,13 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
-NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle', 'A06a': 'tangent', 'A06b': 'tangent', 'A07a': 'pattern', 'A07b': 'pattern',
+NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
-                'A10a': 'appearance', 'A10b': 'appearance', 'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
+                'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
                 'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror', 'A21a': 'Pattern', 'A21b': 'Pattern', 'A21c': 'Pattern',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23a': 'linked', 'A23b': 'virtual', 'A23c': 'references',
                 'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
@@ -72,10 +72,23 @@ def leftovers_in(out):
     return json.loads(path.read_text()) if path.is_file() else []
 
 
+@contextlib.contextmanager
+def output_scratch():
+    # Random temporary names can contain an account name by chance. Select a
+    # permitted fixture path without bypassing the builder's privacy guard.
+    for _ in range(20):
+        with tempfile.TemporaryDirectory() as scratch:
+            if runtime.output_refusal(scratch):
+                continue
+            yield scratch
+            return
+    raise RuntimeError('Could not create a temporary output outside the account profile')
+
+
 def run_designs(ids, client=None, folder=None):
     """(rows, client, run.log); client.leftovers is what leftovers.json holds after the run (`folder` keeps it for a next run)."""
     client = client or mock_for(ids)
-    with tempfile.TemporaryDirectory() as scratch:
+    with output_scratch() as scratch:
         out = folder or scratch
         rows = runtime.run(client, out, designs=[ROWS[i] for i in ids])
         log = sorted(Path(out).glob('*/run.log'))[-1].read_text()
@@ -125,8 +138,8 @@ class SpecTest(unittest.TestCase):
 
     def test_a_reason_names_a_builder_limit_and_not_an_onshape_one(self):
         angle = ROWS['A04a']['not_scripted']
-        self.assertIn('mate types this builder posts', angle)
-        self.assertIn('Pin slot', angle)
+        self.assertIn('five degrees of freedom', angle)
+        self.assertIn('rotationType', angle)
         self.assertNotIn('only the limit', angle)
         slider = ROWS['A16a']['not_scripted']
         self.assertIn('a limit of this builder, not of Onshape', slider)
@@ -135,6 +148,58 @@ class SpecTest(unittest.TestCase):
             why = ROWS[design_id]['not_scripted']
             for claim in ('Onshape has no', 'an Onshape assembly has no', 'always follows', 'a fixed relation by type'):
                 self.assertNotIn(claim, why, design_id)
+
+    def test_assembly_schema_evidence(self):
+        cache = json.loads((ROOT / 'tests/onshape_assembly_featurespecs.json').read_text())
+        specs = {f['featureType']: f for f in cache['featureSpecs']}
+        for kind, fields in [('geometryMate', ['firstEntityQuery', 'secondEntityQuery', 'autoExtend', 'flipAlignment']),
+                             ('pattern', ['seeds', 'direction', 'distance', 'instanceCount']),
+                             ('mate', ['rotationType', 'rotation'])]:
+            self.assertTrue(set(fields) <= {p['parameterId'] for p in specs[kind]['parameters']})
+
+    def test_tangent_and_pattern_payloads(self):
+        for rid in ('A06a', 'A06b', 'A07a', 'A07b'):
+            with mock.patch.object(runtime, 'selector_script', wraps=runtime.selector_script) as selectors:
+                row, client, _ = build(rid)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            if rid.startswith('A07'):
+                self.assertIn(mock.call([('face', {'contains': [10, 0, 5], 'normal': '+X'})]),
+                              selectors.call_args_list)
+            feature = client.features[-1]
+            # Pin the complete feature after replacing server-assigned geometry/instance IDs.
+            pinned = json.loads(json.dumps(feature))
+            for parameter in pinned['parameters']:
+                for query in parameter.get('queries', []):
+                    query['path'] = ['occurrence']
+                    if query['deterministicIds']:
+                        query['deterministicIds'] = ['entity']
+            occurrence = lambda pid, ids: {'btType': 'BTMParameterQueryWithOccurrenceList-67',
+                'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-643',
+                'path': ['occurrence'], 'deterministicIds': ids}]}
+            if rid.startswith('A06'):
+                expected = {'btType': 'BTMFeature-134', 'featureType': 'geometryMate', 'name': 'tangent 1',
+                    'parameters': [occurrence('firstEntityQuery', ['entity']), occurrence('secondEntityQuery', ['entity']),
+                        runtime.boolean('autoExtend', True), runtime.boolean('flipAlignment', rid == 'A06b')]}
+            else:
+                expected = {'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
+                    'parameters': [runtime.enum('patternType', 'Pattern type', 'LINEAR'),
+                        occurrence('seeds', []), occurrence('direction', ['entity']),
+                        runtime.qty('distance', '70.0 mm'), runtime.qty('instanceCount', '3' if rid == 'A07a' else '4'),
+                        runtime.boolean('equalSpacing', False), runtime.boolean('flipPrimary', False)]}
+            self.assertEqual(pinned, expected)
+            p = params(feature)
+            if rid.startswith('A06'):
+                self.assertEqual(feature['featureType'], 'geometryMate')
+                self.assertEqual(p['flipAlignment']['value'], rid == 'A06b')
+                self.assertTrue(p['autoExtend']['value'])
+                for key in ('firstEntityQuery', 'secondEntityQuery'):
+                    self.assertTrue(p[key]['queries'][0]['path'])
+                    self.assertTrue(p[key]['queries'][0]['deterministicIds'])
+            else:
+                self.assertEqual(feature['featureType'], 'pattern')
+                self.assertEqual(p['patternType']['value'], 'LINEAR')
+                self.assertEqual(p['instanceCount']['expression'], '3' if rid == 'A07a' else '4')
+                self.assertEqual(p['distance']['expression'], '70.0 mm')
 
     def test_a_row_that_is_not_scripted_builds_nothing_and_says_why(self):
         for design_id, phrase in NOT_SCRIPTED.items():
@@ -200,10 +265,63 @@ class PlacementTest(unittest.TestCase):
             self.assertTrue(row['placements'].startswith('pass ('), (design_id, row['placements']))
             self.assertEqual(client.deleted, [], design_id)
 
+    def test_empty_insert_response_is_followed_by_definition_read(self):
+        row, client, _ = build('A11a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        calls = kinds(client)
+        for index, kind in enumerate(calls):
+            if kind == 'instances':
+                self.assertEqual(calls[index + 1], 'read')
+        self.assertEqual(len(top_instances(client)), 2)
+
+    def test_empty_success_is_only_accepted_for_insert(self):
+        from types import SimpleNamespace
+        run = SimpleNamespace(did='D', wid='W', log=[], call=lambda *args: (200, ''))
+        info = SimpleNamespace(eid='E')
+        self.assertEqual(runtime.AssemblyRun.post(run, info, runtime.ASM_INSTANCES, {}, 'insert'), '')
+        for suffix in (runtime.ASM_FEATURES, runtime.ASM_OCCURRENCES, runtime.ASM_TRANSFORMS):
+            with self.assertRaisesRegex(RuntimeError, r'failed \(200\)'):
+                runtime.AssemblyRun.post(run, info, suffix, {}, 'other')
+
+    def test_insert_still_accepts_a_response_id(self):
+        client = mock_for(['A11a'])
+        original = client.call
+
+        def call(method, path, query=None, body=None):
+            status, out = original(method, path, query, body)
+            if method == 'POST' and path.endswith('/instances'):
+                instances = next(iter(client.assemblies.values()))['instances']
+                out = {'instanceId': list(instances)[-1]}
+            return status, out
+
+        client.call = call
+        row, _, _ = build('A11a', client)
+        self.assertEqual(row['status'], 'ok', row['error'])
+
+    def test_insert_definition_requires_exactly_one_new_id(self):
+        for count in (0, 2):
+            client = mock_for(['A11a'])
+            original = client.call
+
+            def call(method, path, query=None, body=None):
+                status, out = original(method, path, query, body)
+                if method == 'POST' and path.endswith('/instances'):
+                    instances = next(iter(client.assemblies.values()))['instances']
+                    if count == 0:
+                        instances.clear()
+                    else:
+                        instances['extra'] = dict(next(iter(instances.values())), id='extra')
+                return status, out
+
+            client.call = call
+            row, _, _ = build('A11a', client)
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('expected exactly one new rootAssembly.instances id, found %d' % count, row['error'])
+
     def test_the_call_sequence_of_a_row_with_no_mate(self):
         row, client, _ = build('A11a')
         # block at the origin is not posted; block2 is turned and moved; block is fixed, block2 is not; then the read-back
-        self.assertEqual(kinds(client), ['create_assembly', 'instances', 'instances', 'transforms', 'occurrences', 'occurrences', 'read'])
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences', 'read'])
         [(move)] = bodies(client, 'transforms')
         self.assertEqual(move['isRelative'], False)
         rot, t = runtime.transform_parts(move['transform'])
@@ -216,8 +334,8 @@ class PlacementTest(unittest.TestCase):
 
     def test_a_subassembly_is_an_assembly_element_inserted_as_an_instance(self):
         row, client, _ = build('A12a')
-        self.assertEqual(kinds(client), ['create_assembly', 'instances', 'instances', 'transforms', 'occurrences',  # A12-sub
-                                         'create_assembly', 'instances', 'instances', 'transforms', 'occurrences', 'occurrences',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences',  # A12-sub
+                                         'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences',
                                          'read'])
         inserts = bodies(client, 'instances')
         self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
@@ -417,7 +535,7 @@ class JointTest(unittest.TestCase):
     def test_a_joint_is_built_at_its_home_pose_then_moved_to_the_pose(self):
         # A15b: the block sits turned 30 degrees about Z; both parts start at the origin, the revolute mate is added, then it turns
         row, client, _ = build('A15b')
-        self.assertEqual(kinds(client), ['create_assembly', 'instances', 'instances', 'occurrences', 'occurrences', 'connector',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'occurrences', 'occurrences', 'connector',
                                          'connector', 'mate', 'transforms', 'read'])
         [(t, rot)] = [(t, r) for r, t in self.posed(client)]
         self.assertEqual([round(c, 9) for c in t], [0.0, 0.0, 0.0])
@@ -774,3 +892,36 @@ class StaticTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class AssemblyAppearanceTest(unittest.TestCase):
+    def test_appearance_payloads_and_source_isolation(self):
+        client = mock_for(['A10a', 'A10b', 'A01a'])
+        posted = []
+        original = client.call
+
+        def record(method, path, query=None, body=None):
+            if method == 'POST' and path.startswith('/metadata/'):
+                posted.append((path, body))
+            return original(method, path, query, body)
+
+        client.call = record
+        class Elements:
+            def add(self, *args):
+                pass
+
+        shared = {}
+        for name in ['A10a', 'A10b', 'A01a']:
+            runtime.AssemblyRun(client, 'd' * 24, 'w' * 24, ROWS[name], shared, [], Elements()).build()
+        self.assertEqual(len(posted), 2)
+        for (_, body), color in zip(posted, [{'red': 0, 'green': 0, 'blue': 255},
+                                             {'red': 0, 'green': 255, 'blue': 0}]):
+            self.assertEqual(body, {'properties': [{'propertyId': '57f3fb8efa3416c06701d60c',
+                                                   'value': {'color': color, 'opacity': 255}}]})
+        self.assertNotEqual(posted[0][0].split('/e/')[1], posted[1][0].split('/e/')[1])
+
+    def test_shared_part_override_is_refused(self):
+        ops = ROWS['A10a']['ops']
+        duplicate = {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'another'}}
+        for sequence in (ops + [duplicate], ops[:2] + [duplicate] + ops[2:]):
+            with self.assertRaisesRegex(runtime.NotScripted, 'unique referenced part'):
+                runtime.parse_assembly(sequence)
