@@ -42,6 +42,8 @@ pub(crate) enum InventorLossCode {
     RseSegmentPairUntyped,
     /// Typed feature records could not be parsed exactly.
     FeatureRecordMalformed,
+    /// A retained feature has no browser history placement.
+    FeatureBrowserHistoryUnresolved,
     /// A feature's output bodies or result-topology members are not stated.
     FeatureOutputNotStated,
     /// A non-part document has design records without a design projection.
@@ -374,6 +376,7 @@ impl InventorLossCode {
             Self::DesignRecordsNotStated => "design.records-not-stated",
             Self::SketchDesignConstraintNative => "sketch.design-constraint-native",
             Self::FeatureRecordMalformed => "feature.record-malformed",
+            Self::FeatureBrowserHistoryUnresolved => "feature.browser-history-unresolved",
             Self::FeatureLabelUnusable => "feature.label-unusable",
             Self::SketchConstructionUnresolved => "sketch.construction-unresolved",
             Self::SketchAxisDistanceNative => "sketch.axis-distance-native",
@@ -682,6 +685,7 @@ impl InventorLossCode {
             | Self::SketchSplineCurveNative
             | Self::SketchEllipseCurveNative
             | Self::SketchMidpointCurveNative
+            | Self::FeatureBrowserHistoryUnresolved
             | Self::FeatureStateUnresolved
             | Self::FeatureDerivedSourceNative
             | Self::FeatureDerivedResultNative
@@ -777,6 +781,7 @@ mod tests {
                 "topology.face-boundary-unstated",
                 "rse.segment-pair-untyped",
                 "feature.record-malformed",
+                "feature.browser-history-unresolved",
                 "feature.output-not-stated",
                 "design.records-not-stated",
                 "feature.design-operation-native",

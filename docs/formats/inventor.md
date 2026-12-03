@@ -890,6 +890,8 @@ Feature-label class `da1419b4d211dad0600012a99dccefb0` identifies Coil. Its owne
 
 A model root (§11) also owns the browser feature tree of its model. The root label of a model root is the feature label whose owner reference selects the model root. The tree of the document model root is the part modeling history. The tree of a flat-pattern model root is the flat-pattern history. A segment has a history only when it has exactly one document model root.
 
+A browser owner has exactly one feature label in its PmDc segment. A null owner reference selects no record. Browser placement requires a participant path from the unique document model root or a flat-pattern model root. A feature-label index alone states no participant path.
+
 The participant list of a root label is the ordered top level of the browser tree. Each participant is one tree member:
 
 - A feature, pattern-feature, planar-sketch, or work-plane record is a history node.

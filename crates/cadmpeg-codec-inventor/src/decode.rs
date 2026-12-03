@@ -1258,6 +1258,7 @@ fn decode_container<'a>(
         ));
         losses.extend(composite_losses);
         losses.extend(crate::feature::unrecognized_class_losses(read));
+        losses.extend(crate::feature::node::placement_losses(nodes));
         losses.extend(crate::feature::stitch::losses(
             projected_operations
                 .values()

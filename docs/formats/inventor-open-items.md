@@ -509,3 +509,11 @@ Tagging slot 0 requires its input and result body revisions, its topology-naming
 **Known.** The Inventor goldens check two synthetic inputs, `structural` and `primary`, over the inspect and decode branches. The repository holds no `.ipt` or `.iam` fixture. The recorded Inventor evaluation covers 142 real files, whose bytes stay with the evaluator.
 
 **Need.** Golden coverage stays limited to constructed declarations until a committed fixture carries observed real-carrier layouts. Real-carrier behavior needs such a fixture to prove it.
+
+### DE-32. Browser records outside the root participant tree
+
+**Question.** Which ownership relation places a typed feature when its label has no participant path from a model root?
+
+**Known.** A generic feature stores a content header and an ordered property-reference list. Its label stores an owner reference, an index, and participant references. Section 13.1 defines browser order through model-root labels and ordered participant paths. A label index alone supplies no root ownership relation. The decoder retains an unplaced feature and reports `feature.browser-history-unresolved`.
+
+**Need.** Save a part with a sketch and an extrusion, move the extrusion into a browser group, and compare the model-root label, group label, feature owner, and participant references before and after the move.

@@ -143,9 +143,40 @@ impl<'a> Nodes<'a> {
     }
 }
 
+pub(crate) fn placement_losses(nodes: &[Node]) -> Vec<cadmpeg_ir::report::loss::LossNote> {
+    nodes
+        .iter()
+        .filter(|node| !node.placed)
+        .map(|node| {
+            crate::loss::InventorLossCode::FeatureBrowserHistoryUnresolved.note(format!(
+                "PmDc record {} has no browser history placement: the document model root, unique owner label, or ordered participant path is unresolved.",
+                node.record
+            ))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unplaced_native_features_name_the_browser_history_gap() {
+        let record = crate::feature::tests::test_feature(7, 0, &[]);
+        let mut node = Node::feature(&record.identity, record.id(), 0, None).expect("node");
+        let losses = placement_losses(std::slice::from_ref(&node));
+        assert_eq!(losses.len(), 1);
+        assert_eq!(
+            losses[0].code.local_code(),
+            "feature.browser-history-unresolved"
+        );
+        assert!(losses[0].message.contains(&record.id()));
+        node.placed = true;
+        node.suppressed = Some(true);
+        node.below_end = true;
+        assert!(placement_losses(&[node]).is_empty());
+        assert!(placement_losses(&[]).is_empty());
+    }
 
     #[test]
     fn a_feature_node_states_the_suppression_flag_of_its_record() {
