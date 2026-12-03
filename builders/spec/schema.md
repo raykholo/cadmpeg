@@ -160,6 +160,8 @@ A companion is in the spec of the programs whose spec has the model recipe: Inve
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
 
+Fusion archive F43 keeps its manual placement answer under `expect.json/files/F43a/placement`: `instances`, `bbox`, `solids`, `levels` and `external_refs` use the same meanings as the A-family assembly answers. For F43 r2, the path is `mid/sub/block`: three insertion edges through three assembly designs (top, mid, sub), followed by the leaf part. `levels` counts the assembly designs, so it is 3, excluding P01a. Each occurrence stores both its turn and its translation in its containing frame. The shared `assemblies` table remains the A-family builder contract.
+
 F45 uses `extrude` with `start: "profile"`, `extent: "to_face"`, `direction: "+"` and `op: "new"`. Its `to_face` selects a bounded face by point and local axial normal, with optional `component` name. F45a ends on a separate slab; F45b creates Target before Source using `assembly.component` with nested `ops`, and selects Target’s cylindrical face in assembly context. Neither twin joins the target.
 
 Fusion revolve profiles also accept `{area: 400, centroid: [25, 0, 20]}`: area in mm² and centroid in world mm. Exactly one atomic sketch region must match both within 1e-4 mm² and 1e-4 mm; no match or multiple matches fails. F48 uses this selector for shared-edge loops.
