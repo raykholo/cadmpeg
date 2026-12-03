@@ -205,6 +205,32 @@ enum Kind {
     },
 }
 
+pub(super) fn input_spaces(
+    scan: &ContainerScan<'_>,
+    scope: &Scope,
+    tails: &Tails<'_>,
+) -> BTreeMap<FeatureId, String> {
+    let Ok(Ok(histories)) = histories(scan) else {
+        return BTreeMap::new();
+    };
+    scope
+        .items
+        .iter()
+        .filter_map(|(feature, (stream, record))| {
+            let tail = tails.get(&(stream.as_str(), *record))?;
+            let Kind::Bound {
+                history,
+                previous: Some(_),
+                ..
+            } = bind(&histories, tail, tail.state?)
+            else {
+                return None;
+            };
+            Some((feature.clone(), histories[history].space.clone()))
+        })
+        .collect()
+}
+
 /// What the operation of a timeline item changes in a state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Role {

@@ -37,6 +37,7 @@ mod coil;
 mod combine_tools;
 pub(crate) mod configurations;
 mod datum;
+mod delete_face_selection;
 mod draft;
 mod emboss;
 pub(crate) mod exactness;
@@ -591,6 +592,8 @@ pub(crate) fn project(
     match (root, sources) {
         (Some(root), Some(sources)) => {
             carried = states::project(ctx, ir, sources, &root, &tails, losses)?;
+            let spaces = states::input_spaces(sources.scan, &root, &tails);
+            delete_face_selection::bind(ir, records, &root, &spaces, &ctx.policy().limits);
         }
         (Some(root), None) if records.stored_histories => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
