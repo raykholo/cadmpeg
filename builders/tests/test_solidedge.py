@@ -69,6 +69,19 @@ class SolidEdgeTests(unittest.TestCase):
             with self.subTest(recipe=rid):
                 self.assertFalse(self.by_id[rid]['plan'])
                 self.assertIn(member, self.by_id[rid]['why_not'])
+        alternatives = {
+            'S09a': ('ContourFlanges.Add', 'AddEx', 'AddSync', 'Models.AddBaseContourFlange'),
+            'S09b': ('ContourFlanges.Add', 'AddEx', 'AddSync', 'Models.AddBaseContourFlange'),
+            'S02i': ('AddByMatchFace', 'AddFlangeByFace'),
+            'S03f': ('BendReliefType', 'BendReliefWidth', 'CloseCorners.Add'),
+            'A23b': ('Occurrence.Replace', 'embedded local copy'),
+            'F10h': ('Relations3d.AddRigidSet', 'measured rigid-set failure'),
+            'S10a': ('Bends.Add', 'AddByMatchFace', 'AddFlangeByFace'),
+        }
+        for rid, members in alternatives.items():
+            for member in members:
+                with self.subTest(recipe=rid, member=member):
+                    self.assertIn(member, self.by_id[rid]['why_not'])
         self.assertIn('local copy', self.by_id['A23b']['why_not'])
         inventory = json.loads((ROOT/'builders/spec/solidedge-2026-api-members.json').read_text())
         self.assertNotIn('AddByEdge', inventory['members'])

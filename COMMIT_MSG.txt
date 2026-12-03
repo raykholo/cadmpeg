@@ -1,8 +1,0 @@
-Script Solid Edge radius dimensions through generic initialization
-
-Use the documented radial dimension initializer with native type and value
-checks, mock coverage, and a standalone drawing-view probe. Record the
-checked SDK paths and precise limitations for the seven remaining gaps.
-
-Regenerate the Solid Edge outputs and raise scripted coverage from 244 to
-245 of 252. The Windows executable still requires rebuilding.
