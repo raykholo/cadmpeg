@@ -2140,3 +2140,15 @@ Parsed by:
 Unstated regions:
 
 - `6..9` (3 B): The specification states three bytes between `second` and `third`.
+
+## `meta_reverse_header`
+
+Spec §3 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-inventor/src/records.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `previous_span` | `u32` | little | spec | `previous_span:u32` |
+| 4 | 4 | `discriminator` | `u32` | little | spec | `discriminator:u32` |
