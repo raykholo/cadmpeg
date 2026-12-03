@@ -3182,8 +3182,11 @@ NO_ASM_OP = {
                           "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
-                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
+    "model_state": "model states require configured suppression of assembly instances (ring in second); "
+                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
+                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
+                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
+                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
     "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
                            "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
     "appearance": NO_APP_OP["appearance"],
@@ -3310,6 +3313,40 @@ def solve_joint(j, fixed, moving):
             "fixed": fixed["name"], "moving": moving["name"], "home": (home_rot, home_t), "posed": (rot, list(t)), "limits": limits,
             "offset": mat_vec(mat_t(fixed["R"]), [home_t[i] - fixed["t"][i] for i in range(3)]),
             "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
+
+
+def model_state_configuration(ops):
+    """Configuration input plus suppression intent; intent is not an API suppression payload.
+
+    Keep recipes refused until the configured instance suppression wire format is grounded.
+    An enum table alone must never make a model-state recipe count as scripted.
+    """
+    states = {"master": []}
+    active = "master"
+    for op in ops:
+        if op.get("op") != "model_state":
+            continue
+        params = op["params"]
+        name = params["name"]
+        if name in states:
+            raise ValueError("duplicate model state %s" % name)
+        states[name] = list(params.get("suppress") or [])
+        active = params.get("active", "master")
+    if active not in states:
+        raise ValueError("unknown active model state %s" % active)
+    return {"payload": {"configurationParameters": [{
+        "btType": "BTMConfigurationParameterEnum-105", "parameterId": "model_state",
+        "parameterName": "Model state", "options": [
+            {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+            for name in states], "defaultValue": active}]}, "suppressed_by_state": states}
+
+
+def post_configuration(client, did, wid, eid, payload):
+    """Set a Part Studio or Assembly configuration table, without claiming suppression."""
+    status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
+    if status != 200:
+        raise RuntimeError("setting configuration table failed (%s)" % status)
+    return response
 
 
 def parse_assembly(ops, built=()):

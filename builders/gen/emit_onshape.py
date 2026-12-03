@@ -14,7 +14,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.10'
+BUILDER_VERSION = '2026.12.03.1'
 LAST_PUBLISHED = '2026.11.27.2'
 SCRIPT_NAME = 'build_onshape'
 
@@ -100,6 +100,8 @@ def designs(spec):
                                  for c in component_ids(ops) if c in by_id}
             if assembly_key(design['id']):
                 row['assembly_key'] = assembly_key(design['id'])
+        if any(op.get('op') == 'model_state' for op in ops):
+            row['model_state_configuration'] = _runtime().model_state_configuration(ops)
         why = reason(row) if design.get('scripted', True) else (design.get('why_not') or 'not scripted')
         if not why and len(ops) == 1 and ops[0]['type'] == 'drawing':
             # a drawing companion carries the model recipe it shows, taken from this spec

@@ -69,11 +69,11 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
+  "why_not": "model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features on an assembly with instance suppression configured by Model state to establish the serialized suppression shape"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
+  "why_not": "model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features on an assembly with instance suppression configured by Model state to establish the serialized suppression shape"
  },
  "A09a": {
   "scripted": false,
