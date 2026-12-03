@@ -2,7 +2,6 @@
 //! Exact thicken and shell scope frames.
 
 use super::shared_frames::exact_fixed_scalar;
-use super::shared_frames::marked_record_reference;
 use crate::design::decode::sketch::IndexedRecordOffsets;
 use crate::design::decode::text::fixed_guid_end;
 use crate::design::design_feature_family;
