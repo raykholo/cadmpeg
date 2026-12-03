@@ -7231,6 +7231,206 @@
       "scripted": true
     },
     {
+      "id": "F45",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Extrude from Profile Plane to another body, one side",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 12
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "distance": 4,
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 8,
+                  "h": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "start": "profile",
+              "extent": "to_face",
+              "to_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "normal": "-Z"
+                }
+              }
+            }
+          ],
+          "source_text": "New design, millimetres, timeline on. In the root component, make a target slab: a fully dimensioned 20 × 20 rectangle centred at (0, 0, 12) on an XY offset plane at z = 12; Extrude 4 along +Z, New Body (x −10…10, y −10…10, z 12…16). Sketch a fully dimensioned 8 × 10 rectangle centred at the origin on XY (x −4…4, y −5…5). Extrude this profile along +Z: Start Profile Plane, Direction One Side, Extent To Object, select the slab’s bottom planar face at (0, 0, 12), Offset 0, Operation New Body. Keep both bodies in the same root component; do not Join. Expected: source volume 960 mm³, 6 faces, bbox (−4, −5, 0)…(4, 5, 12); target volume 1600 mm³, 6 faces. Total 2560 mm³, 12 faces, 2 bodies, bbox (−10, −10, 0)…(10, 10, 16)."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "assembly",
+              "component": {
+                "name": "Target",
+                "ops": [
+                  {
+                    "type": "sketch",
+                    "plane": "XY",
+                    "entities": [
+                      {
+                        "type": "circle",
+                        "c": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "r": 10
+                      }
+                    ],
+                    "dims": true
+                  },
+                  {
+                    "type": "extrude",
+                    "profile": "last",
+                    "direction": "+",
+                    "op": "new",
+                    "distance": 20,
+                    "extent": "distance"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "component": {
+                "name": "Source",
+                "ops": [
+                  {
+                    "type": "sketch",
+                    "plane": {
+                      "base": "YZ",
+                      "offset": -20
+                    },
+                    "entities": [
+                      {
+                        "type": "rect_center",
+                        "c": [
+                          -20,
+                          0,
+                          10
+                        ],
+                        "w": 8,
+                        "h": 10
+                      }
+                    ],
+                    "dims": true
+                  },
+                  {
+                    "type": "extrude",
+                    "profile": "last",
+                    "direction": "+",
+                    "op": "new",
+                    "start": "profile",
+                    "extent": "to_face",
+                    "axis": "X",
+                    "to_face": {
+                      "component": "Target",
+                      "face": {
+                        "contains": [
+                          -10,
+                          0,
+                          10
+                        ],
+                        "normal": "-X"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "New design, millimetres, timeline on. Create two internal components, Target and Source, at the root origin with no placement transform. Activate Target: fully dimensioned circle Ø20 at the origin on XY, Extrude 20 along +Z, New Body (cylinder x −10…10, y −10…10, z 0…20). Activate Source: on a YZ offset plane at x = −20, sketch a fully dimensioned rectangle y −4…4, z 5…15 (8 along Y, 10 along Z). Extrude along +X: Start Profile Plane, Direction One Side, Extent To Object, select Target’s curved cylindrical side face at (−10, 0, 10), Offset 0, Operation New Body. Stop at the near side, not the far side; do not Join or extend the face. Reactivate the root before saving. Exactly two components, each with one body; no root body. Source ends at x = −sqrt(100 − y²): volume 1600 − 10[4sqrt(84) + 100asin(0.4)] = 821.877098 mm³ (asin in radians), 6 faces, bbox (−20, −4, 5)…(−sqrt(84), 4, 15). Target: 2000π mm³, 3 faces, bbox (−10, −10, 0)…(10, 10, 20). Total 7105.062406 mm³, 9 faces, bbox (−20, −10, 0)…(10, 10, 20)."
+        }
+      },
+      "source_text": "High priorityFusion onlyExtrude, Start Profile Plane, Extent To Object, One Side: a planar face of another body.How: New design, millimetres, timeline on. In the root component, make a target slab: a fully dimensioned 20 × 20 rectangle centred at (0, 0, 12) on an XY offset plane at z = 12; Extrude 4 along +Z, New Body (x −10…10, y −10…10, z 12…16). Sketch a fully dimensioned 8 × 10 rectangle centred at the origin on XY (x −4…4, y −5…5). Extrude this profile along +Z: Start Profile Plane, Direction One Side, Extent To Object, select the slab’s bottom planar face at (0, 0, 12), Offset 0, Operation New Body. Keep both bodies in the same root component; do not Join. Expected: source volume 960 mm³, 6 faces, bbox (−4, −5, 0)…(4, 5, 12); target volume 1600 mm³, 6 faces. Total 2560 mm³, 12 faces, 2 bodies, bbox (−10, −10, 0)…(10, 10, 16).",
+      "expect": {
+        "a": {
+          "volume": 2560,
+          "bbox": [
+            [
+              -10,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              16
+            ]
+          ],
+          "faces": 12,
+          "solids": 2
+        },
+        "b": {
+          "volume": 7105.062406,
+          "bbox": [
+            [
+              -20,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              20
+            ]
+          ],
+          "faces": 9,
+          "solids": 2
+        }
+      },
+      "scripted": true
+    },
+    {
       "id": "F48",
       "rev": 1,
       "app": "fusion",
