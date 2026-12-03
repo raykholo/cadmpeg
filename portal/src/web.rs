@@ -21004,8 +21004,9 @@ esac
             for file in ["FixtureBuilder-CAM.bas", "CamApiProbe.bas", "RUN-ME-FIRST.txt", "controlled-pairs.json"] {
                 assert!(body.contains(&format!("href=\"/builders/solidworks-cam/{file}\" download=\"{file}\"")), "{file}");
             }
+            // The guide links its spec and API notes by their full portal address, like the other builder guides.
             for file in ["SPEC.md", "API-COVERAGE.md"] {
-                assert!(body.contains(&format!("href=\"/builders/solidworks-cam/{file}\"")), "{file}");
+                assert!(body.contains(&format!("href=\"https://fixtures.dutchmancad.xyz/builders/solidworks-cam/{file}\"")), "{file}");
             }
         }
         let response = owner_call(&st, "/builders/solidworks-cam/FixtureBuilder-CAM.bas", None).await;
