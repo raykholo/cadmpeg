@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[2]
 class PatternPairs(unittest.TestCase):
     def test_common_prefix_and_only_pattern_deltas(self):
         spec = json.loads((ROOT / 'builders/spec/recipes/solidworks.json').read_text())
-        recipe = next(r for r in spec['recipes'] if r['id'] == 'P17')
+        recipe = next(r for r in spec['recipes'] if r['id'] == 'W02')
         variants = recipe['variants']
         base = variants['a']['ops']
         key = json.loads((ROOT / 'expect.json').read_text())['files']
@@ -16,7 +16,7 @@ class PatternPairs(unittest.TestCase):
             ops = variants[letter]['ops']
             self.assertEqual(ops[:len(base)], base)
             self.assertEqual(len(ops) - len(base), count)
-            answer = key['P17' + letter]['solidworks_ev05']
+            answer = key['W02' + letter]['solidworks_ev05']
             self.assertEqual(answer['pattern_feature_count'], count)
             self.assertEqual(answer['total_feature_count'], 13 + count)
             for op in ops[len(base):]:
@@ -31,7 +31,7 @@ class PatternPairs(unittest.TestCase):
 
     def test_cut_seed_pair_has_only_linear_pattern_delta(self):
         spec = json.loads((ROOT / 'builders/spec/recipes/solidworks.json').read_text())
-        variants = next(r for r in spec['recipes'] if r['id'] == 'P17')['variants']
+        variants = next(r for r in spec['recipes'] if r['id'] == 'W02')['variants']
         base = variants['f']['ops']
         patterned = variants['g']['ops']
         self.assertEqual(patterned[:-1], base)
@@ -47,7 +47,7 @@ class PatternPairs(unittest.TestCase):
         self.assertEqual(linear['dir1']['spacing'], 10)
         key = json.loads((ROOT / 'expect.json').read_text())['files']
         for letter, count in [('f', 0), ('g', 1)]:
-            answer = key['P17' + letter]['solidworks_ev05']
+            answer = key['W02' + letter]['solidworks_ev05']
             self.assertEqual(answer['seed_feature_name'], 'SeedCut')
             self.assertEqual(answer['total_feature_count'], 13 + count)
             self.assertEqual(answer['pattern_feature_count'], count)
