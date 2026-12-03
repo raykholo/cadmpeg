@@ -184,7 +184,7 @@ fn compose(
                 report,
                 fidelity,
                 stated,
-                Some((root_scan, &history)),
+                Some((root_scan, &history, session)),
             )
         })
 }
@@ -243,10 +243,15 @@ fn finalize_result(
     mut body: DecodeBody,
     mut source_fidelity: cadmpeg_ir::SourceFidelity,
     stated: merge::Stated,
-    history: Option<(&ContainerScan<'_>, &session::HistorySources)>,
+    history: Option<(
+        &ContainerScan<'_>,
+        &session::HistorySources,
+        &F3zSession<'_>,
+    )>,
 ) -> Result<Decoded, CodecError> {
     let merge::Stated {
         instance_scopes,
+        histories,
         mut joints,
         linear_tolerances,
     } = stated;
@@ -280,11 +285,11 @@ fn finalize_result(
         .map(|namespace| crate::design_v11::records::Records::load(ctx, namespace))
         .transpose()?
         .unwrap_or_default();
-    if let Some((_, history)) = history {
+    if let Some((_, history, _)) = history {
         records.body_states.clone_from(&history.body_states);
     }
     let sketches = crate::design::sketches::Sketches::default();
-    let sources = history.map(|(scan, history)| crate::design_v11::Sources {
+    let sources = history.map(|(scan, history, _)| crate::design_v11::Sources {
         records: &records,
         sketches: &sketches,
         parameters: &[],
@@ -305,13 +310,106 @@ fn finalize_result(
                 depth,
                 &joints,
                 &linear_tolerances,
-                None,
-                sources.as_ref(),
+                (None, sources.as_ref(), true),
                 losses,
             )?;
             Ok(())
         },
     )?;
+
+    if let Some((_, _, session)) = history {
+        for (prefix, scope) in &projected.member_scopes {
+            if !histories
+                .keys()
+                .any(|old| members.map_prefix(old).as_ref().unwrap_or(old) == prefix)
+            {
+                body.losses
+                    .push(F3dLossCode::HistoryStatesUnread.note(format!(
+                        "scope {}: its document has no history sources.",
+                        scope.definition
+                    )));
+            }
+        }
+        for (old_prefix, (path, history)) in histories {
+            let prefix = members
+                .map_prefix(&old_prefix)
+                .unwrap_or(old_prefix.clone());
+            let Some(key) = old_prefix.strip_suffix('@') else {
+                continue;
+            };
+            let map = |id: &str| {
+                let scoped = merge::rescope(id, key).unwrap_or_else(|| id.to_owned());
+                members.map(&scoped).unwrap_or(scoped)
+            };
+            records
+                .body_states
+                .extend(history.body_states.iter().map(|id| map(id)));
+            let scopes = history
+                .scopes
+                .iter()
+                .map(|(id, history)| (map(id), history.clone()))
+                .collect();
+            let owners = history
+                .owners
+                .iter()
+                .map(|(id, owner)| {
+                    let mut owner = owner.clone();
+                    owner.peers = owner
+                        .peers
+                        .iter()
+                        .map(|id| {
+                            cadmpeg_ir::ids::BodyId::mint(map(id.as_str()))
+                                .map_err(CodecError::malformed)
+                        })
+                        .collect::<Result<_, _>>()?;
+                    owner.definition = owner
+                        .definition
+                        .map(|id| {
+                            cadmpeg_ir::ids::ProductDefinitionId::mint(map(id.as_str()))
+                                .map_err(CodecError::malformed)
+                        })
+                        .transpose()?;
+                    Ok((map(id), owner))
+                })
+                .collect::<Result<_, CodecError>>()?;
+            for (scope_prefix, scope) in &projected.member_scopes {
+                if scope_prefix != &prefix {
+                    continue;
+                }
+                let result = session
+                    .archive
+                    .with_member_scan(&session.scan, &path, |scan| {
+                        let sources = crate::design_v11::Sources {
+                            records: &records,
+                            sketches: &sketches,
+                            parameters: &[],
+                            scan,
+                            scope_histories: &scopes,
+                            history_owners: &owners,
+                            fidelity: &source_fidelity,
+                        };
+                        let tails = crate::design_v11::state_tails(&records, Some(&scopes));
+                        crate::design_v11::states::project(
+                            ctx,
+                            &mut ir,
+                            &sources,
+                            scope,
+                            &tails,
+                            &mut body.losses,
+                        )
+                    });
+                match result {
+                    Ok(carried) => projected.carried.extend(carried),
+                    Err(error) => body
+                        .losses
+                        .push(F3dLossCode::HistoryStatesUnread.note(format!(
+                            "scope {}: its stored states are not read: {error}",
+                            scope.definition
+                        ))),
+                }
+            }
+        }
+    }
     source_fidelity.attach_native_unknown_records(&mut ir, "f3d", projected.carried, ctx)?;
     crate::design_v11::exactness::annotate(&ir, &mut source_fidelity.annotations, projected.marks)?;
     ir.finalize();

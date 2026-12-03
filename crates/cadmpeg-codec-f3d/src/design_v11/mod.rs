@@ -60,7 +60,7 @@ mod revolve;
 mod selections;
 mod sheet_metal;
 mod sketch;
-mod states;
+pub(crate) mod states;
 mod stored;
 mod surfaces;
 mod sweep;
@@ -122,6 +122,7 @@ pub(crate) struct Projected {
     /// not hold.
     pub(crate) carried: Vec<UnknownRecord>,
     pub(crate) marks: Vec<exactness::Mark>,
+    pub(crate) member_scopes: Vec<(String, states::Scope)>,
 }
 
 /// Project the design of a decoded Fusion document into `ir.design`, and push
@@ -144,23 +145,21 @@ pub(crate) fn project(
         depth,
         scope_joints,
         linear_tolerances,
-        sources,
-        sources,
+        (sources, sources, false),
         losses,
     )
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn project_with_states(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
     depth: DecodeDepth,
     scope_joints: &[ScopeJoint],
     linear_tolerances: &HashMap<String, f64>,
-    sources: Option<&Sources<'_>>,
-    state_sources: Option<&Sources<'_>>,
+    source_options: (Option<&Sources<'_>>, Option<&Sources<'_>>, bool),
     losses: &mut Vec<LossNote>,
 ) -> Result<Projected, CodecError> {
+    let (sources, state_sources, retain_member_scopes) = source_options;
     let mut marks = Vec::new();
     let mut incomplete = BTreeSet::new();
     if depth < DecodeDepth::Design {
@@ -253,26 +252,10 @@ pub(crate) fn project_with_states(
         &records.design_types,
         losses,
     )?;
-    let tails: states::Tails<'_> = scope_records
-        .iter()
-        .filter_map(|scope| {
-            let key = (
-                crate::ids::native_stream(&scope.id)?,
-                u64::from(scope.record_index),
-            );
-            Some((
-                key,
-                states::Tail {
-                    state: scope.history_state_id(),
-                    previous: scope.previous_history_state_id(),
-                    flags: scope.tail_flags,
-                    history: state_sources
-                        .and_then(|sources| sources.scope_histories.get(&scope.id))
-                        .map(String::as_str),
-                },
-            ))
-        })
-        .collect();
+    let tails = state_tails(
+        records,
+        state_sources.map(|sources| sources.scope_histories),
+    );
     let listing = documents.keys().cloned().collect::<BTreeSet<_>>();
     let mut scopes = BTreeMap::new();
     let mut hosted = Vec::new();
@@ -419,6 +402,7 @@ pub(crate) fn project_with_states(
             .collect(),
     });
     let mut root = None;
+    let mut member_scopes = Vec::new();
     let mut unwalked = Vec::new();
     for (prefix, (definition, mut projected)) in scopes {
         let Span {
@@ -435,16 +419,21 @@ pub(crate) fn project_with_states(
                 ..
             }) => {
                 let at = rollback_position(id, members, rollback.as_ref());
-                if prefix.is_empty() && !bodiless {
-                    root = Some(states::Scope {
+                if !bodiless || (retain_member_scopes && !prefix.is_empty()) {
+                    let scope = states::Scope {
                         definition: definition.clone(),
                         at: at.clone(),
                         bodies: bodies.clone(),
                         members: members.clone(),
                         items: std::mem::take(&mut projected.items),
-                    });
+                    };
+                    if prefix.is_empty() {
+                        root = Some(scope);
+                    } else if retain_member_scopes {
+                        member_scopes.push((prefix.clone(), scope));
+                    }
                 }
-                let current = (!bodiless)
+                let current = (!bodiless || (retain_member_scopes && !prefix.is_empty()))
                     .then(|| CurrentState {
                         at,
                         bodies: bodies.into_iter().collect(),
@@ -619,6 +608,21 @@ pub(crate) fn project_with_states(
     native_values::project(&mut ir.design.features, &ir.design.parameters, losses);
     gaps::report(records, &stored, &ir.design, &incomplete, losses);
     for (definition, prefix, bodiless, range) in unwalked {
+        if retain_member_scopes
+            && member_scopes
+                .iter()
+                .any(|(_, scope)| scope.definition == definition)
+        {
+            unread_scope(
+                ir,
+                &definition,
+                "",
+                false,
+                &ir.design.containers[range],
+                losses,
+            );
+            continue;
+        }
         unread_scope(
             ir,
             &definition,
@@ -641,7 +645,40 @@ pub(crate) fn project_with_states(
         }
         _ => {}
     }
-    Ok(Projected { carried, marks })
+    Ok(Projected {
+        carried,
+        marks,
+        member_scopes,
+    })
+}
+
+/// The stored history tail of each design scope record, keyed by its stream
+/// and record index, with the ASM history bound to the scope in `histories`.
+pub(crate) fn state_tails<'a>(
+    records: &'a Records,
+    histories: Option<&'a HashMap<String, String>>,
+) -> states::Tails<'a> {
+    records
+        .design_parameter_scopes
+        .iter()
+        .filter_map(|scope| {
+            let key = (
+                crate::ids::native_stream(&scope.id)?,
+                u64::from(scope.record_index),
+            );
+            Some((
+                key,
+                states::Tail {
+                    state: scope.history_state_id(),
+                    previous: scope.previous_history_state_id(),
+                    flags: scope.tail_flags,
+                    history: histories
+                        .and_then(|histories| histories.get(&scope.id))
+                        .map(String::as_str),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Reports built state-changing features outside the stored-state walk.
