@@ -2,7 +2,6 @@
 //! The match of a timeline item to the feature of a scope.
 
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
-use cadmpeg_ir::ids::ProductDefinitionId;
 
 use super::{documents, scope, timeline, STREAM};
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
