@@ -800,14 +800,18 @@ def analyse(ops, components=None):
             elif not sheet:
                 raise NotScripted("sheet metal %s without a sheet metal model is not scripted" % action)
             elif action == "flange":
+                if any(key in app and app[key] != sheet.get(key) for key in
+                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width")) and any(
+                        prior.get("action") == "flange" for prior in ops[:ops.index(op)]):
+                    raise NotScripted("a later flange needs a local relief override")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "corner_relief", "corner_relief_size", "corner_gap"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") != "default" or app.get("direction") not in ("+Z", "-Z"):
+                if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
                     raise NotScripted("sheet metal flange datum, bend position or direction is not scripted")
-                if app.get("bend_relief") or (app.get("corner_relief") and app["corner_relief"] != sheet.get("corner_relief")):
+                if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
                 if app.get("bend_radius") not in (None, sheet.get("bend_radius")):
@@ -1460,8 +1464,17 @@ class Builder:
         if not self.sketches:
             raise NotScripted("sheet metal base flange has no sketch to thicken")
         sk = self.sketches[-1]
+        # The initial blank has no bends or corners. Set the rule for its first
+        # flange before creating any bends, rather than silently ignoring that
+        # flange's corner size and gap. Later flanges need a local override.
+        rule = dict(app)
+        following = self.next_op or {}
+        if following.get("type") == "sheetmetal" and following.get("action") == "flange":
+            for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width"):
+                if key in following["app"]:
+                    rule[key] = following["app"][key]
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
-        corner = style.get(app.get("corner_relief"))
+        corner = style.get(rule.get("corner_relief"))
         up = app["direction"] == "+Z"
         thickness = app["thickness"]
         z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
@@ -1470,16 +1483,21 @@ class Builder:
                       qty("thickness", mm(thickness)), boolean("oppositeDirection", opposite),
                       qty("radius", mm(app["bend_radius"])),
                       enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
-                      qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
+                      qty("minimalClearance", mm(rule.get("corner_gap", 0.0)))]
             if corner:
-                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(rule["corner_relief_size"]))]
+            elif rule.get("corner_relief") == "tear":
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", "SIMPLE")]
             # The parameters the UI always posts (sheetMetalStart.fs shows them unconditionally or for Thicken), at its defaults.
             # "Edges or cylinders to bend" (bends) is an empty selection the UI always posts for Thicken; without it the
             # feature regenerates with an error.
             params += [qlist("bends", []), boolean("flipDirectionUp", False), qty("kFactorRolled", "0.5"),
                        qty("clearance", mm(0.0)), boolean("bendsIncluded", False), boolean("tangentPropagation", False),
-                       enum("defaultBendReliefStyle", "SMBendStrategyType", "OBROUND"),
-                       qty("defaultBendReliefDepthScale", "2.0"), qty("defaultBendReliefScale", "1.0625")]
+                       enum("defaultBendReliefStyle", "SMBendStrategyType",
+                            "RECTANGLE" if rule.get("bend_relief") == "straight" else "OBROUND"),
+                       qty("defaultBendReliefDepthScale", "2.0"),
+                       qty("defaultBendReliefScale", repr(float(rule["bend_relief_width"]) / thickness)
+                           if isinstance(rule.get("bend_relief_width"), (int, float)) else "1.0625")]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
             above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
@@ -1497,10 +1515,12 @@ class Builder:
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
-                enum("flangeAlignment", "SMFlangeAlignment", "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                enum("flangeAlignment", "SMFlangeAlignment",
+                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
-                boolean("useDefaultRadius", True)]))
+                boolean("useDefaultRadius", True), boolean("autoMiter", True),
+                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", False)]))
             box = self.measure()[0]
             went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
             went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM

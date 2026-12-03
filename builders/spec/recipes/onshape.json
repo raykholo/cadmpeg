@@ -5314,7 +5314,7 @@
           ],
           "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
           "scripted": false,
-          "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
+          "why_not": "Onshape sheetMetalFlange featurespec (library 3132) exposes flangeAlignment and angleControlType but no Arc/Straight Line bend-transition parameter; no equivalent transition feature is present in the cached specs."
         }
       },
       "id": "S02",
@@ -5737,8 +5737,8 @@
             }
           ],
           "source_text": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
-          "scripted": false,
-          "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+          "scripted": true,
+          "why_not": ""
         }
       },
       "id": "S03",
