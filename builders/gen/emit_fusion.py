@@ -2647,7 +2647,12 @@ def translate(ops):
             if extent == 'to_face' and 'to_plane' not in op and 'to_face' not in op:
                 reject('Extrude to-face requires a supported target plane or face')
             if extent == 'to_face' and 'to_face' in op:
-                face(op['to_face'])
+                selector = op['to_face']
+                if not isinstance(selector, dict) or set(selector)-{'face', 'component'}:
+                    reject('Extrude To Object requires a face and optional component name')
+                if 'component' in selector and (not isinstance(selector['component'], str) or not selector['component']):
+                    reject('Extrude To Object component requires a name')
+                face({'face': selector.get('face')})
             if extent == 'between':
                 if not ('from_plane' in op and 'to_plane' in op) or start != 'profile':
                     reject('Extrude between needs a from plane and a to plane')
