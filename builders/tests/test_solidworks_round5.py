@@ -383,7 +383,7 @@ class SignaturesAndRegressionTests(Round4Base):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
         self.assertEqual(len(ok), 164)
-        self.assertEqual(len(ok - set(CORNER) - {'P5e', 'P5f', 'P12a', 'P12b'}), 153)
+        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b'}), 153)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.
