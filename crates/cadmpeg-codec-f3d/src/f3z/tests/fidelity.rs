@@ -128,3 +128,64 @@ fn a_two_member_archive_reads_the_root_history() {
         standalone.ir().design.evaluations
     );
 }
+
+#[test]
+fn a_part_member_projects_its_stored_timeline_states() {
+    use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+    use crate::test_support::reverse_normal::{timeline, STREAM};
+    use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
+
+    let part = crate::test_support::zip_fixture::f3d_with_smbh_and_protein(
+        &crate::test_support::smbh_geometry_fixture::synthetic_geometry_with_history_smbh(),
+    );
+    let root = f3d_without_brep("assembly-design", "root.f3d", &[("part.f3d", XREF_ROLE)]);
+    let archive = f3z_archive("root.f3d", &[("root.f3d", &root), ("part.f3d", &part)]);
+    let arena = DecodeArena::new();
+    let (ctx, view) =
+        DecodeContext::from_root_bytes(&archive, &arena, &DecodePolicy::default()).unwrap();
+    let session = crate::F3dCodec.open_archive(&ctx, view).unwrap();
+    let mut members = session
+        .members()
+        .iter()
+        .map(|member| session.decode_member(member.id()).unwrap())
+        .collect::<Vec<_>>();
+    let part = members
+        .iter_mut()
+        .find(|member| member.id() == "part.f3d")
+        .unwrap();
+    let decoded = part.decoded.as_mut().unwrap().as_mut().unwrap();
+    let scopes = [1, 2].map(|state| {
+        let record = 100 + state as u32;
+        let mut scope = DesignParameterScope::empty(
+            &format!("{STREAM}:design-parameter-scope#{record}"),
+            DesignFeatureKind::BaseFeature,
+            record,
+        );
+        scope
+            .try_edit(|draft| {
+                draft.history_state_id = Some(state);
+                draft.previous_history_state_id = Some(state - 1);
+                draft.layout_fixture_tail();
+            })
+            .unwrap();
+        scope
+    });
+    let namespace = decoded
+        .ir
+        .native
+        .namespace_mut(cadmpeg_ir::codec_id!("f3d"));
+    namespace
+        .set_arena(&ctx, "design_parameter_scopes", &scopes)
+        .unwrap();
+    namespace
+        .set_arena(&ctx, "design_feature_timelines", &[timeline(&[101, 102])])
+        .unwrap();
+    let composed = session.compose(members, &Default::default()).unwrap();
+    assert!(!composed.ir().design.evaluations.is_empty());
+    assert!(composed
+        .ir()
+        .design
+        .evaluations
+        .iter()
+        .all(|evaluation| { evaluation.id.as_str().starts_with("f3d:part.f3d@") }));
+}
