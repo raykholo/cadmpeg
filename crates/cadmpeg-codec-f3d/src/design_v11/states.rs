@@ -179,6 +179,18 @@ pub(crate) fn project(
     }
 }
 
+/// The identity prefix of the records of the document whose stored
+/// histories the scope of `definition` reads: the archive member's own
+/// prefix where `definition` is that member's `File` definition, which is a
+/// record of the document that places the member, and else the document of
+/// `definition`.
+fn history_prefix(definition: &str) -> String {
+    match crate::ids::member_definition_key(definition) {
+        Some(key) => format!("{key}@"),
+        None => document_prefix(definition).to_owned(),
+    }
+}
+
 /// Where the state after a timeline item lies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
@@ -1206,7 +1218,7 @@ impl<'r> Reader<'r, '_> {
             Ok(histories) => histories,
             Err(reason) => return Ok(Err(reason)),
         };
-        let prefix = document_prefix(scope.definition.as_str());
+        let prefix = history_prefix(scope.definition.as_str());
         for history in &mut histories {
             for id in history.states.values_mut() {
                 if let Some(local) = id.strip_prefix("f3d:") {
