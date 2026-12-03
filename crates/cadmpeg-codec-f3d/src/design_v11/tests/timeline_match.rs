@@ -102,22 +102,3 @@ fn an_item_with_no_scope_of_its_record_is_a_timeline_item() {
         assert!(got.iter().all(is_timeline_item));
     }
 }
-
-#[test]
-fn only_a_feature_of_the_root_document_names_its_owner_as_component() {
-    let own =
-        ProductDefinitionId::mint("f3d:0574d3e0-934b-4a4e-a78b-7f54f53c2287.f3d@model:component#c")
-            .unwrap();
-    let root = ProductDefinitionId::mint("f3d:model:component#a").unwrap();
-    let item = |stream| {
-        let extrude = scope(stream, DesignFeatureKind::Extrude, 10);
-        items_of(stream, &[extrude], &[10]).remove(0)
-    };
-    let member = item(MEMBER);
-    assert_eq!(crate::design_v11::member_component(&member, &own), None);
-    assert_eq!(crate::design_v11::member_component(&member, &root), None);
-    assert_eq!(
-        crate::design_v11::member_component(&item(STREAM), &root),
-        Some(root.clone())
-    );
-}

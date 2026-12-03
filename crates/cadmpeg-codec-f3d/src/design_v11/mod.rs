@@ -811,20 +811,6 @@ fn joint_inputs<'a>(
 /// it spans.
 const SETTLE_ROUNDS: usize = 4;
 
-fn member_component(
-    feature: &cadmpeg_ir::design::feature::Feature,
-    owner: &ProductDefinitionId,
-) -> Option<ProductDefinitionId> {
-    let stream = feature
-        .native_ref
-        .as_ref()
-        .map(cadmpeg_ir::ids::Identity::as_str)
-        .and_then(crate::ids::native_stream)?;
-    crate::ids::document_prefix(stream)
-        .is_empty()
-        .then(|| owner.clone())
-}
-
 /// The scopes whose features leave the component unstated: Base Feature,
 /// `CutPaste` and Component Insert scopes, except a Base Feature whose stored
 /// bodies the definition that owns the scope holds (§5.1), which the body
@@ -950,17 +936,6 @@ fn settle_components(
     unstated: &BTreeSet<&str>,
     losses: &mut Vec<LossNote>,
 ) {
-    for feature in &mut ir.design.features {
-        if scoped
-            .iter()
-            .any(|(_, members)| members.contains(&feature.id))
-        {
-            feature.component = feature
-                .component
-                .as_ref()
-                .and_then(|owner| member_component(feature, owner));
-        }
-    }
     let mut spans = vec![BTreeSet::<String>::new(); scoped.len()];
     let mut unsettled = Vec::new();
     for _ in 0..SETTLE_ROUNDS {
@@ -989,7 +964,7 @@ fn settle_components(
                             && spans[index].len() > 1
                             && spans[index].contains(owner.as_str())
                     })
-                    .and_then(|owner| member_component(feature, owner));
+                    .cloned();
             }
         }
         if unsettled.is_empty() {
