@@ -228,14 +228,19 @@ class SpecTests(unittest.TestCase):
                 self.assertEqual((core.BUILDERS/'dist'/app/'README.md').read_bytes(),
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
             totals = json.loads((Path(folder)/'coverage.json').read_text())
-            self.assertEqual(set(totals), set(core.APPS))
+            self.assertEqual(set(totals), set(core.APPS) | {'freecad', 'creo'})
             self.assertEqual((core.BUILDERS/'dist/coverage.json').read_bytes(),
                              (Path(folder)/'coverage.json').read_bytes())
             table = (core.BUILDERS/'COVERAGE.md').read_text()
             for app, counts in totals.items():
                 emitter = core.load_emitter(app)
                 # Fusion also reports the common recipes it makes or declines (emit_fusion.design_ids).
-                expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
+                if app == 'freecad':
+                    expected = len(emitter.capability(self.specs))
+                elif app == 'creo':
+                    expected = len(emitter.designs())
+                else:
+                    expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
                             else len(list(core.iter_recipes(self.specs[app]))))
                 # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (101).
                 expected += 112 if app == 'solidedge' else 0

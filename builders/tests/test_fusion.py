@@ -156,11 +156,14 @@ class FusionTests(unittest.TestCase):
             F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l
             F15a F15b F15c F15d F15e F15f F16a F16b F16c F16d F16e F16f F16h
             F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
-            F20a F20b F20c F22a F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
+            F20a F20b F20c F20d F22a F22c F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
             F28a F28b F28c F29a F29b F29c F29d F32a F32b F33a F33b
             F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F42a
             M01a M01b M01c M01d M01e M01f M02a M02b M03a M03b M04a M04b M05a M05b M06a M06b
             M07a M07b M08a M08b M09a M09b M10a M11a M11b""".split())
+        # F51 records supported All extents and empty participants; mock success
+        # checks API scripting, while real Join refusals have a separate test.
+        expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
@@ -176,7 +179,8 @@ class FusionTests(unittest.TestCase):
         expected_groups = []
         api_names = {'Extrude':'extrude','Revolve':'revolve','Hole':'hole','Fillet':'fillet',
                      'Chamfer':'chamfer','Pattern_rect':'rectangularPattern','Pattern_circ':'circularPattern',
-                     'Thread':'thread','Shell':'shell','Joint':'joint','JointOrigin':'jointOrigin'}
+                     'Thread':'thread','Shell':'shell','Joint':'joint','JointOrigin':'jointOrigin',
+                     'MoveBody':'move'}
         def native_sequence(features):
             result = []
             for feature in features:
@@ -190,7 +194,13 @@ class FusionTests(unittest.TestCase):
         for recipe, result in zip(emitter._recipes(spec), rows):
             if result['status'] == 'ok':
                 expected_groups.append(native_sequence(ns['translate'](recipe['ops'])['features']))
-        self.assertEqual(groups, expected_groups)
+        # F22c translates its second body with a native Move feature. Keep
+        # that history in the comparison rather than treating it as an extrude.
+        scripted_ids = [r['id'] for r in rows if r['status'] == 'ok']
+        self.assertEqual(len(groups), len(expected_groups))
+        for recipe_id, actual, expected_sequence in zip(scripted_ids, groups, expected_groups):
+            with self.subTest(recipe=recipe_id):
+                self.assertEqual(actual, expected_sequence)
         # Compare our detached resolution with the SPEC lane's authoritative core.
         core_path = ROOT / 'builders/gen/core.py'
         if core_path.exists():

@@ -378,11 +378,45 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row)
         self.assertIn({'body_visible': False}, row['observations'])
 
-    def test_the_rest_of_the_s_family_says_it_is_not_mapped(self):
-        for did in ('S08a', 'S11a', 'S15b'):
-            row, _ = self.run_designs(did)[did]
+    def test_shared_contour_flange_preserves_width_and_rule(self):
+        for did, width in (('S08a', 40), ('S08b', 50)):
+            log = self.sheet_calls(did)
+            self.assertIn(('flange', 'contour'), log)
+            features = self.translated(did)
+            contour = next(f for f in features if f['type'] == 'SheetContour')
+            self.assertEqual(contour['width'], width)
+            self.assertEqual(contour['rule'], dict(thickness=2, bend_radius=1, k_factor=0.44,
+                                                  gap=0.5, corner_relief='round', corner_relief_size=4))
+
+    def translated(self, did):
+        scope = {'__name__': 'translation_test'}
+        exec(compile(self.source, 'FixtureBuilder.py', 'exec'), scope)
+        row = next(r for r in scope['RECIPES'] if r['id'] == did)
+        return scope['translate'](row['ops'])['features']
+
+    def test_sheet_flange_mirror_retains_feature_and_world_plane(self):
+        features = self.translated('S14a')
+        self.assertTrue(any(f['type'] == 'SheetFlange' and f['name'] == 'flange' for f in features))
+        self.assertIn(dict(type='Mirror', features=['flange'], plane=dict(base='XZ', offset=30)), features)
+        self.assertIn(('mirror', 1), self.sheet_calls('S14a'))
+
+    def test_sheet_cut_follows_the_two_corner_rounds(self):
+        features = self.translated('S15b')
+        self.assertLess(next(i for i, f in enumerate(features) if f['type'] == 'SheetCornerRound'),
+                        next(i for i, f in enumerate(features) if f['type'] == 'Extrude'))
+        self.assertEqual(features[-1], dict(type='Extrude', profile='last', extent='through_all',
+                                          direction='-', op='cut'))
+        self.sheet_calls('S15b')
+
+    def test_remaining_sheet_recipes_have_specific_documentation_blockers(self):
+        for did, member in (('S09a', 'createContourFlangeInput'), ('S09b', 'edge extents'),
+                            ('S10a', 'two edges'), ('S11a', 'Unfold'), ('S11b', 'Refold'),
+                            ('S12a', 'cut')):
+            row, log = self.run_designs(did)[did]
             self.assertEqual(row['status'], 'not_scripted', did)
-            self.assertIn('Not mapped yet', row['error'], did)
+            self.assertIn(member, row['error'], did)
+            self.assertNotIn('Not mapped yet', row['error'])
+            self.assertFalse(any(c[0] == 'flange' for c in log))
 
     def test_d04_part_is_scripted_and_d05_drawing_is_not(self):
         self.assertIn(('simple_hole', '6 mm'), self.feature_calls('D04a'))

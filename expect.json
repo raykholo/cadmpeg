@@ -18,6 +18,100 @@
      "faces": 12,
      "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
   },
+  "F51a": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "F51b": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "F51c": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "F51d": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "W02f": {
+   "solidworks_ev05": {
+    "total_feature_count": 13,
+    "pattern_feature_count": 0,
+    "instance_counts": {},
+    "seed_feature_name": "SeedCut",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
+  "W02g": {
+   "solidworks_ev05": {
+    "total_feature_count": 14,
+    "pattern_feature_count": 1,
+    "instance_counts": {
+     "SeedLinear": 2
+    },
+    "seed_feature_name": "SeedCut",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
+  "W02a": {
+   "solidworks_ev05": {
+    "total_feature_count": 13,
+    "pattern_feature_count": 0,
+    "instance_counts": {},
+    "seed_feature_name": "SeedBoss",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
+  "W02b": {
+   "solidworks_ev05": {
+    "total_feature_count": 14,
+    "pattern_feature_count": 1,
+    "instance_counts": {
+     "SeedLinear": 2
+    },
+    "seed_feature_name": "SeedBoss",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
+  "W02c": {
+   "solidworks_ev05": {
+    "total_feature_count": 14,
+    "pattern_feature_count": 1,
+    "instance_counts": {
+     "SeedCircular": 3
+    },
+    "seed_feature_name": "SeedBoss",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
+  "W02d": {
+   "solidworks_ev05": {
+    "total_feature_count": 14,
+    "pattern_feature_count": 1,
+    "instance_counts": {
+     "SeedMirror": 2
+    },
+    "seed_feature_name": "SeedBoss",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
+  "W02e": {
+   "solidworks_ev05": {
+    "total_feature_count": 15,
+    "pattern_feature_count": 2,
+    "instance_counts": {
+     "SeedLinear": 2,
+     "SeedCircular": 3
+    },
+    "seed_feature_name": "SeedBoss",
+    "feature_count_convention": "Unique modeling features including absorbed sketches, three default planes and origin; excludes template folders. Base: 4 defaults + 4 block/seed features + 1 offset plane + 2 construction sketches + 2 axes. Expected, pending SolidWorks 2026 verification."
+   }
+  },
   "P01a": {
    "volume": 6000,
    "bbox": [

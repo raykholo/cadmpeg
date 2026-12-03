@@ -6,6 +6,11 @@
 # previous CLI is kept beside it as solidcraft-cli.<version>. A new install leaves $STATE/recheck
 # for the unit to start fixture-check-recheck.
 #
+# Since 0.53.0 solidcraft-cli is a small launcher that refuses to start unless the solidcraft
+# program sits beside it. So each release goes into releases/<version>/ with both programs, and
+# solidcraft-cli and the kept solidcraft-cli.<version> are symlinks into it (the launcher finds
+# its program beside the real file). Kept copies of older single-file CLIs stay plain files.
+#
 # `--version X.Y.Z` (or SC_TARGET_VERSION) installs exactly that release instead of the latest, in
 # either direction: the large-file worker uses it to FOLLOW the VM's version (large-follow-vm.sh)
 # and never run ahead of it. A kept solidcraft-cli.X.Y.Z copy is switched to at once; otherwise the
@@ -33,6 +38,28 @@ KEEP=3
 
 say() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >"$STATE/status"; echo "$*"; }
 
+# Keep the CLI being replaced as solidcraft-cli.$cur: a symlink into its release, or a copy of a single-file CLI.
+keep_current() {
+	[[ -n $cur && ! -e $BIN/solidcraft-cli.$cur && ! -L $BIN/solidcraft-cli.$cur ]] || return 0
+	if [[ -L $BIN/solidcraft-cli ]]; then
+		ln -s "$(readlink "$BIN/solidcraft-cli")" "$BIN/solidcraft-cli.$cur"
+	else
+		cp -p "$BIN/solidcraft-cli" "$BIN/solidcraft-cli.$cur"
+	fi
+}
+# Make $BIN/solidcraft-cli the given CLI, in one rename: a symlink for a release folder
+# (releases/<version>/solidcraft-cli, relative to $BIN), a copy of a single-file CLI otherwise.
+use_cli() {
+	local src=$1
+	[[ -L $src ]] && src=$(readlink "$src")
+	if [[ $src == releases/* ]]; then
+		ln -sfn "$src" "$BIN/solidcraft-cli.new"
+	else
+		install -m 755 "$src" "$BIN/solidcraft-cli.new"
+	fi
+	mv -fT "$BIN/solidcraft-cli.new" "$BIN/solidcraft-cli"
+}
+
 work=$(mktemp -d "$STATE/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
@@ -45,11 +72,8 @@ if [[ -n $target ]]; then
 	fi
 	# A kept copy of that exact version: switch back or forward without a download.
 	if [[ -x $BIN/solidcraft-cli.$target && $("$BIN/solidcraft-cli.$target" --version 2>/dev/null | head -1) == "solidcraft-cli $target" ]]; then
-		if [[ -n $cur && ! -e $BIN/solidcraft-cli.$cur ]]; then
-			cp -p "$BIN/solidcraft-cli" "$BIN/solidcraft-cli.$cur"
-		fi
-		install -m 755 "$BIN/solidcraft-cli.$target" "$BIN/solidcraft-cli.new"
-		mv -f "$BIN/solidcraft-cli.new" "$BIN/solidcraft-cli"
+		keep_current
+		use_cli "$BIN/solidcraft-cli.$target"
 		echo "solidcraft v$target release (switched to the kept copy by solidcraft-cli-update --version)${cur:+; previous $cur kept as solidcraft-cli.$cur}" >"$BIN/solidcraft-cli.VERSION"
 		touch "$STATE/recheck"
 		say "switched to $target (was ${cur:-none}), kept copy"
@@ -114,7 +138,8 @@ if ! (cd "$work" && grep -E "^[0-9a-f]{64} [ *]$tarball\$" SHA256SUMS.txt | sha2
 	say "kept ${cur:-none}: $tarball doesn't match the release's SHA256SUMS.txt"
 	exit 1
 fi
-tar -xzf "$work/$tarball" -C "$work" "solidcraft-$ver-linux-x86_64/bin/solidcraft-cli"
+# The whole bin/ folder: solidcraft-cli starts only with the solidcraft program beside it.
+tar -xzf "$work/$tarball" -C "$work" "solidcraft-$ver-linux-x86_64/bin"
 cli=$work/solidcraft-$ver-linux-x86_64/bin/solidcraft-cli
 if [[ $("$cli" --version 2>/dev/null | head -1) != "solidcraft-cli $ver" ]]; then
 	say "kept ${cur:-none}: the $ver CLI doesn't start or reports another version"
@@ -136,15 +161,26 @@ if ! diff=$(python3 "$SMOKE/compare.py" "$SMOKE/baseline.json" "$work/eval"); th
 	exit 1
 fi
 
-install -m 755 "$cli" "$BIN/solidcraft-cli.new"
-if [[ -n $cur && ! -e $BIN/solidcraft-cli.$cur ]]; then
-	cp -p "$BIN/solidcraft-cli" "$BIN/solidcraft-cli.$cur"
-fi
-mv -f "$BIN/solidcraft-cli.new" "$BIN/solidcraft-cli"
+rel=$BIN/releases/$ver
+mkdir -p "$BIN/releases"
+rm -rf "$rel.new"
+cp -a "$work/solidcraft-$ver-linux-x86_64/bin" "$rel.new"
+rm -rf "$rel"
+mv "$rel.new" "$rel"
+keep_current
+use_cli "releases/$ver/solidcraft-cli"
 echo "solidcraft v$ver release (GitHub, SHA256SUMS checked, reference files match; installed by solidcraft-cli-update)${cur:+; previous $cur kept as solidcraft-cli.$cur}" >"$BIN/solidcraft-cli.VERSION"
 # Keep the newest few previous versions.
 find "$BIN" -maxdepth 1 -name 'solidcraft-cli.[0-9]*' -printf '%f\n' | sort -V | head -n -$KEEP |
 	while read -r old; do rm -f -- "$BIN/$old"; done
+# Drop release folders nothing points at any more.
+for d in "$BIN"/releases/*/; do
+	[[ -d $d ]] || continue
+	v=$(basename "$d")
+	[[ $(readlink "$BIN/solidcraft-cli" 2>/dev/null) == "releases/$v/solidcraft-cli" ]] && continue
+	[[ $(readlink "$BIN/solidcraft-cli.$v" 2>/dev/null) == "releases/$v/solidcraft-cli" ]] && continue
+	rm -rf -- "$d"
+done
 rm -f "$STATE/rejected"
 touch "$STATE/recheck"
 say "installed $ver${cur:+ (was $cur)}"

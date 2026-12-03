@@ -5314,7 +5314,7 @@
           ],
           "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
           "scripted": false,
-          "why_not": "Onshape sheetMetalFlange featurespec (library 3132) exposes flangeAlignment and angleControlType but no Arc/Straight Line bend-transition parameter; no equivalent transition feature is present in the cached specs."
+          "why_not": "Onshape cached sheetMetalFlange and sheetMetalStart specs expose no Arc/Straight Line bend-transition parameter; flangeAlignment controls alignment, not transition."
         }
       },
       "id": "S02",
