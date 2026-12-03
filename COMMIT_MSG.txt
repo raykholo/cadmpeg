@@ -1,9 +1,0 @@
-Prepare FreeCAD and Creo execution coverage reporting
-
-Add both builders to coverage rendering and totals, and run the generated
-Creo page against its recording mock without seeded models. Keep FreeCAD's
-declared capabilities separate from unverified execution coverage.
-
-Add regression checks for coverage evidence and update generation contracts.
-Regeneration, unit validation, the complete FreeCAD recording mock, and
-recipe implementation work remain incomplete.
