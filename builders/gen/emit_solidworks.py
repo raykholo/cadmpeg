@@ -515,6 +515,7 @@ import sys
 import time
 import zipfile
 
+COPY_ZIP_TO_DESKTOP = False  # True brings the Desktop copy back.
 MM = 0.001
 TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' meters
 SUPPORTED = set(SUPPORTED_NAMES)
@@ -1786,6 +1787,9 @@ def desktop_folder():
 def copy_to_desktop(folder, archive):
     """Copy the run's checked zip, and nothing else, to the Desktop. Returns the copy's path, or None (the zip stays where it is; the reason is
     logged without a path). Only a zip that exists, holds something and that no check held back is ever copied. Never raises."""
+    if not COPY_ZIP_TO_DESKTOP:
+        log_line(folder, 'desktop', 'Desktop copy: off by setting; the zip stays in the output folder')
+        return None
     archive = pathlib.Path(archive)
     try:
         if sweep_failed or private_stuck or archive.suffix.lower() != '.zip' or not zip_ready(archive):
@@ -9264,6 +9268,8 @@ Private Const TEMPLATE_DRAWING As String = ""
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder), a folder without a user name in it
 ' (created if missing). A folder inside a user profile or a OneDrive folder is refused: see PersonalPathReason. No prompts during a run.
 Private Const OUTPUT_FOLDER As String = ""
+' True brings the Desktop copy back.
+Private Const COPY_ZIP_TO_DESKTOP As Boolean = False
 ' Meters: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
 ' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
@@ -9703,6 +9709,10 @@ Private Function PlaceOnDesktop(ByVal folder As String) As String
     ' is the file. The log says "copied to the Desktop" (no path) or why not. Nothing but the zip is ever copied.
     Dim copied As String, why As String
     PlaceOnDesktop = folder & ".zip"
+    If Not COPY_ZIP_TO_DESKTOP Then
+        AppendLog folder, "setup", "desktop", 0, 0, "Desktop copy: off by setting; the zip stays in the output folder"
+        Exit Function
+    End If
     If CopyToDesktop(folder & ".zip", copied, why) Then
         PlaceOnDesktop = copied
         AppendLog folder, "setup", "desktop", 0, 0, "copied to the Desktop"

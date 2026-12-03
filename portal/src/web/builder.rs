@@ -16,8 +16,8 @@ const LEFT_OUT: &str = "the builder didn't mark it ok in results.json, left out"
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
-        .route("/api/bot/builder-output", post(bot_builder_output))
-        .route("/api/bot/builder-receipts", get(bot_builder_receipts))
+        .route("/api/bot/builder-output", post(bot_builder_output_json))
+        .route("/api/bot/builder-receipts", get(bot_builder_receipts_json))
         .layer(DefaultBodyLimit::max(MAX_BUILDER_BYTES + 1024 * 1024))
         .merge(
             Router::new()
@@ -234,6 +234,24 @@ fn plain(s: &str) -> Option<String> {
 
 /// The flow a results.json row names: its app ("SolidWorks", "Solid Edge") and, for apps with
 /// yearly releases, the year or release in `version`.
+/// The bot routes answer an error as JSON ({"error": ...}), the shape the bot reads and shows,
+/// never as the HTML error page.
+type BotR = Result<Response, crate::pairs::Error>;
+
+async fn bot_builder_output_json(
+    st: St,
+    mp: Result<Multipart, axum::extract::multipart::MultipartRejection>,
+) -> BotR {
+    Ok(bot_builder_output(st, mp).await?)
+}
+
+async fn bot_builder_receipts_json(
+    st: St,
+    query: Result<Query<ReceiptQuery>, axum::extract::rejection::QueryRejection>,
+) -> BotR {
+    Ok(bot_builder_receipts(st, query).await?)
+}
+
 fn row_app(app: &str, version: Option<&str>) -> Option<App> {
     let norm: String = app
         .chars()
@@ -259,7 +277,8 @@ fn row_app(app: &str, version: Option<&str>) -> Option<App> {
         Some((major, _)) if kind == Kind::SolidEdge => 1800 + major.parse::<u16>().ok()?,
         // Alibre rows carry the full build ("28.1.1.28227" is Alibre Design 28).
         Some((major, _)) if kind == Kind::Alibre => major.parse().ok()?,
-        _ => version.parse().ok()?,
+        // Others carry the year, sometimes with an update after a dot ("2026.4" is Inventor 2026).
+        _ => version.split('.').next()?.parse().ok()?,
     };
     kind.years().contains(&year).then_some(App {
         kind,

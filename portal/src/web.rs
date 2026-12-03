@@ -18388,6 +18388,41 @@ esac
         }
     }
 
+    /// An Inventor run whose version carries an update ("2026.4") is Inventor 2026, and a refused run
+    /// answers the bot in JSON with the reason (the bot shows it), never with the HTML error page.
+    #[tokio::test]
+    async fn bot_builder_takes_a_point_release_and_refuses_in_json() {
+        let st = pair_state();
+        let run = |version: &str| {
+            let mut rows: Vec<serde_json::Value> =
+                serde_json::from_str(&builder_results(&[("P01a", "not_scripted")])).unwrap();
+            rows[0]["app"] = serde_json::json!("Inventor");
+            rows[0]["version"] = serde_json::json!(version);
+            serde_json::Value::Array(rows).to_string()
+        };
+        let point = run("2026.4");
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &[("results", "results.json", point.as_str())],
+            &[("discord_user_id", "123456789012345678")],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let unknown = run("1999");
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &[("results", "results.json", unknown.as_str())],
+            &[("discord_user_id", "123456789012345678")],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        let j = pair_json(r).await;
+        let error = j["error"].as_str().unwrap_or_default();
+        assert!(error.contains("no flow for (Inventor 1999)"), "{j}");
+    }
+
     /// A re-send whose model files and results.json are unchanged but whose drawing file changed is a new
     /// batch, not "already recorded"; the same bytes again are the same batch.
     #[tokio::test]

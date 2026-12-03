@@ -558,3 +558,67 @@ class AllrunTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BucketIsolationTest(unittest.TestCase):
+    def test_spent_bucket_skips_known_recipe_but_builds_unknown_recipe(self):
+        from unittest.mock import patch
+        import allrun
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rates, history = root / 'rates.json', root / 'recipes.json'
+            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/featurescript'
+            rates.write_text(json.dumps({bucket: {'spent_until': 2000}}))
+            history.write_text(json.dumps({'needs-script': [bucket]}))
+            with patch.object(ob, 'RATE_FILE', rates), patch.object(ob, 'RECIPE_BUCKETS', history), \
+                    patch.object(allrun, 'RATE_FILE', rates), patch.object(allrun, 'BACKOFF', root / 'backoff.json'), \
+                    patch.object(allrun.time, 'time', return_value=1000):
+                client = client_for(FakePage(p01a()), Clock())
+                self.assertEqual(client.begin_recipe('needs-script'), 1000)
+                self.assertEqual(client.begin_recipe('plain'), 0)
+                self.assertEqual(client.call('GET', '/x'), (200, {}))
+                self.assertEqual(client.calls, 1)
+                self.assertEqual(json.loads(history.read_text())['plain'], ['/x'])
+
+    def test_sitting_builds_after_skipping_spent_recipe(self):
+        from unittest.mock import patch
+        import allrun
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rates, history = root / 'rates.json', root / 'recipes.json'
+            bucket = '/partstudios/featurescript'
+            rates.write_text(json.dumps({bucket: {'spent_until': 2000}}))
+            history.write_text(json.dumps({'blocked': [bucket]}))
+            blocked = dict(p01a(), id='blocked')
+            page = FakePage(p01a())
+            with patch.object(ob, 'RECIPE_BUCKETS', history), patch.object(ob, 'RATE_FILE', rates), \
+                    patch.object(allrun, 'RATE_FILE', rates), patch.object(allrun, 'BACKOFF', root / 'backoff'), \
+                    patch.object(allrun.time, 'time', return_value=1000):
+                rows = ob.build(page, root / 'out', [blocked, p01a()], 150, False)
+            self.assertEqual([r['id'] for r in rows], ['P01a'])
+            self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+            self.assertEqual([f['featureType'] for f in page.features], ['newSketch', 'extrude'])
+
+    def test_bucket_429_records_retry_after_without_global_throttle(self):
+        from unittest.mock import patch
+        import fixture_app
+        with tempfile.TemporaryDirectory() as tmp:
+            rates = Path(tmp) / 'rates.json'
+            page = FakePage(p01a())
+            with patch.object(page, 'evaluate', return_value={
+                    'status': 429, 'text': '', 'retryAfter': '7200',
+                    'limits': {'x-rate-limit-remaining': '0'}}), \
+                    patch.object(ob, 'RATE_FILE', rates), patch.object(ob.time, 'time', return_value=1000):
+                with self.assertRaises(ob.NearLimit) as caught:
+                    client_for(page, Clock()).call('POST', '/partstudios/featurescript')
+            error = str(caught.exception)
+            self.assertIn('/partstudios/featurescript', error)
+            self.assertEqual(json.loads(rates.read_text())['/partstudios/featurescript']['spent_until'], 8200)
+            self.assertIsNone(fixture_app.throttle_until([{'error': error}], 1000))
+
+    def test_global_429_keeps_retry_after(self):
+        import fixture_app
+        client = client_for(FakePage(p01a(), throttle_at=1), Clock())
+        with self.assertRaises(ob.Throttled) as caught:
+            client.call('GET', '/x')
+        self.assertEqual(fixture_app.throttle_until([{'error': str(caught.exception)}], 1000), 55000)
