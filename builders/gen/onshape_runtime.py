@@ -679,6 +679,39 @@ def drawing_checks(op):
         raise NotScripted("a drawing is exported as a PDF and a DXF")
 
 
+# Bend relief sizes are posted as ratios to the sheet thickness. Ranges: onshape/std/sheetMetalStart.fs, library 3132
+# (min and max in builders/tests/onshape_featurespecs.json). The runtime does not read that cache.
+BEND_RELIEF_SCALE_RANGES = {"defaultBendReliefDepthScale": (1.0, 5.0), "defaultBendReliefScale": (0.0625, 2.0)}
+
+
+def base_flange_rule(app, following):
+    """The relief rule of a base flange: its own, with the keys the next flange states (its first bends use them)."""
+    rule = dict(app)
+    if following.get("type") == "sheetmetal" and following.get("action") == "flange":
+        for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth"):
+            if key in following["app"]:
+                rule[key] = following["app"][key]
+    return rule
+
+
+def bend_relief_scales(rule, thickness):
+    """The defaultBendReliefDepthScale and defaultBendReliefScale expressions: each stated relief size over the thickness,
+    or Onshape's default when the recipe states no size. Raises NotScripted when a ratio is outside Onshape's range."""
+    out = []
+    for pid, size, default in (("defaultBendReliefDepthScale", rule.get("bend_relief_depth"), "2.0"),
+                               ("defaultBendReliefScale", rule.get("bend_relief_width"), "1.0625")):
+        if not isinstance(size, (int, float)):
+            out.append(default)
+            continue
+        ratio = float(size) / thickness
+        low, high = BEND_RELIEF_SCALE_RANGES[pid]
+        if not low <= ratio <= high:
+            raise NotScripted("Onshape sheetMetalStart %s accepts %r to %r times the sheet thickness (library 3132); the recipe needs %r"
+                              % (pid, low, high, ratio))
+        out.append(repr(ratio))
+    return out
+
+
 def analyse(ops, components=None):
     """Raise NotScripted for the first operation the builder does not script. Mirrors Builder.
     `components` maps a recipe id to its part design (ops, expect); an assembly design is analyzed with them."""
@@ -686,7 +719,7 @@ def analyse(ops, components=None):
         return analyse_assembly(ops, components or {})
     sketches, named, features, variables = [], {}, set(), set()
     sheet = False
-    for op in ops:
+    for index, op in enumerate(ops):
         t = op["type"]
         if op.get("name"):
             features.add(op["name"])
@@ -796,6 +829,7 @@ def analyse(ops, components=None):
                     raise NotScripted("sheet metal base flange states a direction or bend relief that is not scripted")
                 if app.get("corner_relief") not in ("round", "square", "none", None):
                     raise NotScripted("sheet metal corner relief %s is not scripted" % app.get("corner_relief"))
+                bend_relief_scales(base_flange_rule(app, ops[index + 1] if index + 1 < len(ops) else {}), app["thickness"])
                 sheet = app
             elif not sheet:
                 raise NotScripted("sheet metal %s without a sheet metal model is not scripted" % action)
@@ -1569,16 +1603,12 @@ class Builder:
         # The initial blank has no bends or corners. Set the rule for its first
         # flange before creating any bends, rather than silently ignoring that
         # flange's corner size and gap. Later flanges need a local override.
-        rule = dict(app)
-        following = self.next_op or {}
-        if following.get("type") == "sheetmetal" and following.get("action") == "flange":
-            for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth"):
-                if key in following["app"]:
-                    rule[key] = following["app"][key]
+        rule = base_flange_rule(app, self.next_op or {})
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
         corner = style.get(rule.get("corner_relief"))
         up = app["direction"] == "+Z"
         thickness = app["thickness"]
+        depth_scale, width_scale = bend_relief_scales(rule, thickness)
         z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
         for opposite in (False, True):
             params = [enum("process", "SMProcessType", "THICKEN"), qlist("regions", [region(sk.fid)]),
@@ -1597,10 +1627,7 @@ class Builder:
                        qty("clearance", mm(0.0)), boolean("bendsIncluded", False), boolean("tangentPropagation", False),
                        enum("defaultBendReliefStyle", "SMBendStrategyType",
                             "RECTANGLE" if rule.get("bend_relief") == "straight" else "OBROUND"),
-                       qty("defaultBendReliefDepthScale", repr(float(rule["bend_relief_depth"]) / thickness)
-                           if isinstance(rule.get("bend_relief_depth"), (int, float)) else "2.0"),
-                       qty("defaultBendReliefScale", repr(float(rule["bend_relief_width"]) / thickness)
-                           if isinstance(rule.get("bend_relief_width"), (int, float)) else "1.0625")]
+                       qty("defaultBendReliefDepthScale", depth_scale), qty("defaultBendReliefScale", width_scale)]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
             above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
