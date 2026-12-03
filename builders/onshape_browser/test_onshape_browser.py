@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path
 
 import onshape_browser as ob
-from onshape_com import Application
+from browser_mock import Application
 
 MID = "a" * 24
 
