@@ -745,6 +745,9 @@ async fn read_budget(
         step_dropped,
     } = read_parts_budget(st, mp, bot, false, cap, budget, false).await?;
     let native = files.remove("native").ok_or_else(|| bad(RULE))?;
+    if let Some(advice) = crate::formats::no_model_advice(&native.ext) {
+        return Err(bad(advice));
+    }
     let step = files.remove("step");
     let pdf = files.remove("pdf");
     let (companions, many): (Vec<_>, Vec<_>) =
@@ -2763,6 +2766,36 @@ mod bundle_tests {
     }
     use bundles::{classify, copy_entry, groups, stem, unpack};
     use std::io::Write;
+
+    #[test]
+    fn settings_only_pairs_fail_on_reopen_and_show_advice() {
+        let dir = temp();
+        let path = dir.0.join("pairs.db");
+        let c = db::open(&path).unwrap();
+        c.execute("INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,created,updated)
+            VALUES('11111111111111111','discord','Inventor','IPJ','settings',1,'project.IPJ',1,1)", []).unwrap();
+        drop(c);
+        let c = db::open(&path).unwrap();
+        let (status, reason): (String, String) = c.query_row(
+            "SELECT status,reason FROM pairs WHERE native_sha256='settings'", [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        ).unwrap();
+        c.execute("INSERT INTO pair_files(pair_id,role,seq,name,ext,sha256,size,kind,original_name,stored_path,created)
+            VALUES(1,'project',0,'project.IPJ','ipj','project',1,'project','project.IPJ','companions/project.ipj',1)", []).unwrap();
+        let advice = crate::formats::no_model_advice("ipj").unwrap();
+        assert_eq!(status, "fail");
+        assert_eq!(reason, format!("no model inside: {advice}"));
+        assert!(!crate::upload_policy::blocked("project.IPJ", b"<Project/>", &[]));
+        let zip = zip_at(&dir.0, &[("project.IPJ", b"<Project/>" )]);
+        let entries = unpack(&zip, &dir.0.join("out"), 10000).unwrap();
+        assert!(companions::validate_name("project.IPJ").is_ok());
+        assert!(!entries[0].blocked);
+        assert!(entries[0].file.path.exists());
+        // Reopening is idempotent and preserves the failure explanation.
+        drop(c);
+        let c = db::open(&path).unwrap();
+        assert_eq!(c.query_row("SELECT reason FROM pairs", [], |r| r.get::<_, String>(0)).unwrap(), reason);
+    }
 
     #[test]
     fn notes_seven_day_boundary_is_inclusive() {
