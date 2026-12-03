@@ -63,6 +63,7 @@ def exclusion(rid,twin,text):
         'E02':'overlapping independent bodies must retain separate volumes; OpenSCAD STL unions the overlap.',
         'E03':'native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.',
         'F48':'revolving one of two sketch regions that share an edge tests which region the program picks in a sketch; OpenSCAD has no sketch regions and keeps only the resulting solid.',
+        'F51':'a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.',
         'F11':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'P15':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'F13':'native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.',

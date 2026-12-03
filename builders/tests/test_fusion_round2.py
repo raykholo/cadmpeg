@@ -114,7 +114,7 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertTrue(any(c[0]=='arc' for c in log))
         self.assertIn(('addFixed',),log)
 
-    def test_both_front_ends_all_182_designs(self):
+    def test_both_front_ends_all_186_designs(self):
         spec = json.loads(base.SPEC.read_text())
         _,standalone,calls,folder,_ = self.execute(spec)
         # Each front end needs its own output parent; preserve the first batch.
@@ -125,8 +125,11 @@ class FusionRoundTwoTests(unittest.TestCase):
         _,queue,queue_calls,_,_ = self.execute(spec,queue=True)
         self.assertEqual([(r['id'],r['status'],r['error'],r['files']) for r in standalone],
                          [(r['id'],r['status'],r['error'],r['files']) for r in queue])
-        # 141: F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),141)
+        # F51 adds four scriptable API recipes to both front ends; real Fusion
+        # geometry remains manual and Join refusal is tested separately.
+        # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
+        self.assertEqual(len(queue),187)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),145)
         self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         self.assertEqual([c[:2] for c in calls],[c[:2] for c in queue_calls])

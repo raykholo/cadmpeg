@@ -1,6 +1,7 @@
 {
  "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'solidworks_size' = the same for SolidWorks when its own start position turns the part (W01f/W01g: SolidWorks starts the helix and spiral at (0,0,10), booklet v1.74, so X and Z swap); SolidWorks checks it instead of 'size'. 'solidworks_volume' = the volume for SolidWorks where its kernel answer is proven deterministic and differs from the analytic value; SolidWorks checks it instead of 'volume', at the same tolerance. 'solidworks_why' says why. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies A01 to A10 have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in. ASSEMBLIES (A11 and up): each entry is under 'assemblies', keyed by file id. Assemblies are checked by a person today; these entries are the numbers a converter run is compared with. 'instances' lists every leaf part occurrence, flattened: 'path' = subassembly names joined by '/' (names are in the recipe), 'part' = the part file id, 't' = the translation of the part origin in the TOP assembly (mm), 'R' = the 3x3 rotation (or mirror) matrix, row-major, so a world point = R * local point + t; the part's own origin and axes are the ones in 'Coordinates' above. 'R' has determinant -1 for a mirrored instance. 'grounded' = fixed in the top assembly. 'suppressed' instances are listed but left out of 'bbox' and 'solids'. 'bbox' = [min, max] of all non-suppressed bodies in the top assembly's world frame (mm), exact (not a padded box), tolerance 0.01. 'solids' = count of non-suppressed part occurrences (one solid per occurrence). 'dof' = degrees of freedom left in the whole assembly with grounded parts fixed (a subassembly counts as one rigid body unless it is flexible or the recipe says otherwise; pattern and mirror results count 0); 'levels' = number of assembly files in the nesting, counting the top. 'joint' = rigid|revolute|slider|cylindrical|planar|ball, with 'joint_axis' / 'joint_normal' / 'joint_point' in world coordinates, 'pose' = the value the file is saved at, and 'limits' = the allowed range ('rotation_deg', 'travel_mm', 'u_mm', 'v_mm', 'cone_half_angle_deg'; null = unlimited). Rotation is counter-clockwise about +axis seen from +axis. 'probes' = [x, y, z, 'in'|'out'] points in the top frame that must be inside or outside the solids (used where a bbox cannot tell mirrored from unmirrored). 'pattern', 'mirror_plane', 'external' / 'external_refs' (part ids; each program uses its own part file for that id), 'flexible' / 'flexible_instances', 'config', 'mate_suppressed' describe the recipe state. 'source_edit' (A23c) = the change made to the source part file before the reference is updated; 'mirrored_part' true on an instance (A20c) = it is the new mirrored part file, not an instance of the original part. 'free' = per moving body (the instance path; a rigid subassembly is one body named by its sub path, e.g. 'sub'), the free rotations about world X/Y/Z ('rot') and free translations along world X/Y/Z ('trans'), e.g. {\"block\": {\"rot\": [\"Z\"], \"trans\": []}}; bodies fixed by the recipe are not listed. 'dof' stays as the total derived from 'free' (rot + trans counted). 'dof_scored' false (A20) = the program's DOF is recorded as reported and not compared. 'R_scored' false on an instance (P02a ring, P16 pin: revolved parts) = its 'R' is not compared, because a turn about its own axis cannot be seen in the geometry; those twins are checked through 'pose' and the block instances. 'score_R' and 'score_t' false on a twin (A20a, A20b) = no instance 'R' or 't' is compared there: a program may place a rotated copy of the same file or write a new mirrored part, both are fine, and the twin is scored on 'bbox' and 'probes' only; A20c (a new mirrored part file) keeps 't', 'bbox' and 'probes', but its mirrored instance has 'R_scored' false: the frame a program gives a new mirrored part file is its own convention (SolidWorks frames it with a half turn), while the shape and where it sits are what the twin checks. 'bbox_tol' = bbox tolerance in mm where it differs from 0.01 (A19b, A19c: 0.1). Check order: solids, bbox, then each 't' (tolerance 0.01 mm) and 'R' (0.0001) where scored, then 'free'/'dof' and limits where the program stores them. 'limits' and the flexible flag are separate keys: a program that cannot store them is skipped for that key, not failed.",
  "files": {
+<<<<<<< ours
   "F48a": {
    "volume": 37699.11,
    "bbox": [
@@ -17,6 +18,29 @@
    ],
    "manual": "One solid, four faces: two cylinders and two annular planes. Volume = π(20² − 10²) × 40 = 12000π mm³. Only region A is revolved; B remains sketch geometry."
   },
+||||||| base
+=======
+  "F51a": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "F51b": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "F51c": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+  "F51d": {
+   "volume": null,
+   "bbox": null,
+   "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+  },
+>>>>>>> theirs
   "W02f": {
    "solidworks_ev05": {
     "total_feature_count": 13,

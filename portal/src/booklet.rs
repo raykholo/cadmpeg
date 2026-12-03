@@ -473,7 +473,8 @@ mod tests {
         assert_eq!(base("A24"), ["fusion", "freecad", "alibre"]);
         assert!(base("A11").is_empty());
         assert!(a_skipped("A11", 'a').is_empty());
-        assert_eq!(b.date, "2026-11-25");
+        // Every recipe PR moves the booklet date, so check its shape rather than pin a day.
+        assert!(b.date.len() == 10 && b.date.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() }), "{}", b.date);
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));

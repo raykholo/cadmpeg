@@ -87,3 +87,52 @@ Native CAD files carry your Windows user and computer name inside them; we keep 
 The recording mock (`builders/mock/onshape_com.py`) answers the calls the runtime makes. Mock coverage means implemented dispatch, not a real Onshape build. See [coverage](../COVERAGE.md).
 
 **Unattended runs.** The script only prints the outcome and the next step (and writes them to `run.log`); it never opens a window, with or without `FIXTURE_UNATTENDED=1`. Onshape builds in the cloud, so there is no zip: send `results.json`.
+
+## Browser builder on macOS
+
+The reviewed browser driver is in `builders/onshape_browser/`. It imports the
+generated `builders/dist/onshape/build_onshape.py` directly; keep that repository
+layout when installing. No API keys are needed. Install Playwright in a
+`.venv` in the driver directory and run `playwright install chromium`.
+Offline tests use fake pages and do not import Playwright.
+
+Use `browser_keeper.chrome_binary()` and `browser_keeper.agent_plist(binary)`
+to generate a browser LaunchAgent plist; install it in the logged-in user's
+LaunchAgents directory. Generate the session keepalive agent with
+`python browser_keeper.py keepalive-plist`. Load both with `launchctl bootstrap`
+in the user's GUI domain. The browser uses a local DevTools port and the driver's
+`profile/` directory. Sign in manually in its window. Treat that profile and
+its saved session cookies as credentials; never publish them.
+
+An “Onshape Fixture Builder” macOS app should invoke the driver's
+`.venv/bin/python fixture_app.py`. A separate LaunchAgent can invoke
+`.venv/bin/python allrun.py` with the driver directory as its working directory.
+The app attaches to the persistent browser and leaves it open. Run
+`python onshape_browser.py OUTPUT --only P01a` for a single manual sitting.
+Output must pass the generated builder's profile privacy checks.
+
+App and allrun output goes to `/Users/Shared/OnshapeFixtureBuilder/out`.
+The driver reads `next-run.json` beside its scripts. Allrun chooses up to ten
+unfinished recipes per sitting, then pauses before the next sitting.
+`allrun.state`, `allrun.log`, `LATEST`, and each sitting's `proof.json`
+record progress. `NEEDS-SIGNIN` signals that manual sign-in is needed.
+`allrun-skip.tsv` holds recipe failures; remove a recipe's row to retry it.
+Transient session, throttle and budget errors do not enter that skip list.
+Public documents require an explicit locally supplied allowed account in the plan;
+the default plan keeps documents private. For allrun, put that local account object
+(`name` or `id`) in `public-account.json` beside the scripts; never publish it.
+
+Requests are serial, normally two seconds apart. Rate headers update
+`ratelimit.json`; low buckets stop sittings with a reserve. Allrun persists
+exponential waits in `allrun-backoff.json`. A 429 persists `throttled-until`
+and holds further sittings through Retry-After.
+
+Low export capacity creates `defer-step` and queues exports in
+`step-backfill.jsonl`. Between sittings, allrun invokes
+`onshape_browser.py --backfill-step --max-requests 120` when export capacity
+allows. Backfill creates a historical version, verifies its microversion against
+the bundle, then exports that version into the bundle and a sibling STEP file.
+Three failed attempts leave the row for manual inspection. The queue contains
+document identifiers and local bundle paths: keep it private, together with
+profiles, proof files and developer-page captures. Request logs redact long
+identifiers; these operational files are not publication artifacts.

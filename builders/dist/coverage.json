@@ -5,8 +5,8 @@
     "not_yet": 59
   },
   "fusion": {
-    "designs": 402,
-    "scripted": 325,
+    "designs": 405,
+    "scripted": 328,
     "not_yet": 77
   },
   "inventor": {
@@ -33,5 +33,15 @@
     "designs": 177,
     "scripted": 156,
     "not_yet": 21
+  },
+  "freecad": {
+    "designs": 299,
+    "scripted": 0,
+    "not_yet": 299
+  },
+  "creo": {
+    "designs": 141,
+    "scripted": 0,
+    "not_yet": 141
   }
 }

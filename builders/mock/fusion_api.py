@@ -711,7 +711,7 @@ class Input:
     def __setattr__(self, name, value):
         if name in {'tipAngle','directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle',
                     'isSymmetric','insideThickness','isModeled','isFullLength','isRightHanded',
-                    'threadLength','threadOffset','offset','angle','offsetZ','startExtent','isFlipped','isSolid'}:
+                    'threadLength','threadOffset','offset','angle','offsetZ','participantBodies','startExtent','isFlipped','isSolid'}:
             self.log.append(('input_property',name,value))
         object.__setattr__(self,name,value)
 
