@@ -1388,36 +1388,36 @@
   "why_not": ""
  },
  "S08a": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S08b": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S09a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge with edge extents and preserving a failed feature; the known call creates a new contour flange from profiles and a distance"
  },
  "S09b": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge with edge extents and preserving a failed feature; the known call creates a new contour flange from profiles and a distance"
  },
  "S10a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for joining two existing sheet faces by a bend selected by two edges; an edge flange does not implement this recipe"
  },
  "S11a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary face; Component.createFlatPattern creates a separate flat pattern instead"
  },
  "S11b": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary face; Component.createFlatPattern creates a separate flat pattern instead"
  },
  "S12a": {
   "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "why_not": "We have no verified public Features member for Unfold and Refold around a cut through the flattened bend; Component.createFlatPattern cannot refold an edited flat pattern into the source body"
  },
  "S13a": {
   "scripted": true,
@@ -1436,16 +1436,16 @@
   "why_not": ""
  },
  "S14a": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "S15a": {
   "scripted": true,
   "why_not": ""
  },
  "S15b": {
-  "scripted": false,
-  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+  "scripted": true,
+  "why_not": ""
  },
  "X01a": {
   "scripted": true,

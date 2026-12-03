@@ -544,7 +544,8 @@ NO_SHEET = {}
 # Appearance is metadata, not a feature. The property id is Onshape's built-in Appearance property.
 APPEARANCE_PROPERTY = "57f3fb8efa3416c06701d60c"
 APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
-                     "blue": {"red": 0, "green": 0, "blue": 255}}
+                     "blue": {"red": 0, "green": 0, "blue": 255},
+                     "green": {"red": 0, "green": 255, "blue": 0}}
 
 
 def appearance_checks(params):
@@ -3182,11 +3183,12 @@ NO_ASM_OP = {
                           "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
-                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
-    "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
-                           "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
-    "appearance": NO_APP_OP["appearance"],
+    "model_state": "model states require an assembly List configuration and configured instance suppression; "
+                   "builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration "
+                   "write schema or configured suppressed property schema. Those REST payloads remain unverified offline",
+    "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
+                           "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
+                           "REST write availability is unverified; this is not evidence that Onshape lacks it",
 }
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
@@ -3315,7 +3317,7 @@ def solve_joint(j, fixed, moving):
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "appearances": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3325,6 +3327,15 @@ def parse_assembly(ops, built=()):
 
     for op in ops:
         kind = op.get("type")
+        if kind == "app_specific" and op.get("op") == "appearance":
+            params = op.get("params") or {}
+            target = params.get("target") or {}
+            comp = known(target.get("component") if isinstance(target, dict) else None)
+            appearance_checks({"target": "part", "color": params.get("color")})
+            if comp["kind"] != "part" or sum(i["ref"] == comp["ref"] for i in plan["inserts"]) != 1:
+                raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
+            plan["appearances"].append({"recipe": comp["ref"], "color": params["color"]})
+            continue
         if kind == "app_specific":
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
@@ -3391,6 +3402,9 @@ def parse_assembly(ops, built=()):
         else:
             key = sorted(set(op) - {"type"})[0] if set(op) - {"type"} else "operation"
             raise NotScripted("assembly %s: %s" % (key, NO_ASM_OP.get(key, "not scripted for Onshape yet")))
+    for app in plan["appearances"]:
+        if sum(i["ref"] == app["recipe"] for i in plan["inserts"]) != 1:
+            raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
     return plan
 
 
@@ -3609,6 +3623,11 @@ class AssemblyRun:
     def build_assembly(self, plan, label, subs):
         for file, sub_plan in plan["subs"]:
             subs[file] = self.build_assembly(sub_plan, file, subs)
+        # Appearance recipes own their source studios: never recolor another assembly's source.
+        if plan["appearances"]:
+            self.studios = {}
+            for app in plan["appearances"]:
+                self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
         info = AsmInfo(self.new_element("Assembly", label), label)
         for ins in plan["inserts"]:
             if ins["kind"] == "part":

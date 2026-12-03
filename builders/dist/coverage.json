@@ -6,8 +6,8 @@
   },
   "fusion": {
     "designs": 401,
-    "scripted": 320,
-    "not_yet": 81
+    "scripted": 322,
+    "not_yet": 79
   },
   "inventor": {
     "designs": 219,
@@ -21,13 +21,13 @@
   },
   "onshape": {
     "designs": 211,
-    "scripted": 168,
-    "not_yet": 43
+    "scripted": 170,
+    "not_yet": 41
   },
   "solidedge": {
     "designs": 252,
-    "scripted": 244,
-    "not_yet": 8
+    "scripted": 245,
+    "not_yet": 7
   },
   "solidworks": {
     "designs": 170,
