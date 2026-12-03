@@ -513,6 +513,10 @@
   "scripted": false,
   "why_not": "A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on our Solid Edge test PC (2026-11-23), Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint"
  },
+ "F42a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "P01a": {
   "scripted": true,
   "why_not": ""

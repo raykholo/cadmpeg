@@ -7,12 +7,12 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 401 | 318 | 83 |
-| Inventor | 219 | 211 | 8 |
+| Fusion | 402 | 319 | 83 |
+| Inventor | 220 | 212 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 168 | 43 |
-| Solid Edge | 252 | 244 | 8 |
-| SolidWorks | 170 | 149 | 21 |
+| Onshape | 212 | 169 | 43 |
+| Solid Edge | 253 | 245 | 8 |
+| SolidWorks | 171 | 149 | 22 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
 |---|---|---|---|---|---|---|---|
@@ -296,6 +296,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F39b | — | scripted | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — |
+| F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… |
 | D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
 | D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
 | D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |

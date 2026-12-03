@@ -1,3 +1,4 @@
+# F42 advances the Inventor builder revision to 2026.12.02.2.
 """Lessons from volunteer runs on fresh, locked-down machines (2026-12-01), for the Inventor builder.
 
 No CAD program is needed: the Inventor Python builder runs against the recording COM model, and the iLogic rule is
@@ -304,7 +305,7 @@ class EnvironmentReads(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_the_builders_carry_a_new_version(self):
-        self.assertIn('2026.12.02.1', (DIST / 'inventor/build_inventor.py').read_text())
+        self.assertIn('2026.12.02.2', (DIST / 'inventor/build_inventor.py').read_text())
 
 
 if __name__ == '__main__':

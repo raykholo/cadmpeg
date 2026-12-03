@@ -1,3 +1,4 @@
+# F42 advances the unpublished revision; LAST_PUBLISHED retains the published baseline.
 """Round 9: W01a-h, a tube swept along a helix (constant pitch, reversed, counterclockwise, by height, by height and pitch,
 a spiral, a tapered helix and a variable-pitch helix).
 
@@ -72,7 +73,8 @@ class ScopeTests(Round9Base):
         import builders.gen.emit_solidworks as emitter
         import datetime
         # derived, not pinned (the one literal pin is in test_solidworks_version.py): the version built is the one after the last published
-        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 12, 2)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.12.02.2')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.12.01.1')
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):

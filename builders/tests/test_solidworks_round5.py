@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Round 5: base-flange fallback chain, variable-fillet feature data, Corner Relief,
 chamfer reference face, equations, and the AddMate5 success value.
 
@@ -388,7 +389,7 @@ class SignaturesAndRegressionTests(Round4Base):
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.
         # Round 19b scripted A20 to A24 and A26 (15 designs), so only the four sheet-metal recipes remain.
-        self.assertEqual(still, {'S02i', 'S04c', 'S04d', 'S04e', 'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a'})
+        self.assertEqual(still, {'F42a', 'S02i', 'S04c', 'S04d', 'S04e', 'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'D19a'})
 
 
 if __name__ == '__main__':

@@ -6953,6 +6953,131 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "id": "F42",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Split face with a dependent pocket",
+      "base": null,
+      "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    40,
+                    20,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": {
+                  "base": "YZ",
+                  "offset": 20
+                },
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        10,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    10,
+                    10,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    5,
+                    5,
+                    10
+                  ],
+                  "p2": [
+                    15,
+                    15,
+                    10
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 3,
+              "direction": "-",
+              "op": "cut",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 7700,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              40,
+              20,
+              10
+            ]
+          ],
+          "faces": 12,
+          "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
+        }
+      },
+      "scripted": false,
+      "why_not": "not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the builder has no Split Line adapter"
+    },
+    {
       "base": null,
       "variants": {
         "a": {
@@ -7469,131 +7594,6 @@
       },
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
-    },
-    {
-      "id": "F42",
-      "rev": 1,
-      "app": "solidworks",
-      "title": "Split face with a dependent pocket",
-      "base": null,
-      "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history.",
-      "variants": {
-        "a": {
-          "ops": [
-            {
-              "type": "sketch",
-              "plane": "XY",
-              "dims": true,
-              "entities": [
-                {
-                  "type": "rect_2pt",
-                  "p1": [
-                    0,
-                    0,
-                    0
-                  ],
-                  "p2": [
-                    40,
-                    20,
-                    0
-                  ]
-                }
-              ]
-            },
-            {
-              "type": "extrude",
-              "profile": "last",
-              "distance": 10,
-              "direction": "+",
-              "op": "new",
-              "extent": "distance"
-            },
-            {
-              "type": "app_specific",
-              "app": "inventor",
-              "op": "split",
-              "params": {
-                "method": "face",
-                "tool": {
-                  "base": "YZ",
-                  "offset": 20
-                },
-                "faces": [
-                  {
-                    "face": {
-                      "contains": [
-                        10,
-                        10,
-                        10
-                      ],
-                      "normal": "+Z"
-                    }
-                  }
-                ]
-              }
-            },
-            {
-              "type": "sketch",
-              "on_face": {
-                "face": {
-                  "contains": [
-                    10,
-                    10,
-                    10
-                  ],
-                  "normal": "+Z"
-                }
-              },
-              "dims": true,
-              "entities": [
-                {
-                  "type": "rect_2pt",
-                  "p1": [
-                    5,
-                    5,
-                    10
-                  ],
-                  "p2": [
-                    15,
-                    15,
-                    10
-                  ]
-                }
-              ]
-            },
-            {
-              "type": "extrude",
-              "profile": "last",
-              "distance": 3,
-              "direction": "-",
-              "op": "cut",
-              "extent": "distance"
-            }
-          ],
-          "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history."
-        }
-      },
-      "expect": {
-        "a": {
-          "volume": 7700,
-          "bbox": [
-            [
-              0,
-              0,
-              0
-            ],
-            [
-              40,
-              20,
-              10
-            ]
-          ],
-          "faces": 12,
-          "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
-        }
-      },
-      "scripted": false,
-      "why_not": "not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the builder has no Split Line adapter"
     },
     {
       "base": null,

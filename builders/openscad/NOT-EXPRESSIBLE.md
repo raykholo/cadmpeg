@@ -183,6 +183,7 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F39b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F40a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F41a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F42a: history-only: the required native split-face topology and face-supported pocket cannot be preserved in OpenSCAD CSG.
 - M01a: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01b: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01c: CAM: native setups, tool libraries and machining operations are unavailable.

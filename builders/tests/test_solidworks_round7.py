@@ -1,3 +1,4 @@
+# F42 is an explicit gap; an unpublished revision may advance without changing LAST_PUBLISHED.
 """Round 7: the drawing (D05a) and the recipes that stay NotScripted (S04c, S04d, S04e, S02i).
 
 Run with TMPDIR set to a scratch directory; no CAD or pywin32 needed. The recording mock checks dispatch
@@ -46,7 +47,7 @@ class ScopeTests(Round4Base):
         self.scope['preflight'](by_id['D05a'])
         # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); round 19b scripts the other 15 (A20 to A24, A26): 148.
         self.assertEqual(sum(d['scripted'] for d in self.designs), 156)
-        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + COMPANIONS))
+        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + COMPANIONS + ['F42a']))
         for design_id in COMPANIONS:
             with self.subTest(design=design_id), self.assertRaises(self.scope['NotScripted']):
                 self.scope['preflight'](by_id[design_id])
@@ -94,9 +95,10 @@ class ScopeTests(Round4Base):
     def test_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(self.scope['BUILDER_VERSION'], emitter.BUILDER_VERSION)
-        # The version being built is the one after the last published (version_guard.next_version): 2026.12.02.1 follows 2026.12.01.1 on the same day.
+        # F42 advances the unpublished revision without publishing the previous revision.
         import datetime
-        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 12, 2)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.12.02.2')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.12.01.1')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn(f'Private Const BUILDER_VERSION As String = "{BUILDER_VERSION}"', macro)
 

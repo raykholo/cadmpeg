@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.2'
+BUILDER_VERSION = '2026.12.02.3'
 LAST_PUBLISHED='2026.12.02.1'
 
 
@@ -1162,7 +1162,11 @@ def common_designs():
         for recipe in sorted(r for r in COMMON_RECIPES if r[0]==family):
             source=COMMON_RECIPES[recipe]
             for d in found[source].get(recipe,[]):
-                d=json.loads(json.dumps(d).replace('"app": "'+source+'"','"app": "solidedge"'))
+                # Common recipes can embed operations from another source app (F42).
+                d=json.loads(json.dumps(d))
+                for op in d['ops']:
+                    if op.get('type') == 'app_specific' and op.get('app') in ('inventor', 'fusion'):
+                        op['app'] = 'solidedge'
                 d['app']='solidedge'
                 result.append(d)
     return result

@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Contract tests: generated Python executes against the recording COM model.
 
 Run: TMPDIR=/var/home/ray/builds/fixtures-lead/builders/inventor/tmp \
@@ -422,8 +423,8 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 219)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 217)  # the three before A11, A23b; the ten drawing recipes are scripted now
+        self.assertEqual(len(module.DESIGNS), 220)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 218)  # the three before A11, A23b; the ten drawing recipes are scripted now
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

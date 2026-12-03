@@ -182,6 +182,8 @@ class FusionTests(unittest.TestCase):
             for feature in features:
                 if feature['type'] == 'Component':
                     result.extend(native_sequence(feature['recipe']['features']))
+                elif feature['type'] == 'Split':
+                    result.append('splitBody' if feature['method'] in ('solid', 'trim') else 'splitFace')
                 elif feature['type'] in api_names:
                     result.append(api_names[feature['type']])
             return result

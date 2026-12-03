@@ -355,6 +355,10 @@
   "scripted": true,
   "why_not": ""
  },
+ "F42a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "O01a": {
   "scripted": false,
   "why_not": "The spline through four points has no sketch entity in the recipe vocabulary."
