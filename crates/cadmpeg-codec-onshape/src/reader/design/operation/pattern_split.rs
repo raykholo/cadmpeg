@@ -114,7 +114,15 @@ pub(super) fn project(source: &Source<'_>, context: &Context<'_, '_>) -> Reading
                 angle = -angle;
             }
             let angle = Angle::new(angle).ok_or("circularPattern: angle is not finite")?;
-            let spacing = if source.flag("equalSpace")? {
+            let equal_space = if crate::reader::rows(source.record, "parameters")?
+                .iter()
+                .any(|row| row.get("parameterId").and_then(Value::as_str) == Some("equalSpace"))
+            {
+                source.flag("equalSpace")?
+            } else {
+                true
+            };
+            let spacing = if equal_space {
                 if (angle.get().abs() - std::f64::consts::TAU).abs() <= FULL_TURN_TOLERANCE_RAD {
                     Spacing::Pitch {
                         count: Some(Dimension::Literal(count)),

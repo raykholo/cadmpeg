@@ -492,8 +492,10 @@ Feature records identify circular patterns with `circularPattern`, splits with
 same `queries` array and `deterministicIds` selection form as other features.
 A circular pattern carries an `axis` query, an `angle` quantity and an
 `instanceCount` scalar. `oppositeDirection` reverses the angular direction.
-`equalSpace` distributes the instances across the angle. A complete turn
-includes the seed once. A partial turn includes both angular endpoints.
+`equalSpace` defaults to true and distributes the instances across the angle.
+When false, `angle` is the pitch between adjacent instances. A complete turn
+with equal spacing includes the seed once. A partial turn includes both angular
+endpoints.
 
 For `split`, `splitType` selects the target class. `PART` cuts bodies selected
 by `targets` with the `tool` query. `keepTools` retains the tool, and

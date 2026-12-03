@@ -57,7 +57,8 @@ fn circular_pattern_maps_pitch_and_validates() {
             query("entities", "opening"), query("axis", "upright"),
             {"parameterId":"patternType","value":"FACE"},
             {"parameterId":"angle","expression":"30 deg"},
-            {"parameterId":"instanceCount","expression":"4"}
+            {"parameterId":"instanceCount","expression":"4"},
+            {"parameterId":"equalSpace","value":false}
         ]),
     ));
     let operation = review::design_operation(result.ir(), "Corner round");
@@ -68,14 +69,45 @@ fn circular_pattern_maps_pitch_and_validates() {
         "pitch"
     );
     assert_eq!(
-        operation["value"]["layout"]["value"]["angular"]["spacing"]["count"],
+        operation["value"]["layout"]["value"]["angular"]["spacing"]["value"]["count"],
         json!({"kind":"literal","value":4})
     );
-    let pitch = operation["value"]["layout"]["value"]["angular"]["spacing"]["pitch"]["value"]
+    let pitch = operation["value"]["layout"]["value"]["angular"]["spacing"]["value"]["pitch"]
+        ["value"]
         .as_f64()
         .unwrap();
     assert!((pitch - std::f64::consts::PI / 6.0).abs() < 1e-12);
     review::validate(result);
+}
+
+#[test]
+fn circular_pattern_defaults_to_equal_spacing_and_validates() {
+    for equal_space in [None, Some(true)] {
+        let mut parameters = json!([
+            query("entities", "opening"), query("axis", "upright"),
+            {"parameterId":"patternType","value":"FACE"},
+            {"parameterId":"angle","expression":"30 deg"},
+            {"parameterId":"instanceCount","expression":"4"}
+        ]);
+        if let Some(value) = equal_space {
+            parameters.as_array_mut().unwrap().push(json!({
+                "parameterId":"equalSpace", "value":value
+            }));
+        }
+        let result = review::decode(&bundle("circularPattern", parameters));
+        let operation = review::design_operation(result.ir(), "Corner round");
+        assert_eq!(operation["kind"], "pattern");
+        let spacing = &operation["value"]["layout"]["value"]["angular"]["spacing"];
+        assert_eq!(spacing["kind"], "span");
+        assert_eq!(
+            spacing["value"]["count"],
+            json!({"kind":"literal","value":4})
+        );
+        assert_eq!(spacing["value"]["span"]["kind"], "literal");
+        let span = spacing["value"]["span"]["value"].as_f64().unwrap();
+        assert!((span - std::f64::consts::PI / 6.0).abs() < 1e-12);
+        review::validate(result);
+    }
 }
 
 #[test]
