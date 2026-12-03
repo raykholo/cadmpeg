@@ -329,7 +329,9 @@ pub fn surface_cache_resolving_refs(
                     .transpose()
                     .map(|cache| cache.map_or(CacheLookup::Rejected, CacheLookup::Found))
             } else {
-                Ok(surface_cache(scope.tokens()).map_or(CacheLookup::Missing, CacheLookup::Found))
+                owned_surface_cache_resolving_refs(ctx, scope, table)
+                    .transpose()
+                    .map(|cache| cache.map_or(CacheLookup::Missing, CacheLookup::Found))
             }
         })
     })
@@ -776,6 +778,10 @@ mod tests {
             ],
             vec![Token::SubtypeOpen, Token::Long(0), Token::SubtypeClose],
         ] {
+            let face_cache = super::surface_cache_resolving_refs(&ctx, &reference, &table)
+                .unwrap()
+                .unwrap();
+            assert_eq!((face_cache.u_count(), face_cache.v_count()), (2, 2));
             let scope = crate::nurbs::toks::subtype_span(&reference, 0).unwrap();
             assert!(
                 super::owned_surface_cache_resolving_refs(&ctx, scope, &table)
