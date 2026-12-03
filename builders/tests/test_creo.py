@@ -37,7 +37,7 @@ class CreoProbeTest(unittest.TestCase):
         for relative, text in out.items():
             self.assertEqual((ROOT.parent / relative).read_text(encoding='utf-8'), text, relative)
         self.assertEqual(sorted(p.name for p in DIST.iterdir()),
-                         sorted([Path(r).name for r in out] + ['README.md']))
+                         sorted([Path(r).name for r in out] + ['README.md', 'capability.json']))
 
     def test_versions_follow_the_shared_rule(self):
         self.assertIn("$PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, SCRIPT)
@@ -782,3 +782,11 @@ class CreoPageZipTest(unittest.TestCase):
             self.assertNotIn(word, script.lower() if word == 'powershell' else script)
         self.assertIn('<input id="pick" type="file" webkitdirectory multiple>', BUILDER)
         self.assertIn('Attach this file in the DM to Dutchy: ', BUILDER)
+
+class CoverageExecutionTest(unittest.TestCase):
+    @unittest.skipUnless(NODE, 'Node is required for the recording mock')
+    def test_unseeded_generated_recipes_do_not_claim_scripted_support(self):
+        from builders.gen import coverage
+        rows = coverage.mock_results('creo', None)
+        self.assertEqual([r['id'] for r in rows], [d['id'] for d in emit_creo.designs()])
+        self.assertTrue(all(r['status'] == 'not_scripted' and r['error'] for r in rows))

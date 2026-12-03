@@ -685,5 +685,33 @@
  "W01h": {
   "scripted": true,
   "why_not": ""
+ },
+ "W02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W02f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "W02g": {
+  "scripted": true,
+  "why_not": ""
  }
 }

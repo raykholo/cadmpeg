@@ -1,0 +1,270 @@
+{
+  "S02a": {
+    "flangeAlignment": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "flangeAlignment",
+      "enumName": "SMFlangeAlignment",
+      "value": "INNER"
+    },
+    "limitType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "limitType",
+      "enumName": "SMFlangeBoundingType",
+      "value": "BLIND"
+    },
+    "angleControlType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "angleControlType",
+      "enumName": "SMFlangeAngleControlType",
+      "value": "BEND_ANGLE"
+    },
+    "distance": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "distance",
+      "expression": "20.0 mm"
+    },
+    "bendAngle": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "bendAngle",
+      "expression": "90.0 deg"
+    },
+    "oppositeDirection": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "oppositeDirection",
+      "value": false
+    },
+    "useDefaultRadius": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "useDefaultRadius",
+      "value": true
+    },
+    "autoMiter": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "autoMiter",
+      "value": true
+    },
+    "holdAdjacentEdges": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "holdAdjacentEdges",
+      "value": false
+    },
+    "isPartialFlange": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "isPartialFlange",
+      "value": false
+    },
+    "edges": {
+      "btType": "BTMParameterQueryList-148",
+      "parameterId": "edges",
+      "queries": [
+        {
+          "btType": "BTMIndividualQuery-138",
+          "deterministicIds": [
+            "selected-edge"
+          ]
+        }
+      ]
+    }
+  },
+  "S02b": {
+    "flangeAlignment": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "flangeAlignment",
+      "enumName": "SMFlangeAlignment",
+      "value": "INNER"
+    },
+    "limitType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "limitType",
+      "enumName": "SMFlangeBoundingType",
+      "value": "BLIND"
+    },
+    "angleControlType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "angleControlType",
+      "enumName": "SMFlangeAngleControlType",
+      "value": "BEND_ANGLE"
+    },
+    "distance": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "distance",
+      "expression": "25.0 mm"
+    },
+    "bendAngle": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "bendAngle",
+      "expression": "90.0 deg"
+    },
+    "oppositeDirection": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "oppositeDirection",
+      "value": false
+    },
+    "useDefaultRadius": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "useDefaultRadius",
+      "value": true
+    },
+    "autoMiter": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "autoMiter",
+      "value": true
+    },
+    "holdAdjacentEdges": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "holdAdjacentEdges",
+      "value": false
+    },
+    "isPartialFlange": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "isPartialFlange",
+      "value": false
+    },
+    "edges": {
+      "btType": "BTMParameterQueryList-148",
+      "parameterId": "edges",
+      "queries": [
+        {
+          "btType": "BTMIndividualQuery-138",
+          "deterministicIds": [
+            "selected-edge"
+          ]
+        }
+      ]
+    }
+  },
+  "S02c": {
+    "flangeAlignment": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "flangeAlignment",
+      "enumName": "SMFlangeAlignment",
+      "value": "INNER"
+    },
+    "limitType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "limitType",
+      "enumName": "SMFlangeBoundingType",
+      "value": "BLIND"
+    },
+    "angleControlType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "angleControlType",
+      "enumName": "SMFlangeAngleControlType",
+      "value": "BEND_ANGLE"
+    },
+    "distance": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "distance",
+      "expression": "20.0 mm"
+    },
+    "bendAngle": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "bendAngle",
+      "expression": "60.0 deg"
+    },
+    "oppositeDirection": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "oppositeDirection",
+      "value": false
+    },
+    "useDefaultRadius": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "useDefaultRadius",
+      "value": true
+    },
+    "autoMiter": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "autoMiter",
+      "value": true
+    },
+    "holdAdjacentEdges": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "holdAdjacentEdges",
+      "value": false
+    },
+    "isPartialFlange": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "isPartialFlange",
+      "value": false
+    },
+    "edges": {
+      "btType": "BTMParameterQueryList-148",
+      "parameterId": "edges",
+      "queries": [
+        {
+          "btType": "BTMIndividualQuery-138",
+          "deterministicIds": [
+            "selected-edge"
+          ]
+        }
+      ]
+    }
+  },
+  "S02e": {
+    "flangeAlignment": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "flangeAlignment",
+      "enumName": "SMFlangeAlignment",
+      "value": "OUTER"
+    },
+    "limitType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "limitType",
+      "enumName": "SMFlangeBoundingType",
+      "value": "BLIND"
+    },
+    "angleControlType": {
+      "btType": "BTMParameterEnum-145",
+      "parameterId": "angleControlType",
+      "enumName": "SMFlangeAngleControlType",
+      "value": "BEND_ANGLE"
+    },
+    "distance": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "distance",
+      "expression": "20.0 mm"
+    },
+    "bendAngle": {
+      "btType": "BTMParameterQuantity-147",
+      "parameterId": "bendAngle",
+      "expression": "90.0 deg"
+    },
+    "oppositeDirection": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "oppositeDirection",
+      "value": false
+    },
+    "useDefaultRadius": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "useDefaultRadius",
+      "value": true
+    },
+    "autoMiter": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "autoMiter",
+      "value": true
+    },
+    "holdAdjacentEdges": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "holdAdjacentEdges",
+      "value": false
+    },
+    "isPartialFlange": {
+      "btType": "BTMParameterBoolean-144",
+      "parameterId": "isPartialFlange",
+      "value": false
+    },
+    "edges": {
+      "btType": "BTMParameterQueryList-148",
+      "parameterId": "edges",
+      "queries": [
+        {
+          "btType": "BTMIndividualQuery-138",
+          "deterministicIds": [
+            "selected-edge"
+          ]
+        }
+      ]
+    }
+  }
+}
