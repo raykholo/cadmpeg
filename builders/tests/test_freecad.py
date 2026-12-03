@@ -1913,3 +1913,10 @@ class PrivacyTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class CoverageEvidenceTest(unittest.TestCase):
+    def test_capability_is_not_mock_execution(self):
+        from builders.gen import coverage, core
+        rows = coverage.mock_results('freecad', core.load_specs())
+        self.assertEqual(len(rows), len(coverage.core.load_emitter('freecad').capability(core.load_specs())))
+        self.assertTrue(all(r['status'] == 'not_scripted' and r['error'] for r in rows))

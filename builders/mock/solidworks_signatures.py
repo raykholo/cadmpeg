@@ -280,7 +280,8 @@ PROPERTIES = {
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
     'ISheet': {'TitleBlock': ('', None)},
     # Round 7: ISelectData.View is the drawing view an edge is selected in.
-    'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', None)},
+    # W02 (EV-05 pairs): IFeature.Name is read-write ("Gets or sets the name of the feature"); the pairs name their block and seed features.
+    'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', 'S')},
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
     'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},

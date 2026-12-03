@@ -167,3 +167,10 @@ feature's body at mark 8 with UseFeatScope true and UseAutoSelect false;
 all-body scope uses UseFeatScope false. Fusion uses participantBodies,
 Inventor uses SetAffectedBodies, and Onshape uses booleanScope with a
 qCreatedBy BODY query and defaultScope false for the selected-body twin.
+
+Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
+`extent2: through_all` with independent `taper` and `taper2` (degrees).
+`participant_bodies: []` explicitly assigns an empty participant list; omission
+leaves the app default. Nonempty lists are not implemented. F51 tests these
+Fusion history semantics; other programs are not applicable. A refused Join
+is reported as not_scripted with the exact API exception and manual instructions.
