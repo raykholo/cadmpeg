@@ -214,14 +214,14 @@ class PartOpsTest(unittest.TestCase):
 
     def test_what_is_not_scripted_names_its_reason(self):
         for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('S02g', 'firstBoundOffset'), ('A04a', 'angle')):
+                                ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
 SPECS = json.loads((ROOT / 'tests' / 'onshape_featurespecs.json').read_text(encoding='utf-8'))
 KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity', 'BTMParameterBoolean-144': 'boolean',
          'BTMParameterQueryList-148': 'query', 'BTMParameterString-149': 'string', 'BTMParameterArray-2025': 'array',
-         'BTMParameterFeatureList-1749': 'featureList'}
+         'BTMParameterFeatureList-1749': 'featureList', 'BTMParameterLookupTablePath-1419': 'LookupTablePath'}
 
 
 def spec_errors(parameters, table, where):

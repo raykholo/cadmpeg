@@ -806,10 +806,11 @@ def analyse(ops, components=None):
                     raise NotScripted("a later flange needs a local relief override")
                 if app.get("bend_transition"):
                     raise NotScripted("Onshape cached sheetMetalFlange and sheetMetalStart specs expose no bend-transition parameter; flangeAlignment (INNER, OUTER, MIDDLE, BEND) controls alignment, not Arc/Straight Line transition")
-                if app.get("width_type"):
-                    raise NotScripted("Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check")
+                if app.get("width_type") and (app["width_type"] not in ("width", "offset") or
+                        len(app["edges"]) != 1 or app["edges"][0]["edge"].get("dir") != "X"):
+                    raise NotScripted("Onshape partial flange currently requires one X-directed edge; sheetMetalFlange firstBoundingEntity/secondBoundingEntity use explicit YZ planes")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap", "width_type", "width", "offset", "offset1", "offset2", "from_corner"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
@@ -1320,6 +1321,12 @@ class Builder:
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
 
     def hole(self, op):
+        tapped = any(k in op for k in ("thread_standard", "thread_size", "tapped_depth"))
+        if tapped and (op.get("thread_standard") != "ISO" or op.get("thread_size") != "M6x1"
+                       or op.get("hole_type") != "simple" or op.get("through_all")
+                       or not 0 < op.get("tapped_depth", 0) <= op.get("depth", 0)
+                       or op.get("dia") != 6):
+            raise NotScripted("tapped holes require ISO M6x1, simple blind diameter 6, and 0 < tapped_depth <= depth")
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
         sk = self.sketch({"type": "sketch", "on_face": op["on_face"], "dims": True,
                           "entities": [{"type": "point", "p": p} for p in at]})
@@ -1337,6 +1344,18 @@ class Builder:
              qty("holeDiameter", mm(op["dia"]))]
         if end == "BLIND":
             p.append(qty("holeDepth", mm(op["depth"])))
+        if tapped:
+            # hole.fs V2 simple ISO table: exact labels, including pitch and fit.
+            p = [boolean("isV2", True), enum("holeVersion", "HoleVersion", "LEGACY"),
+                 enum("unitsSystem", "UnitsSystem", "METRIC"),
+                 enum("styleV2", "HoleStyle", "SIMPLE"), enum("endStyleV2", "HoleEndStyleV2", "BLIND"),
+                 enum("threadStandard", "ThreadStandard", "ISO"),
+                 {"btType": "BTMParameterLookupTablePath-1419", "parameterId": "isoHoleTableEx",
+                  "value": {"holeType": "Tapped", "type": "Straight tap", "size": "M6",
+                            "pitch": "1.00 mm (Coarse)", "fit": "None"}},
+                 qty("holeDiameterV2", mm(op["dia"])), qty("tapDrillDiameterV2", "5.0 mm"),
+                 qty("holeDepth", mm(op["depth"])), boolean("showTappedDepth", True),
+                 qty("tappedDepth", mm(op["tapped_depth"]))]
         if style == "C_BORE":
             p += [qty("cBoreDiameter", mm(op["cb_dia"])), qty("cBoreDepth", mm(op["cb_depth"]))]
         if style == "C_SINK":
@@ -1531,6 +1550,25 @@ class Builder:
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
+        bounds = []
+        if app.get("width_type"):
+            # Explicit world-coordinate planes avoid BLIND offsets whose origin
+            # depends on the selected edge's topological orientation.
+            box = self.measure()[0]
+            if app["width_type"] == "width":
+                first = app["from_corner"][0] + app["offset"]
+                second = first + app["width"]
+            else:
+                first = box["min"][0] + app["offset1"]
+                second = box["max"][0] - app["offset2"]
+            if not box["min"][0] <= first < second <= box["max"][0]:
+                raise NotScripted("partial flange bounds must lie within the base sheet")
+            bounds = [enum("chainType", "SMPartialFlangeChainType", "PER_EDGE"),
+                      boolean("hasSecondBound", True), boolean("flipFlangeBounds", False)]
+            for prefix, x in (("first", first), ("second", second)):
+                _, ids, _ = self.construction_plane("YZ", x)
+                bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
+                           qlist(prefix + "BoundingEntity", [ids_query(ids)])]
         # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
         # bend position, never the height measurement datum requested by S02d.
         # oppositeDirection is relative to the selected edge, so measure and
@@ -1543,7 +1581,7 @@ class Builder:
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
-                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", False)]))
+                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
             box = self.measure()[0]
             went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
             went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM
@@ -3206,9 +3244,11 @@ NO_ASM_OP = {
                           "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "model states require an assembly List configuration and configured instance suppression; "
-                   "builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration "
-                   "write schema or configured suppressed property schema. Those REST payloads remain unverified offline",
+    "model_state": "model states require configured suppression of assembly instances (ring in second); "
+                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
+                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
+                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
+                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
     "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
                            "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
                            "REST write availability is unverified; this is not evidence that Onshape lacks it",
@@ -3334,6 +3374,40 @@ def solve_joint(j, fixed, moving):
             "fixed": fixed["name"], "moving": moving["name"], "home": (home_rot, home_t), "posed": (rot, list(t)), "limits": limits,
             "offset": mat_vec(mat_t(fixed["R"]), [home_t[i] - fixed["t"][i] for i in range(3)]),
             "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
+
+
+def model_state_configuration(ops):
+    """Configuration input plus suppression intent; intent is not an API suppression payload.
+
+    Keep recipes refused until the configured instance suppression wire format is grounded.
+    An enum table alone must never make a model-state recipe count as scripted.
+    """
+    states = {"master": []}
+    active = "master"
+    for op in ops:
+        if op.get("op") != "model_state":
+            continue
+        params = op["params"]
+        name = params["name"]
+        if name in states:
+            raise ValueError("duplicate model state %s" % name)
+        states[name] = list(params.get("suppress") or [])
+        active = params.get("active", "master")
+    if active not in states:
+        raise ValueError("unknown active model state %s" % active)
+    return {"payload": {"configurationParameters": [{
+        "btType": "BTMConfigurationParameterEnum-105", "parameterId": "model_state",
+        "parameterName": "Model state", "options": [
+            {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+            for name in states], "defaultValue": active}]}, "suppressed_by_state": states}
+
+
+def post_configuration(client, did, wid, eid, payload):
+    """Set a Part Studio or Assembly configuration table, without claiming suppression."""
+    status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
+    if status != 200:
+        raise RuntimeError("setting configuration table failed (%s)" % status)
+    return response
 
 
 def parse_assembly(ops, built=()):

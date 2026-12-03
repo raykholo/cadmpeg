@@ -178,6 +178,13 @@ Parameter ops may retain `value_expression` alongside evaluated `value`; sketche
 may retain `height_expression` alongside numeric entity height. Expressions use
 previously assigned parameter names, converted to Onshape # references.
 
+Tapped holes use `hole_type: simple`, `dia` (nominal diameter in mm),
+`thread_standard`, `thread_size`, `depth` (hole depth in mm), and `tapped_depth`
+(thread depth in mm). The Onshape builder supports ISO `M6x1` blind holes with
+`dia: 6` and `0 < tapped_depth <= depth`. This selects the ISO straight tap,
+1.00 mm coarse pitch, fit None, with a 5 mm tap drill. Partial thread metadata,
+other standards/sizes, and through tapped holes are refused explicitly.
+
 Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
 `extent2: through_all` with independent `taper` and `taper2` (degrees).
 `participant_bodies: []` explicitly assigns an empty participant list; omission
