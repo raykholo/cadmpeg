@@ -23,6 +23,23 @@ out=$("$HERE/large-follow-vm.sh" cli); grep -q 'up to date' <<<"$out" || fail "m
 list 0.49.0
 "$HERE/large-follow-vm.sh" cli >/dev/null
 [[ $("$T/bin/solidcraft-cli" --version) == "solidcraft-cli 0.49.0" ]] || fail 'did not follow the VM up'
+# A 0.53+ release lives in releases/<version>/ with the solidcraft program beside its launcher; the kept
+# copy is a symlink into it. Switching to it keeps the launcher next to its program, and the version it
+# leaves is kept again.
+mkdir -p "$T/bin/releases/0.54.1"
+printf '#!/bin/sh\nd=$(dirname "$(readlink -f "$0")")\n[ -x "$d/solidcraft" ] || { echo "SolidCraft is not beside this program" >&2; exit 1; }\necho "solidcraft-cli 0.54.1"\n' >"$T/bin/releases/0.54.1/solidcraft-cli"
+printf '#!/bin/sh\n' >"$T/bin/releases/0.54.1/solidcraft"
+chmod +x "$T/bin/releases/0.54.1/solidcraft-cli" "$T/bin/releases/0.54.1/solidcraft"
+ln -s releases/0.54.1/solidcraft-cli "$T/bin/solidcraft-cli.0.54.1"
+list 0.54.1
+"$HERE/large-follow-vm.sh" cli >/dev/null
+[[ $("$T/bin/solidcraft-cli" --version) == "solidcraft-cli 0.54.1" ]] || fail 'the launcher did not find its program after the switch'
+[[ $(readlink "$T/bin/solidcraft-cli") == releases/0.54.1/solidcraft-cli ]] || fail 'the current CLI is not a symlink into its release'
+[[ $("$T/bin/solidcraft-cli.0.49.0" --version) == "solidcraft-cli 0.49.0" ]] || fail 'lost the single-file version it left'
+list 0.49.0
+"$HERE/large-follow-vm.sh" cli >/dev/null
+[[ $("$T/bin/solidcraft-cli" --version) == "solidcraft-cli 0.49.0" ]] || fail 'did not switch back to the single-file CLI'
+[[ $("$T/bin/solidcraft-cli.0.54.1" --version) == "solidcraft-cli 0.54.1" ]] || fail 'the kept 0.54.1 no longer starts'
 # The updater refuses a bad version argument and extra arguments.
 "$HERE/solidcraft-cli-update.sh" --version latest 2>/dev/null && fail 'accepted a bad version'
 "$HERE/solidcraft-cli-update.sh" bogus 2>/dev/null && fail 'accepted a stray argument'
