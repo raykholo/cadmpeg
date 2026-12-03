@@ -282,6 +282,9 @@ pub fn open(path: &Path) -> Res<Connection> {
     Ok(c)
 }
 
+/// Reason on an .ipj pair that came in a bundle with Inventor models: the project file of that upload.
+pub const IPJ_WITH_MODELS: &str = "Inventor project file: it travels with the Inventor models in this upload and has nothing to check on its own.";
+
 // Data corrections apply to rows inserted since the last open as well as migrated rows.
 fn finish_open(c: &Connection) -> Res<()> {
     c.busy_timeout(std::time::Duration::from_secs(5))
@@ -298,6 +301,25 @@ fn finish_open(c: &Connection) -> Res<()> {
                 params![format!("no model inside: {advice}"), now(), ext],
             ).map_err(e)?;
         }
+    }
+    // Bundled .ipj pairs checked before the portal knew project files say only "unknown format". Beside
+    // Inventor models in the same bundle they are that upload's project file; in a bundle without any
+    // model they fail with the same advice as a project file sent alone.
+    const BUNDLED_IPJ: &str = "status='unknown' AND reason='unknown format' AND bundle_id IS NOT NULL AND note_of IS NULL AND lower(native_ext)='ipj'";
+    const HAS_MODELS: &str = "EXISTS(SELECT 1 FROM pairs m WHERE m.bundle_id=pairs.bundle_id AND lower(m.native_ext) IN ('ipt','iam'))";
+    let stale = c
+        .query_row(&format!("SELECT EXISTS(SELECT 1 FROM pairs WHERE {BUNDLED_IPJ})"), [], |r| r.get::<_, bool>(0))
+        .map_err(e)?;
+    if stale {
+        let advice = crate::formats::no_model_advice("ipj").unwrap_or_default();
+        c.execute(
+            &format!("UPDATE pairs SET reason=?1,updated=?2 WHERE {BUNDLED_IPJ} AND {HAS_MODELS}"),
+            params![IPJ_WITH_MODELS, now()],
+        ).map_err(e)?;
+        c.execute(
+            &format!("UPDATE pairs SET status='fail',reason=?1,updated=?2,checked_at=?2 WHERE {BUNDLED_IPJ} AND NOT {HAS_MODELS}"),
+            params![format!("no model inside: {advice}"), now()],
+        ).map_err(e)?;
     }
     const PENDING: &str = "is_test=0 AND (reason='Internal test upload, not a submission.' OR note='Internal test upload, not a submission.')";
     let pending = c

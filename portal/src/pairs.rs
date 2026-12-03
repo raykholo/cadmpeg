@@ -2768,6 +2768,33 @@ mod bundle_tests {
     use std::io::Write;
 
     #[test]
+    fn bundled_project_files_get_an_exact_reason_on_reopen() {
+        let dir = temp();
+        let path = dir.0.join("pairs.db");
+        let c = db::open(&path).unwrap();
+        c.execute_batch("PRAGMA foreign_keys=OFF;").unwrap();
+        // Bundle 1 holds a part beside its project file; bundle 2 holds only a project file.
+        for (bundle, ext, sha) in [(1, "IPT", "part"), (1, "IPJ", "with-models"), (2, "IPJ", "alone")] {
+            c.execute(&format!("INSERT INTO pairs(discord_user_id,source,program,native_ext,native_sha256,native_size,native_name,created,updated,bundle_id,status,reason)
+                VALUES('11111111111111111','discord','Inventor','{ext}','{sha}',1,'x.{ext}',1,1,{bundle},'unknown','unknown format')"), []).unwrap();
+        }
+        drop(c);
+        let c = db::open(&path).unwrap();
+        let row = |sha: &str| -> (String, String) {
+            c.query_row("SELECT status,reason FROM pairs WHERE native_sha256=?1", [sha], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        assert_eq!(row("with-models"), ("unknown".into(), db::IPJ_WITH_MODELS.into()));
+        let advice = crate::formats::no_model_advice("ipj").unwrap();
+        assert_eq!(row("alone"), ("fail".into(), format!("no model inside: {advice}")));
+        // Only project files change: the part keeps what its checker said.
+        assert_eq!(row("part"), ("unknown".into(), "unknown format".into()));
+        drop(c);
+        let c = db::open(&path).unwrap();
+        let again: (String, String) = c.query_row("SELECT status,reason FROM pairs WHERE native_sha256='with-models'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(again, ("unknown".into(), db::IPJ_WITH_MODELS.into()));
+    }
+
+    #[test]
     fn settings_only_pairs_fail_on_reopen_and_show_advice() {
         let dir = temp();
         let path = dir.0.join("pairs.db");
