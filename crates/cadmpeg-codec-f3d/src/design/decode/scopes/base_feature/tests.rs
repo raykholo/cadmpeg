@@ -404,7 +404,7 @@ fn paired_body_to_component_owner_reads_typed_body_runs() {
         bytes.extend_from_slice(&[0; 2]);
     }
 
-    let body_type = crate::design::presentation::BODY_PRESENTATION_TYPE_GUID;
+    let body_type = crate::records::presentation::BODY_PRESENTATION_TYPE_GUID;
     let wide_parameter_body = u64::from(u32::MAX) + 72;
     let mut bytes = Vec::new();
     crate::test_support::indexed_header(&mut bytes, *b"300", 50);

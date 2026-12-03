@@ -46,7 +46,7 @@ fn a_parameter_whose_owner_is_not_read_gives_the_document_no_name() {
         let parameter = stated.iter().find(|parameter| parameter.name == name);
         parameter.unwrap().dependencies.clone()
     };
-    let width = crate::ids::neutral_parameter_id(&parameters[0]);
+    let width = crate::records::identity_keys::neutral_parameter_id(&parameters[0]);
     assert_eq!(dependencies("Half"), [width]);
     assert_eq!(dependencies("Depth"), []);
 }

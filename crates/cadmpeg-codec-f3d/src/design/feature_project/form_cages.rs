@@ -345,7 +345,7 @@ impl<'scan> FormProjection<'scan> {
             note(
                 losses,
                 F3dLossCode::FeatureFormSourceUnavailable,
-                crate::ids::neutral_feature_id(scope).as_str(),
+                crate::records::identity_keys::neutral_feature_id(scope).as_str(),
                 "source scope or Design payload is unavailable",
             );
             return Ok(None);
@@ -2870,9 +2870,9 @@ fn body_membership(
                     ),
                     Some((target, inline)) => {
                         let expected = match ordinal {
-                            1 => Some(crate::design::presentation::BREP_CONTAINER_TYPE_GUID),
+                            1 => Some(crate::records::presentation::BREP_CONTAINER_TYPE_GUID),
                             2 => Some(FORM_SURFACE_TYPE_GUID),
-                            3 => Some(crate::design::presentation::BODY_SCENE_NODE_TYPE_GUID),
+                            3 => Some(crate::records::presentation::BODY_SCENE_NODE_TYPE_GUID),
                             _ => None,
                         };
                         let valid_type = types.reference_matches(target, expected, inline);
@@ -3126,7 +3126,7 @@ struct FormRecordTypes {
 
 impl FormRecordTypes {
     fn of(meta: &crate::metastream::MetaStream) -> Self {
-        use crate::design::presentation::{BODY_SCENE_NODE_TYPE_GUID, BREP_CONTAINER_TYPE_GUID};
+        use crate::records::presentation::{BODY_SCENE_NODE_TYPE_GUID, BREP_CONTAINER_TYPE_GUID};
         let mut types = Self {
             type_guids: meta
                 .types
@@ -3260,7 +3260,7 @@ fn form_body_references(
     let mut runs = Vec::new();
     for at in 0..frame.len() {
         let Some(mut cursor) =
-            crate::design::presentation::physical_material_envelope_end(frame, at)
+            crate::records::presentation::physical_material_envelope_end(frame, at)
         else {
             continue;
         };

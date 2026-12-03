@@ -110,7 +110,7 @@ fn container_only_dimension_parameters(
             continue;
         };
         if parameters.next().is_none() {
-            let id = crate::ids::neutral_parameter_id(parameter);
+            let id = crate::records::identity_keys::neutral_parameter_id(parameter);
             parameters_by_id.insert(id);
         }
     }
@@ -670,7 +670,7 @@ fn design_projection_gaps(
                     {
                         return Ok(count);
                     }
-                    let id = crate::ids::neutral_parameter_id(parameter);
+                    let id = crate::records::identity_keys::neutral_parameter_id(parameter);
                     Ok::<_, CodecError>(
                         count
                             + usize::from(
@@ -1437,7 +1437,7 @@ enum DesignState {
     Projected(Box<design_intent::DesignNative>),
     /// No phase-2 output: the request is below [`DecodeDepth::Design`], or
     /// phase 2 failed and the containment loss and a native
-    /// [`design_intent::DesignIntentFailure`] say so. The design reports read
+    /// [`crate::native::DesignIntentFailure`] say so. The design reports read
     /// phase-2 records, so they do not run.
     Absent,
 }
@@ -1837,7 +1837,7 @@ impl<'a> F3dDecodeSession<'a> {
         self.give_up_design_sources(failure_cause, &failure)?;
         self.native
             .design_intent_failures
-            .push(design_intent::DesignIntentFailure {
+            .push(crate::native::DesignIntentFailure {
                 id: crate::ids::DESIGN_INTENT_FAILURE_ID.to_owned(),
                 reason: failure,
             });
@@ -4342,11 +4342,11 @@ fn populate_annotations(
         }
         for entity in &native.design_sketch_placements {
             note!(&entity.id, "design_sketch_placement");
-            let planar = crate::ids::neutral_sketch_id(entity);
+            let planar = crate::records::identity_keys::neutral_sketch_id(entity);
             if planar_sketches.contains(planar.as_str()) {
                 note_projected!(&planar, &entity.id, "sketch");
             }
-            let spatial = crate::ids::neutral_spatial_sketch_id(entity);
+            let spatial = crate::records::identity_keys::neutral_spatial_sketch_id(entity);
             if spatial_sketches.contains(spatial.as_str()) {
                 note_projected!(&spatial, &entity.id, "spatial_sketch");
             }

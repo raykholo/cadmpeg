@@ -5,11 +5,12 @@ use std::collections::{BTreeMap, HashMap};
 use cadmpeg_ir::scalar::FiniteReal;
 
 use crate::design::components::paths::LocalOccurrencePaths;
-use crate::ids::{native_stream, neutral_assembly_joint_id};
+use crate::ids::native_stream;
 use crate::records::feature::joint_motion::DesignJointMotion;
 use crate::records::feature::motion_link::ROTATE_Z;
 use crate::records::feature::scope::{DesignParameterScope, DesignScopePayload};
 use crate::records::feature::scope_joint::{JointForm, ScopeJoint};
+use crate::records::identity_keys::neutral_assembly_joint_id;
 
 pub(super) fn project(
     scopes: &[DesignParameterScope],

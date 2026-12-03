@@ -110,8 +110,8 @@ fn the_sketch_read_decides_the_provenance_of_sketches() {
     let [planar, spatial] = &native.design_sketch_placements[..] else {
         panic!("two placements");
     };
-    let planar = crate::ids::neutral_sketch_id(planar);
-    let spatial = crate::ids::neutral_spatial_sketch_id(spatial);
+    let planar = crate::records::identity_keys::neutral_sketch_id(planar);
+    let spatial = crate::records::identity_keys::neutral_spatial_sketch_id(spatial);
     let entity = SketchEntityId::mint("f3d:model:sketch-entity#30").unwrap();
     let relation = &native.sketch_relations[0];
     let constraint = crate::ids::neutral_sketch_constraint_id(&relation.id, relation.record_index);

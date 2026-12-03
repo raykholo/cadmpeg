@@ -32,7 +32,7 @@ fn a_later_timeline_reports_only_built_state_changing_features() {
         combine,
         rolled,
     ];
-    let rolled = crate::ids::neutral_feature_id(&scopes[3]);
+    let rolled = crate::records::identity_keys::neutral_feature_id(&scopes[3]);
     let timelines = [
         timeline(STREAM, 0, &[10]),
         timeline(&second, 0, &[20, 30]),

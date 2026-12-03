@@ -255,7 +255,7 @@ fn a_group_keeps_the_decoded_locator_when_legacy_descent_refuses_its_residual_ke
     };
     assert_eq!(
         later.id,
-        crate::ids::neutral_assembly_group_joint_id(&scopes[0], 3)
+        crate::records::identity_keys::neutral_assembly_group_joint_id(&scopes[0], 3)
     );
     assert!(legacy_group
         .losses

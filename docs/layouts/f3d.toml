@@ -31499,7 +31499,7 @@ anchor = "zero\nbytes at offsets 26 through 36"
 
 [[record]]
 name = "assembly_rigid_as_built_scope"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "The ordinary two-member rigid-group"
@@ -31629,7 +31629,7 @@ anchor = "The ordinary two-member rigid-group"
 
 [[record]]
 name = "assembly_typed_rigid_group_scope"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "The typed two-member rigid-group scope is 537 bytes."
@@ -35345,7 +35345,7 @@ anchor = "The wide locator matrix frame is 225 bytes."
 
 [[record]]
 name = "ordinary_rigid_group_tail_76"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "The 76-byte tail"
@@ -35438,7 +35438,7 @@ anchor = "The 76-byte tail"
 
 [[record]]
 name = "ordinary_rigid_group_tail_88"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "The 88-byte tail"
@@ -35538,7 +35538,7 @@ anchor = "The 88-byte tail"
 
 [[record]]
 name = "ordinary_rigid_group_tail_77"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "77-byte tail"
@@ -35644,7 +35644,7 @@ anchor = "77-byte tail"
 
 [[record]]
 name = "ordinary_rigid_group_tail_87"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "87-byte tail"
@@ -35758,7 +35758,7 @@ anchor = "87-byte tail"
 
 [[record]]
 name = "assembly_alternate_rigid_group_prefix"
-parsed_by = "crates/cadmpeg-codec-f3d/src/design/assembly.rs"
+parsed_by = "crates/cadmpeg-codec-f3d/src/records/rigid_group.rs"
 kind = "byte"
 section = "Assembly operands"
 anchor = "An alternate ordinary prologue stores nine zero bytes after its indexed"

@@ -110,7 +110,7 @@ pub(crate) fn derived_base_snapshots(
             continue;
         };
         let bytes = scan.entry_bytes(&facts.name)?;
-        let feature = crate::ids::neutral_feature_id(scope);
+        let feature = crate::records::identity_keys::neutral_feature_id(scope);
         let read = kinds.len();
         read_kinds(
             ctx,

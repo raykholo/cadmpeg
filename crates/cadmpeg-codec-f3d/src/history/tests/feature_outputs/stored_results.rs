@@ -142,7 +142,7 @@ fn outputs_follow_the_records_of_a_scope() {
         let bound = crate::history::feature_outputs::bind_source_outputs(
             &[crate::design::stored_results::Producer {
                 scope: &scope,
-                id: crate::ids::neutral_feature_id(&scope),
+                id: crate::records::identity_keys::neutral_feature_id(&scope),
                 group: None,
                 results: stated.then(|| vec![body.id.clone()]),
             }],

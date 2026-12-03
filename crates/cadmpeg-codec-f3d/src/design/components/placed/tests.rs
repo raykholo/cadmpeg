@@ -262,8 +262,10 @@ fn a_paste_of_a_local_component_places_its_copy() {
     assert!(losses.is_empty());
     assert_eq!(
         scopes[0].placed_occurrences.as_ref().unwrap().occurrences,
-        [crate::ids::neutral_component_occurrence_id(
-            &DesignOccurrenceKey::try_from(guid("3")).unwrap()
-        )]
+        [
+            crate::records::identity_keys::neutral_component_occurrence_id(
+                &DesignOccurrenceKey::try_from(guid("3")).unwrap()
+            )
+        ]
     );
 }

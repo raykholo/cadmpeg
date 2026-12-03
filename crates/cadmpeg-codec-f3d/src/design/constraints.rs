@@ -44,7 +44,7 @@ pub(crate) fn project_sketch_constraints(
 
     let mut sketches = HashMap::new();
     for placement in placements {
-        let id = crate::ids::neutral_sketch_id(placement);
+        let id = crate::records::identity_keys::neutral_sketch_id(placement);
         {}
         if !entities.iter().any(|entity| entity.sketch == id) {
             continue;

@@ -11,11 +11,12 @@ use super::Owned;
 use crate::design::datum::work_point_input_history_state_id;
 use crate::design::feature_project::scope_order::{ScopeHistoryGraph, ScopeHistoryPredecessor};
 use crate::design::sketches::Sketches;
-use crate::ids::{native_stream, neutral_sketch_id, neutral_spatial_sketch_id};
+use crate::ids::native_stream;
 use crate::native::F3dNative;
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
 use crate::records::feature::swept_selection::DesignSelectedProfile;
 use crate::records::feature::work_geometry::{DesignWorkPointInput, DesignWorkPointInputCarrier};
+use crate::records::identity_keys::{neutral_sketch_id, neutral_spatial_sketch_id};
 use crate::records::topology::entity_selection::DesignEntitySelectionOperand;
 
 /// The features of a document by the records that name them.

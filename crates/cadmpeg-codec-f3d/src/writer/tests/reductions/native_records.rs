@@ -1466,7 +1466,7 @@ fn the_parameters_of_a_cadir_read_without_its_sidecar_are_written() {
 fn a_native_parameter_record_no_written_parameter_restates_is_dropped() {
     let mut ir = sketched();
     let record = f3d_native(&ir).design_parameters[0].clone();
-    let parameter = crate::ids::neutral_parameter_id(&record);
+    let parameter = crate::records::identity_keys::neutral_parameter_id(&record);
     // The native record stays. A driven design parameter does not remove it.
     if let Some(row) = ir
         .design

@@ -542,7 +542,7 @@ fn exact_rectangular_pattern_distribution(
         let is_browser_node = stream_types
             .get(&u64::from(target))
             .is_some_and(|(type_guid, _)| {
-                type_guid.eq_ignore_ascii_case(crate::design::presentation::BROWSER_NODE_TYPE_GUID)
+                type_guid.eq_ignore_ascii_case(crate::records::presentation::BROWSER_NODE_TYPE_GUID)
             });
         if !is_browser_node {
             untyped_body_references = untyped_body_references.checked_add(1)?;

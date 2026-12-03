@@ -347,7 +347,7 @@ fn treatment<'a>(
 ) -> Result<Option<Treatment<'a>>, CodecError> {
     let ScopeRecords { index, scope } = *records;
     let sources = index.sources;
-    let feature = crate::ids::neutral_feature_id(scope);
+    let feature = crate::records::identity_keys::neutral_feature_id(scope);
     let mut notes = Vec::new();
     let (fillet, sets) = match scope.payload() {
         DesignScopePayload::Fillet(stored) => {

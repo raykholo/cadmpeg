@@ -697,7 +697,7 @@ fn parse_snapshot_body_map_frame(
                 !entity_has_type(
                     meta,
                     body_entity,
-                    crate::design::presentation::BODY_PRESENTATION_TYPE_GUID,
+                    crate::records::presentation::BODY_PRESENTATION_TYPE_GUID,
                 )
             })
         }) {
@@ -711,7 +711,7 @@ fn parse_snapshot_body_map_frame(
             if !reference_has_type(
                 meta,
                 &container,
-                crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+                crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
             ) || !bytes
                 .get(container.end..reserved_end)
                 .is_some_and(|reserved| {
@@ -1173,7 +1173,7 @@ fn parse_body_map_frame(
         if !reference_has_type(
             meta,
             &reference,
-            crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+            crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
         ) {
             continue;
         }
@@ -1605,15 +1605,15 @@ mod tests {
     };
     use crate::bytes::lp_utf16_bytes;
     use crate::bytes::take_reference;
-    use crate::design::presentation::{
+    use crate::design::test_support::{design_type, primary_record};
+    use crate::records::entity_header::DESIGN_MODULE_BODY;
+    use crate::records::entity_header::DESIGN_MODULE_FUSION;
+    use crate::records::presentation::{
         APPEARANCE_LIBRARY_ID, BODY_PRESENTATION_BASE_TYPE_GUID, BODY_PRESENTATION_TYPE_GUID,
         BODY_PRESENTATION_TYPE_VERSION, BODY_SCENE_NODE_TYPE_GUID, BODY_SCENE_NODE_TYPE_VERSION,
         BREP_CONTAINER_TYPE_GUID, BREP_CONTAINER_TYPE_VERSION, BROWSER_NODE_BASE_TYPE_GUID,
         BROWSER_NODE_TYPE_GUID, BROWSER_NODE_TYPE_VERSION, PHYSICAL_MATERIAL_LIBRARY_ID,
     };
-    use crate::design::test_support::{design_type, primary_record};
-    use crate::records::entity_header::DESIGN_MODULE_BODY;
-    use crate::records::entity_header::DESIGN_MODULE_FUSION;
     use crate::test_support::indexed_header;
     use crate::test_support::manifest_fixture::write_synthetic_manifests;
     use crate::test_support::push_reference_u64;
@@ -1698,7 +1698,7 @@ mod tests {
         push_snapshot_reference(
             &mut out,
             700,
-            crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+            crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
             1,
         );
         out.push(0);
@@ -1736,7 +1736,7 @@ mod tests {
                     ]),
                 },
                 design_type(
-                    crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+                    crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
                     None,
                     0,
                     DESIGN_MODULE_BODY,
@@ -1796,7 +1796,7 @@ mod tests {
         push_snapshot_reference(
             &mut out,
             700,
-            crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+            crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
             form,
         );
         if form == 2 {
@@ -1835,14 +1835,14 @@ mod tests {
                     vec![901],
                 ),
                 design_type(
-                    crate::design::presentation::BODY_PRESENTATION_TYPE_GUID,
+                    crate::records::presentation::BODY_PRESENTATION_TYPE_GUID,
                     None,
                     0,
                     DESIGN_MODULE_BODY,
                     vec![500],
                 ),
                 design_type(
-                    crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+                    crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
                     None,
                     0,
                     DESIGN_MODULE_BODY,
@@ -2178,7 +2178,7 @@ mod tests {
             1,
             1,
             "BREP.snapshot.smb",
-            crate::design::presentation::BREP_CONTAINER_TYPE_GUID,
+            crate::records::presentation::BREP_CONTAINER_TYPE_GUID,
         );
         assert!(
             snapshot_body_map_records(&bytes, &snapshot_body_map_metadata())

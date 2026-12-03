@@ -296,210 +296,6 @@ pub(crate) fn release_joint_placed(
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct OrdinaryRigidGroupTail {
-    pub(crate) previous_history: usize,
-    second_reference: usize,
-    prefix: usize,
-    final_reference: usize,
-    zero_tail: usize,
-    end: usize,
-}
-
-impl OrdinaryRigidGroupTail {
-    fn new(additional_reference: bool, wide_field: bool) -> Self {
-        use crate::layout::ordinary_rigid_group_tail_76 as short;
-        use crate::layout::ordinary_rigid_group_tail_88 as long;
-        let reference_width = long::PREVIOUS_HISTORY_STATE_ID - long::ADDITIONAL_REFERENCE;
-        let reference_shift = usize::from(additional_reference) * reference_width;
-        let second_reference = short::SECOND_REFERENCE + reference_shift;
-        let prefix = second_reference + reference_width;
-        let narrow_width = short::THIRD_REFERENCE - short::SECOND_REFERENCE - reference_width;
-        let wide_width = long::THIRD_REFERENCE - long::SECOND_REFERENCE - reference_width;
-        let field_width = if wide_field { wide_width } else { narrow_width };
-        let final_reference = prefix + field_width;
-        let zero_tail = final_reference + reference_width;
-        Self {
-            previous_history: short::PREVIOUS_HISTORY_STATE_ID + reference_shift,
-            second_reference,
-            prefix,
-            final_reference,
-            zero_tail,
-            end: zero_tail
-                + if wide_field {
-                    long::LEN - long::ZERO_TAIL
-                } else {
-                    short::LEN - short::ZERO_TAIL
-                },
-        }
-    }
-
-    fn unique_closed(length: usize, candidates: impl Iterator<Item = Self>) -> Option<Self> {
-        let mut closed = candidates.filter(|candidate| candidate.end == length);
-        let candidate = closed.next()?;
-        closed.next().is_none().then_some(candidate)
-    }
-
-    pub(crate) fn for_length(length: usize) -> Option<Self> {
-        Self::unique_closed(
-            length,
-            [false, true].into_iter().flat_map(|additional| {
-                [false, true]
-                    .into_iter()
-                    .map(move |wide| Self::new(additional, wide))
-            }),
-        )
-    }
-
-    pub(crate) fn read(tail: &[u8]) -> Option<Self> {
-        use crate::layout::ordinary_rigid_group_tail_76 as short;
-        let target = |at| crate::bytes::local_reference_target(tail, at, false).is_some();
-        if !tail
-            .get(short::ZERO_RUN..short::FIRST_REFERENCE)?
-            .iter()
-            .all(|byte| *byte == 0)
-            || !target(short::FIRST_REFERENCE)
-        {
-            return None;
-        }
-        Self::unique_closed(
-            tail.len(),
-            [false, true].into_iter().filter_map(|additional| {
-                let narrow = Self::new(additional, false);
-                if additional && !target(short::PREVIOUS_HISTORY_STATE_ID) {
-                    return None;
-                }
-                let mut field = cadmpeg_core::decode::View::over_retained(tail);
-                field.seek(narrow.prefix)?;
-                let wide = match field.u8()? {
-                    0 => false,
-                    1 => true,
-                    _ => return None,
-                };
-                let candidate = Self::new(additional, wide);
-                (target(candidate.second_reference)
-                    && target(candidate.final_reference)
-                    && tail
-                        .get(candidate.zero_tail..candidate.end)?
-                        .iter()
-                        .all(|byte| *byte == 0))
-                .then_some(candidate)
-            }),
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct RigidGroupLayout {
-    pub(crate) members: usize,
-    pub(crate) count_at: usize,
-    pub(crate) pathless_reference: usize,
-    pub(crate) first_reference: usize,
-    pub(crate) stride: usize,
-    pub(crate) empty_table: usize,
-}
-
-impl RigidGroupLayout {
-    pub(crate) fn new(frame_length: u64, tail_length: u64) -> Option<Self> {
-        let mut candidates = [false, true]
-            .into_iter()
-            .filter_map(|alternate| Self::with_prologue(frame_length, tail_length, alternate));
-        let layout = candidates.next()?;
-        candidates.next().is_none().then_some(layout)
-    }
-
-    fn with_prologue(frame_length: u64, tail_length: u64, alternate: bool) -> Option<Self> {
-        use crate::layout::assembly_alternate_rigid_group_prefix as expanded;
-        use crate::layout::assembly_rigid_as_built_scope as ordinary;
-        use crate::layout::assembly_typed_rigid_group_scope as typed;
-        let (kind_end, count_at, first_reference, stride, empty_base) =
-            if OrdinaryRigidGroupTail::for_length(usize::try_from(tail_length).ok()?).is_some() {
-                (
-                    ordinary::SCOPE_TAIL,
-                    ordinary::LOCATOR_COUNT,
-                    ordinary::FIRST_LOCATOR_REFERENCE,
-                    ordinary::SECOND_LOCATOR_REFERENCE - ordinary::FIRST_LOCATOR_REFERENCE,
-                    ordinary::REFERENCE_COUNT,
-                )
-            } else if tail_length == u64_from_index(typed::LEN - typed::SCOPE_TAIL) {
-                (
-                    typed::SCOPE_TAIL,
-                    typed::LOCATOR_COUNT,
-                    typed::FIRST_LOCATOR_REFERENCE,
-                    typed::SECOND_LOCATOR_REFERENCE - typed::FIRST_LOCATOR_REFERENCE,
-                    typed::REFERENCE_COUNT,
-                )
-            } else {
-                return None;
-            };
-        let shift = if alternate {
-            expanded::PATHLESS_LOCATOR_REFERENCE - ordinary::PATHLESS_LOCATOR_REFERENCE
-        } else {
-            0
-        };
-        let kind_end = kind_end.checked_add(shift)?;
-        let base = u64_from_index(kind_end.checked_sub(2_usize.checked_mul(stride)?)?)
-            .checked_add(tail_length)?;
-        let member_bytes = usize::try_from(frame_length.checked_sub(base)?).ok()?;
-        if !member_bytes.is_multiple_of(stride) || member_bytes / stride < 2 {
-            return None;
-        }
-        let empty_table = empty_base
-            .checked_add(shift)?
-            .checked_add(member_bytes.checked_sub(2_usize.checked_mul(stride)?)?)?;
-        Some(Self {
-            members: member_bytes / stride,
-            count_at: count_at.checked_add(shift)?,
-            pathless_reference: ordinary::PATHLESS_LOCATOR_REFERENCE.checked_add(shift)?,
-            first_reference: first_reference.checked_add(shift)?,
-            stride,
-            empty_table,
-        })
-    }
-
-    pub(crate) fn prologue_matches(self, frame: cadmpeg_core::decode::View<'_>) -> bool {
-        use crate::layout::assembly_alternate_rigid_group_prefix as alternate;
-        use crate::layout::assembly_rigid_as_built_scope as ordinary;
-        let bytes = frame.window();
-        let zero = |range: std::ops::Range<usize>| {
-            bytes
-                .get(range)
-                .is_some_and(|run| run.iter().all(|byte| *byte == 0))
-        };
-        if self.pathless_reference == alternate::PATHLESS_LOCATOR_REFERENCE {
-            zero(alternate::ZERO_RUN_8..alternate::LEADING_BLOCK_PRESENCE)
-                && bytes.get(alternate::LEADING_BLOCK_PRESENCE)
-                    == Some(&alternate::LEADING_BLOCK_PRESENCE_VALUE)
-                && bytes.get(alternate::PROPERTY_BLOCK_PRESENCE)
-                    == Some(&alternate::PROPERTY_BLOCK_PRESENCE_VALUE)
-                && cadmpeg_core::decode::View::u32_le_at(bytes, alternate::PROPERTY_COUNT)
-                    == Some(alternate::PROPERTY_COUNT_VALUE)
-                && bytes.get(alternate::ZERO_SEPARATOR) == Some(&alternate::ZERO_SEPARATOR_VALUE)
-        } else {
-            zero(ordinary::ZERO_RUN_8..ordinary::LEADING_BLOCK_PRESENCE)
-                && bytes.get(ordinary::LEADING_BLOCK_PRESENCE)
-                    == Some(&ordinary::LEADING_BLOCK_PRESENCE_VALUE)
-                && bytes.get(ordinary::PROPERTY_BLOCK_PRESENCE)
-                    == Some(&ordinary::PROPERTY_BLOCK_PRESENCE_VALUE)
-                && bytes.get(ordinary::ZERO_SEPARATOR) == Some(&ordinary::ZERO_SEPARATOR_VALUE)
-        }
-    }
-
-    pub(crate) fn for_scope(scope: &DesignParameterScope) -> Option<Self> {
-        if scope.kind() != crate::records::feature::scope::DesignFeatureKind::AsBuilt
-            || !scope.reference_members().is_empty()
-        {
-            return None;
-        }
-        Self::new(
-            scope.frame_length(),
-            scope
-                .paired_byte_offset()
-                .checked_sub(scope.feature_ordinal_offset())?,
-        )
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
 pub(crate) struct RigidGroupLocatorLayout {
     pub(crate) length: usize,
     pub(crate) typed: bool,
@@ -1473,7 +1269,7 @@ fn project_assembly_joint(
             {
                 let [first, second] = carriers.selections().map(|selection| {
                     Operand::root(
-                        crate::ids::neutral_assembly_legacy_object_id(selection),
+                        crate::records::identity_keys::neutral_assembly_legacy_object_id(selection),
                         Vec::new(),
                     )
                 });
@@ -1595,7 +1391,7 @@ fn project_assembly_joint(
     let first_frame = frame(frames[0].transform.rows())?;
     let second_frame = frame(frames[1].transform.rows())?;
     let joint = ScopeJoint {
-        id: crate::ids::neutral_assembly_joint_id(scope),
+        id: crate::records::identity_keys::neutral_assembly_joint_id(scope),
         scope: scope.id.clone(),
         form,
         connectors: [
@@ -1679,7 +1475,7 @@ fn rigid_group_member_joints(
             continue;
         };
         let joint = ScopeJoint {
-            id: crate::ids::neutral_assembly_group_joint_id(scope, ordinal + 2),
+            id: crate::records::identity_keys::neutral_assembly_group_joint_id(scope, ordinal + 2),
             scope: scope.id.clone(),
             form: JointForm::Fixed {
                 angle,
@@ -1766,93 +1562,96 @@ fn project_qualified_operands(
     inserts: &ComponentInserts,
     paths: &super::components::paths::LocalOccurrencePaths,
 ) -> Option<[Operand; 2]> {
-    let project =
-        |qualifier: &DesignAssemblyOperandQualifier, require_carrier: bool| -> Option<Operand> {
-            match qualifier {
-                DesignAssemblyOperandQualifier::OccurrencePath { path } => {
-                    let root_guid = &path.occurrence_guids().first()?.value;
-                    if path.is_root() {
-                        return Some(Operand::root(
-                            root_guid.as_str().to_owned(),
-                            path.occurrence_guids()[1..]
-                                .iter()
-                                .map(|key| key.value.as_str().to_owned())
-                                .collect(),
-                        ));
-                    }
-                    let object = root_guid.as_str().to_ascii_lowercase();
-                    let local_carrier = occurrences.get(&(stream, object.clone()));
-                    let occurrence = local_carrier.copied().flatten();
-                    let keys = path
-                        .occurrence_guids()
-                        .iter()
-                        .map(|guid| guid.value.as_str().to_ascii_lowercase())
-                        .collect::<Vec<_>>();
-                    let link = path.link();
-                    let require_complete_local_path = as_built_wrapper_skips_index(
-                        link.locator_record_index,
-                        path.record_index,
-                        link.wrapper_record_index,
-                    ) && path.two_keys_in_one_typed_record();
-                    if let Some((id, consumed)) = paths.resolve(stream, &keys) {
-                        if consumed != keys.len()
-                            && paths.refuses_residual_keys(stream, &id, require_complete_local_path)
-                        {
-                            return None;
-                        }
-                        return Some(Operand::occurrence(id, object, keys[consumed..].to_vec()));
-                    }
-                    if (require_complete_local_path && local_carrier.is_some())
-                        || paths.requires_external_binding(stream)
-                        || paths.ambiguous(stream, &keys)
-                        || require_carrier && occurrence.is_none()
-                        || occurrence.is_none()
-                            && !path.admitted_by_type()
-                            && !matches!(path.class_tag().as_str(), "330" | "386")
+    let project = |qualifier: &DesignAssemblyOperandQualifier,
+                   require_carrier: bool|
+     -> Option<Operand> {
+        match qualifier {
+            DesignAssemblyOperandQualifier::OccurrencePath { path } => {
+                let root_guid = &path.occurrence_guids().first()?.value;
+                if path.is_root() {
+                    return Some(Operand::root(
+                        root_guid.as_str().to_owned(),
+                        path.occurrence_guids()[1..]
+                            .iter()
+                            .map(|key| key.value.as_str().to_owned())
+                            .collect(),
+                    ));
+                }
+                let object = root_guid.as_str().to_ascii_lowercase();
+                let local_carrier = occurrences.get(&(stream, object.clone()));
+                let occurrence = local_carrier.copied().flatten();
+                let keys = path
+                    .occurrence_guids()
+                    .iter()
+                    .map(|guid| guid.value.as_str().to_ascii_lowercase())
+                    .collect::<Vec<_>>();
+                let link = path.link();
+                let require_complete_local_path = as_built_wrapper_skips_index(
+                    link.locator_record_index,
+                    path.record_index,
+                    link.wrapper_record_index,
+                ) && path.two_keys_in_one_typed_record();
+                if let Some((id, consumed)) = paths.resolve(stream, &keys) {
+                    if consumed != keys.len()
+                        && paths.refuses_residual_keys(stream, &id, require_complete_local_path)
                     {
                         return None;
                     }
-                    let subelements = keys[1..].to_vec();
-                    Some(match occurrence {
-                        Some(_) => Operand::occurrence(
-                            crate::ids::neutral_component_occurrence_id(root_guid),
-                            object,
-                            subelements,
-                        ),
-                        None => Operand::external(
-                            NonBlankString::new(path.identity_guids().first()?.value.as_str()),
-                            object,
-                            subelements,
-                        ),
-                    })
+                    return Some(Operand::occurrence(id, object, keys[consumed..].to_vec()));
                 }
-                DesignAssemblyOperandQualifier::AxialTarget { target } => match target {
-                    DesignAssemblyAxialOperandTarget::ComponentInsertOccurrence {
-                        component_insert_scope_record_index,
-                        selectors,
-                        ..
-                    } => {
-                        let target_scope = unique_scope(
-                            scopes,
-                            stream,
-                            *component_insert_scope_record_index,
-                            &crate::records::feature::scope::DesignFeatureKind::ComponentInsert,
-                        )?;
-                        Some(Operand::occurrence(
-                            inserts.occurrence(&target_scope.id)?.clone(),
-                            crate::ids::neutral_assembly_axial_object_id(&selectors[0]),
-                            Vec::new(),
-                        ))
-                    }
-                    DesignAssemblyAxialOperandTarget::DocumentRootJointOrigin {
-                        scope_record_index,
-                    } => project_joint_origin_operand(*scope_record_index, stream, scopes),
-                },
-                DesignAssemblyOperandQualifier::JointOrigin {
-                    scope_record_index, ..
-                } => project_joint_origin_operand(*scope_record_index, stream, scopes),
+                if (require_complete_local_path && local_carrier.is_some())
+                    || paths.requires_external_binding(stream)
+                    || paths.ambiguous(stream, &keys)
+                    || require_carrier && occurrence.is_none()
+                    || occurrence.is_none()
+                        && !path.admitted_by_type()
+                        && !matches!(path.class_tag().as_str(), "330" | "386")
+                {
+                    return None;
+                }
+                let subelements = keys[1..].to_vec();
+                Some(match occurrence {
+                    Some(_) => Operand::occurrence(
+                        crate::records::identity_keys::neutral_component_occurrence_id(root_guid),
+                        object,
+                        subelements,
+                    ),
+                    None => Operand::external(
+                        NonBlankString::new(path.identity_guids().first()?.value.as_str()),
+                        object,
+                        subelements,
+                    ),
+                })
             }
-        };
+            DesignAssemblyOperandQualifier::AxialTarget { target } => match target {
+                DesignAssemblyAxialOperandTarget::ComponentInsertOccurrence {
+                    component_insert_scope_record_index,
+                    selectors,
+                    ..
+                } => {
+                    let target_scope = unique_scope(
+                        scopes,
+                        stream,
+                        *component_insert_scope_record_index,
+                        &crate::records::feature::scope::DesignFeatureKind::ComponentInsert,
+                    )?;
+                    Some(Operand::occurrence(
+                        inserts.occurrence(&target_scope.id)?.clone(),
+                        crate::records::identity_keys::neutral_assembly_axial_object_id(
+                            &selectors[0],
+                        ),
+                        Vec::new(),
+                    ))
+                }
+                DesignAssemblyAxialOperandTarget::DocumentRootJointOrigin {
+                    scope_record_index,
+                } => project_joint_origin_operand(*scope_record_index, stream, scopes),
+            },
+            DesignAssemblyOperandQualifier::JointOrigin {
+                scope_record_index, ..
+            } => project_joint_origin_operand(*scope_record_index, stream, scopes),
+        }
+    };
     Some([
         project(qualifiers[0], require_carriers[0])?,
         project(qualifiers[1], require_carriers[1])?,
@@ -1875,7 +1674,7 @@ fn project_joint_origin_operand(
     crate::design::datum::Frame::from(target_scope.joint_origin_transform()?)
         .coordinate_system()?;
     Some(Operand::root(
-        crate::ids::neutral_feature_id(target_scope).into_string(),
+        crate::records::identity_keys::neutral_feature_id(target_scope).into_string(),
         Vec::new(),
     ))
 }
@@ -1941,24 +1740,6 @@ mod tests {
         assert!(layout.null_construction);
         assert!(super::RigidGroupLocatorLayout::admit_assemble(registered, 214).is_none());
         assert!(super::RigidGroupLocatorLayout::admit_assemble(Some((guid, 4)), 215).is_none());
-    }
-
-    #[test]
-    fn rigid_group_tail_requires_unique_exact_closure() {
-        use super::OrdinaryRigidGroupTail;
-        let candidate = OrdinaryRigidGroupTail::new(false, false);
-        assert!(OrdinaryRigidGroupTail::unique_closed(76, [candidate].into_iter()).is_some());
-        assert!(OrdinaryRigidGroupTail::unique_closed(77, [candidate].into_iter()).is_none());
-        assert!(
-            OrdinaryRigidGroupTail::unique_closed(76, [candidate, candidate].into_iter()).is_none()
-        );
-        for length in 0..=196 {
-            let expected = matches!(length, 76 | 77 | 87 | 88);
-            assert_eq!(
-                OrdinaryRigidGroupTail::for_length(length).is_some(),
-                expected
-            );
-        }
     }
 
     use cadmpeg_core::decode::{u64_from_index, DecodeDepth};
@@ -3703,7 +3484,9 @@ mod tests {
         assert_eq!(
             operands[0].container,
             OperandContainer::Occurrence {
-                occurrence: crate::ids::neutral_component_insert_occurrence_id(&component_scope),
+                occurrence: crate::records::identity_keys::neutral_component_insert_occurrence_id(
+                    &component_scope
+                ),
                 occurrence_path: Vec::new(),
             }
         );
@@ -3713,7 +3496,7 @@ mod tests {
         assert_eq!(operands[1].container, OperandContainer::Root);
         assert_eq!(
             operands[1].object,
-            crate::ids::neutral_feature_id(&origin_scope).as_str()
+            crate::records::identity_keys::neutral_feature_id(&origin_scope).as_str()
         );
 
         assert!(
@@ -3757,14 +3540,16 @@ mod tests {
             .expect("GUID");
         assert!(first.selects_same_object(&second));
         assert_eq!(
-            crate::ids::neutral_assembly_axial_object_id(&first),
-            crate::ids::neutral_assembly_axial_object_id(&second)
+            crate::records::identity_keys::neutral_assembly_axial_object_id(&first),
+            crate::records::identity_keys::neutral_assembly_axial_object_id(&second)
         );
 
         second.external_object_reference += 1;
         assert_ne!(
-            crate::ids::neutral_assembly_axial_object_id(&first),
-            crate::ids::neutral_assembly_axial_object_id(&second)
+            crate::records::identity_keys::neutral_assembly_axial_object_id(&first),
+            crate::records::identity_keys::neutral_assembly_axial_object_id(&second)
         );
     }
 }
+
+use crate::records::rigid_group::RigidGroupLayout;

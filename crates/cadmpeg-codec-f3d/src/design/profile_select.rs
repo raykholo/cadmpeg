@@ -5314,7 +5314,7 @@ fn profile_curve_selection_candidates(
         return None;
     }
     let owner_reference = available!(u32::try_from(placement.entity_id.suffix()).ok());
-    let sketch = crate::ids::neutral_sketch_id(placement);
+    let sketch = crate::records::identity_keys::neutral_sketch_id(placement);
     if !resolution
         .sketches
         .iter()
@@ -5524,7 +5524,7 @@ fn resolve_entity_selection_path(
         curve_ids.push(identity);
     }
 
-    let spatial_sketch = crate::ids::neutral_spatial_sketch_id(placement);
+    let spatial_sketch = crate::records::identity_keys::neutral_spatial_sketch_id(placement);
     if resolution
         .spatial_sketches
         .iter()
@@ -5556,7 +5556,7 @@ fn resolve_entity_selection_path(
         return PathCurves::spatial(sketch, curves).ok();
     }
 
-    let sketch = crate::ids::neutral_sketch_id(placement);
+    let sketch = crate::records::identity_keys::neutral_sketch_id(placement);
     if !resolution
         .sketches
         .iter()
@@ -5965,7 +5965,7 @@ fn native_revolve_profile(
     if placements.next().is_some() {
         return native();
     }
-    let sketch = crate::ids::neutral_sketch_id(placement);
+    let sketch = crate::records::identity_keys::neutral_sketch_id(placement);
     if !resolution
         .sketches
         .iter()
@@ -6069,7 +6069,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     if let Some(placement) =
                         placements.next().filter(|_| placements.next().is_none())
                     {
-                        let id = crate::ids::neutral_sketch_id(placement);
+                        let id = crate::records::identity_keys::neutral_sketch_id(placement);
                         if let Some(sketch) =
                             resolution.sketches.iter().find(|sketch| sketch.id == id)
                         {
@@ -6129,7 +6129,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
         if matches.next().is_some() {
             continue;
         }
-        let spatial_sketch_id = crate::ids::neutral_spatial_sketch_id(placement);
+        let spatial_sketch_id = crate::records::identity_keys::neutral_spatial_sketch_id(placement);
         let resolved = if let Some(spatial_sketch) = resolution
             .spatial_sketches
             .iter()
@@ -6154,7 +6154,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 }
             }
         } else {
-            let sketch = crate::ids::neutral_sketch_id(placement);
+            let sketch = crate::records::identity_keys::neutral_sketch_id(placement);
             if !resolution
                 .sketches
                 .iter()
@@ -6282,7 +6282,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
         if matches.next().is_some() {
             continue;
         }
-        let spatial_sketch_id = crate::ids::neutral_spatial_sketch_id(placement);
+        let spatial_sketch_id = crate::records::identity_keys::neutral_spatial_sketch_id(placement);
         let resolved = if let Some(spatial_sketch) = resolution
             .spatial_sketches
             .iter()
@@ -6307,7 +6307,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 }
             }
         } else {
-            let sketch_id = crate::ids::neutral_sketch_id(placement);
+            let sketch_id = crate::records::identity_keys::neutral_sketch_id(placement);
             let Some(sketch) = resolution
                 .sketches
                 .iter()
@@ -6384,7 +6384,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
         if matching_placements.next().is_some() {
             continue;
         }
-        let spatial_sketch_id = crate::ids::neutral_spatial_sketch_id(placement);
+        let spatial_sketch_id = crate::records::identity_keys::neutral_spatial_sketch_id(placement);
         let Some(spatial_sketch) = resolution
             .spatial_sketches
             .iter()

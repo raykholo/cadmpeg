@@ -718,7 +718,7 @@ pub(crate) fn decode_record_archive_with_preframed(
     ))
 }
 
-pub(crate) type HistoricalRecordArchive = HashMap<i64, cadmpeg_asm::sab::Record>;
+use crate::history_records::HistoricalRecordArchive;
 
 fn historical_record_archive(
     states: &[AsmDeltaState],

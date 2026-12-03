@@ -301,7 +301,7 @@ pub(crate) fn placed_sketch(
         paired_class_tag: "260".to_owned().try_into().unwrap(),
     };
     let sketch = crate::design::sketches::Sketch {
-        id: crate::ids::neutral_sketch_id(&placement),
+        id: crate::records::identity_keys::neutral_sketch_id(&placement),
         name: None,
         visible: None,
         frame: sketch_frame(),

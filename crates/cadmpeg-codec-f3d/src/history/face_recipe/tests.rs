@@ -685,7 +685,7 @@ fn delete_face_selection_retains_native_group_until_every_member_has_boundary_pr
         std::slice::from_ref(&operand),
         &[101],
     );
-    let feature = crate::ids::neutral_feature_id(&scope);
+    let feature = crate::records::identity_keys::neutral_feature_id(&scope);
     let expected =
         crate::ids::history_input_face_id(&crate::ids::feature_input_prefix(&feature, 1), 100);
     assert!(

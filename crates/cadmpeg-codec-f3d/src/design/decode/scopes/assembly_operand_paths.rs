@@ -46,7 +46,7 @@ pub(super) fn exact_assembly_operand_paths(
         let search_start = usize::try_from(scope.paired_byte_offset())
             .ok()?
             .checked_add(11)?;
-        let rigid = crate::design::assembly::RigidGroupLayout::for_scope(scope);
+        let rigid = crate::records::rigid_group::RigidGroupLayout::for_scope(scope);
         let v3 = super::assembly_v3::parse(bytes, scope, stream_types);
         let locator_offsets = v3
             .as_ref()
@@ -138,7 +138,7 @@ pub(super) fn exact_rigid_group_member_paths(
     leading: &[DesignAssemblyOperandPath; 2],
 ) -> Result<Option<Vec<DesignAssemblyOperandPath>>, CodecError> {
     (|| {
-        let layout = crate::design::assembly::RigidGroupLayout::for_scope(scope)?;
+        let layout = crate::records::rigid_group::RigidGroupLayout::for_scope(scope)?;
         let typed_references = layout.stride == crate::bytes::TYPED_LOCAL_REFERENCE_LEN;
         let scope_at = usize::try_from(scope.byte_offset()).ok()?;
         let search_start = usize::try_from(scope.paired_byte_offset())

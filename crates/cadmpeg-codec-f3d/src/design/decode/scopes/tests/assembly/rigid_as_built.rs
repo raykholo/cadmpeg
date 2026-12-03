@@ -305,7 +305,9 @@ fn assert_compact_slider(
     };
     let model_occurrences: [Occurrence; 2] = occurrences.each_ref().map(|carrier| {
         let mut occurrence = Occurrence::new(
-            crate::ids::neutral_component_occurrence_id(&carrier.occurrence_guid),
+            crate::records::identity_keys::neutral_component_occurrence_id(
+                &carrier.occurrence_guid,
+            ),
             ProductDefinitionId::mint("f3d:model:product-definition#1").unwrap(),
             Some(Transform::identity()),
         );
@@ -341,7 +343,7 @@ fn assert_compact_slider(
         .all(|(actual, expected)| (actual.get() - expected).abs() < f64::EPSILON));
     assert!(joint.connectors.iter().zip(&occurrences).all(|(connector, expected)| {
         matches!(&connector.operand.container, OperandContainer::Occurrence { occurrence, .. }
-            if occurrence == &crate::ids::neutral_component_occurrence_id(&expected.occurrence_guid))
+            if occurrence == &crate::records::identity_keys::neutral_component_occurrence_id(&expected.occurrence_guid))
     }));
     let expected_x = if ordinary_locator { 25.0 } else { 0.0 };
     assert!((joint.connectors[0].frame.rows()[0][3] - expected_x).abs() < f64::EPSILON);
@@ -809,7 +811,7 @@ fn typed_rigid_group_closes_with_its_stored_count_and_reference_width() {
     scope.id = "f3d:Design/BulkStream.dat:design-parameter-scope#0".into();
     assert_eq!(scope.frame_length(), 588);
     assert!(scope.reference_members().is_empty());
-    let layout = crate::design::assembly::RigidGroupLayout::for_scope(&scope).unwrap();
+    let layout = crate::records::rigid_group::RigidGroupLayout::for_scope(&scope).unwrap();
     assert_eq!(
         (layout.members, layout.first_reference, layout.stride),
         (3, 81, 51)
@@ -876,7 +878,7 @@ fn typed_rigid_group_takes_the_alternate_prologue() {
     scope.id = "f3d:Design/BulkStream.dat:design-parameter-scope#0".into();
     assert_eq!(scope.frame_length(), 439 + 51 * 3);
     assert!(scope.reference_members().is_empty());
-    let layout = crate::design::assembly::RigidGroupLayout::for_scope(&scope).unwrap();
+    let layout = crate::records::rigid_group::RigidGroupLayout::for_scope(&scope).unwrap();
     assert_eq!(
         (
             layout.members,
@@ -945,7 +947,7 @@ fn typed_rigid_group_takes_the_alternate_prologue() {
 
 #[test]
 fn rigid_group_tail_selects_between_equal_frame_lengths() {
-    use crate::design::assembly::RigidGroupLayout;
+    use crate::records::rigid_group::RigidGroupLayout;
     for (frame, members) in [(541, 2), (1051, 12)] {
         let layout = RigidGroupLayout::new(frame, 196).unwrap();
         assert_eq!((layout.members, layout.first_reference), (members, 85));
@@ -1089,7 +1091,7 @@ fn ordinary_rigid_group_tail_checks_its_references_and_zero_fields() {
             scope.previous_history_state_id_offset(),
             Some(u64::try_from(tail_at).unwrap() + if tail_length < 80 { 30 } else { 41 })
         );
-        let layout = crate::design::assembly::RigidGroupLayout::for_scope(&scope).unwrap();
+        let layout = crate::records::rigid_group::RigidGroupLayout::for_scope(&scope).unwrap();
         assert_eq!(
             layout.count_at,
             if alternate {

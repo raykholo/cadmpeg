@@ -1473,3 +1473,5 @@ pub(crate) enum AsmTransitionError {
 
 pub(crate) use chain::{AsmStateSnapshot, CachedRecordArchive, MaterializedTopologies};
 mod chain;
+
+pub(crate) type HistoricalRecordArchive = std::collections::HashMap<i64, cadmpeg_asm::sab::Record>;

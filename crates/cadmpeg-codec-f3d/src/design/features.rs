@@ -11,10 +11,13 @@ use crate::design::feature_project::paste_copy;
 use crate::design::feature_project::scope_order::authored_scope_ordinals_for_stream;
 use crate::design::sketch_names::exact_scope_placement;
 use crate::design::{design_feature_family, DesignFeatureFamily};
-use crate::ids::{native_stream, neutral_feature_id, neutral_sketch_id, neutral_spatial_sketch_id};
+use crate::ids::native_stream;
 use crate::loss::F3dLossCode;
 use crate::records::entity_header::DesignFeatureTimeline;
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+use crate::records::identity_keys::{
+    neutral_feature_id, neutral_sketch_id, neutral_spatial_sketch_id,
+};
 use crate::records::sketch_placement::DesignSketchPlacement;
 
 #[cfg(test)]

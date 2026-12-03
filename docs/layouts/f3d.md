@@ -9552,7 +9552,7 @@ Unstated regions:
 Spec §Assembly operands · layout: byte offsets · size: 257 B
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -9579,7 +9579,7 @@ Parsed by:
 Spec §Assembly operands · layout: byte offsets · size: 537 B
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -10620,7 +10620,7 @@ Unstated regions:
 Spec §Assembly operands · layout: byte offsets · size: 76 B
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -10642,7 +10642,7 @@ Parsed by:
 Spec §Assembly operands · layout: byte offsets · size: 88 B
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -10667,7 +10667,7 @@ Spec §Assembly operands · layout: byte offsets · size: 77 B
 Offsets are relative to the kind end; the optional reference and field tag select the 77-byte closure independently.
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -10691,7 +10691,7 @@ Spec §Assembly operands · layout: byte offsets · size: 87 B
 Offsets are relative to the kind end; the optional reference and field tag select the 87-byte closure independently.
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
@@ -10716,7 +10716,7 @@ Spec §Assembly operands · layout: byte offsets · size: 67 B
 The alternate ordinary prologue through its first two member references. Offsets are relative to the primary indexed header.
 
 Parsed by:
-- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/records/rigid_group.rs`
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |

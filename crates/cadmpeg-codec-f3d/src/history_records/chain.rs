@@ -32,7 +32,7 @@ pub(crate) struct AsmIdentityMemberships {
 /// Cached decoded ASM record archive and subtype table reused between
 /// historical topology binding and historical body extraction.
 pub(crate) struct CachedRecordArchive {
-    pub(crate) archive: crate::history::HistoricalRecordArchive,
+    pub(crate) archive: crate::history_records::HistoricalRecordArchive,
     pub(crate) subtypes: cadmpeg_asm::nurbs::toks::SubtypeTable,
 }
 

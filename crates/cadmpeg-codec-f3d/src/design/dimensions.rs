@@ -246,9 +246,10 @@ fn retain_planar_dimension_constraints(
     for constraint in constraints {
         let mut keep = true;
         for placement in placements {
-            if crate::ids::neutral_sketch_id(placement) == constraint.sketch {
-                keep =
-                    !spatial_sketch_ids.contains(&crate::ids::neutral_spatial_sketch_id(placement));
+            if crate::records::identity_keys::neutral_sketch_id(placement) == constraint.sketch {
+                keep = !spatial_sketch_ids.contains(
+                    &crate::records::identity_keys::neutral_spatial_sketch_id(placement),
+                );
                 break;
             }
         }
@@ -288,12 +289,15 @@ fn project_all_dimension_constraints(
             continue;
         };
         if let Ok(suffix) = u32::try_from(placement.entity_id.suffix()) {
-            sketches.insert((scope, suffix), crate::ids::neutral_sketch_id(placement));
+            sketches.insert(
+                (scope, suffix),
+                crate::records::identity_keys::neutral_sketch_id(placement),
+            );
         }
         if let Some(scope_record_index) = placement.scope_record_index {
             sketches_by_scope.insert(
                 (scope, scope_record_index),
-                crate::ids::neutral_sketch_id(placement),
+                crate::records::identity_keys::neutral_sketch_id(placement),
             );
         }
     }
@@ -371,7 +375,10 @@ fn project_all_dimension_constraints(
     let parameter_for = |scope: &str, companion_record_index: u32| {
         let record_index = *parameter_by_companion.get(&(scope, companion_record_index))?;
         let parameter = *parameters.get(&(scope, record_index))?;
-        Some((parameter, crate::ids::neutral_parameter_id(parameter)))
+        Some((
+            parameter,
+            crate::records::identity_keys::neutral_parameter_id(parameter),
+        ))
     };
     let owner_presentation_definition =
         |scope: &str,
@@ -2553,7 +2560,10 @@ pub(crate) fn bind_offset_dimension_parameters(
     let mut parameter_values = HashMap::new();
     for parameter in parameters {
         if let Some(value) = design_length(parameter) {
-            parameter_values.insert(crate::ids::neutral_parameter_id(parameter), value.get());
+            parameter_values.insert(
+                crate::records::identity_keys::neutral_parameter_id(parameter),
+                value.get(),
+            );
         }
     }
     let mut bindings = Vec::new();
@@ -2658,12 +2668,15 @@ pub(crate) fn project_spatial_dimension_constraints(
 
     let mut spatial_by_planar_id = HashMap::new();
     for placement in placements {
-        let spatial_id = crate::ids::neutral_spatial_sketch_id(placement);
+        let spatial_id = crate::records::identity_keys::neutral_spatial_sketch_id(placement);
         if spatial_sketches
             .iter()
             .any(|sketch| sketch.id == spatial_id)
         {
-            spatial_by_planar_id.insert(crate::ids::neutral_sketch_id(placement), spatial_id);
+            spatial_by_planar_id.insert(
+                crate::records::identity_keys::neutral_sketch_id(placement),
+                spatial_id,
+            );
         }
     }
     let mut spatial_by_scope = HashMap::new();
@@ -2673,7 +2686,9 @@ pub(crate) fn project_spatial_dimension_constraints(
         else {
             continue;
         };
-        if let Some(sketch) = spatial_by_planar_id.get(&crate::ids::neutral_sketch_id(placement)) {
+        if let Some(sketch) =
+            spatial_by_planar_id.get(&crate::records::identity_keys::neutral_sketch_id(placement))
+        {
             let sketch = sketch.clone();
             spatial_by_scope.insert((scope, scope_record_index), sketch);
         }
@@ -2710,11 +2725,14 @@ pub(crate) fn project_spatial_dimension_constraints(
     for parameter in parameters {
         if let Some(length) = design_length(parameter) {
             parameter_lengths.insert(
-                crate::ids::neutral_parameter_id(parameter),
+                crate::records::identity_keys::neutral_parameter_id(parameter),
                 length.get().abs(),
             );
         }
-        parameters_by_id.insert(crate::ids::neutral_parameter_id(parameter), parameter);
+        parameters_by_id.insert(
+            crate::records::identity_keys::neutral_parameter_id(parameter),
+            parameter,
+        );
     }
     let source_constraints = project_all_dimension_constraints(inputs, &[], linear_tolerance);
     let mut parameter_constraint_counts = HashMap::new();

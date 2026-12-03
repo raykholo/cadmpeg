@@ -36,3 +36,8 @@ pub(crate) mod sketch_relations;
 mod tests;
 pub(crate) mod topology;
 pub(crate) mod xref;
+
+pub(crate) mod identity_keys;
+pub(crate) mod parameter_scope_wire;
+pub(crate) mod presentation;
+pub(crate) mod rigid_group;

@@ -371,7 +371,7 @@ fn bind_cut(both: bool, surviving: u32) -> (ProfileRef, Vec<LossNote>, Vec<Sketc
     draft.history_state_id = Some(2);
     draft.previous_history_state_id = Some(1);
     let previous_offset =
-        crate::design::decode::scopes::parameter_scope::parameter_scope_previous_history_offset(
+        crate::records::parameter_scope_wire::parameter_scope_previous_history_offset(
             "Extrude",
             usize::try_from(draft.paired_byte_offset - draft.feature_ordinal_offset).unwrap(),
             false,

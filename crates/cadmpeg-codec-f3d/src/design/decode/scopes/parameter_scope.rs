@@ -85,7 +85,7 @@ use crate::layout::canvas_scope_tail_98 as canvas_tail;
 use crate::layout::canvas_scope_typed_tail as typed_canvas_tail;
 use crate::layout::named_parameter_scope_tail as named_tail;
 use crate::layout::reciprocal_hole_tail as hole_tail;
-use crate::layout::thread_hole_companion_tail as thread_companion_tail;
+
 use crate::layout::typed_reference_parameter_scope_tail as typed_tail;
 use crate::records::feature::assembly;
 use crate::records::feature::coil;
@@ -1754,75 +1754,6 @@ fn scope_reference_table_ends_at(
             .any(|offset| start.checked_add(offset) == Some(count_at))
 }
 
-/// The associated-reference count and closing-reference presence of an
-/// `Assemble` scope tail longer than the 88-byte fixed form: each associated
-/// reference adds eleven bytes, and a closing reference to the scope adds ten
-/// (its eleven bytes replace one of the two closing zero bytes).
-pub(crate) fn assemble_extended_tail(tail_length: usize) -> Option<(usize, bool)> {
-    let extra = tail_length.checked_sub(88)?;
-    match (extra / 11, extra % 11) {
-        (associated @ 1.., 0) => Some((associated, false)),
-        (associated, 10) => Some((associated, true)),
-        _ => None,
-    }
-}
-
-pub(crate) fn parameter_scope_tail_length_is_valid(
-    kind: impl AsRef<str>,
-    tail_length: usize,
-) -> bool {
-    let kind = kind.as_ref();
-    if (80..=590).contains(&tail_length) && tail_length.is_multiple_of(2) {
-        return true;
-    }
-    match kind {
-        "Assemble" => {
-            matches!(tail_length, 72 | 76 | 77 | 78 | 87)
-                || assemble_extended_tail(tail_length).is_some()
-        }
-        "CopyPasteBodies" => tail_length == 110,
-        "Hole" => matches!(tail_length, 72 | 76 | 77 | 78 | 87 | 109 | 119),
-        "CoilPrimitive" => matches!(tail_length, 72 | 76 | 77 | 78 | 87 | 88),
-        _ => matches!(tail_length, 72 | 76 | 77 | 78 | 87),
-    }
-}
-
-/// Tail byte that begins the second marked reference of an 87- or 88-byte fixed tail.
-pub(super) const FIXED_TAIL_SECOND_REFERENCE: usize = 30;
-
-pub(crate) fn parameter_scope_previous_history_offset(
-    kind: impl AsRef<str>,
-    tail_length: usize,
-    rigid_group: bool,
-    second_tail_reference: bool,
-) -> Option<usize> {
-    if kind.as_ref() == "Thread"
-        && tail_length == thread_companion_tail::LEN
-        && !second_tail_reference
-    {
-        return Some(thread_companion_tail::PREVIOUS_HISTORY_STATE);
-    }
-    fixed_tail_previous_history_offset(
-        kind.as_ref(),
-        tail_length,
-        rigid_group,
-        second_tail_reference,
-    )
-}
-
-pub(crate) fn named_reciprocal_hole_previous_history_offset(
-    tail_length: usize,
-    label_units: usize,
-) -> Option<usize> {
-    let label_bytes = label_units.checked_mul(2)?;
-    let relative = match tail_length.checked_sub(label_bytes)? {
-        110 => 53,
-        120 => 63,
-        _ => return None,
-    };
-    label_bytes.checked_add(relative)
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ScopeTailForm {
     Fixed,
@@ -2006,50 +1937,6 @@ fn typed_scope_tail(
             state: typed_tail::STATE_BYTES + label,
             flags: typed_tail::NO_RESULT_FLAG + shift,
         })
-}
-
-pub(crate) fn typed_scope_previous_history_offset(kind: &str, tail_length: usize) -> Option<usize> {
-    if tail_length == typed_tail::LEN {
-        Some(typed_tail::PREVIOUS_HISTORY_STATE_ID)
-    } else if kind == "Assemble"
-        && tail_length == typed_tail::LEN + crate::bytes::TYPED_LOCAL_REFERENCE_LEN
-    {
-        Some(typed_tail::PREVIOUS_HISTORY_STATE_ID + crate::bytes::TYPED_LOCAL_REFERENCE_LEN)
-    } else {
-        None
-    }
-}
-
-fn fixed_tail_previous_history_offset(
-    kind: &str,
-    tail_length: usize,
-    rigid_group: bool,
-    second_tail_reference: bool,
-) -> Option<usize> {
-    if rigid_group && kind == "As-built" {
-        return crate::design::assembly::OrdinaryRigidGroupTail::for_length(tail_length)
-            .map(|tail| tail.previous_history);
-    }
-    if kind == "Assemble" {
-        if let Some((associated, _)) = assemble_extended_tail(tail_length) {
-            return associated.checked_mul(11)?.checked_add(41);
-        }
-    }
-    match (kind, tail_length) {
-        ("As-built", crate::layout::ordinary_rigid_group_tail_88::LEN) => {
-            Some(crate::layout::ordinary_rigid_group_tail_88::PREVIOUS_HISTORY_STATE_ID)
-        }
-        ("Hole", 98) => Some(42),
-        ("Hole", 108) => Some(52),
-        ("CopyPasteBodies", 110) | ("Hole", 109) => Some(53),
-        ("Hole", 119) => Some(63),
-        ("CoilPrimitive", 88) => None,
-        (_, 72 | 76) => Some(30),
-        (_, 77 | 78) => Some(31),
-        (_, 87 | 88) if second_tail_reference => Some(41),
-        (_, 87) => Some(31),
-        _ => None,
-    }
 }
 
 #[cfg(test)]
@@ -2325,13 +2212,13 @@ pub(in crate::design::decode) fn parse_parameter_scope_with_type_guid(
             use crate::layout::assembly_rigid_as_built_scope as ordinary;
             let guid_padding = ordinary::REFERENCE_COUNT - ordinary::ZERO_RUN_150;
             let frame_length = u64::try_from(paired_at.checked_sub(start)?).ok()?;
-            let layout = crate::design::assembly::RigidGroupLayout::new(
+            let layout = crate::records::rigid_group::RigidGroupLayout::new(
                 frame_length,
                 u64::try_from(tail_length).ok()?,
             )?;
             let typed = layout.stride == crate::bytes::TYPED_LOCAL_REFERENCE_LEN;
             if !typed
-                && crate::design::assembly::OrdinaryRigidGroupTail::read(
+                && crate::records::rigid_group::OrdinaryRigidGroupTail::read(
                     bytes.get(kind_end..paired_at)?,
                 )
                 .is_none()
@@ -3120,3 +3007,11 @@ fn rectangular_construction_or_native(
 
 #[cfg(test)]
 mod tests;
+
+use crate::layout::thread_hole_companion_tail as thread_companion_tail;
+use crate::records::parameter_scope_wire::{
+    assemble_extended_tail, fixed_tail_previous_history_offset,
+    named_reciprocal_hole_previous_history_offset, parameter_scope_previous_history_offset,
+    parameter_scope_tail_length_is_valid, typed_scope_previous_history_offset,
+    FIXED_TAIL_SECOND_REFERENCE,
+};

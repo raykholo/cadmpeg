@@ -147,7 +147,7 @@ pub(super) fn tail_second_reference(bytes: &[u8], scope: &DesignParameterScope) 
     }
     let marker = usize::try_from(tail)
         .ok()?
-        .checked_add(super::parameter_scope::FIXED_TAIL_SECOND_REFERENCE)?;
+        .checked_add(crate::records::parameter_scope_wire::FIXED_TAIL_SECOND_REFERENCE)?;
     if bytes.get(marker) != Some(&1)
         || bytes.get(marker.checked_add(9)?..marker.checked_add(11)?) != Some(&[0; 2])
     {

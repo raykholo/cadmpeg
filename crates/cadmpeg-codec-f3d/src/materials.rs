@@ -34,10 +34,10 @@ use cadmpeg_protein::{
 
 use crate::bytes::{is_guid_prefix, lp_utf16_bounded, skip_lp_u32_bytes, take_lp_utf8};
 use crate::container::ContainerScan;
-use crate::design::presentation::{
+use crate::loss::F3dLossCode;
+use crate::records::presentation::{
     APPEARANCE_LIBRARY_ID, GUID_LEN, MODERN_APPEARANCE_LIBRARY_IDS as APPEARANCE_LIBRARY_ID_PAIR,
 };
-use crate::loss::F3dLossCode;
 use crate::writer::primitives::zero_fill_to;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpPart, Part};
@@ -898,7 +898,7 @@ pub(crate) fn decode_with_body_bindings<'a>(
     for appearance in &mut out {
         if let Some(assignment) = assignments.iter().find(|assignment| {
             appearance.visual_guid.as_deref().is_some_and(|guid| {
-                crate::design::presentation::visual_token(guid).is_some()
+                crate::records::presentation::visual_token(guid).is_some()
                     && guid.eq_ignore_ascii_case(&assignment.visual_guid)
             })
         }) {

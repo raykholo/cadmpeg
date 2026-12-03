@@ -565,7 +565,7 @@ impl<'a> Read<'a> {
         (first.id == scope.id
             && !rest.iter().any(|other| {
                 self.features
-                    .contains(&crate::ids::neutral_feature_id(other))
+                    .contains(&crate::records::identity_keys::neutral_feature_id(other))
             }))
         .then_some(group)
     }
@@ -963,7 +963,7 @@ impl<'a> Read<'a> {
 
     /// The pick of the construction plane whose scope is `plane`.
     pub(super) fn datum(&self, plane: &DesignParameterScope) -> Option<Picked> {
-        let feature = crate::ids::neutral_feature_id(plane);
+        let feature = crate::records::identity_keys::neutral_feature_id(plane);
         self.features.contains(&feature).then(|| {
             named(
                 PickTarget::Datum {
@@ -977,7 +977,7 @@ impl<'a> Read<'a> {
 
     /// The pick of the feature whose scope is `feature`.
     pub(super) fn feature(&self, feature: &DesignParameterScope) -> Option<Picked> {
-        let id = crate::ids::neutral_feature_id(feature);
+        let id = crate::records::identity_keys::neutral_feature_id(feature);
         self.features
             .contains(&id)
             .then(|| named(PickTarget::FeatureResult(id), feature.record_index))
@@ -1116,8 +1116,8 @@ impl<'a> Read<'a> {
     /// `suffix`.
     fn within(&self, stream: &str, suffix: u64) -> Option<PickTarget> {
         let placement = (*self.index.sketch_placements.get(&(stream, suffix))?)?;
-        let planar = crate::ids::neutral_sketch_id(placement);
-        let spatial = crate::ids::neutral_spatial_sketch_id(placement);
+        let planar = crate::records::identity_keys::neutral_sketch_id(placement);
+        let spatial = crate::records::identity_keys::neutral_spatial_sketch_id(placement);
         let within = if self.sketches.contains(&planar) {
             NativeOwner::Sketch(planar)
         } else if self.spatial_sketches.contains(&spatial) {

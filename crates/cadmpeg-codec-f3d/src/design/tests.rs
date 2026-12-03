@@ -171,8 +171,8 @@ fn parameter_identity_distinguishes_repeated_source_ordinals() {
 
     assert_eq!(first.source_ordinal, second.source_ordinal);
     assert_ne!(
-        crate::ids::neutral_parameter_id(&first),
-        crate::ids::neutral_parameter_id(&second)
+        crate::records::identity_keys::neutral_parameter_id(&first),
+        crate::records::identity_keys::neutral_parameter_id(&second)
     );
 }
 

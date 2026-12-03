@@ -6,12 +6,13 @@ use std::collections::HashSet;
 use cadmpeg_ir::features::FeatureId;
 use cadmpeg_ir::ids::BodyId;
 
-use crate::ids::{native_stream, neutral_feature_id, DEFAULT_STREAM};
+use crate::ids::{native_stream, DEFAULT_STREAM};
 use crate::records::bodies::DesignBodyBinding;
 use crate::records::entity_header::DesignFeatureTimeline;
 use crate::records::feature::base_feature::DesignBaseFeatureConstruction;
 use crate::records::feature::derived_base::{projected_derived_base_group, timeline_items};
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+use crate::records::identity_keys::neutral_feature_id;
 
 use super::features::Ordinals;
 

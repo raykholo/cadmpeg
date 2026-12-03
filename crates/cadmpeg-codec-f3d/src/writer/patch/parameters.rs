@@ -20,8 +20,9 @@ use crate::design::decode::record::is_fatal;
 use crate::design::decode::sketch::next_indexed_record_offset;
 use crate::design_v11::configurations::agree;
 use crate::design_v11::configurations::rebase::{rebased, Rebased};
-use crate::ids::{native_scope_matches, native_stream, neutral_parameter_id};
+use crate::ids::{native_scope_matches, native_stream};
 use crate::native::F3dNative;
+use crate::records::identity_keys::neutral_parameter_id;
 use crate::records::parameters::DesignParameter as Native;
 use crate::writer::generate::design::parameters::{
     database_value, printed_expression, reference_ids,

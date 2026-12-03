@@ -84,7 +84,7 @@ pub(crate) fn attach(
                     }
                 })
         })
-        .map(|root| crate::ids::neutral_component_id(&root.context_uuid))
+        .map(|root| crate::records::identity_keys::neutral_component_id(&root.context_uuid))
         .collect();
     let listed = super::decode::sketch_owners::read(
         ctx,
@@ -384,7 +384,8 @@ fn resolve(
                 if space.component_record_index == record
                     && native_stream(&space.id) == native_stream(id)
                 {
-                    let id = crate::ids::neutral_component_id(&space.context_uuid);
+                    let id =
+                        crate::records::identity_keys::neutral_component_id(&space.context_uuid);
                     if sources
                         .definitions
                         .iter()

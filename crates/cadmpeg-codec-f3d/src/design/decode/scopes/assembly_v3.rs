@@ -751,7 +751,7 @@ pub(crate) fn alignment_layout(
             .checked_sub(scope.feature_ordinal_offset())?,
     )
     .ok()?;
-    let closing = match super::parameter_scope::assemble_extended_tail(tail_length) {
+    let closing = match crate::records::parameter_scope_wire::assemble_extended_tail(tail_length) {
         Some((_, true)) => stride - 1,
         _ => 0,
     };

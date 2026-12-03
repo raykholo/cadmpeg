@@ -20,7 +20,8 @@ fn a_bound_definition_retains_its_identity_without_an_occurrence() {
         limits: cadmpeg_core::decode::ResourceLimits::default(),
     };
     let projection = super::super::project_local_components(&sources).unwrap();
-    let id = crate::ids::neutral_component_id(&super::guid(super::COMPONENT_CONTEXT));
+    let id =
+        crate::records::identity_keys::neutral_component_id(&super::guid(super::COMPONENT_CONTEXT));
     assert!(projection.occurrences.is_empty());
     assert!(projection.losses.is_empty());
     assert_eq!(projection.definitions.len(), 2);
@@ -70,7 +71,7 @@ fn an_unplaced_definition_retains_its_owned_body() {
         (super::COMPONENT_CONTEXT, super::COMPONENT_BODY),
         (super::ROOT_CONTEXT, super::ROOT_BODY),
     ] {
-        let id = crate::ids::neutral_component_id(&super::guid(context));
+        let id = crate::records::identity_keys::neutral_component_id(&super::guid(context));
         let definition = projection
             .definitions
             .iter()
@@ -253,18 +254,18 @@ fn a_history_only_pair_takes_the_live_bodies_and_definition_of_its_entity_cluste
         pair(3000),
         super::super::HistoryPairOwner {
             peers: BTreeSet::from([in_component]),
-            definition: Some(crate::ids::neutral_component_id(&super::guid(
-                super::COMPONENT_CONTEXT
-            ))),
+            definition: Some(crate::records::identity_keys::neutral_component_id(
+                &super::guid(super::COMPONENT_CONTEXT)
+            )),
         }
     );
     assert_eq!(
         pair(4000),
         super::super::HistoryPairOwner {
             peers: BTreeSet::from([in_root]),
-            definition: Some(crate::ids::neutral_component_id(&super::guid(
-                super::ROOT_CONTEXT
-            ))),
+            definition: Some(crate::records::identity_keys::neutral_component_id(
+                &super::guid(super::ROOT_CONTEXT)
+            )),
         }
     );
     assert_eq!(pair(5000), super::super::HistoryPairOwner::default());

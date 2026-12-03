@@ -277,7 +277,7 @@ impl Document {
     }
 
     pub(in crate::design_v11) fn id(&self) -> FeatureId {
-        crate::ids::neutral_feature_id(&self.records.design_parameter_scopes[0])
+        crate::records::identity_keys::neutral_feature_id(&self.records.design_parameter_scopes[0])
     }
 
     /// A parameter of the first feature whose source role is `role`.
@@ -456,7 +456,7 @@ pub(in crate::design_v11) fn reference(input: &ConstructionInput) -> &OrderedSel
 
 pub(in crate::design_v11) fn datum(plane: &DesignParameterScope) -> PickTarget {
     PickTarget::Datum {
-        feature: crate::ids::neutral_feature_id(plane),
+        feature: crate::records::identity_keys::neutral_feature_id(plane),
         part: None,
     }
 }
@@ -1065,7 +1065,7 @@ fn a_seed_record_of_a_listed_scope_seeds_that_feature() {
     let mut seed = scope_at(DesignFeatureKind::Extrude, 40);
     seed.try_edit(|draft| draft.history_state_id = Some(3))
         .unwrap();
-    let id = crate::ids::neutral_feature_id(&seed);
+    let id = crate::records::identity_keys::neutral_feature_id(&seed);
     let groups = || [group(0, 100, &[101], DesignOperandRole::BODIES_A)];
     let seeds = |scopes: Vec<DesignParameterScope>| {
         let stated = Document::new(scopes)
