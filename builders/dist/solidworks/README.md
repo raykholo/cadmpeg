@@ -316,3 +316,9 @@ Python front end includes the same design/API step in its failure message.
 Both front ends rewrite `results.json` after each recipe, before closing its document. Failures append to `FixtureBuilder.log` in the same run folder before the failed result is saved. The log is included in the zip when present; only the final VBA completion/error message is interactive.
 
 PDF privacy: compressed parts are decoded and checked; anything unreadable is held. Cancel never deletes files. If moving to the -private folder fails, files are kept in place and no zip is made.
+
+P20 builds two separate bosses (Merge result off) and one through-all cut.
+We use [FeatureCut4](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~FeatureCut4.html):
+UseFeatScope false cuts all bodies; the selected-body twin uses UseFeatScope
+true, UseAutoSelect false and the second boss's body selected at mark 8.
+The Python and VBA routes use the same scope flags.

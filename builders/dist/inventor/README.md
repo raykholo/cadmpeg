@@ -73,3 +73,8 @@ Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharin
 **API members to verify.** These calls were written from Inventor's documentation and were not measured on an install (the builder treats a failure of any of them as "cannot tell" and carries on): `Application.InstallPath`, `ApplicationAddIn.Activated` and `Activate`, `ApplicationAddIns.ItemById` for the STEP and PDF translator class ids, `DesignProject.TemplatesPath`, `FileManager.GetTemplateFile` with the metric system of measure, `Documents.Add` with an empty template name for a blank document. The iLogic rule loads `System.Windows.Forms.OpenFileDialog` by name for the template picker.
 
 **Privacy.** No user or computer name is written to any file, log or zip. The only real path a person sees is the Desktop path in their own end box.
+
+P20 uses two New Body extrudes and a through-all cut. We pass the selected
+SurfaceBodies in an ObjectCollection to
+[ExtrudeDefinition.SetAffectedBodies](https://help.autodesk.com/cloudhelp/2024/ENU/Inventor-API/files/ExtrudeDefinition_SetAffectedBodies.htm).
+Both Python and iLogic use this scope; the positive-X body is the second block.

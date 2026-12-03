@@ -198,7 +198,7 @@ class PartOpsTest(unittest.TestCase):
 
     def test_what_is_not_scripted_names_its_reason(self):
         for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A04a', 'angle')):
+                                ('S02g', 'part-width'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 

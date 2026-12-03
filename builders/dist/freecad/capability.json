@@ -851,6 +851,14 @@
   "scripted": true,
   "why_not": ""
  },
+ "P20a": {
+  "scripted": false,
+  "why_not": "multi-body scoped cut adapter is not implemented"
+ },
+ "P20b": {
+  "scripted": false,
+  "why_not": "multi-body scoped cut adapter is not implemented"
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""
