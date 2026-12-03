@@ -95,11 +95,31 @@ STEP_QUEUE = Path("/Users/Shared/OnshapeFixtureBuilder/out/step-backfill.jsonl")
 
 
 class NearLimit(runtime.BudgetExceeded):
-    pass
+    bucket_local = True
 
 
 class Throttled(runtime.BudgetExceeded):
     """Onshape asked us to slow down. The builder stops the sitting at once."""
+
+
+RECIPE_BUCKETS = RATE_FILE.with_name("recipe-buckets.json")
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def bucket_waits():
+    # Share the existing adaptive backoff with the driver, including reset headers.
+    import allrun
+    return allrun.rate_wait(by_bucket=True)
+
+
+def recipe_wait(recipe, waits):
+    return max((waits.get(b, 0) for b in read_json(RECIPE_BUCKETS).get(recipe, [])), default=0)
 
 
 # Runs inside the onshape.com page. Returns status, body text and any Retry-After header.
@@ -142,8 +162,23 @@ class BrowserClient:
         self.export_low = DEFER_STEP.is_file()
         self._last = None
 
+    def begin_recipe(self, recipe):
+        self.recipe = recipe
+        return recipe_wait(recipe, bucket_waits())
+
     def call(self, method, path, query=None, body=None, accept=JSON_ACCEPT, raw=False):
         """One request in the page. raw=True returns (status, bytes) of a file download."""
+        bucket = rate_bucket(path)
+        if getattr(self, "recipe", None):
+            history = read_json(RECIPE_BUCKETS)
+            if bucket not in history.get(self.recipe, []):
+                history[self.recipe] = sorted(set(history.get(self.recipe, [])) | {bucket})
+                try:
+                    RECIPE_BUCKETS.write_text(json.dumps(history, indent=1))
+                except OSError:
+                    pass  # The history only lets later sittings skip early; it never stops a build.
+            if bucket_waits().get(bucket, 0) > 0 and not is_export_bucket(bucket):
+                raise NearLimit("Onshape rate limit bucket %s is spent; deferring recipe" % bucket)
         if raw and accept == JSON_ACCEPT:
             accept = "application/octet-stream"
         if self.calls >= self.max_calls:
@@ -193,11 +228,19 @@ class BrowserClient:
                 except OSError:
                     pass
             elif remaining is not None and remaining <= margin and status != 429:
-                raise NearLimit("Onshape rate limit nearly reached (%s: %s left); stopping this sitting until it "
+                raise NearLimit("Onshape rate limit nearly reached (%s: %s left); deferring recipe until it "
                                 "resets" % (bucket, remaining))
         if status == 429 or res.get("retryAfter"):
             # results.json leaves the machine: document, element and request ids in the URL are written as <id>
             shown = re.sub(r"[0-9A-Za-z]{20,}", "<id>", url.split("?", 1)[0])
+            if limits:
+                stored = read_json(RATE_FILE)
+                state = stored.get(bucket, {})
+                state["spent_until"] = time.time() + max(3600, first_int(res.get("retryAfter")) or 0)
+                stored[bucket] = state
+                RATE_FILE.write_text(json.dumps(stored, indent=1))
+                raise NearLimit("Onshape rate limit bucket %s throttled (Retry-After %s); deferring recipe"
+                                % (bucket, res.get("retryAfter")))
             raise Throttled("Onshape throttled %s %s (status %s, Retry-After %s); stopping this sitting"
                             % (method, shown, status, res.get("retryAfter")))
         if raw:

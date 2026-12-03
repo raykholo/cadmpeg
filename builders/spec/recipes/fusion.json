@@ -7058,6 +7058,186 @@
       "scripted": true
     },
     {
+      "id": "F43",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Nested external placements in a Fusion archive",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "external_design",
+              "params": {
+                "name": "F43-sub",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "place": {
+                      "part": "P01a",
+                      "name": "block",
+                      "at": [
+                        5,
+                        6,
+                        7
+                      ],
+                      "turn": [
+                        [
+                          "Y",
+                          90
+                        ]
+                      ],
+                      "linked": true,
+                      "grounded": false
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "external_design",
+              "params": {
+                "name": "F43-mid",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "place": {
+                      "name": "sub",
+                      "at": [
+                        30,
+                        20,
+                        10
+                      ],
+                      "turn": [
+                        [
+                          "Z",
+                          90
+                        ]
+                      ],
+                      "linked": true,
+                      "grounded": false,
+                      "sub": "F43-sub"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "place": {
+                "sub": "F43-mid",
+                "name": "mid",
+                "at": [
+                  100,
+                  200,
+                  300
+                ],
+                "turn": [
+                  [
+                    "X",
+                    90
+                  ]
+                ],
+                "linked": true,
+                "grounded": false
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "export_archive",
+              "params": {
+                "format": "f3z"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyNested external placements in a Fusion archive. We use four separate cloud designs: P01a, F43-sub, F43-mid and F43a. P01a is a 20 × 30 × 10 block, x −10…10, y −15…15, z 0…10. F43-sub contains one linked P01a, rotated +90° about its parent Y axis then translated to (5, 6, 7). F43-mid contains one linked F43-sub, rotated +90° about its parent Z axis then translated to (30, 20, 10). F43a contains one linked F43-mid, rotated +90° about its parent X axis then translated to (100, 200, 300). All three translations are in the containing design’s axes; each rotation is about the inserted design’s origin before translation. Keep all three external links.How: Build P01a as dimensioned above (or open the P01a.f3d made by our Fusion builder), then save it to the cloud as P01a. Create an empty design, save to the cloud as F43-sub, and use Insert into Current Design from the Data Panel to insert P01a with its link kept. Unground the occurrence if needed. With the root active, use Move/Copy, Component: first rotate +90° about root Y with the pivot at the root origin, then translate in root coordinates to (5, 6, 7). Reset the move pivot to the root axes before entering the translation; do not use the rotated component axes. Capture Position and save. Create another empty design, save as F43-mid, insert F43-sub with its link kept, rotate +90° about root Z, then translate in root coordinates to (30, 20, 10), resetting the pivot axes. Capture Position and save. Create another empty design, save as F43a, insert F43-mid with its link kept, rotate +90° about root X, then translate in root coordinates to (100, 200, 300), again resetting the pivot axes. Capture Position and save. Do not break links, flatten the hierarchy or insert P01a directly into F43a. The browser must show F43a → F43-mid → F43-sub → P01a with external references at all three insertion levels. Inspect → Measure: the block origin is (124, 183, 325), and its local +X, +Y, +Z point along top +Y, −X, +Z. Expected: one solid, six planar faces, volume 6000 mm³; top bounding box (109, 173, 325) to (139, 193, 335), size 30 × 20 × 10 mm. File → Export: select Fusion archive .f3z and save F43a.f3z. Reopen the archive in a new cloud location and check all three links and placements; send only F43a.f3z. A local .f3d or STEP is only a source block, not the finished archive. If capture or export is unavailable, record the limitation on the card."
+        }
+      },
+      "source_text": "Fusion onlyNested external placements in a Fusion archive. We use four separate cloud designs: P01a, F43-sub, F43-mid and F43a. P01a is a 20 × 30 × 10 block, x −10…10, y −15…15, z 0…10. F43-sub contains one linked P01a, rotated +90° about its parent Y axis then translated to (5, 6, 7). F43-mid contains one linked F43-sub, rotated +90° about its parent Z axis then translated to (30, 20, 10). F43a contains one linked F43-mid, rotated +90° about its parent X axis then translated to (100, 200, 300). All three translations are in the containing design’s axes; each rotation is about the inserted design’s origin before translation. Keep all three external links.How: Build P01a as dimensioned above (or open the P01a.f3d made by our Fusion builder), then save it to the cloud as P01a. Create an empty design, save to the cloud as F43-sub, and use Insert into Current Design from the Data Panel to insert P01a with its link kept. Unground the occurrence if needed. With the root active, use Move/Copy, Component: first rotate +90° about root Y with the pivot at the root origin, then translate in root coordinates to (5, 6, 7). Reset the move pivot to the root axes before entering the translation; do not use the rotated component axes. Capture Position and save. Create another empty design, save as F43-mid, insert F43-sub with its link kept, rotate +90° about root Z, then translate in root coordinates to (30, 20, 10), resetting the pivot axes. Capture Position and save. Create another empty design, save as F43a, insert F43-mid with its link kept, rotate +90° about root X, then translate in root coordinates to (100, 200, 300), again resetting the pivot axes. Capture Position and save. Do not break links, flatten the hierarchy or insert P01a directly into F43a. The browser must show F43a → F43-mid → F43-sub → P01a with external references at all three insertion levels. Inspect → Measure: the block origin is (124, 183, 325), and its local +X, +Y, +Z point along top +Y, −X, +Z. Expected: one solid, six planar faces, volume 6000 mm³; top bounding box (109, 173, 325) to (139, 193, 335), size 30 × 20 × 10 mm. File → Export: select Fusion archive .f3z and save F43a.f3z. Reopen the archive in a new cloud location and check all three links and placements; send only F43a.f3z. A local .f3d or STEP is only a source block, not the finished archive. If capture or export is unavailable, record the limitation on the card.",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "faces": 6,
+          "bbox": [
+            [
+              109,
+              173,
+              325
+            ],
+            [
+              139,
+              193,
+              335
+            ]
+          ],
+          "size": [
+            30,
+            20,
+            10
+          ],
+          "manual": "We check the three external links, hierarchy and composed placements by hand.",
+          "placement": {
+            "instances": [
+              {
+                "path": "mid/sub/block",
+                "part": "P01a",
+                "t": [
+                  124,
+                  183,
+                  325
+                ],
+                "R": [
+                  [
+                    0,
+                    -1,
+                    0
+                  ],
+                  [
+                    1,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "grounded": false,
+                "external": true
+              }
+            ],
+            "bbox": [
+              [
+                109,
+                173,
+                325
+              ],
+              [
+                139,
+                193,
+                335
+              ]
+            ],
+            "solids": 1,
+            "levels": 3,
+            "external_refs": [
+              "F43-mid",
+              "F43-sub",
+              "P01a"
+            ]
+          }
+        }
+      },
+      "scripted": false,
+      "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
+    },
+    {
       "id": "F45",
       "rev": 1,
       "app": "fusion",
