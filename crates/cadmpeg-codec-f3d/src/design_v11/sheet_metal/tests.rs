@@ -96,6 +96,51 @@ fn each_rule_record_of_a_definition_is_one_rule() {
     }
 }
 
+#[test]
+fn leading_reference_settings_supply_v11_rules_without_a_mask() {
+    use crate::records::sheet_metal_settings::{
+        DesignSheetMetalSettingsInputs, V3RuleReferenceTail,
+    };
+
+    let definitions = BTreeMap::from([(String::new(), crate::tree::file_root_id())]);
+    for tail in [
+        V3RuleReferenceTail::ZeroPair,
+        V3RuleReferenceTail::OneZeroPair,
+    ] {
+        let mut settings = settings(Some(0.125));
+        settings.mask = None;
+        settings.inputs = DesignSheetMetalSettingsInputs::V3LeadingReference {
+            first: 170,
+            rule_reference_tail: tail,
+        };
+        let mut records = Records::default();
+        records.design_sheet_metal_settings.push(settings);
+        crate::test_support::with_decode_context(|ctx| {
+            let mut losses = Vec::new();
+            let rules = rules(ctx, &records, &definitions, &mut losses).unwrap();
+            let [rule] = rules.as_slice() else {
+                panic!("expected one rule")
+            };
+            assert_eq!(rule.id, rule_id());
+            assert_eq!(rule.thickness, length_mm(1.25));
+            assert_eq!(
+                rule.native_ref
+                    .as_ref()
+                    .map(cadmpeg_ir::ids::Identity::as_str),
+                Some(records.design_sheet_metal_settings[0].id())
+            );
+            assert!(matches!(losses.as_slice(), [loss]
+                if loss.code == F3dLossCode::SheetMetalRuleControlsNative.kind()));
+            assert_eq!(
+                records.design_sheet_metal_settings[0]
+                    .inputs
+                    .leading_reference(),
+                Some(170)
+            );
+        });
+    }
+}
+
 fn wall(document: &Document) -> (Stated, Vec<i64>) {
     let stated = document.stated();
     let SheetMetalKind::Wall { profile, .. } = &sheet(&stated).kind else {

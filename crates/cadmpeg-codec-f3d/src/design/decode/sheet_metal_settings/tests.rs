@@ -512,3 +512,58 @@ fn unreadable_settings_keep_the_sibling_settings() {
         );
     }
 }
+
+#[test]
+fn leading_reference_frames_close_at_nonzero_stream_offsets() {
+    let primary = HashSet::from([50, 51, 52, 53, 54, 55]);
+    let types = HashMap::from([(51, (RULE_GUID, 0)), (52, (PRESENTATION_GUID, 0))]);
+    let registrations = registrations(3);
+    for tail in [&[0, 0][..], &[1, 0, 0][..]] {
+        let (record, frame) = leading_reference_fixture(tail);
+        let mut bytes = vec![0xff; 17];
+        let start = bytes.len();
+        bytes.extend_from_slice(&record);
+        let frame = PrimaryRecordFrame {
+            start,
+            member_end: start + frame.member_end,
+            end: start + frame.end,
+            ..frame
+        };
+        bytes.extend_from_slice(&[0xff; 13]);
+        let fields = parse_settings(&bytes, frame, 3, &primary, &types, &registrations).unwrap();
+        assert_eq!(fields.mask, None);
+        assert_eq!(fields.inputs.leading_reference(), Some(55));
+        assert_eq!(
+            (
+                fields.rule,
+                fields.presentation,
+                fields.owner,
+                fields.context
+            ),
+            (51, 52, 53, 54)
+        );
+        for end in frame.start..frame.end {
+            assert!(parse_settings(
+                &bytes,
+                PrimaryRecordFrame { end, ..frame },
+                3,
+                &primary,
+                &types,
+                &registrations
+            )
+            .is_none());
+        }
+        assert!(parse_settings(
+            &bytes,
+            PrimaryRecordFrame {
+                end: frame.end + 1,
+                ..frame
+            },
+            3,
+            &primary,
+            &types,
+            &registrations
+        )
+        .is_none());
+    }
+}
