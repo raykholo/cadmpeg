@@ -12,7 +12,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Fusion | 405 | 328 | 77 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 175 | 36 |
+| Onshape | 211 | 178 | 33 |
 | Solid Edge | 252 | 245 | 7 |
 | SolidWorks | 177 | 156 | 21 |
 | FreeCAD | 299 | 0 | 299 |
@@ -425,13 +425,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | D16a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | D17a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | D18a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — | — | — | — |
+| O01a | — | — | — | — | not yet: The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its fo… | — | — | — | — |
 | O02a | — | — | — | — | scripted | — | — | — | — |
-| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — | — | — | — |
+| O03a | — | — | — | — | scripted | — | — | — | — |
 | O04a | — | — | — | — | scripted | — | — | — | — |
-| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… | — | — | — | — |
-| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. | — | — | — | — |
-| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. | — | — | — | — |
+| O05a | — | — | — | — | scripted | — | — | — | — |
+| O06a | — | — | — | — | not yet: The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no… | — | — | — | — |
+| O07a | — | — | — | — | scripted | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — |
