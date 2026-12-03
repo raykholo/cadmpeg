@@ -46,6 +46,24 @@ pub(super) fn resolve(
         }
         rings.push(members);
     }
+    if std::env::var_os("CADMPEG_DIAG_PROFILE").is_some_and(|want| want.to_string_lossy() == profile.record_index.to_string()) {
+        for (index, ring) in rings.iter().enumerate() {
+            for (use_, counts) in ring {
+                let entity = entities.iter().find(|entity| entity.id() == &use_.entity);
+                eprintln!(
+                    "PROBE389 ring={index} entity={} reversed={:?} counts={:?} geometry={:?}",
+                    use_.entity.as_str().rsplit('@').next().unwrap_or(""),
+                    use_.reversed,
+                    counts,
+                    entity.map(|entity| format!("{:?}", entity.geometry).chars().take(400).collect::<String>())
+                );
+            }
+        }
+        let named = rings.iter().flatten().map(|(use_, _)| use_.entity.clone()).collect::<std::collections::HashSet<_>>();
+        for entity in entities.iter().filter(|entity| entity.sketch == sketch.id && entity.geometry.curve().is_some() && !named.contains(entity.id())) {
+            eprintln!("PROBE389 unnamed entity={} geometry={}", entity.id().as_str().rsplit('@').next().unwrap_or(""), format!("{:?}", entity.geometry).chars().take(300).collect::<String>());
+        }
+    }
     let selected = match crate::design::geometry::arrangement_regions_matching_counted_rings(
         sketch,
         entities,
