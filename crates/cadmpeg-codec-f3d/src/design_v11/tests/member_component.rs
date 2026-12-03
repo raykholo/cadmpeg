@@ -89,3 +89,50 @@ fn a_feature_of_a_folded_root_component_belongs_to_the_definition_of_its_member(
         id(member)
     );
 }
+
+#[test]
+fn a_scope_does_not_assign_features_to_a_definition_with_its_own_scope() {
+    let root = "f3d:archive:product-definition#root";
+    let child = "f3d:member.f3d@model:component#child";
+    let occurrence = cadmpeg_ir::ids::OccurrenceId::mint("f3d:model:occurrence#child").unwrap();
+    let mut definition = file_definition(root);
+    definition.occurrences.push(occurrence.clone());
+    let (mut ir, ids, owners) = component_document(
+        root,
+        vec![definition, file_definition(child)],
+        &[("child", child)],
+    );
+    ir.model
+        .occurrences
+        .push(cadmpeg_ir::products::Occurrence::new(
+            occurrence,
+            ProductDefinitionId::mint(child).unwrap(),
+            None,
+        ));
+    let mut child_scope = ir.design.scopes[0].clone();
+    child_scope.definition = ProductDefinitionId::mint(child).unwrap();
+    child_scope.roots.clear();
+    ir.design.scopes.push(child_scope);
+    let mut losses = Vec::new();
+    super::super::settle_components(
+        &mut ir,
+        &[(ProductDefinitionId::mint(root).unwrap(), ids)],
+        &owners,
+        &BTreeSet::new(),
+        &mut losses,
+    );
+    assert!(ir.design.features[0].component.is_none());
+    assert_eq!(
+        ir.spanned_definitions(&ProductDefinitionId::mint(root).unwrap()),
+        BTreeSet::from([root])
+    );
+    let [loss] = losses.as_slice() else {
+        panic!("one loss: {losses:?}")
+    };
+    assert_eq!(
+        loss.code,
+        crate::loss::F3dLossCode::HistoryMemberComponentUnstated.kind()
+    );
+    assert!(loss.message.contains(child));
+    assert!(loss.message.contains("f3d:design:feature#child"));
+}
