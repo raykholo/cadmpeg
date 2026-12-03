@@ -85,6 +85,7 @@ fn compose(
         operation_poses,
         mut scene_sources,
         joints,
+        history,
     ) = session.take_member(ctx, &model_root, members)?;
     let source = ir
         .source
@@ -135,7 +136,15 @@ fn compose(
     if ctx.container_only() {
         members.clear();
         report.losses.append(&mut outer_losses);
-        return finalize_result(ctx, ir, source, report, fidelity, merge::Stated::default());
+        return finalize_result(
+            ctx,
+            ir,
+            source,
+            report,
+            fidelity,
+            merge::Stated::default(),
+            None,
+        );
     }
 
     let (merged, stated) = merge::merge_archive(
@@ -165,7 +174,19 @@ fn compose(
         &mut report.losses,
     )?;
     report.losses.append(&mut outer_losses);
-    finalize_result(ctx, ir, source, report, fidelity, stated)
+    session
+        .archive
+        .with_member_scan(scan, &model_root, |root_scan| {
+            finalize_result(
+                ctx,
+                ir,
+                source,
+                report,
+                fidelity,
+                stated,
+                Some((root_scan, &history)),
+            )
+        })
 }
 
 /// Gives each given-up part in `stream` that keeps only a digest a copy of
@@ -222,6 +243,7 @@ fn finalize_result(
     mut body: DecodeBody,
     mut source_fidelity: cadmpeg_ir::SourceFidelity,
     stated: merge::Stated,
+    history: Option<(&ContainerScan<'_>, &session::HistorySources)>,
 ) -> Result<Decoded, CodecError> {
     let merge::Stated {
         instance_scopes,
@@ -252,24 +274,45 @@ fn finalize_result(
         .collect();
     let depth = body.transfer.depth();
     let mut projected = crate::design_v11::Projected::default();
+    let mut records = ir
+        .native
+        .namespace("f3d")
+        .map(|namespace| crate::design_v11::records::Records::load(ctx, namespace))
+        .transpose()?
+        .unwrap_or_default();
+    if let Some((_, history)) = history {
+        records.body_states.clone_from(&history.body_states);
+    }
+    let sketches = crate::design::sketches::Sketches::default();
+    let sources = history.map(|(scan, history)| crate::design_v11::Sources {
+        records: &records,
+        sketches: &sketches,
+        parameters: &[],
+        scan,
+        scope_histories: &history.scopes,
+        history_owners: &history.owners,
+        fidelity: &source_fidelity,
+    });
     cadmpeg_ir::design::projection::project_layer(
         ctx,
         "f3d",
         &mut ir,
         &mut body.losses,
         |ir, losses| {
-            projected = crate::design_v11::project(
+            projected = crate::design_v11::project_with_states(
                 ctx,
                 ir,
                 depth,
                 &joints,
                 &linear_tolerances,
                 None,
+                sources.as_ref(),
                 losses,
             )?;
             Ok(())
         },
     )?;
+    source_fidelity.attach_native_unknown_records(&mut ir, "f3d", projected.carried, ctx)?;
     crate::design_v11::exactness::annotate(&ir, &mut source_fidelity.annotations, projected.marks)?;
     ir.finalize();
     ir.source = Some(source);

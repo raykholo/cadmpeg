@@ -2701,7 +2701,6 @@ pub(crate) fn decode_archive_member<'a>(
         scan,
         crate::report::ReportScope::ArchiveMember(dialects.clone()),
     )?;
-    decoded.records = crate::design_v11::records::Records::default();
     decoded.operation_poses =
         crate::xref::operation_pose::collect(ctx, scan, &decoded.ir, &mut decoded.body.losses)?;
     decoded.scene_sources = crate::scene::sources(ctx, scan, &decoded.ir)?;

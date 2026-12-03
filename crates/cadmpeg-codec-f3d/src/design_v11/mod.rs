@@ -138,6 +138,29 @@ pub(crate) fn project(
     sources: Option<&Sources<'_>>,
     losses: &mut Vec<LossNote>,
 ) -> Result<Projected, CodecError> {
+    project_with_states(
+        ctx,
+        ir,
+        depth,
+        scope_joints,
+        linear_tolerances,
+        sources,
+        sources,
+        losses,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn project_with_states(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    depth: DecodeDepth,
+    scope_joints: &[ScopeJoint],
+    linear_tolerances: &HashMap<String, f64>,
+    sources: Option<&Sources<'_>>,
+    state_sources: Option<&Sources<'_>>,
+    losses: &mut Vec<LossNote>,
+) -> Result<Projected, CodecError> {
     let mut marks = Vec::new();
     let mut incomplete = BTreeSet::new();
     if depth < DecodeDepth::Design {
@@ -243,7 +266,7 @@ pub(crate) fn project(
                     state: scope.history_state_id(),
                     previous: scope.previous_history_state_id(),
                     flags: scope.tail_flags,
-                    history: sources
+                    history: state_sources
                         .and_then(|sources| sources.scope_histories.get(&scope.id))
                         .map(String::as_str),
                 },
@@ -379,7 +402,7 @@ pub(crate) fn project(
     let index = read::Index::new(
         records,
         &ir.model.assets,
-        sources.map(|sources| sources.scope_histories),
+        state_sources.map(|sources| sources.scope_histories),
         (&ir.geometry.bodies, &ir.geometry.subds),
     );
     let inserted = sources.is_none().then(|| combine_tools::Inserted {
@@ -592,7 +615,7 @@ pub(crate) fn project(
         );
     }
     let mut carried = Vec::new();
-    match (root, sources) {
+    match (root, state_sources) {
         (Some(root), Some(sources)) => {
             carried = states::project(ctx, ir, sources, &root, &tails, losses)?;
         }
