@@ -64,6 +64,7 @@ def exclusion(rid,twin,text):
         'E03':'native Split Solid/Split Face or a zero-thickness surface tool is the distinguishing feature; STL discards that topology.',
         'F11':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'P15':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
+        'F45':'native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.',
         'F13':'native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.',
         'X10':'native Coil (including spiral and end options) is required; no native helix/sweep feature exists.',
         'W01':'native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.',
