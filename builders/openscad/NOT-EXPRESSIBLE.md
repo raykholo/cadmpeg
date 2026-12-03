@@ -183,6 +183,7 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F39b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F40a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F41a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F48a: history-only: revolving one of two sketch regions that share an edge tests which region the program picks in a sketch; OpenSCAD has no sketch regions and keeps only the resulting solid.
 - F51a: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - F51b: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - F51c: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.

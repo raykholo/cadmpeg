@@ -5,6 +5,9 @@
 
 
 ## v1.84 — 2026-12-02
+- We add F48: a full revolve about a sketch line using only one atomic region of two loops sharing an edge segment. The Fusion builder selects by area and centroid, with an explicit uniqueness check. The analytic answer is 12000π mm³, four faces, and bounds (20, −20, 0) to (60, 20, 40). The booklet PDF still needs rebuilding.
+
+## v1.84 — 2026-12-02
 - Add F51a–d: Fusion two-sided All extrudes, independent 5°/5° and 5°/10° tapers, New Body and Join with empty participants. The Fusion builder attempts all four and reports a refused Join with its exact error. Final geometry requires manual verification; no finite endpoint is assumed. The PDF is not rebuilt yet.
 
 ## v1.83 — 2026-11-25

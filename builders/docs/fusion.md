@@ -70,6 +70,8 @@ for the cut and [ExtrudeFeatureInput.participantBodies](https://help.autodesk.co
 to supply both bodies or only the positive-X block. We select before adding
 the cut, and reject an ambiguous body count.
 
+F48 selects one atomic region of two shared-edge loops. We use the public `Profile.areaProperties(CalculationAccuracy.HighCalculationAccuracy)` and `AreaProperties.area` / `centroid`, transform the sketch centroid with `Sketch.sketchToModelSpace`, and pass the unique matching `Profile` to `RevolveFeatures.createInput`. References: https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Profile_areaProperties.htm and https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/AreaProperties.htm. We fail if no region or multiple regions match; we never select the union.
+
 For the shared sheet-metal recipes, we use the existing `FlangeFeatures.createContourFlangeInput`
 path for S08a/b, `MirrorFeatures.createInput` for S14a, and
 `ThroughAllExtentDefinition.create` with an extrude cut for S15b. Their public reference pages are
