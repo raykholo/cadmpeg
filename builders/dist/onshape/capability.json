@@ -568,8 +568,8 @@
   "why_not": "sheet metal flange datum, bend position or direction is not scripted"
  },
  "S02e": {
-  "scripted": false,
-  "why_not": "sheet metal flange datum, bend position or direction is not scripted"
+  "scripted": true,
+  "why_not": ""
  },
  "S02f": {
   "scripted": false,
@@ -585,19 +585,19 @@
  },
  "S02i": {
   "scripted": false,
-  "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
+  "why_not": "Onshape sheetMetalFlange featurespec (library 3132) exposes flangeAlignment and angleControlType but no Arc/Straight Line bend-transition parameter; no equivalent transition feature is present in the cached specs."
  },
  "S03a": {
   "scripted": true,
   "why_not": ""
  },
  "S03b": {
-  "scripted": false,
-  "why_not": "a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query cannot be fixed offline"
+  "scripted": true,
+  "why_not": ""
  },
  "S03c": {
-  "scripted": false,
-  "why_not": "a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query cannot be fixed offline"
+  "scripted": true,
+  "why_not": ""
  },
  "S03d": {
   "scripted": true,
@@ -608,8 +608,8 @@
   "why_not": ""
  },
  "S03f": {
-  "scripted": false,
-  "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+  "scripted": true,
+  "why_not": ""
  },
  "S04a": {
   "scripted": true,
@@ -644,20 +644,20 @@
   "why_not": ""
  },
  "S06a": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S06b": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S06c": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S06d": {
-  "scripted": false,
-  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
+  "scripted": true,
+  "why_not": ""
  },
  "S07a": {
   "scripted": true,
