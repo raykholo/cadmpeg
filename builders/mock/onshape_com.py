@@ -332,6 +332,7 @@ class Application:
         # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
         self.model = self.design.get("model") or self.design
         self.calls = 0
+        self.featurescript_calls = 0
         self.log = []
         self.ids = 0
         self.holes = [op for op in self.model.get("ops", []) if op.get("type") == "hole"]
@@ -375,6 +376,8 @@ class Application:
 
     def call(self, method, path, query=None, body=None, raw=False):
         self.calls += 1
+        if method == "POST" and path.endswith("/featurescript"):
+            self.featurescript_calls += 1
         self.log.append((method, path))
         answer = self.drawing.call(method, path, query, body, raw)
         if answer is not None:
