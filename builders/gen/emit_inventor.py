@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.1'
+BUILDER_VERSION = '2026.12.03.1'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -567,10 +567,10 @@ def written(target):
 
 
 class Builder:
-    def __init__(self, app, doc, root=None):
+    def __init__(self, app, doc, root=None, sheetmetal=False):
         self.app, self.doc = app, doc
         self.root = Path(root) if root is not None else Path.cwd()
-        self.cd = doc.ComponentDefinition
+        self.cd = sheet_metal_definition(doc) if sheetmetal else doc.ComponentDefinition
         self.tg = app.TransientGeometry
         self.refs = {}
         self.last = None
@@ -2146,6 +2146,22 @@ def typed_object(obj, interface):
     """Cast a generic COM object (Document, SketchEntity) to the interface whose members are used next."""
     import win32com.client
     return win32com.client.CastTo(obj, interface)
+
+
+def sheet_metal_definition(doc):
+    """Convert the part, then reacquire and cast its definition before using sheet-metal members.
+
+    Autodesk documents the subtype in its SheetMetalStyle sample:
+    https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/SheetMetalStyle_Sample.htm
+    """
+    try:
+        doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
+    except Exception as exc:
+        raise RuntimeError("Sheet-metal initialization: setting PartDocument.SubType failed") from exc
+    try:
+        return typed_object(doc.ComponentDefinition, "SheetMetalComponentDefinition")
+    except Exception as exc:
+        raise RuntimeError("Sheet-metal initialization: re-reading ComponentDefinition and casting to SheetMetalComponentDefinition failed") from exc
 
 
 def typed_sketch_curve(entity):
@@ -4072,11 +4088,9 @@ def run_recipes_inner(app, output, designs, only, shared, state):
                 doc_type = 12291 if is_assembly else 12290
                 template_notes = []
                 doc = typed_document(add_template_document(app, doc_type, True, template_notes), is_assembly)
-                if any(op["type"] == "sheetmetal" for op in design["ops"]):
-                    doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
                 if is_assembly:
                     activate_master_lod(doc, major)
-                builder = Builder(app, doc, root)
+                builder = Builder(app, doc, root, sheetmetal=any(op["type"] == "sheetmetal" for op in design["ops"]))
                 builder.notes += template_notes
                 builder.open_path_sketches = design.get("open_path_sketches", [])
                 builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
