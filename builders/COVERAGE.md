@@ -10,7 +10,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Fusion | 401 | 318 | 83 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 171 | 40 |
+| Onshape | 211 | 172 | 39 |
 | Solid Edge | 252 | 244 | 8 |
 | SolidWorks | 170 | 149 | 21 |
 
@@ -422,7 +422,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | O03a | — | — | — | — | scripted | — | — |
 | O04a | — | — | — | — | scripted | — | — |
 | O05a | — | — | — | — | scripted | — | — |
-| O06a | — | — | — | — | not yet: The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no… | — | — |
+| O06a | — | — | — | — | scripted | — | — |
 | O07a | — | — | — | — | scripted | — | — |
 | O08a | — | — | — | — | scripted | — | — |
 | O09a | — | — | — | — | scripted | — | — |

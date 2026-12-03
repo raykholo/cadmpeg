@@ -1301,6 +1301,12 @@ class Builder:
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
 
     def hole(self, op):
+        tapped = any(k in op for k in ("thread_standard", "thread_size", "tapped_depth"))
+        if tapped and (op.get("thread_standard") != "ISO" or op.get("thread_size") != "M6x1"
+                       or op.get("hole_type") != "simple" or op.get("through_all")
+                       or not 0 < op.get("tapped_depth", 0) <= op.get("depth", 0)
+                       or op.get("dia") != 6):
+            raise NotScripted("tapped holes require ISO M6x1, simple blind diameter 6, and 0 < tapped_depth <= depth")
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
         sk = self.sketch({"type": "sketch", "on_face": op["on_face"], "dims": True,
                           "entities": [{"type": "point", "p": p} for p in at]})
@@ -1318,6 +1324,18 @@ class Builder:
              qty("holeDiameter", mm(op["dia"]))]
         if end == "BLIND":
             p.append(qty("holeDepth", mm(op["depth"])))
+        if tapped:
+            # hole.fs V2 simple ISO table: exact labels, including pitch and fit.
+            p = [boolean("isV2", True), enum("holeVersion", "HoleVersion", "LEGACY"),
+                 enum("unitsSystem", "UnitsSystem", "METRIC"),
+                 enum("styleV2", "HoleStyle", "SIMPLE"), enum("endStyleV2", "HoleEndStyleV2", "BLIND"),
+                 enum("threadStandard", "ThreadStandard", "ISO"),
+                 {"btType": "BTMParameterLookupTablePath-1419", "parameterId": "isoHoleTableEx",
+                  "value": {"holeType": "Tapped", "type": "Straight tap", "size": "M6",
+                            "pitch": "1.00 mm (Coarse)", "fit": "None"}},
+                 qty("holeDiameterV2", mm(op["dia"])), qty("tapDrillDiameterV2", "5.0 mm"),
+                 qty("holeDepth", mm(op["depth"])), boolean("showTappedDepth", True),
+                 qty("tappedDepth", mm(op["tapped_depth"]))]
         if style == "C_BORE":
             p += [qty("cBoreDiameter", mm(op["cb_dia"])), qty("cBoreDepth", mm(op["cb_depth"]))]
         if style == "C_SINK":

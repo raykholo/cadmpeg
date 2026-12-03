@@ -376,8 +376,8 @@
   "why_not": ""
  },
  "O06a": {
-  "scripted": false,
-  "why_not": "The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no ISO M6 x 1 table path values; the native tapped-hole payload needs those values."
+  "scripted": true,
+  "why_not": ""
  },
  "O07a": {
   "scripted": true,
