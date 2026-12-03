@@ -2049,7 +2049,9 @@ def make_api():
         log.append(('appearance', name))
         return NS(name=name)
     library = NS(name='Fusion Appearance Library', appearances=NS(itemByName=lambda name: NS(name=name)
-                 if name.startswith('Paint - Enamel Glossy (') else None))
+                 if name.startswith('Paint - Enamel Glossy (') else None),
+                 materials=NS(itemByName=lambda name: NS(name=name, id='steel')
+                              if name == 'Steel' else None))
     library_rules = SheetMetalRules(log)
     library_rules.append(Rule('Steel (mm)', log))
     library_rules.itemByName = lambda name: next((r for r in library_rules if r.name == name), None)

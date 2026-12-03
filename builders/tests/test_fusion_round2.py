@@ -130,8 +130,9 @@ class FusionRoundTwoTests(unittest.TestCase):
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
         self.assertEqual(len(queue),189)
-        self.assertEqual(sum(r['status']=='ok' for r in queue),147)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
+        # F46a–c add three scripted body attribute designs.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),150)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),39)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
