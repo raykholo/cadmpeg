@@ -50,7 +50,7 @@ Onshape's offset-and-angle chamfer and its flange name no reference face or dire
 
 Part and face appearance overrides (P15a/P15b) are posted after geometry exists: part Appearance metadata and face appearances, with the top face selected by its recipe point and normal. These requests have offline payload coverage; the endpoint contract and rendered colors still need a live check. They add no modeling features.
 
-Not scripted, each with its reason in `results.json`: a spline sketch entity, a flat spiral coil, the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle and tangent constraints, component patterns, mirrors, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
+Not scripted, each with its reason in `results.json`: a spline sketch entity, a flat spiral coil, the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle constraints, mirrors, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
 
 **Assemblies.** An assembly design (A01 to A03, A05, A11 to A15, A17 to A19, A25) builds each component part in its own Part Studio, named by the recipe id and built by the same code as a part design (held to the part's answer key), then one Assembly element per assembly. A subassembly is an Assembly element of its own, inserted as an instance. The calls, in order:
 
@@ -61,6 +61,8 @@ Not scripted, each with its reason in `results.json`: a spline sketch entity, a 
 - The assembly is read back (`GET .../e/{aeid}`) and every instance's placement in the top assembly is compared with the answer key, `assemblies` in `expect.json` (translation within 0.001 mm, rotation within 1e-4, grounded and suppressed state). A01 to A10 have no key: the placements the recipe states are compared, and a part a mate moves is not. Degrees of freedom and the assembly bounding box are not read back.
 
 Every Part Studio and Assembly element an assembly design makes goes to `leftovers.json` (see Cleanup) as soon as it exists, and leaves it when the design succeeds. A design that fails deletes them (`DELETE /elements/d/{did}/w/{wid}/e/{eid}`): the Assembly elements first, newest first (a subassembly after the assembly that inserts it), then the Part Studios. A throttle or the call budget stops the whole run instead (see Throttling): no delete is made, and the next run deletes the listed elements before any other call, in the same order (Assembly and drawing elements first, newest first, then the Part Studios). The Part Studios built for one assembly design are reused by the later ones of the same run, so a part costs its calls once; only the design that built a Part Studio deletes it when it fails, and a design that only reuses one never does.
+
+A06a/b post geometryMate surface occurrence queries with flipAlignment selecting inside/outside. A07a/b post LINEAR assembly patterns, using the grounded block's +X face normal, seed occurrence, 70 mm spacing and three/four instances. Schema evidence is cached in builders/tests/onshape_assembly_featurespecs.json. A04a/b remain not scripted: a rotated PLANAR or FASTENED mate holds an angle but removes additional freedoms beyond an angle-only constraint. No live requests were made; mock results do not certify solver behavior.
 
 Every assembly endpoint, field and mate parameter name is a module constant of `builders/gen/onshape_runtime.py` marked "sitting": the first assembly sitting confirms them, and a refusal names the fields that were sent. The build's `trace.json` records every assembly call and answer.
 
@@ -87,3 +89,52 @@ Native CAD files carry your Windows user and computer name inside them; we keep 
 The recording mock (`builders/mock/onshape_com.py`) answers the calls the runtime makes. Mock coverage means implemented dispatch, not a real Onshape build. See [coverage](../COVERAGE.md).
 
 **Unattended runs.** The script only prints the outcome and the next step (and writes them to `run.log`); it never opens a window, with or without `FIXTURE_UNATTENDED=1`. Onshape builds in the cloud, so there is no zip: send `results.json`.
+
+## Browser builder on macOS
+
+The reviewed browser driver is in `builders/onshape_browser/`. It imports the
+generated `builders/dist/onshape/build_onshape.py` directly; keep that repository
+layout when installing. No API keys are needed. Install Playwright in a
+`.venv` in the driver directory and run `playwright install chromium`.
+Offline tests use fake pages and do not import Playwright.
+
+Use `browser_keeper.chrome_binary()` and `browser_keeper.agent_plist(binary)`
+to generate a browser LaunchAgent plist; install it in the logged-in user's
+LaunchAgents directory. Generate the session keepalive agent with
+`python browser_keeper.py keepalive-plist`. Load both with `launchctl bootstrap`
+in the user's GUI domain. The browser uses a local DevTools port and the driver's
+`profile/` directory. Sign in manually in its window. Treat that profile and
+its saved session cookies as credentials; never publish them.
+
+An “Onshape Fixture Builder” macOS app should invoke the driver's
+`.venv/bin/python fixture_app.py`. A separate LaunchAgent can invoke
+`.venv/bin/python allrun.py` with the driver directory as its working directory.
+The app attaches to the persistent browser and leaves it open. Run
+`python onshape_browser.py OUTPUT --only P01a` for a single manual sitting.
+Output must pass the generated builder's profile privacy checks.
+
+App and allrun output goes to `/Users/Shared/OnshapeFixtureBuilder/out`.
+The driver reads `next-run.json` beside its scripts. Allrun chooses up to ten
+unfinished recipes per sitting, then pauses before the next sitting.
+`allrun.state`, `allrun.log`, `LATEST`, and each sitting's `proof.json`
+record progress. `NEEDS-SIGNIN` signals that manual sign-in is needed.
+`allrun-skip.tsv` holds recipe failures; remove a recipe's row to retry it.
+Transient session, throttle and budget errors do not enter that skip list.
+Public documents require an explicit locally supplied allowed account in the plan;
+the default plan keeps documents private. For allrun, put that local account object
+(`name` or `id`) in `public-account.json` beside the scripts; never publish it.
+
+Requests are serial, normally two seconds apart. Rate headers update
+`ratelimit.json`; low buckets stop sittings with a reserve. Allrun persists
+exponential waits in `allrun-backoff.json`. A 429 persists `throttled-until`
+and holds further sittings through Retry-After.
+
+Low export capacity creates `defer-step` and queues exports in
+`step-backfill.jsonl`. Between sittings, allrun invokes
+`onshape_browser.py --backfill-step --max-requests 120` when export capacity
+allows. Backfill creates a historical version, verifies its microversion against
+the bundle, then exports that version into the bundle and a sibling STEP file.
+Three failed attempts leave the row for manual inspection. The queue contains
+document identifiers and local bundle paths: keep it private, together with
+profiles, proof files and developer-page captures. Request logs redact long
+identifiers; these operational files are not publication artifacts.

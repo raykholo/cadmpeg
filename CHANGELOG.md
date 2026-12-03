@@ -3,6 +3,12 @@
 ## v1.84 — 2026-12-02
 - We add F47a–c: two block components with one Assemble > Constraint feature containing one, two or three constraints. We include exact placement, analytic geometry and manual steps. Fusion coverage is not yet scripted pending verification of the public constraint-feature creation API. The PDF needs rebuilding.
 
+## v1.84 — 2026-12-02
+- We add F48: a full revolve about a sketch line using only one atomic region of two loops sharing an edge segment. The Fusion builder selects by area and centroid, with an explicit uniqueness check. The analytic answer is 12000π mm³, four faces, and bounds (20, −20, 0) to (60, 20, 40). The booklet PDF still needs rebuilding.
+
+## v1.84 — 2026-12-02
+- Add F51a–d: Fusion two-sided All extrudes, independent 5°/5° and 5°/10° tapers, New Body and Join with empty participants. The Fusion builder attempts all four and reports a refused Join with its exact error. Final geometry requires manual verification; no finite endpoint is assumed. The PDF is not rebuilt yet.
+
 ## v1.83 — 2026-11-25
 - D13 to D18 are also marked for Onshape ("Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape only"). The Onshape builder makes them: it builds the part (P03a, P03b, P07a, P08a, P06a, P06b) in a Part Studio, makes the drawing with its four views, section A-A and linear dimensions, sets the title block, and exports the PDF, the DXF and the drawing JSON. The Onshape spec mirror (`builders/spec/recipes/onshape.json`) and the generated files follow. The builder hardening follows (`builders/docs/onshape.md`): a 429 stops the whole run, status polls back off from 1 s to 15 s for at most 180 s, a drawing needs a call reserve of 162 or is not started (a not_scripted row that names the --max-calls it needs), a throttle error names no Onshape id, a failed drawing design deletes its drawing and Part Studio (leftovers of a stopped run are listed in `leftovers.json` and deleted at the next run), a refused request names the fields it sent, and the DRAWING_JSON export is taken once per drawing state. The PDF of this version is rebuilt.
 

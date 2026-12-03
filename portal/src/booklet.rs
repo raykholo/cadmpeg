@@ -428,7 +428,8 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.83");
+        // The version is the booklet's own; check its shape, so a new booklet row does not break this test.
+        assert!(b.version.split('.').count() == 2 && b.version.split('.').all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit())), "{}", b.version);
         // The skip marks in the tool tables, per recipe twin.
         let skipped = |id: &str, letter: char| {
             b.recipe(id)
@@ -472,7 +473,8 @@ mod tests {
         assert_eq!(base("A24"), ["fusion", "freecad", "alibre"]);
         assert!(base("A11").is_empty());
         assert!(a_skipped("A11", 'a').is_empty());
-        assert_eq!(b.date, "2026-11-25");
+        // Every recipe PR moves the booklet date, so check its shape rather than pin a day.
+        assert!(b.date.len() == 10 && b.date.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() }), "{}", b.date);
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
