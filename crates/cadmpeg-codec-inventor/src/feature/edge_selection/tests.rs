@@ -740,3 +740,22 @@ fn only_versions_19_to_21_omit_the_qualifier_word() {
         .map_or(true, |parsed| parsed.is_none()));
     assert!(selector(View::over_retained(&without), 29).map_or(true, |parsed| parsed.is_none()));
 }
+
+#[test]
+fn custom_matching_requires_schema_44_for_edges_and_faces() {
+    for qualifier in [0, 1] {
+        let record = attribute(
+            133,
+            140,
+            "INV_NMX_MATCHED_ATTRIB",
+            &[1, 150, -1, 7, qualifier],
+        );
+        assert_eq!(
+            matched_qualified(&record, 44),
+            Some((150, 7, 140, qualifier))
+        );
+        for schema in [0, 37, 38, 39, 40, 41, 42, 43, 45] {
+            assert_eq!(matched_qualified(&record, schema), None);
+        }
+    }
+}
