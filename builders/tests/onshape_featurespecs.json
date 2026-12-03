@@ -2198,68 +2198,575 @@
  },
  "sheetMetalFlange": {
   "angleControlType": {
+   "defaultValue": {
+    "btType": "BTMParameterEnum-145",
+    "enumName": "SMFlangeAngleControlType",
+    "libraryRelationType": "DEFAULT",
+    "namespace": "",
+    "parameterId": "angleControlType",
+    "parameterName": "",
+    "value": "BEND_ANGLE"
+   },
    "enum": "SMFlangeAngleControlType",
    "kind": "enum",
    "options": [
     "BEND_ANGLE",
     "ALIGN_GEOMETRY",
     "ANGLE_FROM_DIRECTION"
-   ]
+   ],
+   "parameterName": "Angle control type",
+   "visibilityCondition": null
   },
   "angleFromDirection": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "angleFromDirection",
+    "parameterName": "",
+    "units": "degree",
+    "value": 90.0
+   },
+   "kind": "quantity",
+   "parameterName": "Angle",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "angleControlType",
+          "value": "BEND_ANGLE"
+         }
+        ],
+        "operation": "NOT"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "angleControlType",
+          "value": "ALIGN_GEOMETRY"
+         }
+        ],
+        "operation": "NOT"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "angleControlType",
+      "value": "ANGLE_FROM_DIRECTION"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "angleFromDirectionOppositeAngle": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "angleFromDirectionOppositeAngle",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Opposite angle",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "angleControlType",
+          "value": "BEND_ANGLE"
+         }
+        ],
+        "operation": "NOT"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "angleControlType",
+          "value": "ALIGN_GEOMETRY"
+         }
+        ],
+        "operation": "NOT"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "angleControlType",
+      "value": "ANGLE_FROM_DIRECTION"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "autoMiter": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "autoMiter",
+    "parameterName": "",
+    "value": true
+   },
+   "kind": "boolean",
+   "parameterName": "Automatic miter",
+   "visibilityCondition": null
   },
   "bendAngle": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "bendAngle",
+    "parameterName": "",
+    "units": "degree",
+    "value": 90.0
+   },
+   "kind": "quantity",
+   "parameterName": "Bend angle",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "angleControlType",
+    "value": "BEND_ANGLE"
+   }
   },
   "bendRadius": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "bendRadius",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.0023
+   },
+   "kind": "quantity",
+   "parameterName": "Bend radius",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "useDefaultRadius",
+      "value": "true"
+     }
+    ],
+    "operation": "NOT"
+   }
   },
   "chainType": {
+   "defaultValue": {
+    "btType": "BTMParameterEnum-145",
+    "enumName": "SMPartialFlangeChainType",
+    "libraryRelationType": "DEFAULT",
+    "namespace": "",
+    "parameterId": "chainType",
+    "parameterName": "",
+    "value": "PER_EDGE"
+   },
    "enum": "SMPartialFlangeChainType",
    "kind": "enum",
    "options": [
     "PER_EDGE",
     "PER_CHAIN"
-   ]
+   ],
+   "parameterName": "Chain type",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "isPartialFlange",
+    "value": "true"
+   }
   },
   "directionEntity": {
-   "kind": "query"
+   "defaultValue": {
+    "btType": "BTMParameterQueryList-148",
+    "filter": null,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "directionEntity",
+    "parameterName": "",
+    "queries": []
+   },
+   "kind": "query",
+   "parameterName": "Direction",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "angleControlType",
+          "value": "BEND_ANGLE"
+         }
+        ],
+        "operation": "NOT"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "angleControlType",
+          "value": "ALIGN_GEOMETRY"
+         }
+        ],
+        "operation": "NOT"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "angleControlType",
+      "value": "ANGLE_FROM_DIRECTION"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "distance": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "distance",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.025
+   },
+   "kind": "quantity",
+   "parameterName": "Distance",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "limitType",
+    "value": "BLIND"
+   }
   },
   "edges": {
-   "kind": "query"
+   "defaultValue": {
+    "btType": "BTMParameterQueryList-148",
+    "filter": null,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "edges",
+    "parameterName": "",
+    "queries": []
+   },
+   "kind": "query",
+   "parameterName": "Edges or side faces to flange",
+   "visibilityCondition": null
   },
   "firstBoundOffset": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "firstBoundOffset",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.025
+   },
+   "kind": "quantity",
+   "parameterName": "Distance",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "isPartialFlange",
+      "value": "true"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "firstBoundType",
+      "value": "BLIND"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "firstBoundType": {
+   "defaultValue": {
+    "btType": "BTMParameterEnum-145",
+    "enumName": "SMFlangeBoundingType",
+    "libraryRelationType": "DEFAULT",
+    "namespace": "",
+    "parameterId": "firstBoundType",
+    "parameterName": "",
+    "value": "BLIND"
+   },
    "enum": "SMFlangeBoundingType",
    "kind": "enum",
    "options": [
     "BLIND",
     "UP_TO_ENTITY",
     "UP_TO_ENTITY_OFFSET"
-   ]
+   ],
+   "parameterName": "Bound type",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "isPartialFlange",
+    "value": "true"
+   }
   },
   "firstBoundingEntity": {
-   "kind": "query"
+   "defaultValue": {
+    "btType": "BTMParameterQueryList-148",
+    "filter": null,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "firstBoundingEntity",
+    "parameterName": "",
+    "queries": []
+   },
+   "kind": "query",
+   "parameterName": "Up to entity",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "isPartialFlange",
+        "value": "true"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "firstBoundType",
+          "value": "BLIND"
+         }
+        ],
+        "operation": "NOT"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "firstBoundType",
+        "value": "UP_TO_ENTITY"
+       },
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "firstBoundType",
+        "value": "UP_TO_ENTITY_OFFSET"
+       }
+      ],
+      "operation": "OR"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "firstBoundingEntityOffset": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "firstBoundingEntityOffset",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.025
+   },
+   "kind": "quantity",
+   "parameterName": "Distance",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "isPartialFlange",
+          "value": "true"
+         },
+         {
+          "btType": "BTParameterVisibilityLogical-178",
+          "children": [
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "firstBoundType",
+            "value": "BLIND"
+           }
+          ],
+          "operation": "NOT"
+         }
+        ],
+        "operation": "AND"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "firstBoundType",
+          "value": "UP_TO_ENTITY"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "firstBoundType",
+          "value": "UP_TO_ENTITY_OFFSET"
+         }
+        ],
+        "operation": "OR"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "firstBoundType",
+      "value": "UP_TO_ENTITY_OFFSET"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "firstBoundingEntityOppositeOffsetDirection": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "firstBoundingEntityOppositeOffsetDirection",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Opposite offset direction",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "isPartialFlange",
+          "value": "true"
+         },
+         {
+          "btType": "BTParameterVisibilityLogical-178",
+          "children": [
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "firstBoundType",
+            "value": "BLIND"
+           }
+          ],
+          "operation": "NOT"
+         }
+        ],
+        "operation": "AND"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "firstBoundType",
+          "value": "UP_TO_ENTITY"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "firstBoundType",
+          "value": "UP_TO_ENTITY_OFFSET"
+         }
+        ],
+        "operation": "OR"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "firstBoundType",
+      "value": "UP_TO_ENTITY_OFFSET"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "flangeAlignment": {
+   "defaultValue": {
+    "btType": "BTMParameterEnum-145",
+    "enumName": "SMFlangeAlignment",
+    "libraryRelationType": "DEFAULT",
+    "namespace": "",
+    "parameterId": "flangeAlignment",
+    "parameterName": "",
+    "value": "INNER"
+   },
    "enum": "SMFlangeAlignment",
    "kind": "enum",
    "options": [
@@ -2267,70 +2774,669 @@
     "OUTER",
     "MIDDLE",
     "BEND"
-   ]
+   ],
+   "parameterName": "Flange alignment",
+   "visibilityCondition": null
   },
   "flipFlangeBounds": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "flipFlangeBounds",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Flip sides",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "isPartialFlange",
+    "value": "true"
+   }
   },
   "hasSecondBound": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "hasSecondBound",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Second bound",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "isPartialFlange",
+    "value": "true"
+   }
   },
   "holdAdjacentEdges": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "holdAdjacentEdges",
+    "parameterName": "",
+    "value": true
+   },
+   "kind": "boolean",
+   "parameterName": "Hold adjacent edges",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityOnEqual-180",
+    "inArray": false,
+    "parameterId": "isPartialFlange",
+    "value": "true"
+   }
   },
   "isPartialFlange": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "isPartialFlange",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Partial flange",
+   "visibilityCondition": null
   },
   "limitEntity": {
-   "kind": "query"
+   "defaultValue": {
+    "btType": "BTMParameterQueryList-148",
+    "filter": null,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "limitEntity",
+    "parameterName": "",
+    "queries": []
+   },
+   "kind": "query",
+   "parameterName": "Up to entity",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "limitType",
+        "value": "BLIND"
+       }
+      ],
+      "operation": "NOT"
+     },
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "limitType",
+        "value": "UP_TO_ENTITY"
+       },
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "limitType",
+        "value": "UP_TO_ENTITY_OFFSET"
+       }
+      ],
+      "operation": "OR"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "limitType": {
+   "defaultValue": {
+    "btType": "BTMParameterEnum-145",
+    "enumName": "SMFlangeBoundingType",
+    "libraryRelationType": "DEFAULT",
+    "namespace": "",
+    "parameterId": "limitType",
+    "parameterName": "",
+    "value": "BLIND"
+   },
    "enum": "SMFlangeBoundingType",
    "kind": "enum",
    "options": [
     "BLIND",
     "UP_TO_ENTITY",
     "UP_TO_ENTITY_OFFSET"
-   ]
+   ],
+   "parameterName": "End type",
+   "visibilityCondition": null
   },
   "miterAngle": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "miterAngle",
+    "parameterName": "",
+    "units": "degree",
+    "value": 45.0
+   },
+   "kind": "quantity",
+   "parameterName": "Miter angle",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "autoMiter",
+      "value": "true"
+     }
+    ],
+    "operation": "NOT"
+   }
   },
   "offset": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "offset",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.025
+   },
+   "kind": "quantity",
+   "parameterName": "Offset",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "limitType",
+          "value": "BLIND"
+         }
+        ],
+        "operation": "NOT"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "limitType",
+          "value": "UP_TO_ENTITY"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "limitType",
+          "value": "UP_TO_ENTITY_OFFSET"
+         }
+        ],
+        "operation": "OR"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "limitType",
+      "value": "UP_TO_ENTITY_OFFSET"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "oppositeDirection": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "oppositeDirection",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Opposite side",
+   "visibilityCondition": null
   },
   "oppositeOffsetDirection": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "oppositeOffsetDirection",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Opposite offset direction",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "limitType",
+          "value": "BLIND"
+         }
+        ],
+        "operation": "NOT"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "limitType",
+          "value": "UP_TO_ENTITY"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "limitType",
+          "value": "UP_TO_ENTITY_OFFSET"
+         }
+        ],
+        "operation": "OR"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "limitType",
+      "value": "UP_TO_ENTITY_OFFSET"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "parallelEntity": {
-   "kind": "query"
+   "defaultValue": {
+    "btType": "BTMParameterQueryList-148",
+    "filter": null,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "parallelEntity",
+    "parameterName": "",
+    "queries": []
+   },
+   "kind": "query",
+   "parameterName": "Parallel to",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "angleControlType",
+        "value": "BEND_ANGLE"
+       }
+      ],
+      "operation": "NOT"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "angleControlType",
+      "value": "ALIGN_GEOMETRY"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "secondBoundOffset": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "secondBoundOffset",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.025
+   },
+   "kind": "quantity",
+   "parameterName": "Second distance",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "isPartialFlange",
+        "value": "true"
+       },
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "hasSecondBound",
+        "value": "true"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "secondBoundType",
+      "value": "BLIND"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "secondBoundType": {
+   "defaultValue": {
+    "btType": "BTMParameterEnum-145",
+    "enumName": "SMFlangeBoundingType",
+    "libraryRelationType": "DEFAULT",
+    "namespace": "",
+    "parameterId": "secondBoundType",
+    "parameterName": "",
+    "value": "BLIND"
+   },
    "enum": "SMFlangeBoundingType",
    "kind": "enum",
    "options": [
     "BLIND",
     "UP_TO_ENTITY",
     "UP_TO_ENTITY_OFFSET"
-   ]
+   ],
+   "parameterName": "Second bound type",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "isPartialFlange",
+      "value": "true"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "hasSecondBound",
+      "value": "true"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "secondBoundingEntity": {
-   "kind": "query"
+   "defaultValue": {
+    "btType": "BTMParameterQueryList-148",
+    "filter": null,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "secondBoundingEntity",
+    "parameterName": "",
+    "queries": []
+   },
+   "kind": "query",
+   "parameterName": "Up to entity",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "isPartialFlange",
+          "value": "true"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "hasSecondBound",
+          "value": "true"
+         }
+        ],
+        "operation": "AND"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "secondBoundType",
+          "value": "BLIND"
+         }
+        ],
+        "operation": "NOT"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "secondBoundType",
+        "value": "UP_TO_ENTITY"
+       },
+       {
+        "btType": "BTParameterVisibilityOnEqual-180",
+        "inArray": false,
+        "parameterId": "secondBoundType",
+        "value": "UP_TO_ENTITY_OFFSET"
+       }
+      ],
+      "operation": "OR"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "secondBoundingEntityOffset": {
-   "kind": "quantity"
+   "defaultValue": {
+    "btType": "BTMParameterQuantity-147",
+    "expression": "",
+    "isInteger": false,
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "secondBoundingEntityOffset",
+    "parameterName": "",
+    "units": "meter",
+    "value": 0.025
+   },
+   "kind": "quantity",
+   "parameterName": "Second distance",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityLogical-178",
+          "children": [
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "isPartialFlange",
+            "value": "true"
+           },
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "hasSecondBound",
+            "value": "true"
+           }
+          ],
+          "operation": "AND"
+         },
+         {
+          "btType": "BTParameterVisibilityLogical-178",
+          "children": [
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "secondBoundType",
+            "value": "BLIND"
+           }
+          ],
+          "operation": "NOT"
+         }
+        ],
+        "operation": "AND"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "secondBoundType",
+          "value": "UP_TO_ENTITY"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "secondBoundType",
+          "value": "UP_TO_ENTITY_OFFSET"
+         }
+        ],
+        "operation": "OR"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "secondBoundType",
+      "value": "UP_TO_ENTITY_OFFSET"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "secondBoundingEntityOppositeOffsetDirection": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "secondBoundingEntityOppositeOffsetDirection",
+    "parameterName": "",
+    "value": false
+   },
+   "kind": "boolean",
+   "parameterName": "Opposite offset direction",
+   "visibilityCondition": {
+    "btType": "BTParameterVisibilityLogical-178",
+    "children": [
+     {
+      "btType": "BTParameterVisibilityLogical-178",
+      "children": [
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityLogical-178",
+          "children": [
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "isPartialFlange",
+            "value": "true"
+           },
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "hasSecondBound",
+            "value": "true"
+           }
+          ],
+          "operation": "AND"
+         },
+         {
+          "btType": "BTParameterVisibilityLogical-178",
+          "children": [
+           {
+            "btType": "BTParameterVisibilityOnEqual-180",
+            "inArray": false,
+            "parameterId": "secondBoundType",
+            "value": "BLIND"
+           }
+          ],
+          "operation": "NOT"
+         }
+        ],
+        "operation": "AND"
+       },
+       {
+        "btType": "BTParameterVisibilityLogical-178",
+        "children": [
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "secondBoundType",
+          "value": "UP_TO_ENTITY"
+         },
+         {
+          "btType": "BTParameterVisibilityOnEqual-180",
+          "inArray": false,
+          "parameterId": "secondBoundType",
+          "value": "UP_TO_ENTITY_OFFSET"
+         }
+        ],
+        "operation": "OR"
+       }
+      ],
+      "operation": "AND"
+     },
+     {
+      "btType": "BTParameterVisibilityOnEqual-180",
+      "inArray": false,
+      "parameterId": "secondBoundType",
+      "value": "UP_TO_ENTITY_OFFSET"
+     }
+    ],
+    "operation": "AND"
+   }
   },
   "useDefaultRadius": {
-   "kind": "boolean"
+   "defaultValue": {
+    "btType": "BTMParameterBoolean-144",
+    "libraryRelationType": "DEFAULT",
+    "parameterId": "useDefaultRadius",
+    "parameterName": "",
+    "value": true
+   },
+   "kind": "boolean",
+   "parameterName": "Use model bend radius",
+   "visibilityCondition": null
   }
  },
  "sheetMetalHem": {
@@ -2382,6 +3488,11 @@
   },
   "useMinimalGapForTipGap": {
    "kind": "boolean"
+  }
+ },
+ "sheetMetalRefold": {
+  "toRefold": {
+   "kind": "query"
   }
  },
  "sheetMetalStart": {
@@ -2568,6 +3679,17 @@
   },
   "thickness": {
    "kind": "quantity"
+  }
+ },
+ "sheetMetalUnfold": {
+  "holdEntity": {
+   "kind": "query"
+  },
+  "partToUnfold": {
+   "kind": "query"
+  },
+  "unfoldAll": {
+   "kind": "boolean"
   }
  },
  "shell": {
@@ -2760,7 +3882,5 @@
   "wallShape": {
    "kind": "query"
   }
- },
- "sheetMetalUnfold": {"unfoldAll": {"kind": "boolean"}, "partToUnfold": {"kind": "query"}, "holdEntity": {"kind": "query"}},
- "sheetMetalRefold": {"toRefold": {"kind": "query"}}
+ }
 }

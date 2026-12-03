@@ -169,3 +169,18 @@ Fusion `app_specific` action `design_type` takes exactly `params: {mode: "direct
 or `{mode: "parametric"}`. F50b switches to direct before creating its XY sketch
 and back to parametric before extruding that existing sketch's named profile.
 The sketch has no timeline entry; the subsequent Extrude does.
+
+Fusion revolve profiles also accept `{area: 400, centroid: [25, 0, 20]}`: area in mm² and centroid in world mm. Exactly one atomic sketch region must match both within 1e-4 mm² and 1e-4 mm; no match or multiple matches fails. F48 uses this selector for shared-edge loops.
+
+Onshape O-family: extrude `extent: up_to_next` emits native UP_TO_NEXT;
+fillet `tangent_propagation: true` extends the selected edge along its tangent loop.
+Parameter ops may retain `value_expression` alongside evaluated `value`; sketches
+may retain `height_expression` alongside numeric entity height. Expressions use
+previously assigned parameter names, converted to Onshape # references.
+
+Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
+`extent2: through_all` with independent `taper` and `taper2` (degrees).
+`participant_bodies: []` explicitly assigns an empty participant list; omission
+leaves the app default. Nonempty lists are not implemented. F51 tests these
+Fusion history semantics; other programs are not applicable. A refused Join
+is reported as not_scripted with the exact API exception and manual instructions.
