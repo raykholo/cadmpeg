@@ -161,6 +161,9 @@ class FusionTests(unittest.TestCase):
             F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a
             M01a M01b M01c M01d M01e M01f M02a M02b M03a M03b M04a M04b M05a M05b M06a M06b
             M07a M07b M08a M08b M09a M09b M10a M11a M11b""".split())
+        # F51 records supported All extents and empty participants; mock success
+        # checks API scripting, while real Join refusals have a separate test.
+        expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
