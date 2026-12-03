@@ -261,11 +261,11 @@
  },
  "A26a": {
   "scripted": false,
-  "why_not": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) with an instance that names the configuration, outside the vocabulary this builder drives"
+  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
  },
  "A26b": {
   "scripted": false,
-  "why_not": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) with an instance that names the configuration, outside the vocabulary this builder drives"
+  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
  },
  "D13a": {
   "scripted": true,
@@ -572,12 +572,12 @@
   "why_not": ""
  },
  "S02f": {
-  "scripted": false,
-  "why_not": "Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check"
+  "scripted": true,
+  "why_not": ""
  },
  "S02g": {
-  "scripted": false,
-  "why_not": "Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check"
+  "scripted": true,
+  "why_not": ""
  },
  "S02h": {
   "scripted": true,

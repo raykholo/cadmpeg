@@ -100,6 +100,8 @@ def designs(spec):
                                  for c in component_ids(ops) if c in by_id}
             if assembly_key(design['id']):
                 row['assembly_key'] = assembly_key(design['id'])
+        if any('part_configuration' in op for op in ops):
+            row['part_configuration'] = _runtime().part_configuration(ops)
         if any(op.get('op') == 'model_state' for op in ops):
             row['model_state_configuration'] = _runtime().model_state_configuration(ops)
         why = reason(row) if design.get('scripted', True) else (design.get('why_not') or 'not scripted')
