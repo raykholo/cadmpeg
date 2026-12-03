@@ -114,7 +114,7 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertTrue(any(c[0]=='arc' for c in log))
         self.assertIn(('addFixed',),log)
 
-    def test_both_front_ends_all_187_designs(self):
+    def test_both_front_ends_all_188_designs(self):
         spec = json.loads(base.SPEC.read_text())
         _,standalone,calls,folder,_ = self.execute(spec)
         # Each front end needs its own output parent; preserve the first batch.
@@ -128,12 +128,25 @@ class FusionRoundTwoTests(unittest.TestCase):
         # F43 adds one not-yet-scripted design (three-level nested placement).
         # F51 adds four scriptable API recipes to both front ends; real Fusion
         # geometry remains manual and Join refusal is tested separately.
+        # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        self.assertEqual(len(queue),188)
-        self.assertEqual(sum(r['status']=='ok' for r in queue),145)
+        self.assertEqual(len(queue),190)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),147)
         self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
-        self.assertEqual([c[:2] for c in calls],[c[:2] for c in queue_calls])
+        def comparable(value):
+            # Each front end creates fresh face objects. Compare their geometry,
+            # retaining the selected side and bounds rather than object identity.
+            if isinstance(value, base.mock.PlanarFace):
+                return ('plane', tuple(value.low), tuple(value.high), value.axis, value.sign)
+            if isinstance(value, base.mock.CylinderFace):
+                return ('cylinder', (value.center.x, value.center.y, value.center.z),
+                        value.radius, value.low, value.high, value.internal)
+            if isinstance(value, tuple):
+                return tuple(comparable(item) for item in value)
+            return value
+        self.assertEqual([comparable(c[:2]) for c in calls],
+                         [comparable(c[:2]) for c in queue_calls])
         for call in ('joint_rigid','joint_revolute','joint_slider','joint_cylindrical','joint_pin_slot',
                      'joint_planar','joint_ball','circle','plane_offset','plane_midplane','plane_tangent','plane_path'):
             self.assertTrue(any(c[0]==call for c in calls),call)

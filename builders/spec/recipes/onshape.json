@@ -11458,11 +11458,34 @@
               "through_all": true,
               "cs_dia": 12,
               "cs_angle": 90
+            },
+            {
+              "type": "hole",
+              "at": [
+                20,
+                -10,
+                15
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    20,
+                    -10,
+                    15
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 6,
+              "depth": 12,
+              "thread_standard": "ISO",
+              "thread_size": "M6x1",
+              "tapped_depth": 12
             }
           ],
           "source_text": "Onshape onlyA 60 × 40 × 15 block with four Hole features on the top face: simple Ø5 through, counterbore Ø6 with Ø10 depth 4, countersink Ø6 with Ø12 at 90°, and tapped M6 depth 12.How: Sketch on Top, Center point rectangle from the origin, 60 along X and 40 along Y. Extrude, New, Blind, 15 up. Sketch on the top face (z = 15): four points at (−20, 10), (20, 10), (−20, −10), and (20, −10), dimensioned from the origin. Then one Hole feature per point. At (−20, 10): Simple, Ø5, Through. At (20, 10): Counterbore, Ø6 through, counterbore Ø10, depth 4. At (−20, −10): Countersink, Ø6 through, countersink Ø12, angle 90°. At (20, −10): Simple, Blind, standard ISO, Tapped, size M6 × 1, hole depth 12, tapped depth 12.",
-          "scripted": false,
-          "why_not": "The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no ISO M6 x 1 table path values; the native tapped-hole payload needs those values."
+          "scripted": true
         }
       },
       "id": "O06",
@@ -11486,9 +11509,9 @@
           ]
         }
       },
-      "scripted": false,
+      "scripted": true,
       "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no ISO M6 x 1 table path values; the native tapped-hole payload needs those values."
+      "why_not": ""
     },
     {
       "base": null,

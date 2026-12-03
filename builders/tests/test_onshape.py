@@ -221,7 +221,7 @@ class PartOpsTest(unittest.TestCase):
 SPECS = json.loads((ROOT / 'tests' / 'onshape_featurespecs.json').read_text(encoding='utf-8'))
 KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity', 'BTMParameterBoolean-144': 'boolean',
          'BTMParameterQueryList-148': 'query', 'BTMParameterString-149': 'string', 'BTMParameterArray-2025': 'array',
-         'BTMParameterFeatureList-1749': 'featureList'}
+         'BTMParameterFeatureList-1749': 'featureList', 'BTMParameterLookupTablePath-1419': 'LookupTablePath'}
 
 
 def spec_errors(parameters, table, where):
