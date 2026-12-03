@@ -66,6 +66,7 @@ def exclusion(rid,twin,text):
         'F51':'a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.',
         'F11':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'P15':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
+        'P17':'an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.',
         'F45':'native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.',
         'F13':'native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.',
         'X10':'native Coil (including spiral and end options) is required; no native helix/sweep feature exists.',
