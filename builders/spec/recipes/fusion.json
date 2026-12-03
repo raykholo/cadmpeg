@@ -7058,212 +7058,6 @@
       "scripted": true
     },
     {
-      "id": "F50",
-      "rev": 2,
-      "app": "fusion",
-      "title": "Extrudes from sketches with and without timeline entries",
-      "base": null,
-      "variants": {
-        "a": {
-          "ops": [
-            {
-              "type": "sketch",
-              "plane": "XY",
-              "entities": [
-                {
-                  "type": "rect_center",
-                  "c": [
-                    0,
-                    0,
-                    0
-                  ],
-                  "w": 20,
-                  "h": 30
-                }
-              ],
-              "dims": true
-            },
-            {
-              "type": "extrude",
-              "profile": "last",
-              "distance": 10,
-              "direction": "+",
-              "op": "new",
-              "extent": "distance",
-              "name": "block"
-            },
-            {
-              "type": "fillet",
-              "name": "corner",
-              "edges": [
-                {
-                  "edge": {
-                    "through": [
-                      10,
-                      15,
-                      5
-                    ],
-                    "dir": "Z"
-                  }
-                }
-              ],
-              "r": 2
-            },
-            {
-              "type": "app_specific",
-              "app": "fusion",
-              "op": "timeline_marker",
-              "params": {
-                "before": "corner"
-              }
-            },
-            {
-              "type": "sketch",
-              "name": "boss_profile",
-              "on_face": {
-                "face": {
-                  "contains": [
-                    0,
-                    0,
-                    10
-                  ],
-                  "normal": "+Z"
-                }
-              },
-              "entities": [
-                {
-                  "type": "rect_center",
-                  "c": [
-                    0,
-                    0,
-                    10
-                  ],
-                  "w": 8,
-                  "h": 6
-                }
-              ],
-              "dims": true
-            },
-            {
-              "type": "app_specific",
-              "app": "fusion",
-              "op": "timeline_marker",
-              "params": {
-                "end": true
-              }
-            },
-            {
-              "type": "extrude",
-              "profile": {
-                "sketch": "boss_profile",
-                "pick": [
-                  0,
-                  0,
-                  10
-                ]
-              },
-              "distance": 5,
-              "direction": "+",
-              "op": "join",
-              "extent": "distance"
-            }
-          ],
-          "source_text": "An Extrude from a sketch made at Current after rolling the timeline back. Block x −10…10, y −15…15, z 0…10; one R2 fillet on the vertical edge at (10, 15). Create the boss sketch after creating the fillet, but insert it before the fillet in the timeline. The boss spans x −4…4, y −3…3, z 10…15. How: New design, units mm, Capture Design History on. Sketch on XY: Center Rectangle 20 × 30 at the origin, fully dimensioned; Finish Sketch, Extrude 10 up, New Body. Fillet the vertical edge at x = 10, y = 15, R2, Tangent Chain off. Drag the timeline marker immediately before Fillet1 (after Extrude1). Create Sketch on the top face z = 10, at Current if asked; do not move the marker to the end. Center Rectangle 8 × 6 at world (0, 0, 10), fully dimensioned from the origin. Finish Sketch. Move the marker to the end, after Fillet1. Show the new sketch and Extrude its rectangle 5 up, Join. Save as F50a.f3d. Check the timeline order: Sketch1, Extrude1, Sketch2, Fillet1, Extrude2, although Sketch2 was created after Fillet1. We expect one solid, 12 faces, volume 6200 + 10π = 6231.4159265 mm³, bounding box (−10, −15, 0) to (10, 15, 15)."
-        },
-        "b": {
-          "base": null,
-          "ops": [
-            {
-              "type": "app_specific",
-              "app": "fusion",
-              "op": "design_type",
-              "params": {
-                "mode": "direct"
-              }
-            },
-            {
-              "type": "sketch",
-              "name": "direct_profile",
-              "plane": "XY",
-              "entities": [
-                {
-                  "type": "rect_center",
-                  "c": [
-                    0,
-                    0,
-                    0
-                  ],
-                  "w": 20,
-                  "h": 30
-                }
-              ],
-              "dims": true
-            },
-            {
-              "type": "app_specific",
-              "app": "fusion",
-              "op": "design_type",
-              "params": {
-                "mode": "parametric"
-              }
-            },
-            {
-              "type": "extrude",
-              "profile": {
-                "sketch": "direct_profile",
-                "pick": [
-                  0,
-                  0,
-                  0
-                ]
-              },
-              "distance": 10,
-              "direction": "+",
-              "op": "new",
-              "extent": "distance"
-            }
-          ],
-          "source_text": "b: start from a new, empty design, units mm. Right-click the root component and choose Do Not Capture Design History; accept the warning if shown. Create Sketch on XY: Center Rectangle 20 × 30 at (0, 0, 0), with x −10…10 and y −15…15, fully dimensioned from the origin. Finish Sketch. Right-click the root component and turn Capture Design History on. Show the existing sketch and Extrude its rectangle 10 along +Z, New Body. Save as F50b.f3d. We expect one solid, 6 faces, volume 20 × 30 × 10 = 6000 mm³, bounding box (−10, −15, 0) to (10, 15, 10). The sketch remains in the browser but has NO timeline entry; the Extrude has a timeline entry. Do not redraw the sketch after enabling history."
-        }
-      },
-      "source_text": "An Extrude from a sketch made at Current after rolling the timeline back. Block x −10…10, y −15…15, z 0…10; one R2 fillet on the vertical edge at (10, 15). Create the boss sketch after creating the fillet, but insert it before the fillet in the timeline. The boss spans x −4…4, y −3…3, z 10…15. How: New design, units mm, Capture Design History on. Sketch on XY: Center Rectangle 20 × 30 at the origin, fully dimensioned; Finish Sketch, Extrude 10 up, New Body. Fillet the vertical edge at x = 10, y = 15, R2, Tangent Chain off. Drag the timeline marker immediately before Fillet1 (after Extrude1). Create Sketch on the top face z = 10, at Current if asked; do not move the marker to the end. Center Rectangle 8 × 6 at world (0, 0, 10), fully dimensioned from the origin. Finish Sketch. Move the marker to the end, after Fillet1. Show the new sketch and Extrude its rectangle 5 up, Join. Save as F50a.f3d. Check the timeline order: Sketch1, Extrude1, Sketch2, Fillet1, Extrude2, although Sketch2 was created after Fillet1. We expect one solid, 12 faces, volume 6200 + 10π = 6231.4159265 mm³, bounding box (−10, −15, 0) to (10, 15, 15). b: start from a new, empty design, units mm. Right-click the root component and choose Do Not Capture Design History; accept the warning if shown. Create Sketch on XY: Center Rectangle 20 × 30 at (0, 0, 0), with x −10…10 and y −15…15, fully dimensioned from the origin. Finish Sketch. Right-click the root component and turn Capture Design History on. Show the existing sketch and Extrude its rectangle 10 along +Z, New Body. Save as F50b.f3d. We expect one solid, 6 faces, volume 20 × 30 × 10 = 6000 mm³, bounding box (−10, −15, 0) to (10, 15, 10). The sketch remains in the browser but has NO timeline entry; the Extrude has a timeline entry. Do not redraw the sketch after enabling history.",
-      "expect": {
-        "a": {
-          "volume": 6231.415926535898,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              15
-            ]
-          ],
-          "manual": "We expect one solid and 12 faces. Volume = 6000 − (2² − π·2²/4)·10 + 8·6·5 = 6200 + 10π mm³. Check that Sketch2 precedes Fillet1 in the timeline despite being created later; Extrude2 uses Sketch2."
-        },
-        "b": {
-          "volume": 6000,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ],
-          "manual": "We expect one solid and 6 faces. Volume = 20 × 30 × 10 = 6000 mm³. The XY sketch made with history off has no timeline entry; the Extrude made after enabling history does have one."
-        }
-      },
-      "scripted": true
-    },
-    {
       "id": "F45",
       "rev": 1,
       "app": "fusion",
@@ -7790,6 +7584,212 @@
           "volume": null,
           "bbox": null,
           "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "id": "F50",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Extrudes from sketches with and without timeline entries",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "block"
+            },
+            {
+              "type": "fillet",
+              "name": "corner",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "timeline_marker",
+              "params": {
+                "before": "corner"
+              }
+            },
+            {
+              "type": "sketch",
+              "name": "boss_profile",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "w": 8,
+                  "h": 6
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "timeline_marker",
+              "params": {
+                "end": true
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "sketch": "boss_profile",
+                "pick": [
+                  0,
+                  0,
+                  10
+                ]
+              },
+              "distance": 5,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "An Extrude from a sketch made at Current after rolling the timeline back. Block x −10…10, y −15…15, z 0…10; one R2 fillet on the vertical edge at (10, 15). Create the boss sketch after creating the fillet, but insert it before the fillet in the timeline. The boss spans x −4…4, y −3…3, z 10…15. How: New design, units mm, Capture Design History on. Sketch on XY: Center Rectangle 20 × 30 at the origin, fully dimensioned; Finish Sketch, Extrude 10 up, New Body. Fillet the vertical edge at x = 10, y = 15, R2, Tangent Chain off. Drag the timeline marker immediately before Fillet1 (after Extrude1). Create Sketch on the top face z = 10, at Current if asked; do not move the marker to the end. Center Rectangle 8 × 6 at world (0, 0, 10), fully dimensioned from the origin. Finish Sketch. Move the marker to the end, after Fillet1. Show the new sketch and Extrude its rectangle 5 up, Join. Save as F50a.f3d. Check the timeline order: Sketch1, Extrude1, Sketch2, Fillet1, Extrude2, although Sketch2 was created after Fillet1. We expect one solid, 12 faces, volume 6200 + 10π = 6231.4159265 mm³, bounding box (−10, −15, 0) to (10, 15, 15)."
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "design_type",
+              "params": {
+                "mode": "direct"
+              }
+            },
+            {
+              "type": "sketch",
+              "name": "direct_profile",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "design_type",
+              "params": {
+                "mode": "parametric"
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "sketch": "direct_profile",
+                "pick": [
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "b: start from a new, empty design, units mm. Right-click the root component and choose Do Not Capture Design History; accept the warning if shown. Create Sketch on XY: Center Rectangle 20 × 30 at (0, 0, 0), with x −10…10 and y −15…15, fully dimensioned from the origin. Finish Sketch. Right-click the root component and turn Capture Design History on. Show the existing sketch and Extrude its rectangle 10 along +Z, New Body. Save as F50b.f3d. We expect one solid, 6 faces, volume 20 × 30 × 10 = 6000 mm³, bounding box (−10, −15, 0) to (10, 15, 10). The sketch remains in the browser but has NO timeline entry; the Extrude has a timeline entry. Do not redraw the sketch after enabling history."
+        }
+      },
+      "source_text": "An Extrude from a sketch made at Current after rolling the timeline back. Block x −10…10, y −15…15, z 0…10; one R2 fillet on the vertical edge at (10, 15). Create the boss sketch after creating the fillet, but insert it before the fillet in the timeline. The boss spans x −4…4, y −3…3, z 10…15. How: New design, units mm, Capture Design History on. Sketch on XY: Center Rectangle 20 × 30 at the origin, fully dimensioned; Finish Sketch, Extrude 10 up, New Body. Fillet the vertical edge at x = 10, y = 15, R2, Tangent Chain off. Drag the timeline marker immediately before Fillet1 (after Extrude1). Create Sketch on the top face z = 10, at Current if asked; do not move the marker to the end. Center Rectangle 8 × 6 at world (0, 0, 10), fully dimensioned from the origin. Finish Sketch. Move the marker to the end, after Fillet1. Show the new sketch and Extrude its rectangle 5 up, Join. Save as F50a.f3d. Check the timeline order: Sketch1, Extrude1, Sketch2, Fillet1, Extrude2, although Sketch2 was created after Fillet1. We expect one solid, 12 faces, volume 6200 + 10π = 6231.4159265 mm³, bounding box (−10, −15, 0) to (10, 15, 15). b: start from a new, empty design, units mm. Right-click the root component and choose Do Not Capture Design History; accept the warning if shown. Create Sketch on XY: Center Rectangle 20 × 30 at (0, 0, 0), with x −10…10 and y −15…15, fully dimensioned from the origin. Finish Sketch. Right-click the root component and turn Capture Design History on. Show the existing sketch and Extrude its rectangle 10 along +Z, New Body. Save as F50b.f3d. We expect one solid, 6 faces, volume 20 × 30 × 10 = 6000 mm³, bounding box (−10, −15, 0) to (10, 15, 10). The sketch remains in the browser but has NO timeline entry; the Extrude has a timeline entry. Do not redraw the sketch after enabling history.",
+      "expect": {
+        "a": {
+          "volume": 6231.415926535898,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              15
+            ]
+          ],
+          "manual": "We expect one solid and 12 faces. Volume = 6000 − (2² − π·2²/4)·10 + 8·6·5 = 6200 + 10π mm³. Check that Sketch2 precedes Fillet1 in the timeline despite being created later; Extrude2 uses Sketch2."
+        },
+        "b": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "We expect one solid and 6 faces. Volume = 20 × 30 × 10 = 6000 mm³. The XY sketch made with history off has no timeline entry; the Extrude made after enabling history does have one."
         }
       },
       "scripted": true

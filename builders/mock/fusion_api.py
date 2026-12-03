@@ -1665,6 +1665,7 @@ def make_root(log):
     root.joints = FeatureCollection(log,'joint')
     root.joints.root = root
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
+    root.jointOrigins.root = root
     root.occurrences = Items()
     def occurrence_add(matrix):
         log.append(('component',))
