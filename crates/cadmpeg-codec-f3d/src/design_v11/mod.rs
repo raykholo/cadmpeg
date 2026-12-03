@@ -385,7 +385,11 @@ pub(crate) fn project_with_states(
         records,
         &ir.model.assets,
         state_sources.map(|sources| sources.scope_histories),
-        (&ir.geometry.bodies, &ir.geometry.subds),
+        (
+            &ir.geometry.bodies,
+            &ir.geometry.subds,
+            &ir.geometry.procedural_surfaces,
+        ),
     );
     let inserted = sources.is_none().then(|| combine_tools::Inserted {
         references: &records.xref_references,
