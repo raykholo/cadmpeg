@@ -3178,8 +3178,12 @@ NO_ASM_OP = {
                     "and breaking that link is not a step it posts",
     "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
                    "scripts no step that updates references after the source is edited",
-    "part_configuration": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) "
-                          "with an instance that names the configuration, outside the vocabulary this builder drives",
+    "part_configuration": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 "
+                          "describes extrude.depth as a quantity but contains no assembly instance configuration field "
+                          "or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression "
+                          "alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} "
+                          "on an assembly containing the Tall Part Studio configuration to establish the instance "
+                          "configuration field and encoded value",
 }
 NO_ASM_APP = {
     "model_state": "model states require configured suppression of assembly instances (ring in second); "
@@ -3194,7 +3198,7 @@ NO_ASM_APP = {
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
                 "it scripts no linked-file state",
-    "config": "an instance of a named part configuration needs the configuration table of the Part Studio, which this builder does not drive",
+    "config": NO_ASM_OP["part_configuration"],
 }
 NO_ASM_CONSTRAINT = {
     "angle": "an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, "
@@ -3339,6 +3343,25 @@ def model_state_configuration(ops):
         "parameterName": "Model state", "options": [
             {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
             for name in states], "defaultValue": active}]}, "suppressed_by_state": states}
+
+
+def part_configuration(ops):
+    """Offline Part Studio configuration proposal; not an assembly insertion payload.
+
+    The existing enum table helper supplies the input. The depth quantity reads it
+    through a FeatureScript expression. Keep assembly execution refused until the
+    instance configuration field and encoding are established by a live read.
+    """
+    config, = [op["part_configuration"] for op in ops if "part_configuration" in op]
+    if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
+        raise ValueError("unsupported part configuration")
+    return {"recipe": config["recipe"], "values_mm": {"Default": 10, "Tall": 12},
+            "payload": {"configurationParameters": [{
+                "btType": "BTMConfigurationParameterEnum-105", "parameterId": "ConfigInput",
+                "parameterName": "Block height", "options": [
+                    {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+                    for name in ("Default", "Tall")], "defaultValue": config["active"]}]},
+            "depth_parameter": qty("depth", '#ConfigInput == "Tall" ? 12 mm : 10 mm')}
 
 
 def post_configuration(client, did, wid, eid, payload):
