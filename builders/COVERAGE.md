@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 401 | 318 | 83 |
+| Fusion | 401 | 322 | 79 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
 | Onshape | 211 | 168 | 43 |
@@ -394,17 +394,17 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03c | — | scripted | scripted | — | scripted | scripted | — |
 | E03d | — | scripted | scripted | — | scripted | scripted | — |
 | E03e | — | scripted | scripted | — | scripted | scripted | — |
-| S08a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S08b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S09a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — |
-| S09b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — |
-| S10a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
-| S11a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S11b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S12a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S14a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S08a | — | scripted | scripted | — | — | scripted | — |
+| S08b | — | scripted | scripted | — | — | scripted | — |
+| S09a | — | not yet: We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — |
+| S09b | — | not yet: We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — |
+| S10a | — | not yet: We have no verified public Features member for joining two existing sheet faces by a bend selected by two edges; an e… | scripted | — | — | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
+| S11a | — | not yet: We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary fa… | scripted | — | — | scripted | — |
+| S11b | — | not yet: We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary fa… | scripted | — | — | scripted | — |
+| S12a | — | not yet: We have no verified public Features member for Unfold and Refold around a cut through the flattened bend; Component.c… | scripted | — | — | scripted | — |
+| S14a | — | scripted | scripted | — | — | scripted | — |
 | S15a | — | scripted | scripted | — | — | scripted | — |
-| S15b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S15b | — | scripted | scripted | — | — | scripted | — |
 | D04a | — | scripted | scripted | — | — | scripted | scripted |
 | D05a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | scripted |
 | D06a | — | scripted | scripted | — | — | scripted | scripted |

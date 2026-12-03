@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.03.1'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -41,14 +41,19 @@ COMMON_SOURCE = 'inventor'
 COMMON_FAMILIES = 'PSAXED'
 COMMON_ACTIONS = frozenset({'parameter', 'mirror', 'sketch3d', 'appearance', 'work_plane', 'split', 'coil',
                             'interpolation_spline_sketch'})
-# Measured on Fusion 2706.1.17 (a test install): the sheet-metal calls exist (rules, base/edge/contour flange, hem, fold,
-# unfold/refold, corner closure, flat pattern, DXF flat-pattern export). S01 to S07 and S13 are mapped; the rest of the
-# S family is not mapped yet, and says so.
+# Sheet-metal mappings use the API types already exercised by this runtime.
 # The bend transition is a setting of corner closures only: an edge flange has none.
 BEND_TRANSITION = ("Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property "
                "(BendTransitionTypes belongs only to CornerClosureFeatureInput)")
-SHEET_NOT_YET = ("Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), "
-                 "but this builder maps only the base flange, edge flange, hem, corner round and flat pattern")
+# API reference entry points: https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/
+# FlangeFeatures_createContourFlangeInput.htm, MirrorFeatures_createInput.htm,
+# ThroughAllExtentDefinition_create.htm. Do not infer additional sheet-metal members.
+SHEET_BLOCKERS = {
+    'S09': "We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge with edge extents and preserving a failed feature; the known call creates a new contour flange from profiles and a distance",
+    'S10': "We have no verified public Features member for joining two existing sheet faces by a bend selected by two edges; an edge flange does not implement this recipe",
+    'S11': "We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary face; Component.createFlatPattern creates a separate flat pattern instead",
+    'S12': "We have no verified public Features member for Unfold and Refold around a cut through the flattened bend; Component.createFlatPattern cannot refold an edited flat pattern into the source body",
+}
 DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved "
             "to the cloud, which this builder never does")
 COMMON = {
@@ -95,9 +100,8 @@ COMMON = {
     **{'D%d' % n: DRAWINGS for n in range(11, 19)},
 }
 COMMON.update({'S%02d' % n: None for n in (1, 2, 3, 4, 5, 6, 7, 13)})
-COMMON.update({'S%02d' % n: SHEET_NOT_YET for n in (8, 9, 10, 11, 12, 14)})
-# S15a is a corner round on two corners (mapped); S15b cuts the corner away after it.
-COMMON.update({'S15': SHEET_NOT_YET, 'S15a': None})
+COMMON.update(SHEET_BLOCKERS)
+COMMON.update({'S08': None, 'S14': None, 'S15': None})
 COMMON['S02i'] = BEND_TRANSITION
 COMMON['S03f'] = ("Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part "
                   "identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3); Fusion cuts a "
@@ -2318,16 +2322,24 @@ def translate(ops):
             sheet['rule'] = rule
             return dict(type='SheetBase', rule=rule)
         if action == 'contour_flange':
-            if set(a) - {'thickness', 'bend_radius', 'gap', 'k_factor', 'profile', 'width', 'direction'}:
+            # Shared S08 uses an axis and default material side rather than a direction.
+            if a.get('axis') == 'Y' and a.get('thickness_side') == 'default':
+                a = dict(a)
+                del a['axis'], a['thickness_side']
+                a['direction'] = '+Y'
+            if set(a) - {'thickness', 'bend_radius', 'gap', 'k_factor', 'profile', 'width', 'direction', 'corner_relief', 'corner_relief_size',
+                         'corner_gap', 'bend_relief'}:
                 reject('Sheet-metal contour flange settings are not implemented')
             if a.get('profile') != 'last' or a.get('direction') != '+Y' or last_support != 'XZ':
                 reject('A contour flange is made from the last sketch on the XZ plane, going +Y')
             k = a.get('k_factor', 'default')
             if k != 'default' and not (isinstance(k, (int, float)) and 0 < k < 1):
                 reject('Sheet-metal K-factor must be default or a number between 0 and 1')
+            if a.get('bend_relief', 'default') != 'default' or a.get('corner_relief', 'round') not in corner_shapes:
+                reject('Contour flange relief settings are not implemented')
             rule = dict(thickness=number(a['thickness'], 'thickness'), bend_radius=number(a['bend_radius'], 'bend radius'),
-                        k_factor=None if k == 'default' else k, gap=a.get('gap'), corner_relief=None,
-                        corner_relief_size=None)
+                        k_factor=None if k == 'default' else k, gap=a.get('gap', a.get('corner_gap')),
+                        corner_relief=a.get('corner_relief'), corner_relief_size=a.get('corner_relief_size'))
             sheet['rule'] = rule
             return dict(type='SheetContour', rule=rule, width=number(a['width'], 'contour flange width'))
         if 'rule' not in sheet:
@@ -2427,6 +2439,10 @@ def translate(ops):
                     number(a[k], 'hem ' + k)
             return dict(type='SheetHem', hem=kind_of, direction=a['direction'], gap=a.get('gap', 'default'),
                         length=a.get('length', 'default'), thickness=rule['thickness'])
+        if action == 'cut':
+            if a != {'profile': 'last', 'extent': 'through_all'}:
+                reject('Only a through-all sheet cut from the last sketch is mapped')
+            return dict(type='Extrude', profile='last', extent='through_all', direction='-', op='cut')
         if action == 'corner_round':
             if set(a) != {'corners', 'r'} or not a['corners'] or any(len(c) != 3 for c in a['corners']):
                 reject('A corner round needs its corner points and a radius')
@@ -2838,6 +2854,9 @@ def translate(ops):
             if not isinstance(op.get('app'), dict) or not isinstance(op.get('action'), str):
                 reject('A sheet-metal operation needs an action and its settings')
             result = sheet_op(op['action'], op['app'])
+            if op['action'] == 'flange' and 'name' not in op:
+                result['name'] = 'flange'
+                names.add('flange')
         elif kind == 'app_specific':
             action, params = op['op'], op['params']
             # The shared recipes were written against Inventor; these actions mean the same in Fusion.
