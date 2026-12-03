@@ -79,6 +79,7 @@ class DrawingState:
         self.throttle_poll = None
         self.throttle_delete = False
         self.delete_status = {}
+        self.configurations = {}  # element id -> posted configuration table
         self.deleted = []
         self.status_polls = 0
         self.formats = ["PDF", "DXF", "DRAWING_JSON", "STEP"]
@@ -349,6 +350,7 @@ class Application:
         self.sketches = {}  # feature id of a sketch -> {"plane": plane or None, "entities": [...]}
         self.studios = {}  # element id of a component's Part Studio -> its Application
         self.assemblies = {}  # element id of an Assembly -> {"name", "instances": {id: {...}}, "features": {id: feature}}
+        self.configurations = {}  # element id -> posted configuration table
         self.deleted = []  # element ids removed by DELETE /elements
         self.made = []  # element ids of every Part Studio of a component and every Assembly, in creation order
         self.failures = {}  # endpoint name -> [status, times left]
@@ -403,6 +405,13 @@ class Application:
                 self.studios[eid] = Application(dict(component, id=body["name"]))
                 self.made.append(eid)
             return 200, {"id": eid}
+        configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
+        if configuration and method == "POST":
+            failed = self.trip("configuration")
+            if failed:
+                return failed
+            self.configurations[configuration[1]] = json.loads(json.dumps(body))
+            return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
             return self.assembly_call(method, path, body)
         if "/features/featureid/" in path and method == "DELETE":
@@ -507,7 +516,7 @@ class Application:
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if len(path) != 1 or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
-            else:
+            elif feat["featureType"] == "mate":
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}

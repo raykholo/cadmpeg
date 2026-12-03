@@ -684,6 +684,9 @@
         },
         "on_face": {
           "$ref": "#/$defs/selector"
+        },
+        "height_expression": {
+          "type": "string"
         }
       },
       "required": [
@@ -726,7 +729,8 @@
             "distance",
             "through_all",
             "to_face",
-            "between"
+            "between",
+            "up_to_next"
           ]
         }
       },
@@ -822,6 +826,20 @@
         },
         "tip_angle": {
           "type": "number"
+        },
+        "thread_standard": {
+          "enum": [
+            "ISO"
+          ]
+        },
+        "thread_size": {
+          "enum": [
+            "M6x1"
+          ]
+        },
+        "tapped_depth": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [
@@ -859,6 +877,9 @@
             "required": []
           },
           "minItems": 1
+        },
+        "tangent_propagation": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -1466,7 +1487,8 @@
             "inventor",
             "solidworks",
             "fusion",
-            "solidedge"
+            "solidedge",
+            "onshape"
           ]
         },
         "op": {
@@ -1646,7 +1668,7 @@
             "solidedge",
             "onshape",
             "alibre",
-        "nx"
+            "nx"
           ]
         },
         "title": {

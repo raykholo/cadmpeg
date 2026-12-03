@@ -339,7 +339,7 @@ class Constraints:
         self.add("DIAMETER", [string("localFirst", a), qty("length", mm(value))])
 
 
-def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
+def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None, height=None):
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     names = ["bottom", "right", "top", "left"]
     ents = [line("%s.%s" % (prefix, names[i]), corners[i], corners[(i + 1) % 4]) for i in range(4)]
@@ -351,7 +351,7 @@ def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
         cons.vertical(prefix + "." + n)
     if dims:
         cons.length(prefix + ".bottom", width if width else abs(x1 - x0))
-        cons.length(prefix + ".left", abs(y1 - y0))
+        cons.length(prefix + ".left", height if height else abs(y1 - y0))
     return ents
 
 
@@ -586,7 +586,7 @@ def sketch_checks(op):
 def extrude_checks(op, base):
     """`base` is the base plane of the profile sketch: None for a sketch on a face."""
     extent, direction = op["extent"], op["direction"]
-    if extent not in ("distance", "through_all", "to_face", "between") or direction not in ("+", "-", "sym", "two_sides") or (
+    if extent not in ("distance", "through_all", "to_face", "between", "up_to_next") or direction not in ("+", "-", "sym", "two_sides") or (
             direction == "sym" and extent != "distance") or (direction == "two_sides" and (
                 extent != "distance" or not isinstance(op.get("distance2"), (int, float)))) or (
             extent in ("to_face", "between") and direction not in ("+", "-")):
@@ -814,8 +814,16 @@ def analyse(ops, components=None):
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
-                    raise NotScripted("Onshape sheetMetalFlange has flangeAlignment INNER/OUTER/MIDDLE/BEND and limitType BLIND/UP_TO_ENTITY/UP_TO_ENTITY_OFFSET, but no independent height-datum parameter; recipe alternative_default_record_option does not identify an inner/outer/virtual-sharp datum")
+                if app.get("height_datum") != "default":
+                    raise NotScripted("Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: "
+                                      "flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; "
+                                      "BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. "
+                                      "None changes only the face from which the same 20 mm height is measured (S02d).")
+                if app.get("bend_position") not in ("default", "alternative_default_record_option"):
+                    raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
+                                      "this recipe bend position has no exact mapping")
+                if app.get("direction") not in ("+Z", "-Z"):
+                    raise NotScripted("sheetMetalFlange oppositeDirection reverses the bend; only +/-Z recipe directions are mapped")
                 if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
@@ -1006,7 +1014,7 @@ class Builder:
         self.variables.add(params["name"])
         return self.add(feature("assignVariable", self.name(op, "Variable"), [
             enum("variableType", "VariableType", "LENGTH"), string("name", params["name"]),
-            qty("lengthValue", mm(params["value"]))]))
+            qty("lengthValue", self.expr(params["value_expression"]) if params.get("value_expression") else mm(params["value"]))]))
 
     def app_mirror(self, op, params):
         ids = [self.feature_ids[n] for n in params["features"]]
@@ -1117,7 +1125,7 @@ class Builder:
                 if any(radii):
                     ents += rounded_rectangle(pre, corners, radii, cons)
                 else:
-                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width)
+                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width, self.expr(op["height_expression"]) if op.get("height_expression") else None)
             elif t == "circle":
                 ents.append(circle(pre, frame.local(e["c"]), e["r"]))
                 if op.get("dims"):
@@ -1255,7 +1263,7 @@ class Builder:
                       enum("endBound", "BoundingType", "BLIND"), boolean("oppositeDirection", opposite), depth,
                       boolean("symmetric", True)]
             return self.add(feature("extrude", self.name(op, "Extrude"), params))
-        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE"}[extent]
+        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE", "up_to_next": "UP_TO_NEXT"}[extent]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
                   qlist("entities", regions), enum("endBound", "BoundingType", bound), boolean("oppositeDirection", opposite)]
         if depth:
@@ -1307,6 +1315,12 @@ class Builder:
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
 
     def hole(self, op):
+        tapped = any(k in op for k in ("thread_standard", "thread_size", "tapped_depth"))
+        if tapped and (op.get("thread_standard") != "ISO" or op.get("thread_size") != "M6x1"
+                       or op.get("hole_type") != "simple" or op.get("through_all")
+                       or not 0 < op.get("tapped_depth", 0) <= op.get("depth", 0)
+                       or op.get("dia") != 6):
+            raise NotScripted("tapped holes require ISO M6x1, simple blind diameter 6, and 0 < tapped_depth <= depth")
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
         sk = self.sketch({"type": "sketch", "on_face": op["on_face"], "dims": True,
                           "entities": [{"type": "point", "p": p} for p in at]})
@@ -1324,6 +1338,18 @@ class Builder:
              qty("holeDiameter", mm(op["dia"]))]
         if end == "BLIND":
             p.append(qty("holeDepth", mm(op["depth"])))
+        if tapped:
+            # hole.fs V2 simple ISO table: exact labels, including pitch and fit.
+            p = [boolean("isV2", True), enum("holeVersion", "HoleVersion", "LEGACY"),
+                 enum("unitsSystem", "UnitsSystem", "METRIC"),
+                 enum("styleV2", "HoleStyle", "SIMPLE"), enum("endStyleV2", "HoleEndStyleV2", "BLIND"),
+                 enum("threadStandard", "ThreadStandard", "ISO"),
+                 {"btType": "BTMParameterLookupTablePath-1419", "parameterId": "isoHoleTableEx",
+                  "value": {"holeType": "Tapped", "type": "Straight tap", "size": "M6",
+                            "pitch": "1.00 mm (Coarse)", "fit": "None"}},
+                 qty("holeDiameterV2", mm(op["dia"])), qty("tapDrillDiameterV2", "5.0 mm"),
+                 qty("holeDepth", mm(op["depth"])), boolean("showTappedDepth", True),
+                 qty("tappedDepth", mm(op["tapped_depth"]))]
         if style == "C_BORE":
             p += [qty("cBoreDiameter", mm(op["cb_dia"])), qty("cBoreDepth", mm(op["cb_depth"]))]
         if style == "C_SINK":
@@ -1340,7 +1366,7 @@ class Builder:
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(r["ids"]) for r in rows]), enum("filletType", "FilletType", "EDGE"),
             enum("crossSection", "FilletCrossSection", "CIRCULAR"), qty("radius", mm(op["r"])),
-            boolean("tangentPropagation", False)]))
+            boolean("tangentPropagation", op.get("tangent_propagation", False))]))
 
     def fillet_variable(self, op):
         if op.get("intermediate_points"):
@@ -1537,11 +1563,15 @@ class Builder:
                 _, ids, _ = self.construction_plane("YZ", x)
                 bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
                            qlist(prefix + "BoundingEntity", [ids_query(ids)])]
+        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
+        # bend position, never the height measurement datum requested by S02d.
+        # oppositeDirection is relative to the selected edge, so measure and
+        # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
@@ -3180,7 +3210,7 @@ TOL_ROT = 1e-4  # entries of a rotation matrix: the answer key rounds them to si
 EPS_ENTRY = 1e-9  # a matrix entry that is zero
 MATE_TYPES = {"rigid": "FASTENED", "revolute": "REVOLUTE", "slider": "SLIDER", "cylindrical": "CYLINDRICAL", "planar": "PLANAR",
               "ball": "BALL"}  # BTMMate-64 mateType (Onshape also has PARALLEL, PIN_SLOT and TANGENT mates; this builder posts none of them)
-CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False)}  # (mate type, flip one connector)
+CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False), "tangent": ("TANGENT", False)}  # (mate type, flip one connector)
 INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
 CONNECTOR_ORIGIN = "ON_ENTITY"  # sitting: the originType value of a connector put on an entity
 # sitting: limit parameters of a mate, by joint kind and answer-key limit: (lowest value id, highest value id, unit)
@@ -3193,8 +3223,8 @@ LIMIT_PARAMS = {
     "ball": {"cone_half_angle_deg": (None, "maximumConeAngle", "deg")},
 }
 NO_ASM_OP = {
-    "pattern": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and "
-               "spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern",
+    "pattern": "an assembly Pattern feature (builders/tests/onshape_assembly_featurespecs.json: patternType, seeds, direction, "
+               "distance, instanceCount) is scripted for one linear X direction; other pattern forms are not scripted yet",
     "mirror": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is "
               "outside the instance, transform and mate vocabulary this builder drives",
     "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
@@ -3208,9 +3238,11 @@ NO_ASM_OP = {
                           "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "model states require an assembly List configuration and configured instance suppression; "
-                   "builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration "
-                   "write schema or configured suppressed property schema. Those REST payloads remain unverified offline",
+    "model_state": "model states require configured suppression of assembly instances (ring in second); "
+                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
+                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
+                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
+                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
     "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
                            "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
                            "REST write availability is unverified; this is not evidence that Onshape lacks it",
@@ -3221,13 +3253,12 @@ NO_ASM_INSERT = {
     "config": "an instance of a named part configuration needs the configuration table of the Part Studio, which this builder does not drive",
 }
 NO_ASM_CONSTRAINT = {
-    "angle": "an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, "
-             "cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and "
-             "a Revolute mate can only limit an angle, not hold one on a free part",
-    "tangent": "a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types "
-               "this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this "
-               "builder does not post, and the solution cannot be read back",
+    "angle": "Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json "
+             "mate offers PLANAR (three freedoms) or FASTENED (zero) with rotationType ABOUT_X/Y/Z and rotation, "
+             "but neither preserves the angle-only constraint freedoms; geometryMate only provides tangent contact",
+
 }
+
 NO_AXIS = ("the %s joint runs along the %s axis: this builder puts a connector on a part origin, whose frame has its Z along the "
            "part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented "
            "primary axis, and this builder does not choose that connector frame")
@@ -3339,10 +3370,44 @@ def solve_joint(j, fixed, moving):
             "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
 
 
+def model_state_configuration(ops):
+    """Configuration input plus suppression intent; intent is not an API suppression payload.
+
+    Keep recipes refused until the configured instance suppression wire format is grounded.
+    An enum table alone must never make a model-state recipe count as scripted.
+    """
+    states = {"master": []}
+    active = "master"
+    for op in ops:
+        if op.get("op") != "model_state":
+            continue
+        params = op["params"]
+        name = params["name"]
+        if name in states:
+            raise ValueError("duplicate model state %s" % name)
+        states[name] = list(params.get("suppress") or [])
+        active = params.get("active", "master")
+    if active not in states:
+        raise ValueError("unknown active model state %s" % active)
+    return {"payload": {"configurationParameters": [{
+        "btType": "BTMConfigurationParameterEnum-105", "parameterId": "model_state",
+        "parameterName": "Model state", "options": [
+            {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+            for name in states], "defaultValue": active}]}, "suppressed_by_state": states}
+
+
+def post_configuration(client, did, wid, eid, payload):
+    """Set a Part Studio or Assembly configuration table, without claiming suppression."""
+    status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
+    if status != 200:
+        raise RuntimeError("setting configuration table failed (%s)" % status)
+    return response
+
+
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "appearances": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "appearances": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3399,8 +3464,14 @@ def parse_assembly(ops, built=()):
             mate_type, flip = CONSTRAINT_MATES[c["type"]]
             name = c.get("name") or "%s %d" % (c["type"], len(plan["mates"]) + 1)
             mates[name] = {"name": name, "mate_type": mate_type, "flip": flip, "a": c["a"], "b": c["b"], "kind": want,
-                           "offset": float(c.get("offset") or 0.0), "suppressed": False}
+                           "offset": float(c.get("offset") or 0.0), "suppressed": False, "solution": c.get("solution")}
             plan["mates"].append(mates[name])
+        elif "pattern" in op:
+            pattern = op["pattern"]
+            if not pattern.get("dir1") or pattern["dir1"].get("axis") != "X" or pattern.get("dir2", {}).get("count", 1) != 1:
+                raise NotScripted("assembly Pattern feature: only a single X direction is scripted")
+            known(pattern.get("component"))
+            plan["patterns"].append(pattern)
         elif "joint" in op:
             j = op["joint"]
             fixed, moving = known(j.get("fixed")), known(j.get("moving"))
@@ -3526,6 +3597,12 @@ def placement_problems(key, paths, occurrences, instances):
         if item.get("hidden") and not occ.get("hidden"):
             problems.append("%s: should be hidden%s" % (item["path"], note))
     return problems
+
+
+def occurrence_parameter(pid, path, ids):
+    return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-643", "path": list(path),
+                         "deterministicIds": list(ids)}]}
 
 
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip):
@@ -3679,7 +3756,34 @@ class AssemblyRun:
         self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
         self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
         self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
+        for pattern in plan["patterns"]:
+            comp = pattern["component"]
+            direction_comp = plan["inserts"][0]["name"]
+            builder = self.studios[info.recipes[direction_comp]][0]
+            # Resolve the +X face at the centre of the block's right side.
+            # Face selectors need a point as well as a normal; the ring's
+            # cylindrical surface cannot supply this planar direction.
+            lo, hi = self.components[info.recipes[direction_comp]]["expect"]["bbox"]
+            point = [hi[0], (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
+            row = builder.resolve([("face", {"contains": point, "normal": "+X"})])[0]
+            direction = occurrence_parameter("direction", [info.ids[direction_comp]], row["ids"])
+            seed = occurrence_parameter("seeds", [info.ids[comp]], [])
+            d = pattern["dir1"]
+            self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
+                               "parameters": [enum("patternType", "Pattern type", "LINEAR"), seed, direction,
+                                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
+                                              boolean("equalSpacing", False), boolean("flipPrimary", False)]})
         for m in plan["mates"]:
+            if m["mate_type"] == "TANGENT":
+                queries = []
+                for side, pid in (("a", "firstEntityQuery"), ("b", "secondEntityQuery")):
+                    comp = m[side]["component"]
+                    row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
+                    queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
+                self.feature(info, {"btType": "BTMFeature-134", "featureType": "geometryMate", "name": m["name"],
+                                    "parameters": queries + [boolean("autoExtend", True),
+                                                            boolean("flipAlignment", m["solution"] == "inside")]})
+                continue
             ends = []
             for side in ("a", "b"):
                 comp = m[side]["component"]
