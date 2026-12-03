@@ -110,6 +110,20 @@ pub const FORMATS: &[Format] = &[
     },
 ];
 
+/// Settings-only formats: Inventor project XML describes paths and project options,
+/// never part or assembly geometry.
+pub const NO_MODEL_EXTENSIONS: &[(&str, &str)] = &[(
+    "ipj",
+    "An Inventor project file (.ipj) holds settings, not a model. Send it together with the assembly (.iam) and its parts (.ipt), as a bundle or as files added to that assembly's upload.",
+)];
+
+pub fn no_model_advice(ext: &str) -> Option<&'static str> {
+    NO_MODEL_EXTENSIONS
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(ext))
+        .map(|(_, advice)| *advice)
+}
+
 pub fn format(ext: &str) -> Option<&'static Format> {
     FORMATS.iter().find(|f| {
         f.extensions
