@@ -15,8 +15,8 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.02.1'
-LAST_PUBLISHED = '2026.12.02.1'
+BUILDER_VERSION = '2026.12.03.2'
+LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
@@ -105,7 +105,8 @@ def _design_why(design):
     for op in _walk(design['ops']):
         t = op.get('type')
         if op.get('body_scope'):
-            return 'multi-body scoped cut adapter is not implemented'
+            return ('FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which '
+                    'solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape')
         if t == 'sheetmetal':
             reason = _sheet_op_why(op, seen_unfold)
             if reason:

@@ -853,11 +853,11 @@
  },
  "P20a": {
   "scripted": false,
-  "why_not": "multi-body scoped cut adapter is not implemented"
+  "why_not": "FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape"
  },
  "P20b": {
   "scripted": false,
-  "why_not": "multi-body scoped cut adapter is not implemented"
+  "why_not": "FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape"
  },
  "S01a": {
   "scripted": true,

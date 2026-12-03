@@ -2166,7 +2166,7 @@
         }
       },
       "scripted": false,
-      "why_not": "Solid Edge: ordered multi-model cut body-scope adapter is not implemented"
+      "why_not": "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
     },
     {
       "base": null,
