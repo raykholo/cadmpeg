@@ -253,6 +253,12 @@ def spec_errors(parameters, table, where):
                 value = float(number)
                 if not math.isfinite(value) or (default.get('isInteger') and not value.is_integer()):
                     errors.append('%s: %s literal is not a valid quantity value' % (where, p['parameterId']))
+        if spec['kind'] == 'quantity' and 'min' in spec and 'max' in spec:
+            # A plain number is read in the parameter's own units, so it can be checked against the cached range.
+            plain = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*', p.get('expression', ''))
+            if plain and not spec['min'] <= float(plain.group(1)) <= spec['max']:
+                errors.append('%s: %s %s is outside [%s, %s] (library 3132)' % (where, p['parameterId'], plain.group(1),
+                                                                             spec['min'], spec['max']))
         if spec['kind'] == 'array':
             for item in p['items']:
                 errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
@@ -282,6 +288,19 @@ class GroundingTest(unittest.TestCase):
         self.assertEqual(sorted(set(errors)), [])
         self.assertTrue({'extrude', 'revolve', 'cPlane', 'shell', 'loft', 'sweep', 'linearPattern', 'circularPattern', 'mirror',
                          'splitPart', 'helix', 'assignVariable', 'sheetMetalStart', 'sheetMetalFlange'} <= checked, checked)
+
+
+class SpecRangeTest(unittest.TestCase):
+    def test_a_plain_number_outside_the_cached_range_is_reported(self):
+        table = {'defaultBendReliefDepthScale': SPECS['sheetMetalStart']['defaultBendReliefDepthScale']}
+
+        def posted(expression):
+            return [{'btType': 'BTMParameterQuantity-147', 'parameterId': 'defaultBendReliefDepthScale', 'expression': expression}]
+
+        errors = spec_errors(posted('0.5'), table, 'S02h sheetMetalStart')
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('defaultBendReliefDepthScale 0.5 is outside [1.0, 5.0]', errors[0])
+        self.assertEqual(spec_errors(posted('2.0'), table, 'S02h sheetMetalStart'), [])
 
 
 class FeatureFamiliesTest(unittest.TestCase):
