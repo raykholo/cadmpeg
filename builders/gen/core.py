@@ -263,17 +263,19 @@ def capability_lists(specs, results):
             if did in visible:
                 entry.update(visible_only=True, why_not=visible[did])
             table[did] = entry
-        lists[app] = table
+        # FreeCAD publishes declared API capabilities separately from execution coverage.
+        if app != 'freecad':
+            lists[app] = table
     return lists
 
 
 def write_coverage(path=None, specs=None, json_path=None, capability_dir=None):
     try:
-        from .coverage import mock_results, coverage_table as render
+        from .coverage import all_results, coverage_table as render
     except ImportError:
-        from coverage import mock_results, coverage_table as render
+        from coverage import all_results, coverage_table as render
     specs = specs or load_specs()
-    results = {app: {row['id']: row for row in mock_results(app, specs[app])} for app in APPS}
+    results = all_results(specs)
     target = Path(path or BUILDERS/'COVERAGE.md')
     target.write_text(render(specs, results), encoding='utf-8')
     if json_path is not None:

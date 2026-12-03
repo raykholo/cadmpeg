@@ -191,7 +191,15 @@
             Next
             Dim circles As Object = view.DVCircles2d
             If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no circle for a radius dimension")
-            d = sh.Dimensions.AddRadius(circles.Item(1))
+            ' SDK: Dimensions.AddDimension(DimInitData), with igDimTypeRadial (2).
+            ' Use the generic initializer rather than AddRadius/AddRadialDiameter.
+            Dim init As Object = sh.Dimensions.DimInitData
+            init.ClearCreationData()
+            init.SetType(2)
+            init.SetNumberOfParents(1)
+            init.SetParentByIndex(0, circles.Item(1), False, False, False, False, 0.0, 0.0, 0.0)
+            d = sh.Dimensions.AddDimension(init)
+            If CInt(d.DimensionType) <> 2 Then Throw New Exception("the created dimension is not radial")
         ElseIf kind = "angle" Then
             Dim all As List(Of Double()) = DLines(view)
             Dim topIdx As Integer = 0, slopeIdx As Integer = 0
