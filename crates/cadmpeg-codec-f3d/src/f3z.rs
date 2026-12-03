@@ -372,6 +372,7 @@ fn finalize_result(
                     Ok((map(id), owner))
                 })
                 .collect::<Result<_, CodecError>>()?;
+            eprintln!("DIAGMS history {old_prefix} -> {prefix}; member scopes {:?}", projected.member_scopes.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>());
             for (scope_prefix, scope) in &projected.member_scopes {
                 if scope_prefix != &prefix {
                     continue;

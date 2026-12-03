@@ -1190,7 +1190,10 @@ impl<'r> Reader<'r, '_> {
             Err(reason) => return Ok(Err(reason.to_owned())),
         };
         let (end, built) = match &scope.at {
-            Position::Start(_) => return Ok(Ok(())),
+            Position::Start(_) => {
+                eprintln!("DIAGMS start {}", scope.definition);
+                return Ok(Ok(()));
+            }
             Position::After(member) => {
                 match scope.members.iter().position(|found| found == member) {
                     Some(at) => (at, &scope.members[..=at]),
@@ -1248,6 +1251,18 @@ impl<'r> Reader<'r, '_> {
             .iter()
             .map(|history| history.blob.stream)
             .collect::<Vec<_>>();
+        {
+            let mut kinds = std::collections::BTreeMap::<String, usize>::new();
+            for entry in &entries {
+                let k = format!("{:?}", entry.kind);
+                *kinds.entry(k.split([' ', '(', '{']).next().unwrap_or("").to_owned()).or_default() += 1;
+            }
+            eprintln!(
+                "DIAGMS scope {} prefix {:?} built {} entries {} others {} histories {} kinds {:?} tails {} sample_state {:?}",
+                scope.definition, prefix, built.len(), entries.len(), others.len(), histories.len(), kinds, self.tails.len(),
+                histories.first().and_then(|h| h.states.values().next())
+            );
+        }
         let inferred = resolve(&mut entries, &heads, &histories);
         mark_current(&mut entries, &heads, &others, end);
         self.losses.extend(unstated(&scope.definition, &entries));
