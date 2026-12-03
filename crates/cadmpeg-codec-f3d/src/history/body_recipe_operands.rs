@@ -24,6 +24,14 @@ pub(crate) fn bind_body_recipe_operand_history_candidates(
     if projection_was_finalized(histories.get()) {
         return Ok(());
     }
+    let scope_histories = super::scope_histories::bind_scope_histories(
+        scopes,
+        &[],
+        operands,
+        super::edge_recipe_scope::Sources::default(),
+        histories.get(),
+        &mut Vec::new(),
+    );
     let mut recipes_by_id =
         HashMap::<_, Option<&crate::records::recipes::ConstructionRecipe>>::new();
     for recipe in recipes {
@@ -43,7 +51,7 @@ pub(crate) fn bind_body_recipe_operand_history_candidates(
         operand.resolved_body_slot = None;
         operand.resolved_body_face_slots.clear();
         if let Some((history, state, previous)) =
-            body_recipe_operand_state_indexes(operand, scopes, histories.get())
+            body_recipe_operand_state_indexes(operand, scopes, histories.get(), &scope_histories)
         {
             jobs.push((history, previous, (position, state)));
         }
@@ -204,7 +212,7 @@ pub(crate) fn bind_body_recipe_operand_history_candidates(
             continue;
         };
         if let Some((history, _, previous)) =
-            body_recipe_operand_state_indexes(operand, scopes, histories.get())
+            body_recipe_operand_state_indexes(operand, scopes, histories.get(), &scope_histories)
         {
             jobs.push((history, previous, (position, body_slot)));
         }
@@ -344,13 +352,32 @@ pub(super) fn body_recipe_operand_history_pair<'a>(
 }
 
 /// History, state and previous-state indexes of a body recipe operand.
-fn body_recipe_operand_state_indexes(
+pub(super) fn body_recipe_operand_state_indexes(
     operand: &crate::records::topology::body_recipe::DesignBodyRecipeOperand,
     scopes: &[crate::records::feature::scope::DesignParameterScope],
     histories: &[AsmHistory],
+    scope_histories: &HashMap<String, String>,
 ) -> Option<(usize, usize, usize)> {
-    let ((history, state, previous), _) =
-        body_recipe_operand_history_pair(operand, scopes, histories)?;
+    let stream = crate::ids::native_stream(&operand.id)?;
+    let mut scopes = scopes.iter().filter(|scope| {
+        scope.record_index == operand.scope_record_index
+            && crate::ids::native_stream(&scope.id) == Some(stream)
+    });
+    let scope = scopes.next()?;
+    if scopes.next().is_some() {
+        return None;
+    }
+    let (history, state, previous) = if scope_histories.contains_key(&scope.id) {
+        let history =
+            super::history_states::bound_scope_history(&scope.id, scope_histories, histories)?;
+        unique_history_state_pair(
+            std::slice::from_ref(history),
+            scope.history_state_id()?,
+            effective_scope_previous_history_state_id(scope, std::slice::from_ref(history))?,
+        )?
+    } else {
+        body_recipe_operand_history_pair(operand, std::slice::from_ref(scope), histories)?.0
+    };
     let (history_index, state_index) = history_state_indexes(histories, history, state)?;
     let (_, previous_index) = history_state_indexes(histories, history, previous)?;
     Some((history_index, state_index, previous_index))

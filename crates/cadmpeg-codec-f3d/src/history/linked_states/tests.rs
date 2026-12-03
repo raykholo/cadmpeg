@@ -154,3 +154,23 @@ fn an_operand_charges_the_inferred_history_only_when_several_histories_hold_its_
     let unmatched = [operand(&["f3d:brep/third.smbh/brep:entity#1"])];
     assert!(inferred_history_losses(&unmatched, &scopes, &shared).is_empty());
 }
+
+#[test]
+fn body_operand_uses_the_scope_history_for_a_repeated_pair() {
+    let histories = [history("first"), history("second")];
+    let scope = scope();
+    let bindings = std::collections::HashMap::from([(scope.id.clone(), histories[1].id.clone())]);
+    let operand = operand(&[]);
+    let indexes = |bindings| {
+        super::super::body_recipe_operands::body_recipe_operand_state_indexes(
+            &operand,
+            std::slice::from_ref(&scope),
+            &histories,
+            bindings,
+        )
+    };
+    assert_eq!(indexes(&bindings), Some((1, 0, 1)));
+    assert_eq!(indexes(&std::collections::HashMap::new()), None);
+    let missing = std::collections::HashMap::from([(scope.id.clone(), "missing".into())]);
+    assert_eq!(indexes(&missing), None);
+}

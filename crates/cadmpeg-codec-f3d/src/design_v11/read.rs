@@ -83,6 +83,7 @@ pub(super) struct Index<'a> {
     direct_faces: HashMap<(&'a str, u32), Vec<&'a DesignFaceOperand>>,
     entities: HashMap<OperandKey<'a>, Option<&'a DesignEntitySelectionOperand>>,
     body_recipes: BTreeSet<OperandKey<'a>>,
+    recipe_bodies: HashMap<OperandKey<'a>, Option<&'a BodyId>>,
     pub(super) design_types: &'a [SegmentType],
     profile_curves: HashMap<OperandKey<'a>, Option<&'a DesignProfileCurveSelection>>,
     edges: HashMap<OperandKey<'a>, Option<EdgeSlot>>,
@@ -300,6 +301,44 @@ impl<'a> Index<'a> {
             threads,
             face_operands: &records.design_face_operands,
             design_types: &records.design_types,
+            recipe_bodies: unique(records.design_body_recipe_operands.iter().filter_map(
+                |operand| {
+                    let stream = native_stream(&operand.id)?;
+                    let scope = records.design_parameter_scopes.iter().find(|scope| {
+                        native_stream(&scope.id) == Some(stream)
+                            && scope.record_index == operand.scope_record_index
+                    })?;
+                    if !matches!(
+                        scope.kind(),
+                        DesignFeatureKind::Combine | DesignFeatureKind::RemoveBody
+                    ) {
+                        return None;
+                    }
+                    let history = crate::history::history_states::bound_scope_history(
+                        &scope.id,
+                        scope_histories,
+                        &records.histories,
+                    )?;
+                    if Some(operand.resolved_body_state_id?) != scope.previous_history_state_id() {
+                        return None;
+                    }
+                    let slot = operand.resolved_body_slot?;
+                    let source =
+                        crate::history::face_resolution::historical_brep_source(&history.id)?;
+                    let mut matching = bodies.iter().filter(|body| {
+                        crate::history::face_resolution::entity_in_brep_source(
+                            body.id.as_str(),
+                            source,
+                        ) && crate::history::body_closures::stable_ref(body.id.as_str())
+                            == Some(slot)
+                    });
+                    let body = matching.next()?;
+                    matching.next().is_none().then_some((
+                        (stream, operand.scope_record_index, operand.record_index()),
+                        &body.id,
+                    ))
+                },
+            )),
             body_recipes: records
                 .design_body_recipe_operands
                 .iter()
@@ -758,6 +797,15 @@ impl<'a> Read<'a> {
             .target(scope, record)
             .unwrap_or(PickTarget::Native { within: None });
         Picked {
+            resolved: native_stream(&scope.id)
+                .and_then(|stream| {
+                    self.index
+                        .recipe_bodies
+                        .get(&(stream, scope.record_index, record))
+                })
+                .copied()
+                .flatten()
+                .map(|body| vec![cadmpeg_ir::design::refs::EntityRef::Body(body.clone())]),
             witness: self.witness(scope, record),
             ..named(target, record)
         }

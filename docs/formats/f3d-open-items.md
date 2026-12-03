@@ -2176,7 +2176,7 @@ The same two-edge ambiguity can remain after the candidate-boundary, deletion, a
 
 **Question.** When the browser-node slots of an operand-list `Combine` bind its tools and the body recipes of the scope name model bodies for the tools, which bodies does the `Combine` use as its tools?
 
-**Known.** `f3d.md` §3.1 gives the slot rule and the body-recipe rules. The slots name bodies of the preceding history state, and the recipes name model bodies. The decoder takes the model bodies. The model bodies are distinct from the target.
+**Known.** `f3d.md` §3.1 gives the slot rule and the body-recipe rules. An operand-list scope stores ordered whole-body members. A `RemoveBody` body group stores the same recipe envelope. Some clauses have empty face-candidate sets while other clauses name faces. The intersection of the nonempty sets can identify one model body. The unresolved clauses do not establish that body as the selected input. The slots name bodies of the preceding history state, and the recipes name model bodies. The decoder takes the model bodies. The model bodies are distinct from the target.
 
 **Need.** A Fusion readback of the tool bodies of such a `Combine`, compared with both bindings.
 

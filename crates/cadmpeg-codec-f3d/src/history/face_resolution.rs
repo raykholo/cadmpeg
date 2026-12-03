@@ -551,7 +551,7 @@ pub(super) fn active_brep_face_matches_source(
     face.as_str().starts_with("f3d:brep:entity#") || entity_in_brep_source(face.as_str(), source)
 }
 
-pub(super) fn entity_in_brep_source(id: &str, source: &str) -> bool {
+pub(crate) fn entity_in_brep_source(id: &str, source: &str) -> bool {
     id.strip_prefix("f3d:brep/")
         .and_then(|tail| tail.strip_prefix(source))
         .is_some_and(|tail| tail.starts_with('/'))
