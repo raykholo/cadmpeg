@@ -286,6 +286,19 @@ pub fn open(path: &Path) -> Res<Connection> {
 fn finish_open(c: &Connection) -> Res<()> {
     c.busy_timeout(std::time::Duration::from_secs(5))
         .map_err(e)?;
+    for (ext, advice) in crate::formats::NO_MODEL_EXTENSIONS {
+        let pending = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pairs WHERE status='new' AND bundle_id IS NULL AND note_of IS NULL AND lower(native_ext)=?1)",
+            [ext],
+            |r| r.get::<_, bool>(0),
+        ).map_err(e)?;
+        if pending {
+            c.execute(
+                "UPDATE pairs SET status='fail',reason=?1,updated=?2,checked_at=?2 WHERE status='new' AND bundle_id IS NULL AND note_of IS NULL AND lower(native_ext)=?3",
+                params![format!("no model inside: {advice}"), now(), ext],
+            ).map_err(e)?;
+        }
+    }
     const PENDING: &str = "is_test=0 AND (reason='Internal test upload, not a submission.' OR note='Internal test upload, not a submission.')";
     let pending = c
         .query_row(
@@ -408,22 +421,32 @@ fn migrate_schema(c: &Connection) -> Res<()> {
         .map_err(e)?
         .exists([])
         .map_err(e)?;
-    if !has_kind {
+    let has_project = c.query_row(
+        "SELECT instr(sql, '''project''') > 0 FROM sqlite_master WHERE name='pair_files'",
+        [], |r| r.get::<_, bool>(0),
+    ).map_err(e)?;
+    if !has_kind || !has_project {
         c.execute_batch("DROP VIEW IF EXISTS discord_storage;
             CREATE TABLE pair_files_cam(
                 pair_id INTEGER NOT NULL REFERENCES pairs(id),
-                role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf','nc','post')),
+                role TEXT NOT NULL CHECK(role IN ('model','sheet','pdf','nc','post','project')),
                 seq INTEGER NOT NULL, name TEXT NOT NULL, ext TEXT NOT NULL,
                 sha256 TEXT NOT NULL, size INTEGER NOT NULL,
-                kind TEXT CHECK(kind IN ('nc','post')),
+                kind TEXT CHECK(kind IN ('nc','post','project')),
                 original_name TEXT, stored_path TEXT, created INTEGER,
-                CHECK((role IN ('nc','post') AND kind IS NOT NULL AND kind=role AND original_name IS NOT NULL
+                CHECK((role IN ('nc','post','project') AND kind IS NOT NULL AND kind=role AND original_name IS NOT NULL
                     AND stored_path IS NOT NULL AND created IS NOT NULL)
                     OR (role IN ('model','sheet','pdf') AND kind IS NULL)),
                 PRIMARY KEY(pair_id,role,seq));
-            INSERT INTO pair_files_cam(pair_id,role,seq,name,ext,sha256,size)
-                SELECT pair_id,role,seq,name,ext,sha256,size FROM pair_files;
-            DROP TABLE pair_files;
+            ").map_err(e)?;
+        if has_kind {
+            c.execute_batch("INSERT INTO pair_files_cam(pair_id,role,seq,name,ext,sha256,size,kind,original_name,stored_path,created)
+                SELECT pair_id,role,seq,name,ext,sha256,size,kind,original_name,stored_path,created FROM pair_files;").map_err(e)?;
+        } else {
+            c.execute_batch("INSERT INTO pair_files_cam(pair_id,role,seq,name,ext,sha256,size)
+                SELECT pair_id,role,seq,name,ext,sha256,size FROM pair_files;").map_err(e)?;
+        }
+        c.execute_batch("DROP TABLE pair_files;
             ALTER TABLE pair_files_cam RENAME TO pair_files;
             ").map_err(e)?;
     }

@@ -15137,6 +15137,12 @@ mod tests {
             } else {
                 format!("{route}/bundle")
             };
+            let r = call(
+                route,
+                pair_body(&[("native", "project.IPJ", "<Project/>")], &fields).into_bytes(),
+            ).await.unwrap();
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{route}");
+            assert_eq!(pair_json(r).await["error"], crate::formats::no_model_advice("ipj").unwrap());
             for ext in crate::upload_policy::BLOCKED_EXTENSIONS {
                 let name = format!("program.{}", ext.to_uppercase());
                 let r = call(
@@ -15592,6 +15598,8 @@ mod tests {
         assert!(html.contains("Your own files"));
         assert!(html.contains("STEP: AP242 if available, otherwise AP214"));
         assert!(html.contains(crate::pairs::DXF_SETTINGS));
+        // A Fusion design with linked components needs an .f3z: the page says how to export one.
+        assert!(html.contains("Fusion Archive Files (*.f3z)"));
         assert!(html.contains("one.FCStd"));
         assert!(html.contains("id=\"received\""));
         assert!(html.contains("FreeCAD"));
