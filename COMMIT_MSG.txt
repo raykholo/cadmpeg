@@ -1,4 +1,0 @@
-Add P19 cylinder extrusion up to an end face
-
-Define a concentric cylinder cut with exact dimensions and analytic geometry checks.
-Add shared recipe mappings and native terminal-face extrusion support, with regression coverage and updated builder versions.
