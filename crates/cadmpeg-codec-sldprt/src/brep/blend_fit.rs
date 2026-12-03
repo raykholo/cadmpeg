@@ -1145,12 +1145,11 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
     /// The ball center at spine parameter `s` rolling on the given support of
     /// each side.
     fn center_with(&self, s: f64, members: [usize; 2]) -> Option<Point3> {
-        if let Some(spine) = self.exact_spine(members) {
-            if let Some(point) = spine.point(s) {
-                return Some(point);
-            }
-        }
-        self.solve_center(s, self.candidates(members)?)
+        let seed = self
+            .exact_spine(members)
+            .and_then(|spine| spine.point(s))
+            .or_else(|| self.spine_point(s))?;
+        self.solve_center_from(seed, self.candidates(members)?)
     }
 
     /// The exact spine of a choice of side candidates over a stored spine
@@ -1255,13 +1254,21 @@ impl<'a, 'ctx> BlendGeometry<'a, 'ctx> {
     /// The ball center at spine parameter `s` solved from the stored spine
     /// point by Newton steps on the two offsets.
     fn solve_center(&self, s: f64, members: [&Side<'a, 'ctx>; 2]) -> Option<Point3> {
+        self.solve_center_from(self.spine_point(s)?, members)
+    }
+
+    fn solve_center_from(
+        &self,
+        seed: Point3,
+        members: [&Side<'a, 'ctx>; 2],
+    ) -> Option<Point3> {
         self.foot_miss.set(None);
         let solves = self.center_solves.get() + 1;
         self.center_solves.set(solves);
         if solves > MAX_CENTER_SOLVES {
             return None;
         }
-        let mut current = self.spine_point(s)?;
+        let mut current = seed;
         for _ in 0..MAX_CENTER_STEPS {
             let mut planes = [(current, cadmpeg_ir::math::Vector3::new(0.0, 0.0, 0.0)); 2];
             for slot in 0..2 {
@@ -1734,6 +1741,63 @@ mod tests {
                 let center = Point3::new(1.0, point.y, 1.0);
                 assert!(normal.dot(point.vector_from(center)) > 0.0);
             }
+        }
+    }
+
+    #[test]
+    fn an_interpolated_center_is_refined_before_section_contact() {
+        let radius = 0.01;
+        let floor = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+        );
+        let wall = plane(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+        );
+        let spine = polyline(
+            &[0.0, 2.0],
+            &[
+                Point3::new(radius, 0.0, radius),
+                Point3::new(radius, 2.0, radius),
+            ],
+        );
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::service();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &policy).unwrap();
+        let geometry = super::BlendGeometry::with_sides(
+            &ctx,
+            &spine,
+            [vec![Side::Surface(&floor)], vec![Side::Surface(&wall)]],
+            radius,
+        );
+        let miss = super::SPINE_CACHE_TOLERANCE_MM / 2.0;
+        assert!(miss > super::CONTACT_RADIUS_RELATIVE * radius);
+        geometry.exact_spines.borrow_mut().push((
+            (0, 0),
+            Some(std::rc::Rc::new(super::ExactSpine {
+                runs: vec![vec![
+                    (
+                        0.0,
+                        Point3::new(radius + miss, 0.0, radius + miss),
+                        Vector3::new(0.0, 1.0, 0.0),
+                    ),
+                    (
+                        2.0,
+                        Point3::new(radius + miss, 2.0, radius + miss),
+                        Vector3::new(0.0, 1.0, 0.0),
+                    ),
+                ]],
+            })),
+        ));
+        for s in [0.0, 0.5, 1.0, 2.0] {
+            let section = geometry.section(s).unwrap();
+            let first = Point3::new(section[0][0], section[0][1], section[0][2]);
+            let last = Point3::new(section[2][0], section[2][1], section[2][2]);
+            assert!(first.distance(Point3::new(radius, s, 0.0)) < 1.0e-12);
+            assert!(last.distance(Point3::new(0.0, s, radius)) < 1.0e-12);
         }
     }
 
