@@ -131,6 +131,15 @@ pub(crate) enum V {
     Ptr(Box<Ptr>),
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct CabinetTail {
+    pub(crate) name: Option<String>,
+    pub(crate) selector: u16,
+    pub(crate) option: Option<u16>,
+    pub(crate) values: [f64; 2],
+    pub(crate) word: u16,
+}
+
 impl V {
     /// A map from `(key, value)` pairs.
     pub(crate) fn map<const N: usize>(pairs: [(&str, V); N]) -> Self {
@@ -400,6 +409,7 @@ pub(crate) struct Reader<'b> {
     pub(crate) names: HashMap<usize, String>,
     /// The `moPMarkRecord_c` objects read, in stream order.
     pub(crate) marks: Vec<MarkOwner>,
+    pub(crate) cabinet_tails: Vec<CabinetTail>,
     /// The tag position of each object read, by its map index.
     pub(crate) positions: HashMap<u32, usize>,
     /// The seed lists of the feature patterns read, in stream order.
@@ -456,6 +466,7 @@ pub(crate) struct Snapshot {
     profile_bodies: Vec<ProfileBody>,
     names: HashMap<usize, String>,
     marks: Vec<MarkOwner>,
+    cabinet_tails: usize,
     pattern_seeds: usize,
 }
 
@@ -488,6 +499,7 @@ impl<'b> Reader<'b> {
             profile_bodies: Vec::new(),
             names: HashMap::new(),
             marks: Vec::new(),
+            cabinet_tails: Vec::new(),
             positions: HashMap::new(),
             pattern_seeds: Vec::new(),
             stop_site: None,
@@ -513,6 +525,7 @@ impl<'b> Reader<'b> {
             profile_bodies: self.profile_bodies.clone(),
             names: self.names.clone(),
             marks: self.marks.clone(),
+            cabinet_tails: self.cabinet_tails.len(),
             pattern_seeds: self.pattern_seeds.len(),
         }
     }
@@ -537,6 +550,7 @@ impl<'b> Reader<'b> {
         let counter = snapshot.counter;
         self.positions.retain(|index, _| *index < counter);
         self.pattern_seeds.truncate(snapshot.pattern_seeds);
+        self.cabinet_tails.truncate(snapshot.cabinet_tails);
         self.stop_site = None;
     }
 
