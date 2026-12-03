@@ -33,6 +33,40 @@
    ],
    "manual": "We expect one solid and 12 faces. Volume = 6000 − (2² − π·2²/4)·10 + 8·6·5 = 6200 + 10π mm³. Check that Sketch2 precedes Fillet1 in the timeline despite being created later; Extrude2 uses Sketch2."
 },
+  "F45a": {
+   "volume": 2560,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     16
+    ]
+   ],
+   "faces": 12,
+   "solids": 2
+  },
+  "F45b": {
+   "volume": 7105.062406,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     20
+    ]
+   ],
+   "faces": 9,
+   "solids": 2
+  },
   "F48a": {
    "volume": 37699.11,
    "bbox": [

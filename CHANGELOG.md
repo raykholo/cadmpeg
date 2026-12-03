@@ -7,6 +7,9 @@
 - New Fusion-only F50: a top-face sketch created at Current before an existing fillet, then extruded after restoring the timeline to the end. We specify the creation order, final timeline order and analytic geometry. The Fusion builder scripts the marker moves; FreeCAD reports why it cannot preserve this Fusion history context. The PDF awaits rebuilding.
 
 ## v1.84 — 2026-12-02
+- We add F45a/b: one-sided Extrude from the profile plane To Object, ending on another body’s planar face in the same component or a cylinder’s side face in another component. Exact geometry and analytic expectations accompany both. The Fusion builder scripts both with ToEntityExtentDefinition and a component-context face proxy. The PDF still needs rebuilding.
+
+## v1.84 — 2026-12-02
 - We add F48: a full revolve about a sketch line using only one atomic region of two loops sharing an edge segment. The Fusion builder selects by area and centroid, with an explicit uniqueness check. The analytic answer is 12000π mm³, four faces, and bounds (20, −20, 0) to (60, 20, 40). The booklet PDF still needs rebuilding.
 
 ## v1.84 — 2026-12-02
