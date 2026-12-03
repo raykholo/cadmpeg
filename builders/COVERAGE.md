@@ -7,12 +7,12 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 402 | 319 | 83 |
+| Fusion | 401 | 324 | 77 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
 | Onshape | 211 | 170 | 41 |
 | Solid Edge | 252 | 245 | 7 |
-| SolidWorks | 170 | 149 | 21 |
+| SolidWorks | 177 | 156 | 21 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
 |---|---|---|---|---|---|---|---|
@@ -210,10 +210,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F12l | — | scripted | — | — | — | — | — |
 | F13a | — | not yet: Coil settings are not implemented | — | — | — | — | — |
 | F13b | — | not yet: Coil settings are not implemented | — | — | — | — | — |
-| F14a | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
-| F14b | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
-| F14c | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
-| F14d | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — | — | — |
+| F14a | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — |
+| F14b | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — |
+| F14c | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — |
+| F14d | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — |
 | F15a | — | scripted | — | — | — | — | — |
 | F15b | — | scripted | — | — | — | — | — |
 | F15c | — | scripted | — | — | — | — | — |
@@ -241,18 +241,18 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F18d | — | scripted | — | — | — | — | — |
 | F18e | — | scripted | — | — | — | — | — |
 | F18f | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — | — | — | — |
-| F19a | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — | — | — |
-| F19b | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — | — | — |
+| F19a | — | not yet: BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API | — | — | — | — | — |
+| F19b | — | not yet: BaseFeatures.add is available, but the nested native primitive has no public primitive feature createInput/add API | — | — | — | — | — |
 | F20a | — | scripted | — | — | — | — | — |
 | F20b | — | scripted | — | — | — | — | — |
 | F20c | — | scripted | — | — | — | — | — |
-| F20d | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — | — | — | — |
-| F21a | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — | — | — |
-| F21b | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — | — | — |
-| F21c | — | not yet: Unsupported sketch settings: text | — | — | — | — | — |
+| F20d | — | scripted | — | — | — | — | — |
+| F21a | — | not yet: EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API… | — | — | — | — | — |
+| F21b | — | not yet: EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API… | — | — | — | — | — |
+| F21c | — | not yet: EmbossFeatures.createInput is available, but its depth/effect input contract has not been verified against public API… | — | — | — | — | — |
 | F22a | — | scripted | — | — | — | — | — |
-| F22b | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — | — | — | — |
-| F22c | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — | — | — | — |
+| F22b | — | not yet: Fusion has no public AlignFeatures.createInput/add API; MoveFeatures would record Move rather than Align history | — | — | — | — | — |
+| F22c | — | scripted | — | — | — | — | — |
 | F23a | — | scripted | — | — | — | — | — |
 | F24a | — | scripted | — | — | — | — | — |
 | F25a | — | scripted | — | — | — | — | — |
@@ -270,8 +270,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F29b | — | scripted | — | — | — | — | — |
 | F29c | — | scripted | — | — | — | — | — |
 | F29d | — | scripted | — | — | — | — | — |
-| F30a | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — | — | — |
-| F30b | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — | — | — |
+| F30a | — | not yet: Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design | — | — | — | — | — |
+| F30b | — | not yet: Occurrences.addByInsert requires a cloud DataFile; this local builder does not upload or save the separate source design | — | — | — | — | — |
 | F32a | — | scripted | — | — | — | — | — |
 | F32b | — | scripted | — | — | — | — | — |
 | F32c | — | not yet: Unsupported chamfer settings: edges | — | — | — | — | — |
@@ -287,16 +287,15 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F37b | — | scripted | — | — | — | — | — |
 | F37c | — | scripted | — | — | — | — | — |
 | F37d | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — | — | — | — |
-| F37e | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — | — | — |
-| F37f | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — | — | — |
-| F37g | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — | — | — | — |
+| F37e | — | not yet: Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolv… | — | — | — | — | — |
+| F37f | — | not yet: Occurrences.addNewComponentCopy is available, but cross-component body references in the nested recipe are not resolv… | — | — | — | — | — |
+| F37g | — | not yet: CombineFeatures.createInput is available, but this builder does not resolve the named target and tool bodies across c… | — | — | — | — | — |
 | F38a | — | scripted | — | — | — | — | — |
 | F38b | — | scripted | — | — | — | — | — |
 | F39a | — | scripted | — | — | — | — | — |
 | F39b | — | scripted | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — |
-| F48a | — | scripted | — | — | — | — | — |
 | D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
 | D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
 | D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
@@ -395,17 +394,17 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03c | — | scripted | scripted | — | scripted | scripted | — |
 | E03d | — | scripted | scripted | — | scripted | scripted | — |
 | E03e | — | scripted | scripted | — | scripted | scripted | — |
-| S08a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S08b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S09a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
-| S09b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
-| S10a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | not yet: We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlan… | — |
-| S11a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S11b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S12a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S14a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S08a | — | scripted | scripted | — | — | scripted | — |
+| S08b | — | scripted | scripted | — | — | scripted | — |
+| S09a | — | not yet: We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
+| S09b | — | not yet: We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
+| S10a | — | not yet: We have no verified public Features member for joining two existing sheet faces by a bend selected by two edges; an e… | scripted | — | — | not yet: We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlan… | — |
+| S11a | — | not yet: We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary fa… | scripted | — | — | scripted | — |
+| S11b | — | not yet: We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary fa… | scripted | — | — | scripted | — |
+| S12a | — | not yet: We have no verified public Features member for Unfold and Refold around a cut through the flattened bend; Component.c… | scripted | — | — | scripted | — |
+| S14a | — | scripted | scripted | — | — | scripted | — |
 | S15a | — | scripted | scripted | — | — | scripted | — |
-| S15b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S15b | — | scripted | scripted | — | — | scripted | — |
 | D04a | — | scripted | scripted | — | — | scripted | scripted |
 | D05a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | scripted |
 | D06a | — | scripted | scripted | — | — | scripted | scripted |
@@ -436,3 +435,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | W01f | — | — | — | — | — | — | scripted |
 | W01g | — | — | — | — | — | — | scripted |
 | W01h | — | — | — | — | — | — | scripted |
+| W02a | — | — | — | — | — | — | scripted |
+| W02b | — | — | — | — | — | — | scripted |
+| W02c | — | — | — | — | — | — | scripted |
+| W02d | — | — | — | — | — | — | scripted |
+| W02e | — | — | — | — | — | — | scripted |
+| W02f | — | — | — | — | — | — | scripted |
+| W02g | — | — | — | — | — | — | scripted |

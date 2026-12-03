@@ -31,6 +31,24 @@ class FusionRoundTwoTests(unittest.TestCase):
             self.assertLess(position,len(log),'Missing ordered call: '+repr(call))
             position += 1
 
+    def test_thin_and_body_move_use_native_inputs(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F20d', 'F22c')]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertTrue(all(r['status'] == 'ok' for r in results), results)
+        self.assertIn(('thin_extrude', 0, '2 mm'), log)
+        self.assertIn(('free_move', 0, 2, 0), log)
+        self.assertIn(('feature', 'move'), log)
+
+    def test_native_history_refusals_name_api_limit(self):
+        source = base.emitter.emit({'recipes': []})['builders/dist/fusion/fixture_job.py']
+        ns = {'__name__': 'test'}
+        exec(source, ns)
+        for action, member in (('primitive', 'TemporaryBRepManager'), ('align', 'AlignFeatures'),
+                               ('emboss', 'EmbossFeatures.createInput')):
+            with self.assertRaisesRegex(Exception, member):
+                ns['translate']([{'type': 'app_specific', 'app': 'fusion', 'op': action, 'params': {}}])
+
     def test_countersinks_multiple_points_and_native_depth_tips(self):
         points = [[-5,-5,10],[5,5,10]]
         rows = []
@@ -107,9 +125,9 @@ class FusionRoundTwoTests(unittest.TestCase):
         _,queue,queue_calls,_,_ = self.execute(spec,queue=True)
         self.assertEqual([(r['id'],r['status'],r['error'],r['files']) for r in standalone],
                          [(r['id'],r['status'],r['error'],r['files']) for r in queue])
-        # 139: F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),139)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),44)
+        # 141: F48a (one region of two touching line loops) runs since the mock finds line-network regions.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),141)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         self.assertEqual([c[:2] for c in calls],[c[:2] for c in queue_calls])
         for call in ('joint_rigid','joint_revolute','joint_slider','joint_cylindrical','joint_pin_slot',

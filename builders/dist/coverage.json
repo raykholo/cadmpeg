@@ -5,9 +5,9 @@
     "not_yet": 59
   },
   "fusion": {
-    "designs": 402,
-    "scripted": 319,
-    "not_yet": 83
+    "designs": 401,
+    "scripted": 324,
+    "not_yet": 77
   },
   "inventor": {
     "designs": 219,
@@ -30,8 +30,8 @@
     "not_yet": 7
   },
   "solidworks": {
-    "designs": 170,
-    "scripted": 149,
+    "designs": 177,
+    "scripted": 156,
     "not_yet": 21
   }
 }
