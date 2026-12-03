@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Build every Onshape fixture recipe, one sitting after another, until none is left.
+
+Every recipe is built in Onshape through the signed-in
+browser (no API keys), sittings back to back; on a 429 wait as long as Onshape says, then go on.
+
+Each sitting is the app (fixture_app.py via "Onshape Fixture Builder.app") with next-run.json naming
+up to 10 recipes that have no bundle yet. Between sittings it pauses PAUSE_S (about 700 requests in
+1.5 h drew a 429 on 2026-11-26). State files in OUT, read by the local watcher:
+  allrun.log       one line per event
+  allrun.state     JSON: phase, built, total, remaining, skipped, last sitting, until
+  NEEDS-SIGNIN     present while a sitting waits for an Onshape sign-in
+  allrun-skip.tsv  recipes whose last attempt failed on the recipe itself (id, error); edit to retry
+"""
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+D = Path(__file__).resolve().parent
+OUT = Path("/Users/Shared/OnshapeFixtureBuilder/out")
+OLD_OUT = D / "out"
+PLAN = D / "next-run.json"
+THROTTLED = OUT / "throttled-until"
+SKIP = OUT / "allrun-skip.tsv"
+STATE = OUT / "allrun.state"
+LOG = OUT / "allrun.log"
+NEEDS_SIGNIN = OUT / "NEEDS-SIGNIN"
+PAUSE_S = 300
+PER_SITTING = 10
+POLL_S = 30
+SITTING_MAX_S = 16 * 3600
+DAY_S = 24 * 3600
+# Pacing follows Onshape's own signals: the builder stops a sitting when the rate-limit headers say few requests are left
+# (onshape_browser.NearLimit, written to RATE_FILE), and a 429 sets throttled-until. No self-imposed daily cap.
+RATE_FILE = OUT / "ratelimit.json"
+NO_RESET_WAIT_S = 3600
+MAX_WAIT_S = 12 * 3600
+BACKOFF = OUT / "allrun-backoff.json"
+STEP_QUEUE = OUT / "step-backfill.jsonl"
+TRANSIENT = ("throttled", "rate limit", "not signed in", "budget", "Retry-After", "timed out", "Timeout", "Target page",
+             "Target closed", "Connection", "net::")
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def log(message):
+    with LOG.open("a") as f:
+        f.write("%s %s\n" % (now(), message))
+
+
+def recipe_ids():
+    from onshape_browser import runtime
+    return [d["id"] for d in runtime.DESIGNS], getattr(runtime, "BUILDER_VERSION", "")
+
+
+def built_ids():
+    found = set()
+    for root in (OUT, OLD_OUT):
+        for path in glob.glob(str(root / "**" / "*.onshape-bundle"), recursive=True):
+            found.add(Path(path).name[:-len(".onshape-bundle")])
+    return found
+
+
+def skipped():
+    if not SKIP.is_file():
+        return {}
+    rows = [line.split("\t", 1) for line in SKIP.read_text().splitlines() if line.strip()]
+    return {row[0]: (row[1] if len(row) > 1 else "") for row in rows}
+
+
+def record_failures(results):
+    skip = skipped()
+    for row in results or []:
+        error = row.get("error") or ""
+        if row.get("status") == "not_scripted" or (
+                row.get("status") == "failed" and not any(t in error for t in TRANSIENT)):
+            skip[row["id"]] = ("%s: %s" % (row.get("status"), error)).replace("\t", " ").replace("\n", " ")[:300]
+    SKIP.write_text("".join("%s\t%s\n" % kv for kv in sorted(skip.items())))
+
+
+def rate_wait(export=False):
+    """Seconds to wait while any Onshape rate bucket (onshape_browser.rate_bucket) of this kind is at its margin.
+
+    Onshape sends x-rate-limit-remaining alone (no limit, no reset). A bucket at its margin waits
+    NO_RESET_WAIT_S after its reading; when the next reading has not risen, the wait doubles (up to MAX_WAIT_S),
+    so probing never walks a bucket down to 0. A risen reading resets the wait. export=True looks at the
+    export and translation buckets (STEP backfill), False at the rest (sittings).
+    """
+    sys.path.insert(0, str(D))
+    from onshape_browser import is_export_bucket, rate_margin
+    try:
+        buckets = json.loads(RATE_FILE.read_text())
+    except (OSError, ValueError):
+        return 0
+    try:
+        backoff = json.loads(BACKOFF.read_text())
+    except (OSError, ValueError):
+        backoff = {}
+    longest = 0
+    for name, state in buckets.items():
+        if not isinstance(state, dict) or is_export_bucket(name) != export:
+            continue
+        remaining, at = state.get("remaining"), state.get("at", time.time())
+        if remaining is None or remaining > rate_margin(state):
+            backoff.pop(name, None)
+            continue
+        if state.get("reset"):
+            longest = max(longest, int(state["reset"] - time.time()) + 60)
+            continue
+        seen = backoff.get(name)
+        if seen is None:
+            seen = {"wait": NO_RESET_WAIT_S, "at": at, "remaining": remaining}
+        elif at > seen["at"]:  # a new reading since the last wait
+            wait = NO_RESET_WAIT_S if remaining > seen["remaining"] else min(MAX_WAIT_S, seen["wait"] * 2)
+            seen = {"wait": wait, "at": at, "remaining": remaining}
+        backoff[name] = seen
+        longest = max(longest, int(seen["at"] + seen["wait"] - time.time()))
+    BACKOFF.write_text(json.dumps(backoff, indent=1))
+    return max(0, longest)
+
+
+def step_queue():
+    try:
+        return [l for l in STEP_QUEUE.read_text().splitlines() if l.strip()]
+    except OSError:
+        return []
+
+
+def backfill_steps():
+    """Run the deferred STEP exports between sittings, when the export bucket's backoff has passed."""
+    if not step_queue() or rate_wait(export=True) > 0:
+        return
+    log("STEP backfill: %d queued" % len(step_queue()))
+    out = subprocess.run([str(D / ".venv" / "bin" / "python"), "-u", str(D / "onshape_browser.py"), "--backfill-step",
+                          "--max-requests", "120"], cwd=str(D), capture_output=True, text=True, timeout=3 * 3600)
+    line = (" | ".join(out.stdout.strip().splitlines()[-8:]) or "no output") + (
+        " " + out.stderr.strip()[-200:] if out.returncode else "")
+    log("STEP backfill: %s" % re.sub(r"[0-9A-Za-z]{20,}", "<id>", line))  # document and version ids stay off the log
+
+
+def requests_last_day():
+    total, cutoff = 0, time.time() - DAY_S
+    for path in glob.glob(str(OUT / "sitting-*" / "proof.json")):
+        if os.path.getmtime(path) >= cutoff:
+            try:
+                total += int(json.loads(Path(path).read_text()).get("requests") or 0)
+            except (OSError, ValueError):
+                pass
+    return total
+
+
+def write_state(**fields):
+    STATE.write_text(json.dumps(dict(fields, at=now()), indent=1))
+
+
+def latest():
+    """The newest sitting folder (fixture_app writes LATEST only when a sitting ends)."""
+    names = sorted(Path(p).name for p in glob.glob(str(OUT / "sitting-*")))
+    return names[-1] if names else ""
+
+
+def run_sitting(ids):
+    plan = {"only": ids, "check_counter": True, "max_requests": 240}
+    account = D / "public-account.json"
+    if account.is_file():
+        plan["allow_public_account"] = json.loads(account.read_text())
+    PLAN.write_text(json.dumps(plan) + "\n")
+    # A sitting already running (e.g. waiting for sign-in when this driver restarted) is adopted.
+    running = subprocess.run(["pgrep", "-f", str(D / "fixture_app.py")], capture_output=True).returncode == 0
+    before = "" if running else latest()
+    if not running:
+        subprocess.run(["open", "-a", "Onshape Fixture Builder"], check=False)
+    started = time.time()
+    while time.time() - started < SITTING_MAX_S:
+        time.sleep(POLL_S)
+        name = latest()
+        if name == before:
+            continue
+        try:
+            proof = json.loads((OUT / name / "proof.json").read_text())
+        except (OSError, ValueError):
+            continue
+        status = proof.get("status")
+        if status == "waiting for sign-in":
+            if not NEEDS_SIGNIN.is_file():
+                NEEDS_SIGNIN.write_text(now() + "\n")
+                log("waiting for an Onshape sign-in in the builder window (%s)" % name)
+        elif NEEDS_SIGNIN.is_file() and status != "waiting for sign-in":
+            NEEDS_SIGNIN.unlink()
+            log("signed in; sitting %s goes on" % name)
+        if status in ("done", "failed", "throttled"):
+            return name, proof
+    return before, {"status": "failed", "error": "the sitting did not finish within %d h" % (SITTING_MAX_S // 3600)}
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    log("allrun started (pid %d)" % os.getpid())
+    failures_in_a_row = 0
+    while True:
+        ids, version = recipe_ids()
+        built, skip = built_ids(), skipped()
+        remaining = [i for i in ids if i not in built and i not in skip]
+        state = dict(requests_24h=requests_last_day(), awaiting_step=len(step_queue()), built=len([i for i in ids if i in built]), total=len(ids), remaining=len(remaining),
+                     skipped=sorted(skip), version=version)
+        if not remaining and step_queue():
+            write_state(phase="backfilling STEP", **state)
+            backfill_steps()
+            time.sleep(max(600, min(rate_wait(export=True), 3600)))
+            continue
+        if not remaining:
+            write_state(phase="finished", **state)
+            log("nothing left to build: %d/%d built, %d skipped" % (state["built"], len(ids), len(skip)))
+            return 0
+        if THROTTLED.is_file():
+            until = float(THROTTLED.read_text().split()[0])
+            if time.time() < until:
+                write_state(phase="throttled", until=datetime.fromtimestamp(until, timezone.utc).isoformat(), **state)
+                log("throttled until %s; waiting" % datetime.fromtimestamp(until, timezone.utc).isoformat())
+                time.sleep(until - time.time() + 60)
+                continue
+        backfill_steps()
+        wait = rate_wait()
+        if wait > 0:
+            write_state(phase="pacing", until=datetime.fromtimestamp(time.time() + wait, timezone.utc).isoformat(),
+                        **state)
+            log("pacing: an Onshape rate bucket is low (%s); next sitting in %d min" % (RATE_FILE.read_text().replace("\n", " ")[:300], wait // 60))
+            time.sleep(wait)
+            continue
+        batch = remaining[:PER_SITTING]
+        write_state(phase="building", sitting=batch, **state)
+        log("sitting: %s" % " ".join(batch))
+        name, proof = run_sitting(batch)
+        results = proof.get("results") or []
+        record_failures(results)
+        ok = [r["id"] for r in results if r.get("status") == "ok"]
+        log("sitting %s %s: %d built (%s) %s" % (name, proof.get("status"), len(ok), " ".join(ok),
+                                                 (proof.get("error") or "")[:200]))
+        if proof.get("status") == "failed" and not results:
+            failures_in_a_row += 1
+            if failures_in_a_row >= 3:
+                write_state(phase="stopped", error=proof.get("error"), **state)
+                log("stopped: three sittings in a row failed before building anything")
+                return 1
+            time.sleep(600)
+            continue
+        failures_in_a_row = 0
+        if proof.get("status") != "throttled":
+            write_state(phase="pausing", **state)
+            time.sleep(PAUSE_S)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
