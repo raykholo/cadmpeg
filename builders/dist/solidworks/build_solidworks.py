@@ -100,6 +100,7 @@ import re
 import sys
 import time
 import zipfile
+COPY_ZIP_TO_DESKTOP = False
 MM = 0.001
 TOL = 1e-07
 SUPPORTED = set(SUPPORTED_NAMES)
@@ -1251,6 +1252,9 @@ def desktop_folder():
 def copy_to_desktop(folder, archive):
     """Copy the run's checked zip, and nothing else, to the Desktop. Returns the copy's path, or None (the zip stays where it is; the reason is
     logged without a path). Only a zip that exists, holds something and that no check held back is ever copied. Never raises."""
+    if not COPY_ZIP_TO_DESKTOP:
+        log_line(folder, 'desktop', 'Desktop copy: off by setting; the zip stays in the output folder')
+        return None
     archive = pathlib.Path(archive)
     try:
         if sweep_failed or private_stuck or archive.suffix.lower() != '.zip' or (not zip_ready(archive)):
