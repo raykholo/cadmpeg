@@ -606,6 +606,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F41" => "Flat pattern DXF",
         "F45" => "Extrude up to another body",
         "F48" => "Revolve one of two touching regions",
+        "F49" => "Split body, then chamfer one half",
         "F51" => "Two-sided extrude through all, tapered",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
