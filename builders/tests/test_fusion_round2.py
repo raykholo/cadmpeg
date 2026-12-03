@@ -125,14 +125,15 @@ class FusionRoundTwoTests(unittest.TestCase):
         _,queue,queue_calls,_,_ = self.execute(spec,queue=True)
         self.assertEqual([(r['id'],r['status'],r['error'],r['files']) for r in standalone],
                          [(r['id'],r['status'],r['error'],r['files']) for r in queue])
+        # F43 adds one not-yet-scripted design (three-level nested placement).
         # F51 adds four scriptable API recipes to both front ends; real Fusion
         # geometry remains manual and Join refusal is tested separately.
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
         # F49a adds one scripted design (split body, later chamfer).
-        self.assertEqual(len(queue),190)
+        self.assertEqual(len(queue),191)
         self.assertEqual(sum(r['status']=='ok' for r in queue),148)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
