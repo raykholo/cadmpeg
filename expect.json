@@ -64,6 +64,40 @@
    ],
    "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 3 constraints; no joints. Moving origin (0, 5, 10)."
   },
+  "F45a": {
+   "volume": 2560,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     16
+    ]
+   ],
+   "faces": 12,
+   "solids": 2
+  },
+  "F45b": {
+   "volume": 7105.062406,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     20
+    ]
+   ],
+   "faces": 9,
+   "solids": 2
+  },
   "F48a": {
    "volume": 37699.11,
    "bbox": [
