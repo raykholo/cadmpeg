@@ -435,7 +435,7 @@ impl MergeSession<'_, '_> {
                     )) => {
                         self.histories.insert(
                             format!("{occurrence}@"),
-                            (reference.relative_path.clone(), history),
+                            (reference.relative_path.as_str().to_owned(), history),
                         );
                         for (key, pair) in component_sources {
                             let key = rescope(&key, &occurrence).ok_or_else(|| {

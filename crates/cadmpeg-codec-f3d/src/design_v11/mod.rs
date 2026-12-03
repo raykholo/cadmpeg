@@ -252,26 +252,10 @@ pub(crate) fn project_with_states(
         &records.design_types,
         losses,
     )?;
-    let tails: states::Tails<'_> = scope_records
-        .iter()
-        .filter_map(|scope| {
-            let key = (
-                crate::ids::native_stream(&scope.id)?,
-                u64::from(scope.record_index),
-            );
-            Some((
-                key,
-                states::Tail {
-                    state: scope.history_state_id(),
-                    previous: scope.previous_history_state_id(),
-                    flags: scope.tail_flags,
-                    history: state_sources
-                        .and_then(|sources| sources.scope_histories.get(&scope.id))
-                        .map(String::as_str),
-                },
-            ))
-        })
-        .collect();
+    let tails = state_tails(
+        records,
+        state_sources.map(|sources| sources.scope_histories),
+    );
     let listing = documents.keys().cloned().collect::<BTreeSet<_>>();
     let mut scopes = BTreeMap::new();
     let mut hosted = Vec::new();
@@ -652,6 +636,35 @@ pub(crate) fn project_with_states(
         marks,
         member_scopes,
     })
+}
+
+/// The stored history tail of each design scope record, keyed by its stream
+/// and record index, with the ASM history bound to the scope in `histories`.
+pub(crate) fn state_tails<'a>(
+    records: &'a Records,
+    histories: Option<&'a HashMap<String, String>>,
+) -> states::Tails<'a> {
+    records
+        .design_parameter_scopes
+        .iter()
+        .filter_map(|scope| {
+            let key = (
+                crate::ids::native_stream(&scope.id)?,
+                u64::from(scope.record_index),
+            );
+            Some((
+                key,
+                states::Tail {
+                    state: scope.history_state_id(),
+                    previous: scope.previous_history_state_id(),
+                    flags: scope.tail_flags,
+                    history: histories
+                        .and_then(|histories| histories.get(&scope.id))
+                        .map(String::as_str),
+                },
+            ))
+        })
+        .collect()
 }
 
 /// Reports built state-changing features outside the stored-state walk.

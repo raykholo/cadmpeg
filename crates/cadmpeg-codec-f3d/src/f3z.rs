@@ -388,27 +388,7 @@ fn finalize_result(
                             history_owners: &owners,
                             fidelity: &source_fidelity,
                         };
-                        let tails = records
-                            .design_parameter_scopes
-                            .iter()
-                            .filter_map(|scope| {
-                                Some((
-                                    (
-                                        crate::ids::native_stream(&scope.id)?,
-                                        u64::from(scope.record_index),
-                                    ),
-                                    crate::design_v11::states::Tail {
-                                        state: scope.history_state_id(),
-                                        previous: scope.previous_history_state_id(),
-                                        flags: scope.tail_flags,
-                                        history: sources
-                                            .scope_histories
-                                            .get(&scope.id)
-                                            .map(String::as_str),
-                                    },
-                                ))
-                            })
-                            .collect();
+                        let tails = crate::design_v11::state_tails(&records, Some(&scopes));
                         crate::design_v11::states::project(
                             ctx,
                             &mut ir,
