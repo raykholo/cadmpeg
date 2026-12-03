@@ -1,0 +1,35 @@
+name: bin
+# Fork-only (pushed by ci-golden in place of bin.yml): regenerate the committed snapshots and upload the diff.
+on:
+  push:
+    branches: ['bin/**']
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Regenerate
+        env:
+          UPDATE_GOLDEN: "1"
+        run: |
+          out=$RUNNER_TEMP/golden; rm -rf "$out"; mkdir -p "$out"; : > "$out/failed.txt"
+          step() { echo "=== $*"; "$@" 2>&1 | tee -a "$out/log.txt"; [ "${PIPESTATUS[0]}" -eq 0 ] || echo "$*" >> "$out/failed.txt"; }
+          step cargo test-fast golden
+          if [ -f crates/cadmpeg-ir/tests/committed_schema.rs ]; then
+            step cargo test -p cadmpeg-ir --features schema-order --test committed_schema
+          else
+            step cargo test -p cadmpeg-ir --features schema --lib committed_json_schema
+          fi
+          [ -f scripts/generate-annex-a.py ] && step python3 scripts/generate-annex-a.py --write
+          git add -N -- . ':!target' ':!.github'
+          git diff --binary -- . ':!target' ':!.github' > "$out/golden.patch"
+          git diff --stat -- . ':!target' ':!.github' | tail -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: golden
+          path: ${{ runner.temp }}/golden
+          retention-days: 7
