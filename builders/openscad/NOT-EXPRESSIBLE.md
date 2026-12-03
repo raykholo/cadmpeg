@@ -183,6 +183,10 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F39b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F40a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F41a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F51a: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
+- F51b: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
+- F51c: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
+- F51d: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - M01a: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01b: CAM: native setups, tool libraries and machining operations are unavailable.
 - M01c: CAM: native setups, tool libraries and machining operations are unavailable.
@@ -280,6 +284,13 @@ These exclusions concern the required native feature semantics or unspecified ke
 - W01f: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
 - W01g: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
 - W01h: history-only: native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.
+- W02a: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W02b: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W02c: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W02d: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W02e: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W02f: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
+- W02g: history-only: the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.
 - X09a: history-only: interpolating spline degree, knots and closure tangents are app-defined; four points do not specify an exact OpenSCAD curve.
 - X10a: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.
 - X10b: history-only: native Coil (including spiral and end options) is required; no native helix/sweep feature exists.

@@ -13,7 +13,7 @@ from types import SimpleNamespace as NS
 # Independent documented numeric API values, NOT values copied from the emitter.
 # https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/fusion_<enum>.htm
 # DocumentTypes, SurfaceTypes and Curve3DTypes use core_<enum>.htm.
-ENUMS = {'FeatureOperations': {'CutFeatureOperation': 1,
+ENUMS = {'ThinExtrudeWallLocation': {'Center': 0},'FeatureOperations': {'CutFeatureOperation': 1,
                        'IntersectFeatureOperation': 2,
                        'JoinFeatureOperation': 0,
                        'NewBodyFeatureOperation': 3,
@@ -598,10 +598,19 @@ class Recorded(EnumProperties):
 
 
 class Input:
+    def setThinExtrude(self, location, thickness):
+        validate_enum('ThinExtrudeWallLocation', location)
+        self.log.append(('thin_extrude', location, thickness))
+        return True
+
+    def defineAsFreeMove(self, transform):
+        self.log.append(('free_move', transform.translation.x, transform.translation.y, transform.translation.z))
+        return True
+
     def __setattr__(self, name, value):
         if name in {'tipAngle','directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle',
                     'isSymmetric','insideThickness','isModeled','isFullLength','isRightHanded',
-                    'threadLength','threadOffset','offset','angle','offsetZ','startExtent','isFlipped','isSolid'}:
+                    'threadLength','threadOffset','offset','angle','offsetZ','participantBodies','startExtent','isFlipped','isSolid'}:
             self.log.append(('input_property',name,value))
         object.__setattr__(self,name,value)
 
@@ -1495,7 +1504,7 @@ def make_root(log):
     root.sketches = NS(add=sketch_add)
     root.features = NS(**{k+'Features':FeatureCollection(log,k) for k in
         ('extrude','revolve','hole','fillet','chamfer','rectangularPattern','circularPattern','shell','thread',
-         'loft','sweep','mirror','splitBody','splitFace')})
+         'loft','sweep','mirror','splitBody','splitFace','move')})
     for feature in vars(root.features).values():
         feature.root = root
     def create_path(curves, chain=True):
