@@ -1320,6 +1320,9 @@ class Body:
         self.faces = Items([PlanarFace(list(low),list(high),axis,sign) for axis in range(3) for sign in (-1,1)])
         self.vertices = Items()
         self.appearance = None
+        # Fusion gives every BRepBody a default name ("Body1", "Body2", ...) and a physical material.
+        self.name = 'Body1'
+        self.material = None
         self.isSolid = True
         self.isSheetMetal = False
         self.isLightBulbOn = True

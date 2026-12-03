@@ -15,5 +15,6 @@ class BodyAttributeTests(unittest.TestCase):
         exec(base.emitter.CAM_RUNTIME + base.emitter.RUNTIME_FOOTER.split('\ndef clean_step', 1)[0], scope)
         for row, last in zip(rows, ['Appearance', 'BodyMaterial', 'BodyName']):
             features = scope['translate'](row['ops'])['features']
-            self.assertEqual([f['type'] for f in features], ['Sketch', 'Extrude', 'Fillet', 'Hole', last])
+            # Hole is always placed on a point Sketch of its own (emit_fusion hole translation, unchanged by the merge).
+            self.assertEqual([f['type'] for f in features], ['Sketch', 'Extrude', 'Fillet', 'Sketch', 'Hole', last])
         self.assertEqual(features[-1]['value'], 'F46 Body')
