@@ -339,7 +339,7 @@ class Constraints:
         self.add("DIAMETER", [string("localFirst", a), qty("length", mm(value))])
 
 
-def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
+def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None, height=None):
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     names = ["bottom", "right", "top", "left"]
     ents = [line("%s.%s" % (prefix, names[i]), corners[i], corners[(i + 1) % 4]) for i in range(4)]
@@ -351,7 +351,7 @@ def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
         cons.vertical(prefix + "." + n)
     if dims:
         cons.length(prefix + ".bottom", width if width else abs(x1 - x0))
-        cons.length(prefix + ".left", abs(y1 - y0))
+        cons.length(prefix + ".left", height if height else abs(y1 - y0))
     return ents
 
 
@@ -585,7 +585,7 @@ def sketch_checks(op):
 def extrude_checks(op, base):
     """`base` is the base plane of the profile sketch: None for a sketch on a face."""
     extent, direction = op["extent"], op["direction"]
-    if extent not in ("distance", "through_all", "to_face", "between") or direction not in ("+", "-", "sym", "two_sides") or (
+    if extent not in ("distance", "through_all", "to_face", "between", "up_to_next") or direction not in ("+", "-", "sym", "two_sides") or (
             direction == "sym" and extent != "distance") or (direction == "two_sides" and (
                 extent != "distance" or not isinstance(op.get("distance2"), (int, float)))) or (
             extent in ("to_face", "between") and direction not in ("+", "-")):
@@ -996,7 +996,7 @@ class Builder:
         self.variables.add(params["name"])
         return self.add(feature("assignVariable", self.name(op, "Variable"), [
             enum("variableType", "VariableType", "LENGTH"), string("name", params["name"]),
-            qty("lengthValue", mm(params["value"]))]))
+            qty("lengthValue", self.expr(params["value_expression"]) if params.get("value_expression") else mm(params["value"]))]))
 
     def app_mirror(self, op, params):
         ids = [self.feature_ids[n] for n in params["features"]]
@@ -1107,7 +1107,7 @@ class Builder:
                 if any(radii):
                     ents += rounded_rectangle(pre, corners, radii, cons)
                 else:
-                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width)
+                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width, self.expr(op["height_expression"]) if op.get("height_expression") else None)
             elif t == "circle":
                 ents.append(circle(pre, frame.local(e["c"]), e["r"]))
                 if op.get("dims"):
@@ -1245,7 +1245,7 @@ class Builder:
                       enum("endBound", "BoundingType", "BLIND"), boolean("oppositeDirection", opposite), depth,
                       boolean("symmetric", True)]
             return self.add(feature("extrude", self.name(op, "Extrude"), params))
-        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE"}[extent]
+        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE", "up_to_next": "UP_TO_NEXT"}[extent]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
                   qlist("entities", regions), enum("endBound", "BoundingType", bound), boolean("oppositeDirection", opposite)]
         if depth:
@@ -1330,7 +1330,7 @@ class Builder:
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(r["ids"]) for r in rows]), enum("filletType", "FilletType", "EDGE"),
             enum("crossSection", "FilletCrossSection", "CIRCULAR"), qty("radius", mm(op["r"])),
-            boolean("tangentPropagation", False)]))
+            boolean("tangentPropagation", op.get("tangent_propagation", False))]))
 
     def fillet_variable(self, op):
         if op.get("intermediate_points"):

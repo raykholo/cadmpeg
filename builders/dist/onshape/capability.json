@@ -357,31 +357,31 @@
  },
  "O01a": {
   "scripted": false,
-  "why_not": "The spline through four points has no sketch entity in the recipe vocabulary."
+  "why_not": "The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its four interpolation points; an offline-supported payload for this sketch is unavailable."
  },
  "O02a": {
   "scripted": true,
   "why_not": ""
  },
  "O03a": {
-  "scripted": false,
-  "why_not": "The final Up to next cut has no extent in the recipe vocabulary."
+  "scripted": true,
+  "why_not": ""
  },
  "O04a": {
   "scripted": true,
   "why_not": ""
  },
  "O05a": {
-  "scripted": false,
-  "why_not": "The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not state."
+  "scripted": true,
+  "why_not": ""
  },
  "O06a": {
   "scripted": false,
-  "why_not": "The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state."
+  "why_not": "The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no ISO M6 x 1 table path values; the native tapped-hole payload needs those values."
  },
  "O07a": {
-  "scripted": false,
-  "why_not": "Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary."
+  "scripted": true,
+  "why_not": ""
  },
  "O08a": {
   "scripted": true,
