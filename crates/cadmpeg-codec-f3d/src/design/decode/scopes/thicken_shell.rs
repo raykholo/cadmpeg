@@ -428,11 +428,15 @@ pub(super) fn exact_shell_wall_slots(
         return None;
     }
     let wall = |record: u32| {
-        let scalar = exact_fixed_scalar(bytes, records, record)?;
+        let scalar = exact_fixed_scalar(bytes, records, record);
+        let (value, offset) = match scalar {
+            Some(scalar) => (scalar.value.get(), scalar.value_offset),
+            None => shell_parameter_owner(bytes, records, scope, record)?,
+        };
         Some((
-            cadmpeg_ir::scalar::PositiveReal::new(scalar.value.get())?,
+            cadmpeg_ir::scalar::PositiveReal::new(value)?,
             record,
-            scalar.value_offset,
+            offset,
         ))
     };
     let (first_record, first_at) = walls.first().copied()?;
@@ -487,4 +491,27 @@ pub(super) fn exact_shell_wall_slots(
             auxiliary_references: frame.auxiliary,
         },
     ))
+}
+
+fn shell_parameter_owner(
+    bytes: &[u8],
+    records: &IndexedRecordOffsets,
+    scope: &DesignParameterScope,
+    record: u32,
+) -> Option<(f64, u64)> {
+    let mut frames = records.frames(record);
+    let (start, end) = frames.next()?;
+    if frames.next().is_some() {
+        return None;
+    }
+    let parsed = super::super::parameters::parse_parameter_owner(bytes.get(start..end)?)?;
+    let value = parsed.evaluated_value.get();
+    let offset = parsed
+        .evaluated_value_offset
+        .absolute(u64::try_from(start).ok()?)?;
+    let owner = parsed.into_record(
+        crate::ids::native_stream(&scope.id)?,
+        u64::try_from(start).ok()?,
+    )?;
+    scope.names_owner(&owner).then_some((value, offset))
 }

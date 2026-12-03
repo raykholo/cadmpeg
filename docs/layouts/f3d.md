@@ -16357,6 +16357,21 @@ Parsed by:
 | 157 | 60 | `repeated_target` | `bytes[60]` | little | spec | A compact legacy external placement uses the 88-byte legacy target prefix. |
 | 217 | 1 | `identity_flag` | `u8` | little | spec | A compact legacy external placement uses the 88-byte legacy target prefix. |
 
+## `shell_tagged_wall_scalar_envelope`
+
+Spec §3.1 · layout: byte offsets · size: 13 B
+
+Offsets are relative to the numeric parameter-owner scalar envelope.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/parameters.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `marker` | `u8` | little | spec | The tagged f64 envelope stores `01` · value `1` |
+| 1 | 4 | `zeros` | `bytes[4]` | little | spec | four zero bytes, and the f64 · value `[0, 0, 0, 0]` |
+| 5 | 8 | `value` | `f64` | little | spec | the value begins five bytes after the envelope starts |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

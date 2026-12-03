@@ -38,6 +38,7 @@ struct Fixture {
     scalars: Vec<(u32, f64)>,
     corrupt: Option<(usize, u8)>,
     lead: usize,
+    tagged_owner: Option<u32>,
 }
 
 impl Fixture {
@@ -59,6 +60,7 @@ impl Fixture {
             scalars: vec![(INSIDE, 0.25), (OUTSIDE, 0.5)],
             corrupt: None,
             lead: 0,
+            tagged_owner: None,
         }
     }
 
@@ -131,6 +133,26 @@ impl Fixture {
             scalar[24] = 1;
             scalar[25..29].copy_from_slice(&42_u32.to_le_bytes());
             scalar[40..48].copy_from_slice(&value.to_le_bytes());
+            if let Some(owner) = self.tagged_owner {
+                scalar = vec![0; 107];
+                scalar[0..4].copy_from_slice(&3_u32.to_le_bytes());
+                scalar[4..7].copy_from_slice(b"406");
+                scalar[7..11].copy_from_slice(&record.to_le_bytes());
+                scalar[19] = 1;
+                scalar[20..24].copy_from_slice(&1_u32.to_le_bytes());
+                for at in [24, 71, 96] {
+                    scalar[at] = 1;
+                    scalar[at + 1..at + 5].copy_from_slice(&owner.to_le_bytes());
+                }
+                scalar[35..39].copy_from_slice(&2_u32.to_le_bytes());
+                scalar[39] = 1;
+                scalar[44..52].copy_from_slice(&value.to_le_bytes());
+                for (at, target) in [(52, record + 1), (84, record + 2)] {
+                    scalar[at] = 1;
+                    scalar[at + 1..at + 5].copy_from_slice(&target.to_le_bytes());
+                }
+                scalar[63..67].copy_from_slice(&9_u32.to_le_bytes());
+            }
             bytes.extend_from_slice(&scalar);
             indexed_header(&mut bytes, *b"265", *record);
         }
@@ -493,4 +515,24 @@ fn the_marked_prefix_constants_admit_the_form() {
     let mut counted_separator = prefixed(Prefix::Counted(Vec::new()), Some(INSIDE), None);
     counted_separator.corrupt = Some((26, 2));
     assert_eq!(counted_separator.decode(), None);
+}
+
+#[test]
+fn tagged_shell_owner_reads_positive_thickness_from_its_scalar_envelope() {
+    let mut fixture = Fixture::new(Some(INSIDE), None);
+    fixture.scalars = vec![(INSIDE, 0.375)];
+    fixture.tagged_owner = Some(90);
+    let operation = fixture.decode().expect("tagged wall owner");
+    assert_eq!(operation.thickness.get(), 0.375);
+    assert_eq!(operation.thickness_record_index, INSIDE);
+    assert!(!operation.outward);
+    fixture.tagged_owner = Some(89);
+    assert!(fixture.decode().is_none());
+    fixture.tagged_owner = Some(90);
+    for value in [0.0, -0.375, f64::NAN] {
+        fixture.scalars = vec![(INSIDE, value)];
+        assert!(fixture.decode().is_none());
+    }
+    fixture.scalars = vec![(INSIDE, 0.375), (INSIDE, 0.375)];
+    assert!(fixture.decode().is_none());
 }
