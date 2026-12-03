@@ -336,11 +336,11 @@ fn file_definition(id: &str) -> ProductDefinition {
 }
 
 #[test]
-fn member_stream_owners_are_withheld_and_root_stream_owners_are_retained() {
+fn spanned_owners_are_retained_in_member_and_root_streams() {
     let scope = "f3d:archive:product-definition#0";
     let owner = "f3d:member.f3d@model:component#child";
     let member_stream = "f3d:member.f3d@FusionAssetName[Active]/Design1/BulkStream.dat";
-    for (stream, owned) in [(member_stream, false), (STREAM, true)] {
+    for stream in [member_stream, STREAM] {
         let occurrence = cadmpeg_ir::ids::OccurrenceId::mint("f3d:model:occurrence#child").unwrap();
         let mut root = file_definition(scope);
         root.occurrences.push(occurrence.clone());
@@ -361,9 +361,7 @@ fn member_stream_owners_are_withheld_and_root_stream_owners_are_retained() {
                 cadmpeg_ir::ids::Identity::new(format!("{stream}:design-parameter-scope#{index}"))
                     .unwrap(),
             );
-            if owned {
-                feature.component = None;
-            }
+            feature.component = None;
         }
         let mut losses = Vec::new();
         super::settle_components(
@@ -376,21 +374,47 @@ fn member_stream_owners_are_withheld_and_root_stream_owners_are_retained() {
         for (feature, expected) in ir.design.features.iter().zip([scope, owner]) {
             assert_eq!(
                 feature.component.as_ref().map(ProductDefinitionId::as_str),
-                owned.then_some(expected),
+                Some(expected),
                 "{stream}"
             );
         }
-        if owned {
-            assert!(losses.is_empty());
-        } else {
-            assert_eq!(losses.len(), 1);
-            assert_eq!(
-                losses[0].code,
-                crate::loss::F3dLossCode::HistoryMemberComponentUnstated.kind()
-            );
-            assert!(losses[0].message.contains(owner));
-        }
+        assert!(losses.is_empty());
     }
+}
+
+#[test]
+fn a_member_scope_names_its_unplaced_embedded_component() {
+    let scope = "f3d:xref:product-definition#member.f3d";
+    let child = "f3d:member.f3d@model:component#child";
+    let (mut ir, ids, owners) = component_document(
+        scope,
+        vec![
+            file_definition(scope),
+            definition(child, Storage::Embedded, &[]),
+        ],
+        &[("root", scope), ("child", child)],
+    );
+    for (index, feature) in ir.design.features.iter_mut().enumerate() {
+        feature.native_ref = Some(cadmpeg_ir::ids::Identity::new(format!(
+            "f3d:member.f3d@FusionAssetName[Active]/Design1/BulkStream.dat:design-parameter-scope#{index}"
+        )).unwrap());
+        feature.component = None;
+    }
+    let mut losses = Vec::new();
+    super::settle_components(
+        &mut ir,
+        &[(ProductDefinitionId::mint(scope).unwrap(), ids)],
+        &owners,
+        &BTreeSet::new(),
+        &mut losses,
+    );
+    for (feature, expected) in ir.design.features.iter().zip([scope, child]) {
+        assert_eq!(
+            feature.component.as_ref().map(ProductDefinitionId::as_str),
+            Some(expected)
+        );
+    }
+    assert!(losses.is_empty());
 }
 
 #[test]
