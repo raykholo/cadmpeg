@@ -7,6 +7,7 @@ fn kind(ext: &str) -> Option<&'static str> {
     match ext {
         "nc" | "tap" | "txt" | "ngc" | "gcode" => Some("nc"),
         "cps" => Some("post"),
+        "ipj" => Some("project"),
         _ => None,
     }
 }
@@ -25,7 +26,7 @@ pub(super) fn validate_name(name: &str) -> Result<(), Error> {
     }
     if kind(&extension(name)).is_none() {
         return Err(bad(
-            "Companions must be .nc, .tap, .txt, .ngc, .gcode, or .cps files.",
+            "Companions must be .nc, .tap, .txt, .ngc, .gcode, .cps, or .ipj files.",
         ));
     }
     Ok(())
