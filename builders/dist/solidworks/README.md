@@ -120,6 +120,10 @@ A SolidWorks 2023 run of 2026.11.25.3 made A20a but not A20b (the mirror about Y
 - **The step in an error row.** A row read `A20b: PrivacyScrub Replace (line 971)`: writing the log note just before the error ran the privacy scrub, and the scrub's own step labels replaced the real step. The privacy scrub and sweep, the log writers and the helpers they call no longer set a step, in the builder and in the drawings package; the row now reads `A20b: MirrorComponent orientation ladder exhausted: No component orientation ...`.
 - **The Windows temp folder and the user name notice.** The same run left four personal paths in every native file: SolidWorks' own Windows temp folder, stored beside the template path. A macro cannot change it, so the builder and the drawings package now log, on every run, that SolidWorks records its Windows temp folder (under your user profile) in each native file and that we keep native files private and publish only STEP and files we've checked clean; the privacy section below says the same. The up-front user name notice now reads: "SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account." Nothing in your SolidWorks options is changed.
 
+### 2026.12.03.1
+
+- **F42a is listed, not built yet.** The new recipe (a split face with a pocket sketched on one of its faces) is in the list and reported as not yet scripted: our API reference does not document the Split Line creation call or how its faces are selected, so the macro has no Split Line step. Every other recipe builds as in 2026.12.02.1.
+
 ### 2026.12.02.1
 
 Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder` was not ergonomic, and a computer that resets when it goes down loses a whole run (a full run took over an hour).
