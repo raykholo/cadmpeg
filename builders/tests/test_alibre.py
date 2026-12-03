@@ -108,7 +108,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertFalse((ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').exists())
 
     def test_every_design_is_scripted_or_has_a_reason(self):
-        self.assertEqual(len(DESIGNS), 141)
+        self.assertEqual(len(DESIGNS), 142)
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
@@ -1041,7 +1041,7 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         self.assertFalse(set(MATES) & set(DESIGNS))
         self.assertEqual([i for i, d in MATES.items() if 'not_scripted' in d], ['M05b'])
         # the booklet's own list is untouched: the fixtures are built after every booklet design
-        self.assertEqual(len(DESIGNS), 141)
+        self.assertEqual(len(DESIGNS), 142)
         self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
         self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES) + list(SELECTION))
         self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
@@ -1117,7 +1117,7 @@ class AlibreSelectionFixtureTest(unittest.TestCase):
         self.assertEqual(list(SELECTION), ['T01a', 'T02a', 'T03a', 'T03b', 'T04a', 'T04b', 'T05a', 'T05b', 'T05c'])
         self.assertFalse(set(SELECTION) & (set(DESIGNS) | set(MATES)))
         self.assertEqual([i for i, d in SELECTION.items() if 'not_scripted' in d], [])
-        self.assertEqual(len(DESIGNS), 141)   # the booklet's own list is untouched
+        self.assertEqual(len(DESIGNS), 142)   # the booklet's own list is untouched
 
     def picks(self, i):
         return SELECTION[i]['expect']['selections']
