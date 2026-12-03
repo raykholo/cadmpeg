@@ -165,6 +165,8 @@ class FusionTests(unittest.TestCase):
         # F51 records supported All extents and empty participants; mock success
         # checks API scripting, while real Join refusals have a separate test.
         expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
+        # F50 r2 adds two scripted extrudes from named sketches (variants a and b).
+        expected.update(('F50a', 'F50b'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)

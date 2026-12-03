@@ -131,9 +131,10 @@ class FusionRoundTwoTests(unittest.TestCase):
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
         # F50 adds two scripted extrudes from named sketches.
-        self.assertEqual(len(queue),190)
+        # 192 designs in all: 149 ok plus 43 not scripted (the total grew with F50 r2's variants a and b).
+        self.assertEqual(len(queue),192)
         self.assertEqual(sum(r['status']=='ok' for r in queue),149)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),41)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
