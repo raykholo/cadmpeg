@@ -7725,6 +7725,22 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nested_archive_answer_loads_with_booklet_revision() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .expect("booklet and answer key must agree");
+        let e = &content.expect["F43a"];
+        assert!(e
+            .manual
+            .as_deref()
+            .is_some_and(|text| text.contains("three external links")));
+        assert_eq!(content.booklet.recipe("F43").unwrap().rev, 2);
+        assert_eq!(e.size, Some([30.0, 20.0, 10.0]));
+    }
+
     use super::*;
 
     async fn scoreboard_get(st: &Arc<AppState>, path: &str) -> Response {
