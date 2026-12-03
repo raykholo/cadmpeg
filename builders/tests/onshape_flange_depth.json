@@ -242,7 +242,7 @@
         "btType": "BTMParameterEnum-145",
         "parameterId": "flangeAlignment",
         "enumName": "SMFlangeAlignment",
-        "value": "OUTER"
+        "value": "INNER"
       },
       {
         "btType": "BTMParameterEnum-145",

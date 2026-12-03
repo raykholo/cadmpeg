@@ -339,7 +339,7 @@ class Constraints:
         self.add("DIAMETER", [string("localFirst", a), qty("length", mm(value))])
 
 
-def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
+def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None, height=None):
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     names = ["bottom", "right", "top", "left"]
     ents = [line("%s.%s" % (prefix, names[i]), corners[i], corners[(i + 1) % 4]) for i in range(4)]
@@ -351,7 +351,7 @@ def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
         cons.vertical(prefix + "." + n)
     if dims:
         cons.length(prefix + ".bottom", width if width else abs(x1 - x0))
-        cons.length(prefix + ".left", abs(y1 - y0))
+        cons.length(prefix + ".left", height if height else abs(y1 - y0))
     return ents
 
 
@@ -586,7 +586,7 @@ def sketch_checks(op):
 def extrude_checks(op, base):
     """`base` is the base plane of the profile sketch: None for a sketch on a face."""
     extent, direction = op["extent"], op["direction"]
-    if extent not in ("distance", "through_all", "to_face", "between") or direction not in ("+", "-", "sym", "two_sides") or (
+    if extent not in ("distance", "through_all", "to_face", "between", "up_to_next") or direction not in ("+", "-", "sym", "two_sides") or (
             direction == "sym" and extent != "distance") or (direction == "two_sides" and (
                 extent != "distance" or not isinstance(op.get("distance2"), (int, float)))) or (
             extent in ("to_face", "between") and direction not in ("+", "-")):
@@ -813,8 +813,16 @@ def analyse(ops, components=None):
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
-                    raise NotScripted("Onshape sheetMetalFlange has flangeAlignment INNER/OUTER/MIDDLE/BEND and limitType BLIND/UP_TO_ENTITY/UP_TO_ENTITY_OFFSET, but no independent height-datum parameter; recipe alternative_default_record_option does not identify an inner/outer/virtual-sharp datum")
+                if app.get("height_datum") != "default":
+                    raise NotScripted("Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: "
+                                      "flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; "
+                                      "BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. "
+                                      "None changes only the face from which the same 20 mm height is measured (S02d).")
+                if app.get("bend_position") not in ("default", "alternative_default_record_option"):
+                    raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
+                                      "this recipe bend position has no exact mapping")
+                if app.get("direction") not in ("+Z", "-Z"):
+                    raise NotScripted("sheetMetalFlange oppositeDirection reverses the bend; only +/-Z recipe directions are mapped")
                 if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
@@ -1005,7 +1013,7 @@ class Builder:
         self.variables.add(params["name"])
         return self.add(feature("assignVariable", self.name(op, "Variable"), [
             enum("variableType", "VariableType", "LENGTH"), string("name", params["name"]),
-            qty("lengthValue", mm(params["value"]))]))
+            qty("lengthValue", self.expr(params["value_expression"]) if params.get("value_expression") else mm(params["value"]))]))
 
     def app_mirror(self, op, params):
         ids = [self.feature_ids[n] for n in params["features"]]
@@ -1116,7 +1124,7 @@ class Builder:
                 if any(radii):
                     ents += rounded_rectangle(pre, corners, radii, cons)
                 else:
-                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width)
+                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width, self.expr(op["height_expression"]) if op.get("height_expression") else None)
             elif t == "circle":
                 ents.append(circle(pre, frame.local(e["c"]), e["r"]))
                 if op.get("dims"):
@@ -1254,7 +1262,7 @@ class Builder:
                       enum("endBound", "BoundingType", "BLIND"), boolean("oppositeDirection", opposite), depth,
                       boolean("symmetric", True)]
             return self.add(feature("extrude", self.name(op, "Extrude"), params))
-        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE"}[extent]
+        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE", "up_to_next": "UP_TO_NEXT"}[extent]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
                   qlist("entities", regions), enum("endBound", "BoundingType", bound), boolean("oppositeDirection", opposite)]
         if depth:
@@ -1339,7 +1347,7 @@ class Builder:
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(r["ids"]) for r in rows]), enum("filletType", "FilletType", "EDGE"),
             enum("crossSection", "FilletCrossSection", "CIRCULAR"), qty("radius", mm(op["r"])),
-            boolean("tangentPropagation", False)]))
+            boolean("tangentPropagation", op.get("tangent_propagation", False))]))
 
     def fillet_variable(self, op):
         if op.get("intermediate_points"):
@@ -1517,11 +1525,15 @@ class Builder:
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
+        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
+        # bend position, never the height measurement datum requested by S02d.
+        # oppositeDirection is relative to the selected edge, so measure and
+        # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),

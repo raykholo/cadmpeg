@@ -9,12 +9,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 406 | 329 | 77 |
-| Inventor | 220 | 212 | 8 |
+| Fusion | 408 | 331 | 77 |
+| Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 212 | 176 | 36 |
-| Solid Edge | 253 | 246 | 7 |
-| SolidWorks | 178 | 156 | 22 |
+| Onshape | 211 | 178 | 33 |
+| Solid Edge | 252 | 245 | 7 |
+| SolidWorks | 177 | 156 | 21 |
 | FreeCAD | 299 | 0 | 299 |
 | Creo | 141 | 0 | 141 |
 
@@ -63,7 +63,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | S02a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02a in creo_recipes.creojs, or make s02a.prt by hand from its steps a… |
 | S02b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base S02a is not built: run S02a first (it is in an earlier part, or failed), in this same folder |
 | S02c | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base S02a is not built: run S02a first (it is in an earlier part, or failed), in this same folder |
-| S02d | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | not yet: Onshape sheetMetalFlange has flangeAlignment INNER/OUTER/MIDDLE/BEND and limitType BLIND/UP_TO_ENTITY/UP_TO_ENTITY_OF… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02d in creo_recipes.creojs, or make s02d.prt by hand from its steps a… |
+| S02d | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | not yet: Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: flangeAlignment (INNER/OUTER/MIDDLE/BEN… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02d in creo_recipes.creojs, or make s02d.prt by hand from its steps a… |
 | S02e | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02e in creo_recipes.creojs, or make s02e.prt by hand from its steps a… |
 | S02f | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | not yet: Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02f in creo_recipes.creojs, or make s02f.prt by hand from its steps a… |
 | S02g | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | not yet: Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02g in creo_recipes.creojs, or make s02g.prt by hand from its steps a… |
@@ -300,7 +300,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F39b | — | scripted | — | — | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — |
-| F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — |
+| F45a | — | scripted | — | — | — | — | — | — | — |
+| F45b | — | scripted | — | — | — | — | — | — | — |
+| F48a | — | scripted | — | — | — | — | — | — | — |
 | F51a | — | scripted | — | — | — | — | — | — | — |
 | F51b | — | scripted | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — |
@@ -426,13 +428,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | D16a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | D17a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | D18a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — | — | — | — |
+| O01a | — | — | — | — | not yet: The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its fo… | — | — | — | — |
 | O02a | — | — | — | — | scripted | — | — | — | — |
-| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — | — | — | — |
+| O03a | — | — | — | — | scripted | — | — | — | — |
 | O04a | — | — | — | — | scripted | — | — | — | — |
-| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… | — | — | — | — |
-| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. | — | — | — | — |
-| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. | — | — | — | — |
+| O05a | — | — | — | — | scripted | — | — | — | — |
+| O06a | — | — | — | — | not yet: The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no… | — | — | — | — |
+| O07a | — | — | — | — | scripted | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — |
 | S02j | — | — | — | — | — | — | scripted | — | — |

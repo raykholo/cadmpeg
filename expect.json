@@ -18,6 +18,56 @@
      "faces": 12,
      "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
   },
+  "F45a": {
+   "volume": 2560,
+   "bbox": [
+    [
+     -10,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     16
+    ]
+   ],
+   "faces": 12,
+   "solids": 2
+  },
+  "F45b": {
+   "volume": 7105.062406,
+   "bbox": [
+    [
+     -20,
+     -10,
+     0
+    ],
+    [
+     10,
+     10,
+     20
+    ]
+   ],
+   "faces": 9,
+   "solids": 2
+  },
+  "F48a": {
+   "volume": 37699.11,
+   "bbox": [
+    [
+     20,
+     -20,
+     0
+    ],
+    [
+     60,
+     20,
+     40
+    ]
+   ],
+   "manual": "One solid, four faces: two cylinders and two annular planes. Volume = π(20² − 10²) × 40 = 12000π mm³. Only region A is revolved; B remains sketch geometry."
+  },
   "F51a": {
    "volume": null,
    "bbox": null,
