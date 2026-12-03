@@ -1015,6 +1015,7 @@ pub(crate) fn native_losses(
     losses.extend(historical::native_losses(operations));
     losses.extend(historical::ambiguous_owner_losses(inventory, operations));
     losses.extend(historical::generator_losses(inventory, operations));
+    losses.extend(historical::secondary_losses(inventory, operations));
     losses
 }
 
