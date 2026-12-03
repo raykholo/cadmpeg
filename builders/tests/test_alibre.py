@@ -150,6 +150,36 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertIn('no mirror-feature call', DESIGNS['P09a']['not_scripted'])
         self.assertTrue(by_prefix)
 
+    def test_all_non_sheet_metal_gaps_keep_the_exact_recipe_blocker(self):
+        groups = {
+            ('P06a', 'P06b'): ('AddShellFeature', 'VALUE_NEGATIVE', 'LOP_OFF_BAD_OFFSET'),
+            ('P07a', 'P07b', 'P08a', 'P08b'): ('IADPartFeatures', 'different model tree'),
+            ('P09a', 'P09b'): ('IADPartFeatures', 'no mirror-feature call'),
+            ('P15b',): ('IADFace.Color', 'read-only'),
+            ('A07a', 'A07b', 'A21a', 'A21b', 'A21c', 'A22a', 'A22b'): ('IADOccurrences', 'no component-pattern call'),
+            ('A08a', 'A08b'): ('IADOccurrence.IsSuppressed', 'all 12', 'per configuration'),
+            ('A09a', 'A09b'): ('no plain equivalent to a named view representation', 'visibility'),
+            ('A23b',): ('IADOccurrences.AddEmptyPart', 'own part file'),
+            ('A24a', 'A24b'): ('IADOccurrence.IsFlexible', 'HasError', 'leave the child where it is'),
+        }
+        audited = {i for ids in groups for i in ids}
+        self.assertEqual(audited, {i for i, d in DESIGNS.items()
+                                   if not i.startswith('S') and 'not_scripted' in d})
+        self.assertEqual(len(audited), 23)
+        for ids, facts in groups.items():
+            for i in ids:
+                for fact in facts:
+                    self.assertIn(fact, DESIGNS[i]['not_scripted'], i)
+
+    def test_configuration_and_flexible_gaps_describe_each_twin(self):
+        for i, active in (('A08a', 'master'), ('A08b', 'second')):
+            self.assertIn('ring suppressed only in second, saved with %s active' % active,
+                          DESIGNS[i]['not_scripted'])
+        for i in ('A24a', 'A24b'):
+            self.assertIn('pair2/pin translated by [6, 0, 0] mm', DESIGNS[i]['not_scripted'])
+        self.assertNotIn('pair1/pin translated', DESIGNS['A24a']['not_scripted'])
+        self.assertIn('pair1/pin translated by [-6, 0, 0] mm', DESIGNS['A24b']['not_scripted'])
+
     def test_assemblies_check_their_placements_and_parts_come_first(self):
         self.assertLess(max(SCRIPTED.index(i) for i in PARTS), min(SCRIPTED.index(i) for i in ASSEMBLIES))
         for check in ('placement check failed', 'IsAnchored', 'mate gap is not', 'flush offset is not', 'the pin axis is'):

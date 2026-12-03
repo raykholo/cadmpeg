@@ -6,13 +6,13 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Alibre Design | 142 | 82 | 60 |
-| Fusion | 402 | 319 | 83 |
-| Inventor | 220 | 212 | 8 |
-| NX | 140 | 30 | 110 |
-| Onshape | 212 | 171 | 41 |
-| Solid Edge | 253 | 245 | 8 |
-| SolidWorks | 171 | 150 | 21 |
+| Alibre Design | 141 | 82 | 59 |
+| Fusion | 401 | 322 | 79 |
+| Inventor | 219 | 211 | 8 |
+| NX | 139 | 30 | 109 |
+| Onshape | 211 | 170 | 41 |
+| Solid Edge | 252 | 245 | 7 |
+| SolidWorks | 170 | 149 | 21 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
 |---|---|---|---|---|---|---|---|
@@ -54,7 +54,6 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P15a | scripted | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted |
 | P15b | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted |
 | P16a | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
-| P18a | not yet: The public Alibre API has no call to create a native linear feature pattern. | scripted | scripted | not yet: Only a new body extruded a distance in the positive sketch normal direction is made. | scripted | not yet: Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it h… | scripted |
 | S01a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted |
 | S01b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted |
 | S02a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted |
@@ -395,17 +394,17 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03c | — | scripted | scripted | — | scripted | scripted | — |
 | E03d | — | scripted | scripted | — | scripted | scripted | — |
 | E03e | — | scripted | scripted | — | scripted | scripted | — |
-| S08a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S08b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S09a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
-| S09b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
-| S10a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | not yet: We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlan… | — |
-| S11a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S11b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S12a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
-| S14a | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S08a | — | scripted | scripted | — | — | scripted | — |
+| S08b | — | scripted | scripted | — | — | scripted | — |
+| S09a | — | not yet: We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
+| S09b | — | not yet: We have no verified public FlangeFeatures.createContourFlangeInput member for attaching a contour to an existing edge… | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | not yet: We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.Add… | — |
+| S10a | — | not yet: We have no verified public Features member for joining two existing sheet faces by a bend selected by two edges; an e… | scripted | — | — | not yet: We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlan… | — |
+| S11a | — | not yet: We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary fa… | scripted | — | — | scripted | — |
+| S11b | — | not yet: We have no verified public Features member for a selective Unfold and Refold of the flange bend about a stationary fa… | scripted | — | — | scripted | — |
+| S12a | — | not yet: We have no verified public Features member for Unfold and Refold around a cut through the flattened bend; Component.c… | scripted | — | — | scripted | — |
+| S14a | — | scripted | scripted | — | — | scripted | — |
 | S15a | — | scripted | scripted | — | — | scripted | — |
-| S15b | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — | scripted | — |
+| S15b | — | scripted | scripted | — | — | scripted | — |
 | D04a | — | scripted | scripted | — | — | scripted | scripted |
 | D05a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — | scripted | scripted |
 | D06a | — | scripted | scripted | — | — | scripted | scripted |
