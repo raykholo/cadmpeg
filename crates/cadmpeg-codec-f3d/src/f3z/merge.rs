@@ -420,7 +420,13 @@ impl MergeSession<'_, '_> {
                     reference.relative_path.as_str(),
                     self.decoded,
                 ) {
-                    Ok((component, component_poses, component_sources, component_joints)) => {
+                    Ok((
+                        component,
+                        component_poses,
+                        component_sources,
+                        component_joints,
+                        _history,
+                    )) => {
                         for (key, pair) in component_sources {
                             let key = rescope(&key, &occurrence).ok_or_else(|| {
                                 CodecError::malformed("invalid F3Z scene source identity")
