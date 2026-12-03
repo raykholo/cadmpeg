@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 401 | 324 | 77 |
+| Fusion | 402 | 325 | 77 |
 | Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
 | Onshape | 211 | 170 | 41 |
@@ -296,6 +296,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F39b | — | scripted | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — |
+| F48a | — | scripted | — | — | — | — | — |
 | D01a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
 | D01b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
 | D01c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — |
