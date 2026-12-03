@@ -7,8 +7,9 @@
 # updaters (the portal VM's and fleet's large-file worker's) and tells the fixtures channel:
 #   - a refused release, with the version and the rows that differ, once per host and version;
 #   - a CLI more than one minor version behind SolidCraft's latest release, once per host and
-#     latest version.
-# It changes nothing on either host. Alerts go through ALERT_CMD (default: fleet say solidcraft).
+#     latest version. Not for a host whose updater is following a requested version (its status
+#     says so): that one is behind on purpose.
+# It changes nothing on either host. Alerts go through ALERT_CMD (default: fleet say server-setup).
 # cadmpeg-update refusals on both hosts are also reported once per candidate version.
 set -uo pipefail
 
@@ -17,7 +18,7 @@ STATE=${STATE_DIRECTORY:-$HOME/.local/state/fixtures-cli-watch}
 VM_HOST=${CLI_WATCH_VM:-fixtures-vm}
 LARGE_BIN=${CLI_WATCH_LARGE_BIN:-$HOME/.local/lib/fixtures-large/solidcraft-cli}
 LARGE_STATUS=${CLI_WATCH_LARGE_STATUS:-$HOME/.local/state/solidcraft-cli-update-large/status}
-read -r -a ALERT <<<"${ALERT_CMD:-fleet say solidcraft}"
+read -r -a ALERT <<<"${ALERT_CMD:-fleet say server-setup}"
 mkdir -p "$STATE"
 
 # Sends one alert per key; the key file remembers what was already said.
@@ -44,7 +45,7 @@ check() {
 		rows=$(sed -E 's/^[^:]*: //' <<<"${BASH_REMATCH[3]}" | tr ';' '\n' | head -3 | paste -sd ';' -)
 		alert "refused $host $refused" "fixtures cli-watch: $host refused SolidCraft $refused and kept ${version:-its CLI}. First rows that differ: $rows. If the new numbers are right (check one by hand), regenerate portal/deploy/cli-smoke/baseline.json from that release."
 	fi
-	if [[ -n $latest && -n $version ]] && ((minor_latest - $(minor "$version") > 1)); then
+	if [[ -n $latest && -n $version && $status != *"following the requested "* ]] && ((minor_latest - $(minor "$version") > 1)); then
 		alert "behind $host $latest" "fixtures cli-watch: $host's solidcraft-cli is $version, more than one minor version behind SolidCraft's latest release $latest. Its updater says: $(cut -c1-160 <<<"${status:-nothing yet}")."
 	fi
 }

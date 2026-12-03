@@ -15137,6 +15137,12 @@ mod tests {
             } else {
                 format!("{route}/bundle")
             };
+            let r = call(
+                route,
+                pair_body(&[("native", "project.IPJ", "<Project/>")], &fields).into_bytes(),
+            ).await.unwrap();
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{route}");
+            assert_eq!(pair_json(r).await["error"], crate::formats::no_model_advice("ipj").unwrap());
             for ext in crate::upload_policy::BLOCKED_EXTENSIONS {
                 let name = format!("program.{}", ext.to_uppercase());
                 let r = call(
