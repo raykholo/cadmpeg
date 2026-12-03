@@ -1,4 +1,6 @@
 """Pinned configuration tables: these deliberately do not certify configured suppression."""
+import json
+from pathlib import Path
 import unittest
 
 from test_onshape_assemblies import ROWS, runtime, Application
@@ -33,3 +35,37 @@ class ConfigurationTables(unittest.TestCase):
             runtime.post_configuration(client, 'doc', 'work', 'element',
                                        ROWS['A08a']['model_state_configuration']['payload'])
         self.assertEqual(client.configurations, {})
+
+
+class PartConfigurationTables(unittest.TestCase):
+    def test_a26_proposals_and_insertion_boundary(self):
+        specs = json.loads((Path(__file__).parent / 'onshape_featurespecs.json').read_text())
+        self.assertEqual(specs['extrude']['depth']['kind'], 'quantity')
+        for recipe, active, z in (('A26a', 'Tall', 12), ('A26b', 'Default', 10)):
+            with self.subTest(recipe=recipe):
+                row = ROWS[recipe]
+                proposal = row['part_configuration']
+                expected = {'configurationParameters': [{
+                    'btType': 'BTMConfigurationParameterEnum-105',
+                    'parameterId': 'ConfigInput', 'parameterName': 'Block height',
+                    'options': [
+                        {'btType': 'BTMEnumOption-592', 'option': 'Default', 'optionName': 'Default'},
+                        {'btType': 'BTMEnumOption-592', 'option': 'Tall', 'optionName': 'Tall'}],
+                    'defaultValue': active}]}
+                self.assertEqual(proposal, {
+                    'recipe': 'P01a', 'values_mm': {'Default': 10, 'Tall': 12},
+                    'payload': expected,
+                    'depth_parameter': {'btType': 'BTMParameterQuantity-147',
+                                        'parameterId': 'depth',
+                                        'expression': '#ConfigInput == "Tall" ? 12 mm : 10 mm'}})
+                self.assertEqual(runtime.part_configuration(row['ops']), proposal)
+                client = Application(row)
+                self.assertEqual(runtime.post_configuration(client, 'doc', 'work', 'element', expected), expected)
+                self.assertEqual(client.log[-1], ('POST', '/elements/d/doc/w/work/e/element/configuration'))
+                self.assertEqual(client.configurations, {'element': expected})
+                self.assertEqual(row['ops'][1]['insert']['config'], active)
+                self.assertEqual(row['ops'][2]['insert']['at'], [0, 0, z])
+                self.assertIn('no assembly instance configuration field or its encoding', row['not_scripted'])
+                self.assertIn('GET /assemblies/d/{did}/w/{wid}/e/{eid}', row['not_scripted'])
+                with self.assertRaisesRegex(runtime.NotScripted, 'instance configuration field'):
+                    runtime.parse_assembly(row['ops'])

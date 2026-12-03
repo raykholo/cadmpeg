@@ -9894,7 +9894,7 @@
       "expect": {},
       "scripted": false,
       "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) with an instance that names the configuration, outside the vocabulary this builder drives"
+      "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
     },
     {
       "base": null,
