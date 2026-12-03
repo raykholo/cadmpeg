@@ -68,6 +68,7 @@ def exclusion(rid,twin,text):
         'F13':'native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.',
         'X10':'native Coil (including spiral and end options) is required; no native helix/sweep feature exists.',
         'W01':'native Helix/Spiral and swept-section/end options are required; no native helix/sweep feature exists.',
+        'W02':'the pairs differ only in their native pattern feature records; an STL carries no feature history to compare.',
         'P14':'native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.',
         'P11':'native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.',
         'O08':'native square-to-circle Loft correspondence is kernel-defined; hull is not the specified loft.',
