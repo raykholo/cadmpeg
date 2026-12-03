@@ -9,12 +9,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 409 | 332 | 77 |
-| Inventor | 220 | 212 | 8 |
+| Fusion | 408 | 331 | 77 |
+| Inventor | 219 | 211 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 212 | 179 | 33 |
-| Solid Edge | 253 | 246 | 7 |
-| SolidWorks | 178 | 156 | 22 |
+| Onshape | 211 | 179 | 32 |
+| Solid Edge | 252 | 245 | 7 |
+| SolidWorks | 177 | 156 | 21 |
 | FreeCAD | 299 | 0 | 299 |
 | Creo | 141 | 0 | 141 |
 
@@ -111,8 +111,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | A06b | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A06b in creo_recipes.creojs, or make a06b.asm by hand from its steps a… |
 | A07a | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: Component patterns need the component pattern builders, not confirmed in public NX Open documentation. | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A07a in creo_recipes.creojs, or make a07a.asm by hand from its steps a… |
 | A07b | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… | scripted | scripted | not yet: Component patterns need the component pattern builders, not confirmed in public NX Open documentation. | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base A07a is not built: run A07a first (it is in an earlier part, or failed), in this same folder |
-| A08a | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation. | not yet: model_state: model states require an assembly List configuration and configured instance suppression; builders/tests/… | scripted | scripted | not yet: FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the master to s… | not yet: no Creo.JS function for this design yet: write A08a in creo_recipes.creojs, or make a08a.asm by hand from its steps a… |
-| A08b | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation. | not yet: model_state: model states require an assembly List configuration and configured instance suppression; builders/tests/… | scripted | scripted | not yet: FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the master to s… | not yet: no Creo.JS function for this design yet: write A08b in creo_recipes.creojs, or make a08b.asm by hand from its steps a… |
+| A08a | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation. | not yet: model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_f… | scripted | scripted | not yet: FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the master to s… | not yet: no Creo.JS function for this design yet: write A08a in creo_recipes.creojs, or make a08a.asm by hand from its steps a… |
+| A08b | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | not yet: Model states (suppressing a feature in a named state) need member names not confirmed in public NX Open documentation. | not yet: model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_f… | scripted | scripted | not yet: FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the master to s… | not yet: no Creo.JS function for this design yet: write A08b in creo_recipes.creojs, or make a08b.asm by hand from its steps a… |
 | A09a | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: View representations (per-view component visibility) are not covered by this journal. | not yet: view_representation: view representations require saved assembly display states, not transient occurrence hidden flag… | scripted | scripted | not yet: FreeCAD 1.1.4 has no view representations: a link's Visibility is a single flag in the document, and no feature store… | not yet: no Creo.JS function for this design yet: write A09a in creo_recipes.creojs, or make a09a.asm by hand from its steps a… |
 | A09b | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: View representations (per-view component visibility) are not covered by this journal. | not yet: view_representation: view representations require saved assembly display states, not transient occurrence hidden flag… | scripted | scripted | not yet: FreeCAD 1.1.4 has no view representations: a link's Visibility is a single flag in the document, and no feature store… | not yet: no Creo.JS function for this design yet: write A09b in creo_recipes.creojs, or make a09b.asm by hand from its steps a… |
 | A10a | scripted | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A10a in creo_recipes.creojs, or make a10a.asm by hand from its steps a… |
@@ -300,7 +300,6 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F39b | — | scripted | — | — | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — |
-| F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — |
 | F45b | — | scripted | — | — | — | — | — | — | — |
 | F48a | — | scripted | — | — | — | — | — | — | — |
@@ -434,7 +433,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | O03a | — | — | — | — | scripted | — | — | — | — |
 | O04a | — | — | — | — | scripted | — | — | — | — |
 | O05a | — | — | — | — | scripted | — | — | — | — |
-| O06a | — | — | — | — | not yet: The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no… | — | — | — | — |
+| O06a | — | — | — | — | scripted | — | — | — | — |
 | O07a | — | — | — | — | scripted | — | — | — | — |
 | O08a | — | — | — | — | scripted | — | — | — | — |
 | O09a | — | — | — | — | scripted | — | — | — | — |

@@ -69,11 +69,11 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "model_state: model states require an assembly List configuration and configured instance suppression; builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration write schema or configured suppressed property schema. Those REST payloads remain unverified offline"
+  "why_not": "model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features on an assembly with instance suppression configured by Model state to establish the serialized suppression shape"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "model_state: model states require an assembly List configuration and configured instance suppression; builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration write schema or configured suppressed property schema. Those REST payloads remain unverified offline"
+  "why_not": "model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features on an assembly with instance suppression configured by Model state to establish the serialized suppression shape"
  },
  "A09a": {
   "scripted": false,
@@ -380,8 +380,8 @@
   "why_not": ""
  },
  "O06a": {
-  "scripted": false,
-  "why_not": "The cached hole feature spec declares isoHoleTable and standardTappedOrClearance as LookupTablePath, but supplies no ISO M6 x 1 table path values; the native tapped-hole payload needs those values."
+  "scripted": true,
+  "why_not": ""
  },
  "O07a": {
   "scripted": true,
