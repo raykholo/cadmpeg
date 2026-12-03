@@ -890,18 +890,24 @@ class Builder:
         self.sheet = None  # the sheet metal base flange, once made
         self.measured = None  # the last measurement, valid until a feature is added or removed
         self.features = 0
+        self.evaluations = {}  # valid only until the next Part Studio mutation
 
     @property
     def base(self):
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
     def evaluate(self, script):
+        if script in self.evaluations:
+            # Callers may annotate selector rows; never expose the cached object.
+            return json.loads(json.dumps(self.evaluations[script]))
         status, out = self.client.call("POST", self.base + "/featurescript", body={"script": script, "queries": {}})
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("FeatureScript evaluation failed (%s): %s" % (status, str(out)[:300]))
         if out.get("notices"):
             raise RuntimeError("FeatureScript evaluation notices: " + json.dumps(out["notices"])[:300])
-        return plain(out.get("result")), out
+        result = (plain(out.get("result")), out)
+        self.evaluations[script] = json.loads(json.dumps(result))
+        return result
 
     def resolve(self, selectors):
         rows, _ = self.evaluate(selector_script(selectors))
@@ -914,6 +920,8 @@ class Builder:
         return rows
 
     def add(self, feat):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
         if isinstance(status, int) and status >= 500:
             # an internal error of Onshape: keep what was posted for the trace, then try once more
@@ -934,6 +942,8 @@ class Builder:
         return out["feature"]["featureId"]
 
     def remove(self, fid):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("DELETE", self.base + "/features/featureid/" + fid)
         if status != 200:
             raise RuntimeError("deleting feature %s failed (%s): %s" % (fid, status, str(out)[:300]))
@@ -1605,8 +1615,8 @@ class Builder:
         return self.add(feature("sheetMetalHem", self.name(op, "Hem"), parameters))
 
     def sheet_flat_pattern(self, op, app):
-        bodies = self.resolve([("bodies", {})])[0]["ids"]
-        hold = self.resolve([("face", {"contains": [50, 30, 0], "normal": "-Z"})])[0]["ids"]
+        body_row, hold_row = self.resolve([("bodies", {}), ("face", {"contains": [50, 30, 0], "normal": "-Z"})])
+        bodies, hold = body_row["ids"], hold_row["ids"]
         self.add(feature("sheetMetalUnfold", self.name(op, "Unfold"), [
             boolean("unfoldAll", True), qlist("partToUnfold", [ids_query(bodies)]), qlist("holdEntity", [ids_query(hold)])]))
         # Refold accepts active sheet-metal bodies as well as bend definition edges. Resolve again after Unfold.
