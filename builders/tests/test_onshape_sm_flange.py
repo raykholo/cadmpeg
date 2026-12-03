@@ -140,7 +140,7 @@ class RemainingFlangeOptionsTest(unittest.TestCase):
         self.assertEqual(params(start)['defaultBendReliefScale']['expression'], '1.0625')
         self.assertEqual(spec_errors(start['parameters'], SPECS['sheetMetalStart'], 'S02h'), [])
         flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
-        self.assertEqual(params(flange)['flangeAlignment']['value'], 'OUTER')
+        self.assertEqual(params(flange)['flangeAlignment']['value'], 'INNER')
         self.assertEqual(params(flange)['distance']['expression'], '20.0 mm')
         self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], 'S02h'), [])
 
