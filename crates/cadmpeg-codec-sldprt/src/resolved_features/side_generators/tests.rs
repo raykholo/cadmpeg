@@ -476,3 +476,43 @@ fn straight_edges_bind_cap_lines_and_unique_corner_points() {
     assert_eq!(generators.edge_entity(&end, &classes, 45), None);
     assert_eq!(generators.edge_entity(&end, &classes, 46), None);
 }
+
+#[test]
+fn arc_endpoints_close_a_mixed_profile() {
+    use cadmpeg_ir::math::Point2;
+    use cadmpeg_ir::scalar::{Angle, Length};
+    use cadmpeg_ir::sketches::{SketchGeometry, SketchGeometryDefinition};
+
+    let arc = SketchGeometry::try_from(SketchGeometryDefinition::Arc {
+        center: Point2::new(0.0, 0.0),
+        radius: Length::new(1.0).unwrap(),
+        start_angle: Angle::new(0.0).unwrap(),
+        end_angle: Angle::new(std::f64::consts::FRAC_PI_2).unwrap(),
+    })
+    .unwrap();
+    let (start, end) = super::profile_ends(&arc).unwrap();
+    assert!(super::same_corner(start, [1.0, 0.0]));
+    assert!(super::same_corner(end, [0.0, 1.0]));
+    let records = [
+        record(0, 3, Some((start, end))),
+        record(0, 4, Some(([0.0, 1.0], [0.0, 0.0]))),
+        record(0, 0, Some(([0.0, 0.0], [1.0, 0.0]))),
+    ];
+    assert_eq!(
+        polygon_faces(&records, &ids(&[2, 3, 4])),
+        [Some(2), Some(3), Some(4)]
+    );
+}
+
+#[test]
+fn an_arc_cap_keeps_the_unstated_generator_loss() {
+    let classes = SurfaceClasses::for_test(0x814e, 0x814b);
+    let mut generators = SideGenerators::default()
+        .with_face(45, 4, entity("arc"))
+        .with_face(45, 2, entity("line"));
+    generators.straight.insert(45);
+    generators.curved.insert(entity("arc"));
+    let cap = path([(0x814b, 0), (0x814e, 4), (0x814e, 2), (0x814e, 4)]);
+    assert!(!generators.settle(&cap, &classes, 45));
+    assert_eq!(generators.edge_entity(&cap, &classes, 45), None);
+}

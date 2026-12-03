@@ -3157,6 +3157,12 @@ names. The identifiers are not in record order, they can start above 1, and
 each piece of a side face that a later feature cuts keeps its identifier. A
 line after a record whose u32 at +80 is nonzero is not named by the profile.
 
+A bounded circular arc in the same 92-byte profile record sequence uses the
+same side-face join. Its center, radius, and endpoint angles define its two
+profile endpoints. Lines and arcs share endpoints in contour order. The arc
+is the generator of its cylindrical side face. A cap edge of an arc requires
+curved edge geometry; the straight generated-edge roles apply to lines.
+
 A component path of an edge selection lists the two faces beside the edge, then
 the faces at the edge's two ends. Each entry carries an instance cell and a
 local identifier equal to those of a generated-surface identity of the feature

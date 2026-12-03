@@ -2,7 +2,7 @@
 //! The sketch entity that generates a side face of an extrusion, and the
 //! blend picks whose path entries it settles (`docs/formats/sldprt.md` §5).
 //!
-//! The local identifier of a side face joins to its profile line through the
+//! The local identifier of a side face joins to its profile curve through the
 //! `+80` and `+84` words of the profile's 92-byte line records. A record
 //! whose `+80` is zero stores in `+84` the identifier of the side face that
 //! the next record sweeps; the first record sweeps the one side identifier
@@ -12,6 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use cadmpeg_ir::document::Model;
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::features::extents::{ExtrudeExtent, ExtrudeStart, LinearTermination};
 use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
 use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
@@ -202,7 +203,7 @@ fn last_instance(identity: &FeatureInputGeneratedSurfaceIdentity) -> Option<u16>
         .and_then(|component| component.instance)
 }
 
-/// One 92-byte line record of an extruded polygon.
+/// One 92-byte curve record of an extruded profile.
 #[derive(Debug, Clone)]
 struct Record {
     sides: LineSides,
@@ -245,6 +246,31 @@ fn same_corner(a: [f64; 2], b: [f64; 2]) -> bool {
     (a[0] - b[0]).abs() <= EPS_SAME_CORNER && (a[1] - b[1]).abs() <= EPS_SAME_CORNER
 }
 
+fn profile_ends(geometry: &cadmpeg_ir::sketches::SketchGeometry) -> Option<([f64; 2], [f64; 2])> {
+    match geometry.definition() {
+        SketchGeometryDefinition::Line { start, end } => {
+            let (start, end) = (start.get(), end.get());
+            Some(([start.u, start.v], [end.u, end.v]))
+        }
+        SketchGeometryDefinition::Arc {
+            center,
+            radius,
+            start_angle,
+            end_angle,
+        } => {
+            let center = center.get();
+            let point = |angle: f64| {
+                [
+                    center.u + radius.get() * angle.portable_cos(),
+                    center.v + radius.get() * angle.portable_sin(),
+                ]
+            };
+            Some((point(start_angle.get()), point(end_angle.get())))
+        }
+        _ => None,
+    }
+}
+
 /// Whether consecutive profile lines share a corner, including the last and first.
 fn contour_closes(records: &[Record]) -> bool {
     let shares = |left: &Record, right: &Record| match (&left.read, &right.read) {
@@ -277,6 +303,7 @@ pub(crate) struct SideGenerators {
     by_face: HashMap<(u32, u32), Vec<SketchEntityId>>,
     corners: HashMap<(u32, u32, u32), Vec<SketchEntityId>>,
     straight: BTreeSet<u32>,
+    curved: BTreeSet<SketchEntityId>,
 }
 
 impl SideGenerators {
@@ -400,10 +427,12 @@ impl SideGenerators {
         let record_ids = stream.iter().map(|marker| marker.id()).collect::<Vec<_>>();
         for entity in entities.iter().filter(|entity| !entity.construction) {
             let admitted = match entity.geometry.definition() {
-                SketchGeometryDefinition::Line { .. } | SketchGeometryDefinition::Point { .. } => {
+                SketchGeometryDefinition::Line { .. }
+                | SketchGeometryDefinition::Point { .. } => {
                     true
                 }
-                SketchGeometryDefinition::Native { .. } => entity
+                SketchGeometryDefinition::Arc { .. }
+                | SketchGeometryDefinition::Native { .. } => entity
                     .native_ref
                     .as_deref()
                     .is_some_and(|marker| record_ids.contains(&marker)),
@@ -413,19 +442,25 @@ impl SideGenerators {
                 return;
             }
         }
+        self.curved.extend(
+            entities
+                .iter()
+                .filter(|entity| {
+                    matches!(
+                        entity.geometry.definition(),
+                        SketchGeometryDefinition::Arc { .. }
+                    )
+                })
+                .map(|entity| entity.id().clone()),
+        );
         let records = stream
             .iter()
             .filter_map(|marker| {
                 let sides = marker.line_sides()?;
                 let entity = by_marker.get(marker.id()).copied();
                 let read = entity.and_then(|entity| {
-                    let SketchGeometryDefinition::Line { start, end } =
-                        entity.geometry.definition()
-                    else {
-                        return None;
-                    };
-                    let (start, end) = (start.get(), end.get());
-                    Some(([start.u, start.v], [end.u, end.v], entity.id().clone()))
+                    let (start, end) = profile_ends(&entity.geometry)?;
+                    Some((start, end, entity.id().clone()))
                 });
                 Some(Record { sides, read })
             })
@@ -547,7 +582,11 @@ impl SideGenerators {
                     [Some(PathFace::Side(_)), Some(PathFace::Side(_))]
                 ) =>
             {
-                Some((self.generator(source, line)?, if cap == 0 { 2 } else { 10 }))
+                let entity = self.generator(source, line)?;
+                if self.curved.contains(entity) {
+                    return None;
+                }
+                Some((entity, if cap == 0 { 2 } else { 10 }))
             }
             _ => None,
         }
@@ -563,7 +602,24 @@ impl SideGenerators {
         classes: &SurfaceClasses,
         source: u32,
     ) -> bool {
-        selection.references.is_empty()
+        let cap_curve = selection
+            .components
+            .first()
+            .zip(selection.components.get(1))
+            .is_some_and(|(first, second)| {
+                match (
+                    classes.face(first.instance, first.local_id),
+                    classes.face(second.instance, second.local_id),
+                ) {
+                    (Some(PathFace::End(_)), Some(PathFace::Side(face)))
+                    | (Some(PathFace::Side(face)), Some(PathFace::End(_))) => self
+                        .generator(source, face)
+                        .is_some_and(|entity| self.curved.contains(entity)),
+                    _ => false,
+                }
+            });
+        !cap_curve
+            && selection.references.is_empty()
             && selection.components.len() == 4
             && selection.components.iter().all(|entry| {
                 match classes.face(entry.instance, entry.local_id) {
