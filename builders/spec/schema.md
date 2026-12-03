@@ -160,6 +160,8 @@ A companion is in the spec of the programs whose spec has the model recipe: Inve
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
 
+Fusion revolve profiles also accept `{area: 400, centroid: [25, 0, 20]}`: area in mm² and centroid in world mm. Exactly one atomic sketch region must match both within 1e-4 mm² and 1e-4 mm; no match or multiple matches fails. F48 uses this selector for shared-edge loops.
+
 Onshape O-family: extrude `extent: up_to_next` emits native UP_TO_NEXT;
 fillet `tangent_propagation: true` extends the selected edge along its tangent loop.
 Parameter ops may retain `value_expression` alongside evaluated `value`; sketches
