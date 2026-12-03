@@ -1211,6 +1211,7 @@ class Body:
         self.isSheetMetal = False
         self.isLightBulbOn = True
         self.preciseBoundingBox = NS(minPoint=Point(*low),maxPoint=Point(*high))
+        self.boundingBox = self.preciseBoundingBox  # BRepBody has both; the mock box is exact
 
     def createForAssemblyContext(self, occurrence):
         return self  # mock occurrences have identity transforms

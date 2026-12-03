@@ -7,12 +7,12 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 401 | 318 | 83 |
-| Inventor | 219 | 211 | 8 |
+| Fusion | 403 | 320 | 83 |
+| Inventor | 221 | 213 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 170 | 41 |
-| Solid Edge | 252 | 244 | 8 |
-| SolidWorks | 170 | 149 | 21 |
+| Onshape | 213 | 172 | 41 |
+| Solid Edge | 254 | 246 | 8 |
+| SolidWorks | 172 | 151 | 21 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
 |---|---|---|---|---|---|---|---|
@@ -339,6 +339,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | M10a | — | scripted | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — |
+| P20a | — | scripted | scripted | — | scripted | scripted | scripted |
+| P20b | — | scripted | scripted | — | scripted | scripted | scripted |
 | X01a | — | scripted | scripted | — | scripted | scripted | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — |
