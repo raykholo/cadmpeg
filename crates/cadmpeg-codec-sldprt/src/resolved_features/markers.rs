@@ -1359,7 +1359,10 @@ pub(crate) fn marker_line_sides(
     }
     let word = View::u32_le_at(payload, offset.checked_add(sides::NEXT_SIDE)?)?;
     let identity = View::u32_le_at(payload, offset.checked_add(sides::IDENTITY)?)?;
-    let direct_form = word == DIRECT_FORM_SELECTOR && identity != 0 && identity != u32::MAX;
+    let direct_form = !marker_is_geometry_locus(payload, offset)
+        && word == DIRECT_FORM_SELECTOR
+        && identity != 0
+        && identity != u32::MAX;
     Some(crate::records::LineSides {
         state: View::u32_le_at(payload, offset.checked_add(sides::LINE_STATE)?)?,
         next_side: (!direct_form).then_some(word),

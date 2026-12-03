@@ -3148,7 +3148,9 @@ order can run in either rotational direction. In a line record whose u32 at
 marker +80 is zero, the u32 at marker +84 is the local identifier of the side
 face that the next line record sweeps, except that u32 `1` at +84 with a
 nonzero, non-null identity at +88 is the direct-form selector of the §2
-current-prefix direct profile line and names no side face. A record of a
+current-prefix direct profile line and names no side face. For locus
+`05 00 01 00`, the same words name side face `1`, including when the line
+endpoints resolve by point-record position. A record of a
 construction line is not a line of the polygon. The last line record whose u32
 at +80 is zero stores zero at +84.
 The first line record sweeps the one side identifier among the feature's

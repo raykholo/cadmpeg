@@ -476,3 +476,25 @@ fn straight_edges_bind_cap_lines_and_unique_corner_points() {
     assert_eq!(generators.edge_entity(&end, &classes, 45), None);
     assert_eq!(generators.edge_entity(&end, &classes, 46), None);
 }
+
+#[test]
+fn geometry_locus_side_one_with_an_identity_joins_to_the_next_line() {
+    let mut records = Vec::new();
+    for (index, next) in [3, 1, 4, 0].into_iter().enumerate() {
+        let mut bytes = record_bytes(0, next);
+        bytes[23..27].copy_from_slice(&[5, 0, 1, 0]);
+        bytes[88..92].copy_from_slice(&5u32.to_le_bytes());
+        let sides = crate::resolved_features::markers::marker_line_sides(&bytes, 0)
+            .expect("92-byte line side words");
+        assert_eq!(sides.next_side, Some(next));
+        let (start, end) = square()[index];
+        records.push(Record {
+            sides,
+            read: Some((start, end, entity(&format!("line{index}")))),
+        });
+    }
+    assert_eq!(
+        polygon_faces(&records, &ids(&[1, 2, 3, 4])),
+        [Some(2), Some(3), Some(1), Some(4)]
+    );
+}
