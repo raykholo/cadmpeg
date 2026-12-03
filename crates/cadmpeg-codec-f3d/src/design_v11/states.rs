@@ -96,8 +96,8 @@ macro_rules! topology_arenas {
 }
 
 /// The root scope whose stored states are read.
-pub(super) struct Scope {
-    pub(super) definition: ProductDefinitionId,
+pub(crate) struct Scope {
+    pub(crate) definition: ProductDefinitionId,
     /// The position of its current state.
     pub(super) at: Position,
     /// The bodies of its current state.
@@ -110,18 +110,18 @@ pub(super) struct Scope {
 
 /// The state fields of the scope tail of one timeline item.
 #[derive(Clone, Copy)]
-pub(super) struct Tail<'a> {
+pub(crate) struct Tail<'a> {
     /// The id of the history state after the item.
-    pub(super) state: Option<i64>,
+    pub(crate) state: Option<i64>,
     /// The id of the history state before the item.
-    pub(super) previous: Option<i64>,
-    pub(super) flags: Option<DesignScopeTailFlags>,
+    pub(crate) previous: Option<i64>,
+    pub(crate) flags: Option<DesignScopeTailFlags>,
     /// The ASM history that the item's parameter scope binds.
-    pub(super) history: Option<&'a str>,
+    pub(crate) history: Option<&'a str>,
 }
 
 /// The scope tails of the timeline items, keyed by stream and record index.
-pub(super) type Tails<'a> = HashMap<(&'a str, u64), Tail<'a>>;
+pub(crate) type Tails<'a> = HashMap<(&'a str, u64), Tail<'a>>;
 
 /// Pushes to `ir` the evaluations of the stored states of `scope`, and to
 /// `losses` a note for each state it does not state. Returns the native
@@ -129,7 +129,7 @@ pub(super) type Tails<'a> = HashMap<(&'a str, u64), Tail<'a>>;
 /// The walk runs as a task of `ctx`: where it fails, or its charges reach a
 /// limit of the decode, `ir` and `ctx` are unchanged and one loss names the
 /// scope.
-pub(super) fn project(
+pub(crate) fn project(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
     sources: &Sources<'_>,
@@ -1202,10 +1202,22 @@ impl<'r> Reader<'r, '_> {
                 }
             }
         };
-        let histories = match histories(scan)? {
+        let mut histories = match histories(scan)? {
             Ok(histories) => histories,
             Err(reason) => return Ok(Err(reason)),
         };
+        let prefix = document_prefix(scope.definition.as_str());
+        for history in &mut histories {
+            for id in history.states.values_mut() {
+                if let Some(local) = id.strip_prefix("f3d:") {
+                    *id = format!("f3d:{prefix}{local}");
+                }
+            }
+            history.space = format!(
+                "f3d:{prefix}{}",
+                history.space.strip_prefix("f3d:").unwrap_or(&history.space)
+            );
+        }
         let current = ir
             .resolved_current_state(&scope.definition, &scope.at)
             .map_err(|error| {
@@ -1336,7 +1348,7 @@ impl<'r> Reader<'r, '_> {
         let (stateless, role) = eligibility(self.ir, feature, configuration)?;
         let tail = self.tails.get(&(stream.as_str(), *record)).copied();
         let kind = match tail.map(|tail| (tail, tail.state)) {
-            _ if !document_prefix(stream).is_empty() => {
+            _ if document_prefix(stream) != document_prefix(self.scope.definition.as_str()) => {
                 Kind::Unresolved("its timeline item lies in another document".to_owned())
             }
             None if role == Role::Assembly => Kind::NoState,
@@ -1396,7 +1408,7 @@ impl<'r> Reader<'r, '_> {
             let Some(stream) = crate::ids::native_stream(binding.id()) else {
                 continue;
             };
-            if !document_prefix(stream).is_empty() {
+            if document_prefix(stream) != document_prefix(self.scope.definition.as_str()) {
                 continue;
             }
             let Some(at) = histories
@@ -1497,10 +1509,18 @@ impl<'r> Reader<'r, '_> {
                 .filter(|want| Some(want) != head.as_ref())
                 .collect();
             let keys = consumed[index].keys();
-            let read = match stored_states::read(
+            let prefix = document_prefix(self.scope.definition.as_str());
+            let local_held = held[index]
+                .iter()
+                .map(|id| {
+                    BodyId::mint(id.as_str().replacen(&format!("f3d:{prefix}"), "f3d:", 1))
+                        .map_err(CodecError::malformed)
+                })
+                .collect::<Result<BTreeSet<_>, _>>()?;
+            let mut read = match stored_states::read(
                 self.ctx,
                 &history.blob,
-                &held[index],
+                &local_held,
                 &keys,
                 &wanted,
                 &self.ir.tolerances,
@@ -1512,6 +1532,33 @@ impl<'r> Reader<'r, '_> {
                     continue;
                 }
             };
+
+            if !prefix.is_empty() {
+                use cadmpeg_ir::schema::rewrite::typed::{IdentityMap, RewriteIdentities};
+                let mut map = IdentityMap::new(|id: &str| {
+                    Ok(id
+                        .strip_prefix("f3d:")
+                        .map_or_else(|| id.to_owned(), |local| format!("f3d:{prefix}{local}")))
+                });
+                read.head_records = read.head_records.rewrite_identities(self.ctx, &mut map)?;
+                for body in read.head_consumed.values_mut() {
+                    *body = body.clone().rewrite_identities(self.ctx, &mut map)?;
+                }
+                read.head_unnamed = read
+                    .head_unnamed
+                    .into_iter()
+                    .map(|body| body.rewrite_identities(self.ctx, &mut map))
+                    .collect::<Result<_, _>>()?;
+                for (_, state) in &mut read.states {
+                    if let Ok(state) = state {
+                        state.records = std::mem::take(&mut state.records)
+                            .rewrite_identities(self.ctx, &mut map)?;
+                        state.unknowns = std::mem::take(&mut state.unknowns)
+                            .rewrite_identities(self.ctx, &mut map)?;
+                    }
+                }
+                map.finish()?;
+            }
             if Some(read.head) != heads[index] {
                 out.push(Err(format!(
                     "its walk starts at state {}, which is not its latest state",
