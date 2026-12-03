@@ -226,6 +226,13 @@ class SpecTests(unittest.TestCase):
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
                 self.assertEqual((core.BUILDERS/'dist'/app/'README.md').read_bytes(),
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
+            kit = Path(folder)/'solidworks-cam'
+            for name in ('FixtureBuilder-CAM.bas', 'CamApiProbe.bas', 'RUN-ME-FIRST.txt',
+                         'controlled-pairs.json', 'SPEC.md', 'API-COVERAGE.md'):
+                self.assertEqual((kit/name).read_bytes(),
+                                 (core.BUILDERS/'drafts'/'solidworks-cam'/name).read_bytes())
+            self.assertEqual((kit/'README.md').read_bytes(),
+                             (core.BUILDERS/'docs'/'solidworks-cam.md').read_bytes())
             totals = json.loads((Path(folder)/'coverage.json').read_text())
             self.assertEqual(set(totals), set(core.APPS) | {'freecad', 'creo'})
             self.assertEqual((core.BUILDERS/'dist/coverage.json').read_bytes(),

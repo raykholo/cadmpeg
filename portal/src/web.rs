@@ -764,13 +764,14 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 8] = [
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 9] = [
     ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["Inventor-builder-latest.zip", "build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder-SolidEdge.zip", "build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
     ("alibre", "Alibre Design", "Alibre Design 28 (tested on Expert 28.1.1)", "Build native Alibre Design parts and assemblies and matching STEP copies inside Alibre's own Script window, without touching a document you have open.", &["build_alibre.py"]),
+    ("solidworks-cam", "SOLIDWORKS CAM", "SOLIDWORKS 2018+ with SOLIDWORKS CAM", "A CAM kit for SOLIDWORKS with CAM, run as macros.", &["FixtureBuilder-CAM.bas", "CamApiProbe.bas", "RUN-ME-FIRST.txt", "controlled-pairs.json"]),
     ("creo", "Creo Parametric", "Creo Parametric (Creo.JS kit)", "A Creo.JS builder kit: every Creo fixture with its steps and expected values, a checker that opens, measures and packs your files, and probes of what your Creo can script.", &["KIT.md", "build_creo.html", "creo_recipes.creojs", "creo_fixtures.json", "probe_creo.html", "probe_creo.ps1", "pack_creo.ps1"]),
     ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
@@ -851,7 +852,7 @@ fn builder_page(title: &str, body: &str) -> Response {
 /// The privacy notice every builder guide carries, naming only that program's own native types.
 fn native_notice(app: &str) -> String {
     let types = match app {
-        "solidworks" => ".sldprt, .sldasm, .slddrw",
+        "solidworks" | "solidworks-cam" => ".sldprt, .sldasm, .slddrw",
         "inventor" => ".ipt, .iam, .idw",
         "solidedge" => ".par, .asm, .psm, .dft",
         "fusion" => ".f3d",
@@ -880,6 +881,7 @@ fn builder_cards() -> String {
         "freecad",
         "alibre",
         "creo",
+        "solidworks-cam",
     ] {
         let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
         let (needs, file, steps) = match app {
@@ -895,6 +897,8 @@ fn builder_cards() -> String {
                 "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
             "alibre" => ("Windows and Alibre Design installed and licensed. It runs inside Alibre's Script window: no PowerShell, no command window, no admin rights.", "build_alibre.py",
                 "<li>Download the script to any folder. Start Alibre Design and open any part, or start a new one (the builder never changes it).</li><li>Open the Alibre Script window (<b>Add-Ons &gt; Alibre Script</b>), open <code>build_alibre.py</code> there and click <b>Run Script</b> (or press <b>Ctrl+R</b>).</li><li>Choose <b>Yes</b> at <b>Run in parts?</b> (about 20 recipes and one zip each; run it again for the next part) or <b>No</b> for everything at once.</li><li>The last box says <b>Attach this file in the DM:</b> and shows the zip it put on your Desktop. Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
+            "solidworks-cam" => ("Windows, SOLIDWORKS 2018 or newer with SOLIDWORKS CAM.", "RUN-ME-FIRST.txt",
+                "<li>Download the four files from the full guide and run through <code>RUN-ME-FIRST.txt</code> first.</li><li>Import and run the probe macro <code>CamApiProbe.bas</code>, then import and run <code>FixtureBuilder-CAM.bas</code>.</li><li>Send the result ZIP to Dutchy in a Discord direct message.</li>"),
             "creo" => ("Windows, Creo Parametric with Creo.JS. Everything runs inside Creo: no PowerShell or terminal.", "KIT.md",
                 "<li>Read the kit guide, then put <code>build_creo.html</code> and <a href=\"/builders/creo/creo_recipes.creojs\" download><code>creo_recipes.creojs</code></a> (where your code goes) in a new, empty folder, with <code>creojs.js</code> from your Creo.JS setup.</li><li>Set Creo's working directory to that folder, open <code>build_creo.html</code> in Creo's browser, type your release and click <b>Run</b>. It runs one part of about 20 designs at a time. Files you made by hand in the folder are opened and checked too.</li><li>Click <b>Make the zip</b>, pick the working folder, and save the zip on your Desktop. Attach it in a Discord direct message to Dutchy, then run the next part.</li>"),
             _ => ("Windows and Solid Edge 2026. It runs inside Solid Edge (Run Macro): no PowerShell, no command window, no admin rights.", "FixtureBuilder-SolidEdge.zip",
@@ -1090,7 +1094,7 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
-        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape" | "freecad" | "alibre" | "creo"
+        "inventor" | "solidworks" | "solidworks-cam" | "fusion" | "solidedge" | "onshape" | "freecad" | "alibre" | "creo"
     ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
@@ -20619,7 +20623,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 8);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), BUILDER_APPS.len());
             for text in [
                 "Fusion",
                 "Inventor 2016+",
@@ -20827,7 +20831,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 8);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), BUILDER_APPS.len());
             for text in [
                 "Inventor 2016+",
                 "SolidWorks 2024+, tested on 2026",
@@ -20931,6 +20935,36 @@ esac
             );
         }
         assert!(include_str!("../deploy/stack/Caddyfile").contains("/builders /builders/*"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn solidworks_cam_builder_has_downloads_and_serves_macro_bytes() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        let root = state.data_dir.join("builders/solidworks-cam");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&root.join("README.md"), include_bytes!("../../builders/docs/solidworks-cam.md")).unwrap();
+        let macro_bytes = include_bytes!("../../builders/drafts/solidworks-cam/FixtureBuilder-CAM.bas");
+        std::fs::write(root.join("FixtureBuilder-CAM.bas"), macro_bytes).unwrap();
+        for path in ["/builders/solidworks-cam", "/builders/solidworks-cam/"] {
+            let response = owner_call(&st, path, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100_000).await.unwrap().to_vec()
+            ).unwrap();
+            for file in ["FixtureBuilder-CAM.bas", "CamApiProbe.bas", "RUN-ME-FIRST.txt", "controlled-pairs.json"] {
+                assert!(body.contains(&format!("href=\"/builders/solidworks-cam/{file}\" download=\"{file}\"")), "{file}");
+            }
+            for file in ["SPEC.md", "API-COVERAGE.md"] {
+                assert!(body.contains(&format!("href=\"/builders/solidworks-cam/{file}\"")), "{file}");
+            }
+        }
+        let response = owner_call(&st, "/builders/solidworks-cam/FixtureBuilder-CAM.bas", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(axum::body::to_bytes(response.into_body(), macro_bytes.len()).await.unwrap().as_ref(), macro_bytes);
+        assert_eq!(owner_call(&st, "/builders/solidworks-cam/unknown.bas", None).await.status(), StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
