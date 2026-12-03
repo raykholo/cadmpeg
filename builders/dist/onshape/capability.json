@@ -572,12 +572,12 @@
   "why_not": ""
  },
  "S02f": {
-  "scripted": false,
-  "why_not": "Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check"
+  "scripted": true,
+  "why_not": ""
  },
  "S02g": {
-  "scripted": false,
-  "why_not": "Onshape sheetMetalFlange exposes isPartialFlange, firstBoundType/secondBoundType, firstBoundOffset/secondBoundOffset and flipFlangeBounds, but the cached spec gives no bound orientation or offset semantics; cannot map recipe from_corner/offsets exactly without a live orientation check"
+  "scripted": true,
+  "why_not": ""
  },
  "S02h": {
   "scripted": true,
