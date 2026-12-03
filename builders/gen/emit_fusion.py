@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.03.3'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1446,12 +1446,23 @@ def build(design, recipe, adsk, component=None):
             if spec['direction'] == 'sym':
                 ok = inp.setSymmetricExtent(V(spec['distance']), spec.get('symmetric_measure') == 'whole', taper)
             elif spec['direction'] == 'two_sides':
-                ok = inp.setTwoSidesExtent(extent, fusion.DistanceExtentDefinition.create(V(spec['distance2'])), taper, taper)
+                second = (fusion.ThroughAllExtentDefinition.create() if spec.get('extent2', 'distance') == 'through_all'
+                          else fusion.DistanceExtentDefinition.create(V(spec['distance2'])))
+                taper2 = core.ValueInput.createByString(str(spec.get('taper2', spec.get('taper', 0)))+' deg')
+                ok = inp.setTwoSidesExtent(extent, second, taper, taper2)
             else:
                 ok = inp.setOneSideExtent(extent, direction, taper)
             if not ok:
                 raise RuntimeError('Extrude extent input failed')
-            obj = root.features.extrudeFeatures.add(inp)
+            try:
+                if 'participant_bodies' in spec:
+                    inp.participantBodies = []
+                obj = root.features.extrudeFeatures.add(inp)
+            except Exception as exc:
+                if spec.get('participant_bodies') == [] and spec.get('op') == 'join':
+                    raise NotScripted('Join with empty participantBodies refused: ' + str(exc) +
+                                      '; follow the booklet manual steps and record this refusal') from exc
+                raise
         elif kind == 'Revolve':
             if sketches[-1].profiles.count != 1:
                 raise NotScripted('Revolve last profile is ambiguous; explicit region selection is required')
@@ -2232,7 +2243,7 @@ def translate(ops):
     features = []
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets'},
-        'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper',
+        'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
                     'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
@@ -2570,8 +2581,15 @@ def translate(ops):
                 plane(op['from_plane'])
                 if op.get('direction', '+') != '+':
                     reject('Extrude between runs from the first plane to the second')
-            if extent != 'distance' and op.get('direction', '+') in ('sym','two_sides'):
+            if extent != 'distance' and op.get('direction', '+') in ('sym','two_sides') and not (
+                    op.get('direction') == 'two_sides' and extent == 'through_all' and op.get('extent2') == 'through_all'):
                 reject('Two-sided or symmetric non-distance extrudes are not implemented')
+            if 'participant_bodies' in op and op['participant_bodies'] != []:
+                reject('Extrude participant_bodies currently supports only an explicit empty list')
+            if 'extent2' in op and (op.get('direction') != 'two_sides' or op['extent2'] not in ('distance', 'through_all')):
+                reject('Extrude extent2 requires two_sides and distance or through_all')
+            if 'taper2' in op and op.get('direction') != 'two_sides':
+                reject('Extrude taper2 requires two_sides')
             if op.get('symmetric_measure','each_side') not in ('each_side','whole'):
                 reject('Extrude symmetric measurement must be whole or each_side')
             if op.get('direction','+') != 'two_sides' and op.get('distance2',0) != 0:
