@@ -467,3 +467,23 @@ Parsed by:
 | 20 | 4 | `body_id` | `u32` | little | spec | \| 20 \| `u32` body identifier \| |
 | 24 | 4 | `ordinal` | `u32` | little | spec | \| 24 \| `u32` entry ordinal \| |
 | 28 | 4 | `name_count` | `u32` | little | spec | \| 28 \| `u32` name count `n` \| |
+
+## `part_owner_body`
+
+Spec §12.3 · layout: byte offsets · size: 41 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `display` | `u8` | little | spec | \| 0 \| `u8` display: |
+| 1 | 1 | `zero` | `u8` | little | spec | \| 1 \| `u8` `0` \| · value `0` |
+| 2 | 1 | `kind` | `u8` | little | spec | \| 2 \| `u8` kind: |
+| 3 | 1 | `marker` | `u8` | little | spec | \| 3 \| `u8` `0x84` \| · value `132` |
+| 4 | 4 | `flags` | `u32` | little | spec | \| 4 \| `u32` with bit 31 set \| |
+| 8 | 8 | `zeros` | `bytes[8]` | little | spec | \| 8 \| 8 zero bytes \| |
+| 16 | 4 | `body_id` | `u32` | little | spec | \| 16 \| `u32` body identifier \| |
+| 20 | 4 | `zero_word` | `u32` | little | spec | \| 20 \| `u32` `0` \| · value `0` |
+| 24 | 1 | `one` | `u8` | little | spec | \| 24 \| `u8` `1` \| · value `1` |
+| 25 | 4 | `current_feature` | `u32` | little | spec | \| 25 \| `u32` identifier of the feature object that supplies the current body \| |
+| 29 | 4 | `feature_count` | `u32` | little | spec | \| 29 \| `u32` feature count \| |
+| 33 | 4 | `first_feature` | `u32` | little | spec | \| 33 \| `u32` identifier of the first feature object \| |
+| 37 | 4 | `word` | `u32` | little | spec | \| 37 \| `u32` \| |

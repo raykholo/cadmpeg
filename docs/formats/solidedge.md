@@ -907,17 +907,18 @@ layout. All integers are little-endian.
 | 16 | `u32` body identifier |
 | 20 | `u32` `0` |
 | 24 | `u8` `1` |
-| 25 | `u32` identifier of the feature object |
-| 29 | `u32` `1` |
-| 33 | `u32` identifier of the feature object, as at offset 25 |
-| 37 | `u32` entry ordinal |
+| 25 | `u32` identifier of the feature object that supplies the current body |
+| 29 | `u32` feature count |
+| 33 | `u32` identifier of the first feature object |
+| 37 | `u32` |
 
-The body identifier and the entry ordinal equal those of the entry of §12.2
-with the same kind. The feature object is the object that created the body:
-of class `CLSID_JMConstruction` for kind 2 and of class `CLSID_JMPart` for
-kind 1. A document with `k` construction bodies holds `k` such objects. The
-display byte and bit `0x0800` of the flag word of the entry with the same body
-identifier hold the same state.
+The body identifier equals that of the entry of §12.2 with the same kind.
+The feature count includes suppressed features. Suppression can change the
+current feature identifier while the first feature identifier stays the same.
+A design body can contain the results of several extrusion features. Its
+entry ordinal can change when a feature is suppressed. The display byte and
+bit `0x0800` of the flag word of the entry with the same body identifier hold
+the same state.
 
 ## 13. Document version declarations
 

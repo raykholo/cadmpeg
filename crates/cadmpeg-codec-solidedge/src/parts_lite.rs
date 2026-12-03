@@ -27,8 +27,10 @@ pub(crate) fn display_states(bytes: &[u8]) -> BTreeMap<u32, bool> {
     let mut states = BTreeMap::new();
     let mut from = 0;
     while let Some(start) = next_entry(bytes, from, marker) {
-        if let Some((identifier, displayed)) = body_entry(bytes, start) {
+        if let Some((identifier, displayed, end)) = body_entry(bytes, start) {
             states.entry(identifier).or_insert(displayed);
+            from = end;
+            continue;
         }
         let Some(next) = start.checked_add(1) else {
             break;
@@ -49,7 +51,7 @@ fn next_entry(bytes: &[u8], from: usize, marker: [u8; 8]) -> Option<usize> {
 
 /// The body identifier and display state of the entry at `start`, when the
 /// entry has the body-entry layout.
-fn body_entry(bytes: &[u8], start: usize) -> Option<(u32, bool)> {
+fn body_entry(bytes: &[u8], start: usize) -> Option<(u32, bool, usize)> {
     let word =
         |offset: usize| -> Option<u32> { View::u32_le_at(bytes, start.checked_add(offset)?) };
     let kind = word(entry::KIND)?;
@@ -58,7 +60,11 @@ fn body_entry(bytes: &[u8], start: usize) -> Option<(u32, bool)> {
     let name_at = start.checked_add(entry::LEN)?;
     let name = bytes.get(name_at..name_at.checked_add(count.checked_mul(2)?)?)?;
     (count > 0 && name.ends_with(&[0, 0])).then_some(())?;
-    Some((word(entry::BODY_ID)?, word(entry::FLAGS)? & DISPLAYED != 0))
+    Some((
+        word(entry::BODY_ID)?,
+        word(entry::FLAGS)? & DISPLAYED != 0,
+        name_at.checked_add(count.checked_mul(2)?)?,
+    ))
 }
 
 #[cfg(test)]
@@ -95,6 +101,30 @@ mod tests {
         assert!(display_states(&bytes).is_empty());
         assert!(display_states(&[]).is_empty());
         assert!(display_states(b"QQQQ\x08\0\0\0").is_empty());
+    }
+
+    #[test]
+    fn name_code_units_do_not_start_another_entry() {
+        let nested = body_entry(0x0800, 1, 73, "Nested");
+        let name = nested
+            .chunks_exact(2)
+            .map(|pair| char::from_u32(u32::from(u16::from_le_bytes([pair[0], pair[1]]))).unwrap())
+            .collect::<String>();
+        let mut bytes = body_entry(0, 1, 61, &name);
+        bytes.extend(body_entry(0x0800, 2, 89, "Next"));
+        assert_eq!(
+            display_states(&bytes).into_iter().collect::<Vec<_>>(),
+            [(61, false), (89, true)]
+        );
+    }
+
+    #[test]
+    fn ordinal_and_other_flags_do_not_select_display_state() {
+        let mut bytes = body_entry(0x0010_183b, 1, 47, "Design");
+        bytes[24..28].copy_from_slice(&17u32.to_le_bytes());
+        assert_eq!(display_states(&bytes).get(&47), Some(&true));
+        bytes[24..28].copy_from_slice(&23u32.to_le_bytes());
+        assert_eq!(display_states(&bytes).get(&47), Some(&true));
     }
 
     #[test]
