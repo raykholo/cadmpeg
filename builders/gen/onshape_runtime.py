@@ -544,7 +544,8 @@ NO_SHEET = {}
 # Appearance is metadata, not a feature. The property id is Onshape's built-in Appearance property.
 APPEARANCE_PROPERTY = "57f3fb8efa3416c06701d60c"
 APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
-                     "blue": {"red": 0, "green": 0, "blue": 255}}
+                     "blue": {"red": 0, "green": 0, "blue": 255},
+                     "green": {"red": 0, "green": 255, "blue": 0}}
 
 
 def appearance_checks(params):
@@ -799,14 +800,18 @@ def analyse(ops, components=None):
             elif not sheet:
                 raise NotScripted("sheet metal %s without a sheet metal model is not scripted" % action)
             elif action == "flange":
+                if any(key in app and app[key] != sheet.get(key) for key in
+                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width")) and any(
+                        prior.get("action") == "flange" for prior in ops[:ops.index(op)]):
+                    raise NotScripted("a later flange needs a local relief override")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "corner_relief", "corner_relief_size", "corner_gap"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") != "default" or app.get("direction") not in ("+Z", "-Z"):
+                if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
                     raise NotScripted("sheet metal flange datum, bend position or direction is not scripted")
-                if app.get("bend_relief") or (app.get("corner_relief") and app["corner_relief"] != sheet.get("corner_relief")):
+                if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
                 if app.get("bend_radius") not in (None, sheet.get("bend_radius")):
@@ -1459,8 +1464,17 @@ class Builder:
         if not self.sketches:
             raise NotScripted("sheet metal base flange has no sketch to thicken")
         sk = self.sketches[-1]
+        # The initial blank has no bends or corners. Set the rule for its first
+        # flange before creating any bends, rather than silently ignoring that
+        # flange's corner size and gap. Later flanges need a local override.
+        rule = dict(app)
+        following = self.next_op or {}
+        if following.get("type") == "sheetmetal" and following.get("action") == "flange":
+            for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width"):
+                if key in following["app"]:
+                    rule[key] = following["app"][key]
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
-        corner = style.get(app.get("corner_relief"))
+        corner = style.get(rule.get("corner_relief"))
         up = app["direction"] == "+Z"
         thickness = app["thickness"]
         z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
@@ -1469,16 +1483,21 @@ class Builder:
                       qty("thickness", mm(thickness)), boolean("oppositeDirection", opposite),
                       qty("radius", mm(app["bend_radius"])),
                       enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
-                      qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
+                      qty("minimalClearance", mm(rule.get("corner_gap", 0.0)))]
             if corner:
-                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(rule["corner_relief_size"]))]
+            elif rule.get("corner_relief") == "tear":
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", "SIMPLE")]
             # The parameters the UI always posts (sheetMetalStart.fs shows them unconditionally or for Thicken), at its defaults.
             # "Edges or cylinders to bend" (bends) is an empty selection the UI always posts for Thicken; without it the
             # feature regenerates with an error.
             params += [qlist("bends", []), boolean("flipDirectionUp", False), qty("kFactorRolled", "0.5"),
                        qty("clearance", mm(0.0)), boolean("bendsIncluded", False), boolean("tangentPropagation", False),
-                       enum("defaultBendReliefStyle", "SMBendStrategyType", "OBROUND"),
-                       qty("defaultBendReliefDepthScale", "2.0"), qty("defaultBendReliefScale", "1.0625")]
+                       enum("defaultBendReliefStyle", "SMBendStrategyType",
+                            "RECTANGLE" if rule.get("bend_relief") == "straight" else "OBROUND"),
+                       qty("defaultBendReliefDepthScale", "2.0"),
+                       qty("defaultBendReliefScale", repr(float(rule["bend_relief_width"]) / thickness)
+                           if isinstance(rule.get("bend_relief_width"), (int, float)) else "1.0625")]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
             above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
@@ -1496,10 +1515,12 @@ class Builder:
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
-                enum("flangeAlignment", "SMFlangeAlignment", "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                enum("flangeAlignment", "SMFlangeAlignment",
+                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
-                boolean("useDefaultRadius", True)]))
+                boolean("useDefaultRadius", True), boolean("autoMiter", True),
+                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", False)]))
             box = self.measure()[0]
             went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
             went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM
@@ -3162,11 +3183,12 @@ NO_ASM_OP = {
                           "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
-                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
-    "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
-                           "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
-    "appearance": NO_APP_OP["appearance"],
+    "model_state": "model states require an assembly List configuration and configured instance suppression; "
+                   "builders/tests/onshape_featurespecs.json contains Part Studio feature specs, not the element configuration "
+                   "write schema or configured suppressed property schema. Those REST payloads remain unverified offline",
+    "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
+                           "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
+                           "REST write availability is unverified; this is not evidence that Onshape lacks it",
 }
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
@@ -3295,7 +3317,7 @@ def solve_joint(j, fixed, moving):
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "appearances": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3305,6 +3327,15 @@ def parse_assembly(ops, built=()):
 
     for op in ops:
         kind = op.get("type")
+        if kind == "app_specific" and op.get("op") == "appearance":
+            params = op.get("params") or {}
+            target = params.get("target") or {}
+            comp = known(target.get("component") if isinstance(target, dict) else None)
+            appearance_checks({"target": "part", "color": params.get("color")})
+            if comp["kind"] != "part" or sum(i["ref"] == comp["ref"] for i in plan["inserts"]) != 1:
+                raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
+            plan["appearances"].append({"recipe": comp["ref"], "color": params["color"]})
+            continue
         if kind == "app_specific":
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
@@ -3371,6 +3402,9 @@ def parse_assembly(ops, built=()):
         else:
             key = sorted(set(op) - {"type"})[0] if set(op) - {"type"} else "operation"
             raise NotScripted("assembly %s: %s" % (key, NO_ASM_OP.get(key, "not scripted for Onshape yet")))
+    for app in plan["appearances"]:
+        if sum(i["ref"] == app["recipe"] for i in plan["inserts"]) != 1:
+            raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
     return plan
 
 
@@ -3589,6 +3623,11 @@ class AssemblyRun:
     def build_assembly(self, plan, label, subs):
         for file, sub_plan in plan["subs"]:
             subs[file] = self.build_assembly(sub_plan, file, subs)
+        # Appearance recipes own their source studios: never recolor another assembly's source.
+        if plan["appearances"]:
+            self.studios = {}
+            for app in plan["appearances"]:
+                self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
         info = AsmInfo(self.new_element("Assembly", label), label)
         for ins in plan["inserts"]:
             if ins["kind"] == "part":

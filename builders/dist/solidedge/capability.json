@@ -665,6 +665,10 @@
   "scripted": true,
   "why_not": ""
  },
+ "P18a": {
+  "scripted": false,
+  "why_not": "The ordered builder does not map an explicit earlier-body target for a cut after a separate new-body extrusion."
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""
