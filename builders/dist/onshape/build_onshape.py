@@ -68,11 +68,11 @@ def poll_delays():
 POLL_DELAYS = poll_delays()
 MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
-# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 40 calls, with the extra DRAWING_JSON
-# export that reads them; 37 without), each of its 8 polled requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more
-# times, plus the 2 calls that delete the drawing and its Part Studio when it fails at the last step:
-# 40 + 8 * 15 + 2 = 162. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 162
+# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 42 calls, with the extra DRAWING_JSON
+# export that reads them and the REST bounding-box and mass-property reads; 39 without the export), each of its 8 polled
+# requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
+# Part Studio when it fails at the last step: 42 + 8 * 15 + 2 = 164. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 164
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
