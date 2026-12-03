@@ -78,8 +78,10 @@ class CommonTests(unittest.TestCase):
         design.rootComponent.bRepBodies.reverse()
         edge = result['selectors']['edge_at']({'edge': {'through': [0, 15, 10], 'dir': 'X'}})
         self.assertEqual(edge.startVertex.geometry.z * 10, 10)
-        self.assertEqual(recipe['expect']['volume'], 20 * 30 * 10 - 20 * 1 * 1 / 2)
-        self.assertEqual(recipe['expect']['faces'], 6 + 7)
+        # The answer lives in the spec (the generated recipe carries only its ops).
+        expect = next(r for r in SPEC['recipes'] if r['id'] == 'F49')['expect']['a']
+        self.assertEqual(expect['volume'], 20 * 30 * 10 - 20 * 1 * 1 / 2)
+        self.assertEqual(expect['faces'], 6 + 7)
 
     # The table.
     def test_table_decides_every_common_recipe(self):

@@ -187,6 +187,9 @@ class FusionTests(unittest.TestCase):
             for feature in features:
                 if feature['type'] == 'Component':
                     result.extend(native_sequence(feature['recipe']['features']))
+                elif feature['type'] == 'Split':
+                    # F49: Split Body by a plane; a face split is a different native feature.
+                    result.append('splitFace' if feature.get('method') == 'face' else 'splitBody')
                 elif feature['type'] in api_names:
                     result.append(api_names[feature['type']])
             return result
