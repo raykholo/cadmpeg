@@ -1260,6 +1260,21 @@ impl<'r> Reader<'r, '_> {
             .iter()
             .map(|history| history.blob.stream)
             .collect::<Vec<_>>();
+        {
+            let mut reasons = std::collections::BTreeMap::<String, usize>::new();
+            for entry in &entries {
+                *reasons.entry(format!("{:?}", entry.kind).chars().take(160).collect()).or_default() += 1;
+            }
+            eprintln!(
+                "DIAGMS2 scope {} prefix {:?} entries {} hist0_states {:?} reasons {:?}",
+                scope.definition, prefix, entries.len(),
+                histories.first().map(|h| h.states.values().take(2).cloned().collect::<Vec<_>>()),
+                reasons.iter().take(4).collect::<Vec<_>>()
+            );
+            let sample = self.tails.values().filter(|t| t.history.is_some()).map(|t| (t.state, t.history)).take(2).collect::<Vec<_>>();
+            eprintln!("DIAGMS2 spaces {:?}", histories.iter().map(|h| (h.space.as_str(), h.blob.stream)).collect::<Vec<_>>());
+            eprintln!("DIAGMS2 tails_sample {:?}", sample);
+        }
         let inferred = resolve(&mut entries, &heads, &histories);
         mark_current(&mut entries, &heads, &others, end);
         self.losses.extend(unstated(&scope.definition, &entries));
