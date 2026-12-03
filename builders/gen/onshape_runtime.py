@@ -3186,7 +3186,7 @@ LIMIT_PARAMS = {
 }
 NO_ASM_OP = {
     "pattern": "an assembly Pattern feature (builders/tests/onshape_assembly_featurespecs.json: patternType, seeds, direction, "
-               "distance, instanceCount) is scripted for one linear X direction; other pattern forms are not scripted yet",
+               "distance, instanceCount) is scripted for a single linear X, Y or Z direction, including subassembly seeds",
     "mirror": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is "
               "outside the instance, transform and mate vocabulary this builder drives",
     "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
@@ -3394,8 +3394,8 @@ def parse_assembly(ops, built=()):
             plan["mates"].append(mates[name])
         elif "pattern" in op:
             pattern = op["pattern"]
-            if not pattern.get("dir1") or pattern["dir1"].get("axis") != "X" or pattern.get("dir2", {}).get("count", 1) != 1:
-                raise NotScripted("assembly Pattern feature: only a single X direction is scripted")
+            if not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
+                raise NotScripted("assembly Pattern feature: a single linear X, Y or Z direction is required")
             known(pattern.get("component"))
             plan["patterns"].append(pattern)
         elif "joint" in op:
@@ -3684,15 +3684,23 @@ class AssemblyRun:
         self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
         for pattern in plan["patterns"]:
             comp = pattern["component"]
+            # A subassembly seed remains a single root occurrence. Resolve direction
+            # geometry on its first leaf, retaining the complete occurrence path.
             direction_comp = plan["inserts"][0]["name"]
-            builder = self.studios[info.recipes[direction_comp]][0]
-            # Resolve the +X face at the centre of the block's right side.
-            # Face selectors need a point as well as a normal; the ring's
-            # cylindrical surface cannot supply this planar direction.
-            lo, hi = self.components[info.recipes[direction_comp]]["expect"]["bbox"]
-            point = [hi[0], (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
-            row = builder.resolve([("face", {"contains": point, "normal": "+X"})])[0]
-            direction = occurrence_parameter("direction", [info.ids[direction_comp]], row["ids"])
+            leaf = next(k for k in info.leaves if k == direction_comp or k.startswith(direction_comp + "/"))
+            path = info.leaves[leaf]
+            recipe = info.recipes[direction_comp]
+            if recipe is None:
+                sub_plan = next(p for f, p in plan["subs"] if f == next(
+                    i["ref"] for i in plan["inserts"] if i["name"] == direction_comp))
+                recipe = sub_plan["inserts"][0]["ref"]
+            builder = self.studios[recipe][0]
+            lo, hi = self.components[recipe]["expect"]["bbox"]
+            axis = pattern["dir1"]["axis"]
+            point = [(a + b) / 2 for a, b in zip(lo, hi)]
+            point["XYZ".index(axis)] = hi["XYZ".index(axis)]
+            row = builder.resolve([("face", {"contains": point, "normal": "+" + axis})])[0]
+            direction = occurrence_parameter("direction", path, row["ids"])
             seed = occurrence_parameter("seeds", [info.ids[comp]], [])
             d = pattern["dir1"]
             self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
