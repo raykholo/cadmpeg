@@ -62,7 +62,7 @@
 
 **Question.** Where does a thin wall with several open faces store the faces after the first?
 
-**Known.** A thin wall stores a proxy of 881 bytes 152 bytes after the end of its function name, whatever number of faces the thin wall opens.
+**Known.** A `CLSID_JMPart` feature with function `JMThinwallAssocFunctionNew` stores the `CLSID_JMTopologyProxy` of the first open face 124 bytes after the end of its function name.
 
 **Need.** A thin wall whose volume shows two open faces, saved from the Solid Edge user interface.
 
