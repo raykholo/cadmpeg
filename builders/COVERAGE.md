@@ -6,13 +6,13 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Alibre Design | 141 | 82 | 59 |
-| Fusion | 401 | 318 | 83 |
-| Inventor | 219 | 211 | 8 |
-| NX | 139 | 30 | 109 |
-| Onshape | 211 | 170 | 41 |
-| Solid Edge | 252 | 245 | 7 |
-| SolidWorks | 170 | 149 | 21 |
+| Alibre Design | 142 | 82 | 60 |
+| Fusion | 402 | 319 | 83 |
+| Inventor | 220 | 212 | 8 |
+| NX | 140 | 30 | 110 |
+| Onshape | 212 | 171 | 41 |
+| Solid Edge | 253 | 245 | 8 |
+| SolidWorks | 171 | 150 | 21 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks |
 |---|---|---|---|---|---|---|---|
@@ -54,6 +54,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P15a | scripted | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted |
 | P15b | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted |
 | P16a | scripted | scripted | scripted | scripted | scripted | scripted | scripted |
+| P18a | not yet: The public Alibre API has no call to create a native linear feature pattern. | scripted | scripted | not yet: Only a new body extruded a distance in the positive sketch normal direction is made. | scripted | not yet: Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it h… | scripted |
 | S01a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted |
 | S01b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted |
 | S02a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted |

@@ -2131,7 +2131,7 @@
         }
       },
       "scripted": false,
-      "why_not": "The ordered builder does not map an explicit earlier-body target for the cut and its feature pattern after a separate new-body extrusion."
+      "why_not": "Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it has not been run on our Solid Edge test PC yet, so a cut and its feature pattern aimed at an earlier body after a second new body are refused rather than built unchecked"
     },
     {
       "base": null,
