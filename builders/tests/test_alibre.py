@@ -153,7 +153,7 @@ class AlibreBuilderTest(unittest.TestCase):
     def test_all_non_sheet_metal_gaps_keep_the_exact_recipe_blocker(self):
         groups = {
             ('P06a', 'P06b'): ('AddShellFeature', 'VALUE_NEGATIVE', 'LOP_OFF_BAD_OFFSET'),
-            ('P07a', 'P07b', 'P08a', 'P08b'): ('IADPartFeatures', 'different model tree'),
+            ('P07a', 'P07b', 'P08a', 'P08b', 'P18a'): ('IADPartFeatures', 'different model tree'),
             ('P09a', 'P09b'): ('IADPartFeatures', 'no mirror-feature call'),
             ('P15b',): ('IADFace.Color', 'read-only'),
             ('A07a', 'A07b', 'A21a', 'A21b', 'A21c', 'A22a', 'A22b'): ('IADOccurrences', 'no component-pattern call'),
@@ -165,7 +165,7 @@ class AlibreBuilderTest(unittest.TestCase):
         audited = {i for ids in groups for i in ids}
         self.assertEqual(audited, {i for i, d in DESIGNS.items()
                                    if not i.startswith('S') and 'not_scripted' in d})
-        self.assertEqual(len(audited), 23)
+        self.assertEqual(len(audited), 24)  # +1: P18a
         for ids, facts in groups.items():
             for i in ids:
                 for fact in facts:
