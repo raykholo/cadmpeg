@@ -1127,8 +1127,8 @@ fn a_member_extrude_can_pick_a_synthesized_sketch_owner() {
     use cadmpeg_ir::design::container::{Container, OrderedKind};
     use cadmpeg_ir::design::feature::{Feature, FeatureDefinition};
     use cadmpeg_ir::design::ids::ContainerId;
+    use cadmpeg_ir::design::ids::FeatureId;
     use cadmpeg_ir::design::refs::Member;
-    use cadmpeg_ir::features::FeatureId;
 
     let sketch_id = SketchId::mint("f3d:member.f3d@model:sketch#profile").unwrap();
     let mut model = crate::design::sketches::Sketches::default();
@@ -1248,7 +1248,7 @@ fn a_member_extrude_can_pick_a_synthesized_sketch_owner() {
     detached.design.scopes[0]
         .roots
         .push(detached.design.containers[1].id().clone());
-    let report = cadmpeg_ir::validate::validate_neutral(&detached, Vec::new()).unwrap();
+    let report = cadmpeg_ir::validate::validate_neutral(&detached).unwrap();
     assert!(
         report.findings.iter().any(|finding| finding
             .message
@@ -1256,7 +1256,7 @@ fn a_member_extrude_can_pick_a_synthesized_sketch_owner() {
         "{:?}",
         report.findings
     );
-    let report = cadmpeg_ir::validate::validate_neutral(&ir, Vec::new()).unwrap();
+    let report = cadmpeg_ir::validate::validate_neutral(&ir).unwrap();
     assert!(
         !report.findings.iter().any(|finding| finding
             .message

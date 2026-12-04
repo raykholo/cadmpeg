@@ -156,11 +156,11 @@ fn conic_extrusion_unbound_support_has_one_loss_per_native_pcurve() {
 }
 
 fn line_state(end: Point3) -> CadIr {
-    use cadmpeg_ir::features::geometry::FinitePoint3;
     use cadmpeg_ir::geometry::analytic::LineCurve;
     use cadmpeg_ir::ids::{EdgeId, PointId, VertexId};
     use cadmpeg_ir::math::Vector3;
     use cadmpeg_ir::topology::{Edge, EdgeCarrier, EdgeEnds, Point, Vertex};
+    use cadmpeg_ir::units::FinitePoint3;
     let mut ir = CadIr::empty();
     let curve = CurveId::mint("test:brep:curve#line").unwrap();
     ir.geometry.curves.push(Curve {

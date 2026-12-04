@@ -1214,51 +1214,52 @@ fn geometry_depth_agrees_with_full_depth() {
 #[test]
 fn a_point_only_patch_writes_dependent_line_parameters() {
     let input = read_fixture("wire_body").expect("committed fixture");
-    let ran =
-        mutation_roundtrip(
-            &F3dCodec,
-            "wire_body",
-            &input,
-            ExpectedWritePath::Patched,
-            |ir| {
-                let point = &mut ir.geometry.points[0];
-                let moved = point.position().get();
-                point.set_position(
-                    cadmpeg_ir::features::geometry::FinitePoint3::new(
-                        cadmpeg_ir::math::Point3::new(moved.x + MUTATION_MM, moved.y, moved.z),
+    let ran = mutation_roundtrip(
+        &F3dCodec,
+        "wire_body",
+        &input,
+        ExpectedWritePath::Patched,
+        |ir| {
+            let point = &mut ir.geometry.points[0];
+            let moved = point.position().get();
+            point.set_position(
+                cadmpeg_ir::units::FinitePoint3::new(cadmpeg_ir::math::Point3::new(
+                    moved.x + MUTATION_MM,
+                    moved.y,
+                    moved.z,
+                ))
+                .unwrap(),
+            );
+            true
+        },
+        |outcome| match outcome {
+            MutationOutcome::Written { edited, bytes, .. } => {
+                let round_trip = decode_result(bytes).expect("patched wire decodes");
+                let mut expected = edited.clone();
+                let mut projection_notes = Vec::new();
+                assert_eq!(
+                    crate::decode::geometry_admission::project_line_endpoints(
+                        &mut expected,
+                        &mut projection_notes,
                     )
                     .unwrap(),
+                    1
                 );
-                true
-            },
-            |outcome| match outcome {
-                MutationOutcome::Written { edited, bytes, .. } => {
-                    let round_trip = decode_result(bytes).expect("patched wire decodes");
-                    let mut expected = edited.clone();
-                    let mut projection_notes = Vec::new();
-                    assert_eq!(
-                        crate::decode::geometry_admission::project_line_endpoints(
-                            &mut expected,
-                            &mut projection_notes,
-                        )
-                        .unwrap(),
-                        1
-                    );
-                    assert!(projection_notes.is_empty());
-                    assert_eq!(round_trip.ir().geometry.points, expected.geometry.points);
-                    assert_eq!(round_trip.ir().geometry.edges, expected.geometry.edges);
-                    assert_eq!(
-                        cadmpeg_test_support::wire::field_or_default::<
-                            std::collections::BTreeMap<String, usize>,
-                        >(round_trip.report(), "coverage")
-                        .get("geometry.line-edge-endpoints-projected")
-                        .copied()
-                        .unwrap_or(0),
-                        0
-                    );
-                }
-                _ => panic!("the point-only edit must use the patch writer"),
-            },
-        );
+                assert!(projection_notes.is_empty());
+                assert_eq!(round_trip.ir().geometry.points, expected.geometry.points);
+                assert_eq!(round_trip.ir().geometry.edges, expected.geometry.edges);
+                assert_eq!(
+                    cadmpeg_test_support::wire::field_or_default::<
+                        std::collections::BTreeMap<String, usize>,
+                    >(round_trip.report(), "coverage")
+                    .get("geometry.line-edge-endpoints-projected")
+                    .copied()
+                    .unwrap_or(0),
+                    0
+                );
+            }
+            _ => panic!("the point-only edit must use the patch writer"),
+        },
+    );
     assert!(ran);
 }

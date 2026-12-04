@@ -44,16 +44,24 @@ fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it(
     );
 
     let scopes = BTreeMap::from([
-        (String::new(), (crate::tree::file_root_id(), ())),
+        (
+            String::new(),
+            (
+                crate::tree::file_root_id(),
+                crate::design_v11::timeline::Projected::default(),
+            ),
+        ),
         (
             OUTER.to_owned(),
             (
                 ProductDefinitionId::mint("f3d:xref:product-definition#outer.f3d").unwrap(),
-                (),
+                crate::design_v11::timeline::Projected::default(),
             ),
         ),
     ]);
-    let spans = crate::design_v11::span(&definitions, &placers, &scopes);
+    let mut ir = cadmpeg_ir::CadIr::empty();
+    ir.model.product_definitions.extend(definitions);
+    let spans = crate::design_v11::span(&mut ir, &scopes);
     assert!(spans[OUTER]
         .bodies
         .contains(&BodyId::mint("f3d:deep.f3d@brep:entity#1").unwrap()));
