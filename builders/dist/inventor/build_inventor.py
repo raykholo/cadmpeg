@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.03.28"
+BUILDER_VERSION = "2026.12.04.3"
 RECIPE_SECONDS = 120
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -759,7 +759,8 @@ class Builder:
                     continue
                 copy = candidate.CopyTo(self.doc, True)
                 copy.DisplayName = title
-                copy.Item("generic_diffuse").Value = self.app.TransientObjects.CreateColor(*COLORS[color])
+                diffuse = typed_object(copy.Item("generic_diffuse"), "ColorAssetValue")
+                diffuse.Value = self.app.TransientObjects.CreateColor(*COLORS[color])
                 return copy
         raise NotScripted("appearance: no library appearance with a generic_diffuse color was found")
 
