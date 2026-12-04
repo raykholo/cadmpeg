@@ -618,7 +618,7 @@ fn a_negative_thickness_parameter_keeps_its_magnitude_and_side() {
     use cadmpeg_ir::design::parameter::ParameterValue;
     use cadmpeg_ir::design::units::Quantity;
     use cadmpeg_ir::design::units::ValueKind;
-    for symmetric in [false] {
+    for symmetric in [false, true] {
         let mut document = thicken(Some(stored_thickness(-0.2, symmetric)))
             .parameter(
                 "thickness",
@@ -641,15 +641,20 @@ fn a_negative_thickness_parameter_keeps_its_magnitude_and_side() {
             },
         );
         let stated = document.stated();
+        let magnitude = Some(Dimension::Negated(document.parameters[0].id.clone()));
+        assert_eq!(
+            document.parameters[0].value,
+            Some(ParameterValue::Number(crate::test_support::real(-2.0)))
+        );
         let expected = if symmetric {
             Thickness::Offsets {
-                outside: Length::new(2.0).map(Dimension::Literal),
-                inside: Length::new(2.0).map(Dimension::Literal),
+                outside: magnitude.clone(),
+                inside: magnitude.clone(),
             }
         } else {
-            Thickness::OneSide {
-                value: PositiveLength::new(2.0).map(Dimension::Literal),
-                side: Some(WallSide::Inside),
+            Thickness::Offsets {
+                outside: Length::new(0.0).map(Dimension::Literal),
+                inside: magnitude,
             }
         };
         assert_eq!(thickened(&stated).thickness, Some(expected));

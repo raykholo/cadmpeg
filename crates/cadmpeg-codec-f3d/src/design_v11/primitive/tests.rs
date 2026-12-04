@@ -238,3 +238,13 @@ fn an_unbound_identity_primitive_placement_is_absent() {
     );
     stated.passes_rule("design.placement-no-inputs-no-bound-step");
 }
+
+#[test]
+fn an_unbound_nonidentity_primitive_placement_keeps_its_frame() {
+    let stated = cylinder(2.0, None, Some(matrix()));
+    let placement = primitive(&stated).placement.as_ref().unwrap();
+    assert!(placement.inputs.is_empty());
+    assert!(placement.after.is_empty());
+    assert_eq!(origin(&stated), Some(Point3::new(10.0, 20.0, 30.0)));
+    stated.passes_rule("design.placement-no-inputs-no-bound-step");
+}

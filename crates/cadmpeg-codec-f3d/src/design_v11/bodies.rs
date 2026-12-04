@@ -107,14 +107,27 @@ fn thickness(stored: &DesignThickenOperation, source: &Source<'_>) -> Option<Thi
             inside: Some(side),
         });
     }
+    let literal = PositiveLength::new(size)?;
+    let value = match source.owned(literal, size, Quantity::LENGTH, record) {
+        Dimension::Negated(parameter) => {
+            let magnitude = Some(Dimension::Negated(parameter));
+            let zero = Some(Dimension::Literal(Length::new(0.0)?));
+            return Some(if signed > 0.0 {
+                Thickness::Offsets {
+                    outside: magnitude,
+                    inside: zero,
+                }
+            } else {
+                Thickness::Offsets {
+                    outside: zero,
+                    inside: magnitude,
+                }
+            });
+        }
+        other => other,
+    };
     Some(Thickness::OneSide {
-        value: Some({
-            let literal = PositiveLength::new(size)?;
-            match source.owned(literal, size, Quantity::LENGTH, record) {
-                Dimension::Negated(_) => Dimension::Literal(literal),
-                other => other,
-            }
-        }),
+        value: Some(value),
         side: Some(if signed > 0.0 {
             WallSide::Outside
         } else {

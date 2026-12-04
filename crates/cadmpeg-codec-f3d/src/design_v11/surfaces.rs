@@ -366,17 +366,17 @@ fn split_tool(tools: SetSelection) -> SplitTool {
                 pick.target,
                 PickTarget::Datum { .. } | PickTarget::Principal { .. }
             ) {
-                return SplitTool::Plane(construction(
-                    vec![input(
-                        cadmpeg_ir::design::selection::Selection {
-                            at: tools.at,
-                            native: tools.native,
-                            picks: Picks::Named(vec![pick.clone()].try_into().unwrap()),
-                        },
-                        Some((Subject::Whole, Relation::Coincident)),
-                    )],
-                    None,
-                ));
+                if let Ok(mut selection) = selections::selection(vec![pick.clone()]) {
+                    selection.at = tools.at;
+                    selection.native = tools.native;
+                    return SplitTool::Plane(construction(
+                        vec![input(
+                            selection,
+                            Some((Subject::Whole, Relation::Coincident)),
+                        )],
+                        None,
+                    ));
+                }
             }
         }
     }
