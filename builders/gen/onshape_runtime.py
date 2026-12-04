@@ -4344,7 +4344,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 raise RuntimeError("document %s is public (public=%r); not adding to it" % (document, doc.get("public")))
         else:
             status, doc = client.call("POST", "/documents", body={
-                "name": document_name or ("Fixture Builder " + BUILDER_VERSION), "ownerType": 0, "isPublic": False})
+                "name": document_name or ("Fixture Builder " + BUILDER_VERSION), "isPublic": False})
             if status != 200 or not isinstance(doc, dict):
                 raise RuntimeError("creating the document failed (%s): %s" % (status, str(doc)[:300]))
             if doc.get("public") is not False:
