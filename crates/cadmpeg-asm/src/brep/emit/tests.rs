@@ -1601,29 +1601,20 @@ fn split_line_edges_keep_the_new_vertex_and_its_parameter() {
         )
     };
     for reversed in [false, true] {
-        let sign = if reversed { -1.0 } else { 1.0 };
-        let revisions = [
-            (
-                edge(30, 0.0, 31, sign, reversed),
-                [30, 31],
-                [0.0, sign * 20.0],
-            ),
-            (
-                edge(30, 0.0, 32, sign * 0.25, reversed),
-                [30, 32],
-                [0.0, sign * 5.0],
-            ),
-            (
-                edge(32, sign * 0.25, 31, sign, reversed),
-                [32, 31],
-                [sign * 5.0, sign * 20.0],
-            ),
-        ];
-        for (revision, mut ends, mut expected) in revisions {
-            if reversed {
-                ends.reverse();
-                expected.reverse();
-            }
+        let revisions = if reversed {
+            [
+                (edge(31, -1.0, 30, 0.0, true), [31, 30], [-20.0, 0.0]),
+                (edge(32, -0.25, 30, 0.0, true), [32, 30], [-5.0, 0.0]),
+                (edge(31, -1.0, 32, -0.25, true), [31, 32], [-20.0, -5.0]),
+            ]
+        } else {
+            [
+                (edge(30, 0.0, 31, 1.0, false), [30, 31], [0.0, 20.0]),
+                (edge(30, 0.0, 32, 0.25, false), [30, 32], [0.0, 5.0]),
+                (edge(32, 0.25, 31, 1.0, false), [32, 31], [5.0, 20.0]),
+            ]
+        };
+        for (revision, ends, expected) in revisions {
             let records = [line.clone(), revision];
             let by_index = records
                 .iter()
