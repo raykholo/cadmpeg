@@ -14,7 +14,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.04.3'
+BUILDER_VERSION = '2026.12.04.4'
 LAST_PUBLISHED = '2026.11.27.2'
 SCRIPT_NAME = 'build_onshape'
 
@@ -70,6 +70,9 @@ def component_ids(ops):
 
     def walk(value):
         if isinstance(value, dict):
+            edit = value.get('source_edit')
+            if isinstance(edit, dict) and edit.get('becomes') not in found:
+                found.append(edit['becomes'])
             insert = value.get('insert')
             if isinstance(insert, dict) and insert.get('recipe') and insert['recipe'] not in found:
                 found.append(insert['recipe'])

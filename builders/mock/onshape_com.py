@@ -391,13 +391,57 @@ class Application:
             # a made-up account: the builder must keep its name and e-mail out of every kept file
             return 200, {"id": "u" * 24, "name": "Alex Example", "firstName": "Alex", "lastName": "Example",
                          "email": "alex.example@example.com"}
+        if method == "POST" and path.endswith("/versions"):
+            self.asm_log.append(("version", body))
+            failed = self.trip("version")
+            if failed:
+                return failed
+            import copy
+            vid = self.next_id("V")
+            if not hasattr(self, "versions"):
+                self.versions = {}
+            self.versions[vid] = copy.deepcopy(self.studios)
+            return 200, {"id": vid}
+        if method == "DELETE" and path.startswith("/documents/"):
+            for eid in list(self.studios):
+                if getattr(self, "studio_documents", {}).get(eid) == path.rsplit("/", 1)[1]:
+                    del self.studios[eid]
+                    self.deleted.append(eid)
+            return 200, {}
+        if method == "POST" and (path.endswith("/updatereferences") or path.endswith("/latestdocumentreferences")):
+            self.asm_log.append(("update_references", body))
+            failed = self.trip("update_references")
+            if failed:
+                return failed
+            eid = path.split("/e/")[1].split("/")[0]
+            if path.endswith("/latestdocumentreferences"):
+                latest = next(reversed(self.versions))
+                for instance in self.assemblies[eid]["instances"].values():
+                    if instance.get("versionId"):
+                        instance["versionId"] = latest
+            for update in body.get("referenceUpdates", []):
+                for iid in update["idsToUpdate"]:
+                    self.assemblies[eid]["instances"][iid].update(update["toReference"])
+            return 200, {}
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
-            return 200, {"id": "d" * 24, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
+            self.document_count = getattr(self, "document_count", 0) + 1
+            did = "d" * 24 if self.document_count == 1 else self.next_id("D")
+            return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
+        snapshot = re.match(r"/partstudios/d/\w+/v/(\w+)/e/(\w+)/", path)
+        if snapshot:
+            return self.versions[snapshot[1]][snapshot[2]].call(method, path.replace("/v/" + snapshot[1], "/w/" + "w" * 24), query, body)
         studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
         if studio and studio[1] in self.studios:
-            return self.studios[studio[1]].call(method, path, query, body)
+            child = self.studios[studio[1]]
+            if method == "POST" and path.endswith("/features") and body["feature"].get("featureType") == "extrude":
+                for component in (self.design.get("components") or {}).values():
+                    depth = next((op.get("distance") for op in component["ops"] if op.get("type") == "extrude"), None)
+                    expressions = [p.get("expression") for p in body["feature"].get("parameters", [])]
+                    if depth is not None and repr(round(float(depth), 9)) + " mm" in expressions:
+                        child.model = component
+            return child.call(method, path, query, body)
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
             failed = self.trip("create_part_studio")
             if failed:
@@ -406,6 +450,9 @@ class Application:
             component = (self.design.get("components") or {}).get(body.get("name"))
             if component:
                 self.studios[eid] = Application(dict(component, id=body["name"]))
+                if not hasattr(self, "studio_documents"):
+                    self.studio_documents = {}
+                self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
                 self.made.append(eid)
             return 200, {"id": eid}
         configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
@@ -502,7 +549,8 @@ class Application:
                 return 404, {"message": "no element %s to insert" % source}
             iid = self.next_id("I")
             asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
-                                     "fixed": False, "hidden": False, "transform": IDENTITY_16}
+                                     "fixed": False, "hidden": False, "transform": IDENTITY_16,
+                                     "documentId": body["documentId"], "versionId": body.get("versionId")}
             return 200, ""
         if suffix in ("/occurrencetransforms", "/occurrences"):
             name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
