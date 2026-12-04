@@ -15,8 +15,8 @@
 //!
 //! Each planar and spatial sketch is the operation of the feature that owns
 //! it (§6.1). A sketch whose owner has no item of a listing timeline is the
-//! operation of a member of one unordered `Group` of its document's scope, a
-//! root after the timelines; a document whose streams list no item and hold
+//! operation of a member of one unordered `Group` of its document's scope.
+//! The group is the first member of the first timeline. A document whose streams list no item and hold
 //! such a sketch, or a construction plane, axis, or point, has a scope whose
 //! roots are that group, with its sketches and construction features as
 //! members, and whose bodies are unproduced (§5.2, §5.5). A document with
@@ -515,11 +515,7 @@ pub(crate) fn project_with_states(
         ir.design.scopes.push(DesignScope {
             active_configuration: scoped_configurations.active.get(&definition).cloned(),
             definition: definition.clone(),
-            roots: projected
-                .containers
-                .iter()
-                .map(|container| container.id().clone())
-                .collect(),
+            roots: projected.roots(),
             active_arrangements: BTreeSet::new(),
             occurrences: BTreeMap::new(),
             current,
@@ -906,11 +902,7 @@ fn settle_projected_components(
         ));
         ir.design.scopes.push(DesignScope {
             definition: definition.clone(),
-            roots: projected
-                .containers
-                .iter()
-                .map(|container| container.id().clone())
-                .collect(),
+            roots: projected.roots(),
             active_configuration: None,
             active_arrangements: BTreeSet::new(),
             occurrences: BTreeMap::new(),

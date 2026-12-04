@@ -206,7 +206,8 @@ pub(super) fn construction(stored: &Stored<'_>) -> bool {
 }
 
 /// Hold `owners`, the members of the document at `prefix` that no timeline
-/// item lists, in one root unordered group of `into` (§5.2).
+/// item lists, in one unordered group before the first timeline of `into`, or in a root
+/// group when the document has no timeline (§5.2).
 pub(super) fn hold(
     ctx: &DecodeContext<'_>,
     prefix: &str,
@@ -217,13 +218,20 @@ pub(super) fn hold(
     ctx.charge_entities(1, "project F3D v11 sketch group")?;
     into.containers.push(Container::Unordered {
         name: None,
-        id: group,
+        id: group.clone(),
         kind: UnorderedKind::Group,
         members: owners
             .iter()
             .map(|owner| Member::Feature(owner.id.clone()))
             .collect(),
     });
+    if let Some(Container::Ordered { members, .. }) = into
+        .containers
+        .iter_mut()
+        .find(|container| matches!(container, Container::Ordered { .. }))
+    {
+        members.insert(0, Member::Container(group));
+    }
     into.features.extend(owners);
     Ok(())
 }

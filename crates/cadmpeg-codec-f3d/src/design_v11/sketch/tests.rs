@@ -416,7 +416,11 @@ fn a_group_beside_a_timeline_and_a_group_alone_are_roots_that_hold_their_members
         Some((UnorderedKind::Group, BTreeSet::from([owner])))
     );
     assert_eq!(beside.containers.len(), 2);
-    assert!(matches!(beside.containers[0], Container::Ordered { .. }));
+    let Container::Ordered { id, members, .. } = &beside.containers[0] else {
+        panic!("timeline")
+    };
+    assert_eq!(members, &[Member::Container(super::group_id(""))]);
+    assert_eq!(beside.roots(), vec![id.clone()]);
 }
 
 #[test]
