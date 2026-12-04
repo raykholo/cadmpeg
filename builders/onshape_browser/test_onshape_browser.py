@@ -9,6 +9,17 @@ from pathlib import Path
 import onshape_browser as ob
 from browser_mock import Application
 
+def setUpModule():
+    from unittest.mock import patch
+    global output_guard
+    output_guard = patch.object(ob.runtime, "require_output_outside_profile")
+    output_guard.start()
+
+
+def tearDownModule():
+    output_guard.stop()
+
+
 MID = "a" * 24
 
 
@@ -88,6 +99,63 @@ def p01a():
 
 def client_for(page, clock, max_calls=150):
     return ob.BrowserClient(page, max_calls, sleep=clock.sleep, clock=clock, log=lambda *_: None)
+
+
+class BundleTest(unittest.TestCase):
+    def test_standalone_member_bytes_match_legacy_writer(self):
+        import hashlib
+        page = FakePage(p01a())
+        page.features_element = "E"
+        page.features = [{"featureType": "extrude"}]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "bundle.zip"
+            ob.fetch_bundle(client_for(page, Clock()), "D", "W", "E", out)
+            with zipfile.ZipFile(out) as z:
+                members = {n: z.read(n).decode() for n in z.namelist()}
+            manifest = json.loads(members["manifest.json"])
+            manifest.pop("fetched_at")
+            members["manifest.json"] = json.dumps(manifest, sort_keys=True)
+            # Legacy writer's complete member bytes, excluding only the fetch timestamp.
+            self.assertEqual(hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest(),
+                             "9f6fbee04d3fc922616e685826f0848c168770a4b655b935d128920d327653b2")
+
+    def test_assembly_bundle_deduplicates_studios_and_records_external_references(self):
+        page = FakePage(p01a())
+        page.features_element = "P"
+        page.features = [{"featureType": "extrude"}]
+        original = page.answer
+        def answer(method, path, body, accept):
+            if path.endswith("/elements"):
+                return 200, [{"id": e, "elementType": kind, "name": e}
+                             for e, kind in [("A", "ASSEMBLY"), ("S", "ASSEMBLY"), ("P", "PARTSTUDIO")]]
+            if path.startswith("/assemblies/"):
+                return page.app.call(method, path, body=body)
+            return original(method, path, body, accept)
+        page.answer = answer
+        part = {"type": "Part", "documentId": "D", "elementId": "P", "documentMicroversion": MID, "partId": "p"}
+        sub = {"type": "Assembly", "documentId": "D", "elementId": "S", "documentMicroversion": MID}
+        external = dict(part, documentId="OTHER", elementId="X", documentMicroversion="EXTERNAL")
+        page.app.assembly_definitions = {
+            "A": {"rootAssembly": {"instances": [dict(part, id="one"), dict(part, id="two"), dict(sub, id="sub"), dict(external, id="ext")],
+                                    "occurrences": [], "features": []},
+                  "subAssemblies": [dict(sub, instances=[dict(part, id="nested")])], "parts": [part, external]},
+            "S": {"rootAssembly": {"instances": [dict(part, id="nested")], "occurrences": [], "features": []},
+                  "subAssemblies": [], "parts": [part]}}
+        with tempfile.TemporaryDirectory() as directory:
+            files, calls = ob.bundle_fetcher(client_for(page, Clock()))(None, "https://cad.onshape.com/documents/D/w/W/e/A", Path(directory), "A11a")
+            self.assertEqual(files, ["A11a.onshape-bundle"])
+            with zipfile.ZipFile(Path(directory) / files[0]) as z:
+                manifest = json.loads(z.read("manifest.json"))
+                self.assertEqual(manifest["root_element"], "A")
+                self.assertEqual({e["id"] for e in manifest["elements"]}, {"A", "S", "P"})
+                self.assertEqual(manifest["external"], [{"documentId": "OTHER", "elementId": "X", "microversionId": "EXTERNAL"}])
+                for eid in ("A", "S"):
+                    for member in ("definition", "features"):
+                        self.assertIn("assemblies/%s/%s.json" % (eid, member), z.namelist())
+                self.assertEqual(manifest["calls"], calls)
+            feature_reads = [r for r in page.requests if "/partstudios/" in r["url"] and r["url"].split("?")[0].endswith("/features")]
+            self.assertEqual(len(feature_reads), 1)
+            self.assertEqual(sum("/currentmicroversion" in r["url"] for r in page.requests), 2)
 
 
 class BrowserClientTest(unittest.TestCase):

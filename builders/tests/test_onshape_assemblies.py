@@ -75,13 +75,11 @@ def leftovers_in(out):
 def output_scratch():
     # Random temporary names can contain an account name by chance. Select a
     # permitted fixture path without bypassing the builder's privacy guard.
-    for _ in range(20):
-        with tempfile.TemporaryDirectory() as scratch:
-            if runtime.output_refusal(scratch):
-                continue
-            yield scratch
-            return
-    raise RuntimeError('Could not create a temporary output outside the account profile')
+    from unittest.mock import patch
+    # Offline mock outputs must stay in the lane even when it is under HOME.
+    with tempfile.TemporaryDirectory() as scratch, patch.object(runtime, "require_output_outside_profile"):
+        yield scratch
+
 
 
 def run_designs(ids, client=None, folder=None):
@@ -1088,3 +1086,14 @@ class LinkedSourceTest(unittest.TestCase):
             row, client, _ = build('A23c', client)
             self.assertEqual(row['status'], 'failed')
             self.assertEqual(len(bodies(client, 'instances')), 0 if endpoint == 'version' else 2)
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()

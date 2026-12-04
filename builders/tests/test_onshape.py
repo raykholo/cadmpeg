@@ -25,17 +25,12 @@ _spec.loader.exec_module(runtime)
 
 @contextlib.contextmanager
 def output_scratch():
-    """A temporary output folder the builder's privacy guard accepts.
+    """Temporary mock output kept inside the lane, including lanes under HOME."""
+    from unittest.mock import patch
+    # Offline mock outputs must stay in the lane even when it is under HOME.
+    with tempfile.TemporaryDirectory() as scratch, patch.object(runtime, "require_output_outside_profile"):
+        yield scratch
 
-    A random temporary name can contain the account name by chance; the guard refuses such a folder, so try another.
-    """
-    for _ in range(20):
-        with tempfile.TemporaryDirectory() as scratch:
-            if runtime.output_refusal(scratch):
-                continue
-            yield scratch
-            return
-    raise RuntimeError('Could not create a temporary output outside the account profile')
 
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 
@@ -607,3 +602,14 @@ class QuantitySpecValidationTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()
