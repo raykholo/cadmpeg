@@ -3715,6 +3715,15 @@ def derive_key(plan):
             items.append(item)
 
     walk(plan, "", IDENTITY, [0.0, 0.0, 0.0])
+    for mirror in plan.get("mirrors", []):
+        # A mirrored instance is the seed reflected across the plane normal to the stated axis at the stated offset.
+        seed = next(item for item in items if item["path"] == mirror["component"])
+        axis = "XYZ".index(mirror["plane"]["normal"])
+        flip = [[(-1.0 if i == axis else 1.0) if i == k else 0.0 for k in range(3)] for i in range(3)]
+        at = list(seed["t"])
+        at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
+        items.append({"path": mirror["name"], "part": seed["part"], "t": at, "R": mat_mul(flip, seed["R"]), "suppressed": False,
+                      "hidden": False, "t_scored": True, "R_scored": True, "grounded": False})
     return {"instances": items}
 
 
