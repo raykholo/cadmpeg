@@ -108,7 +108,9 @@ class FlangeAlignmentPayloadTest(unittest.TestCase):
                 self.posted.append(payload)
                 return str(len(self.posted))
             def measure(self):
-                return [next(self.boxes)]
+                box = next(self.boxes)
+                box["centroid"] = [(a + b) / 2 for a, b in zip(box["min"], box["max"])]
+                return [box]
             def remove(self, fid):
                 self.removed.append(fid)
 

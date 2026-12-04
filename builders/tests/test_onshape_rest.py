@@ -48,3 +48,29 @@ class RestTest(unittest.TestCase):
         b.remove(fid)
         b.rest('massproperties')
         self.assertEqual(sum(path.endswith('/massproperties') for _, path in c.log), 3)
+
+    def test_measurement_uses_rest_and_caches_centroid(self):
+        b, c = self.builder({'expect': {'volume': 125000, 'bbox': [[0, 0, 0], [50, 50, 50]]}})
+        measured, library = b.measure()
+        self.assertEqual(library, 'REST')
+        self.assertEqual(measured['volume'], 125000)
+        self.assertEqual(measured['centroid'], [25, 25, 25])
+        calls = c.calls
+        self.assertEqual(b.measure()[0], measured)
+        self.assertEqual(c.calls, calls)
+        self.assertEqual(c.featurescript_calls, 0)
+
+    def test_planar_face_containment_uses_trimmed_boundary(self):
+        points = [[0, 0, 0], [.01, 0, 0], [.01, .01, 0], [0, .01, 0]]
+        edges = [{'id': str(i), 'curve': {'type': 'LINE'},
+                  'geometry': {'startPoint': a, 'endPoint': points[(i+1) % 4]}}
+                 for i, a in enumerate(points)]
+        face = {'id': 'top', 'surface': {'type': 'PLANE', 'origin': points[0],
+                'directionOrientedWithFace': [0, 0, 1]},
+                'loops': [{'coedges': [{'edgeId': str(i)} for i in range(4)]}]}
+        b, c = self.builder({'bodydetails': {'bodies': [
+            {'type': 'SOLID', 'id': 'body', 'faces': [face], 'edges': edges}]}})
+        self.assertEqual(b.resolve([('face', {'contains': [5, 5, 0], 'normal': 'Z'})])[0]['ids'], ['top'])
+        with self.assertRaisesRegex(RuntimeError, 'matched 0'):
+            b.resolve([('face', {'contains': [15, 5, 0], 'normal': 'Z'})])
+        self.assertEqual(c.featurescript_calls, 0)
