@@ -1302,7 +1302,7 @@ class Builder:
                 edges.append(pre)
             elif t == "interpolated_spline":
                 ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
-                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline",
+                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline-116",
                                           "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
                                           "isPeriodic": bool(e.get("closed"))}})
                 edges.append(pre)
@@ -3386,7 +3386,7 @@ ASM_BASE = "/assemblies/d/%s/w/%s/e/%s"  # GET -> rootAssembly.instances and roo
 ASM_INSTANCES = "/instances"  # POST {documentId, elementId, isWholePartStudio | isAssembly}
 ASM_INSTANCE_ID = ("instanceId", "id")  # sitting: the field of the insert response that holds the new instance id
 ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in meters, isRelative: false}
-ASM_OCCURRENCES = "/occurrences"  # sitting: POST {occurrences: [{path}], fixed | hidden | suppressed: bool}
+ASM_MODIFY = "/modify"  # BTAssemblyModificationParams
 ASM_FEATURES = "/features"  # POST {feature}
 OFF_TO_SIDE = (70.0, 0.0, 0.0)  # mm: where every program puts a part placed "off_to_side_default"
 TOL_ROT = 1e-4  # entries of a rotation matrix: the answer key rounds them to six decimals
@@ -3904,8 +3904,11 @@ class AssemblyRun:
     def new_element(self, kind, name):
         path = (ASM_NEW if kind == "Assembly" else "/partstudios/d/%s/w/%s") % (self.did, self.wid)
         status, out = self.call("POST", path, {"name": name})
+        retried = kind == "Assembly" and status == 500
+        if retried:
+            status, out = self.call("POST", path, {"name": name})
         if status != 200 or not isinstance(out, dict) or not out.get("id"):
-            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, scrub_ids(str(out))[:300]))
+            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, scrub_ids(str(out))[:300] + (" (retried once after 500)" if retried else "")))
         self.elements.add(out["id"], kind)
         return out["id"]
 
@@ -3930,7 +3933,7 @@ class AssemblyRun:
     def post(self, info, suffix, body, what):
         status, out = self.call("POST", ASM_BASE % (self.did, self.wid, info.eid) + suffix, body)
         self.log.append({"element": info.eid, "call": suffix, "what": what, "status": status, "posted": body, "response": out})
-        if status != 200 or not (isinstance(out, dict) or (suffix == ASM_INSTANCES and out in (None, "", b""))):
+        if status != 200 or not (isinstance(out, dict) or (suffix in (ASM_INSTANCES, ASM_TRANSFORMS) and out in (None, "", b""))):
             feat = body.get("feature")
             sent = sorted(feat) + ["parameters=" + ",".join(p["parameterId"] for p in feat.get("parameters") or [])] if feat else sorted(body)
             raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, scrub_ids(str(out))[:300], sent))
@@ -3944,9 +3947,13 @@ class AssemblyRun:
         return out["feature"]["featureId"]
 
     def state(self, info, field, value, names):
-        if names:
-            self.post(info, ASM_OCCURRENCES, {"occurrences": [{"path": [info.ids[n]]} for n in names], field: value},
-                      "setting %s %s on %s" % (field, value, ", ".join(names)))
+        if not names:
+            return
+        if field != "suppressed":
+            raise NotScripted("builder cannot change %s after insertion through the public API" % field)
+        self.post(info, ASM_MODIFY, {"suppressionStates": {
+            info.ids[n]: {"value": str(bool(value)).lower()} for n in names}},
+            "setting suppression on %s" % ", ".join(names))
 
     def move(self, info, placements, force=False):
         """Absolute transforms, one call per distinct transform; an identity placement is where an instance starts."""
@@ -3974,9 +3981,9 @@ class AssemblyRun:
                 self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
         source = None
         if any(i.get("external") for i in plan["inserts"]):
-            status, doc = self.call("POST", "/documents", {"name": label + " source"})
-            if status != 200 or not doc.get("id"):
-                raise RuntimeError("creating source document failed")
+            status, doc = self.call("POST", "/documents", {"name": label + " source", "ownerType": 0, "isPublic": False})
+            if status != 200 or not isinstance(doc, dict) or not doc.get("id"):
+                raise RuntimeError("creating source document failed (%s): %s" % (status, scrub_ids(str(doc))[:300]))
             did, wid = doc["id"], doc["defaultWorkspace"]["id"]
             self.elements.add(did, "Document")
             source = AssemblyRun(self.client, did, wid, self.design, {}, self.log,
@@ -3996,6 +4003,7 @@ class AssemblyRun:
                     body["versionId"] = version
             else:
                 body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
+            body.update(isFixed=ins["grounded"], isHidden=ins["hidden"], isSuppressed=ins["suppressed"])
             before = {i["id"] for i in self.definition(info).get("instances") or []}
             out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
             after = {i["id"] for i in self.definition(info).get("instances") or []}
@@ -4040,9 +4048,6 @@ class AssemblyRun:
             measured, _ = linked.measure()
             check_expect(self.components[edit["becomes"]].get("expect"), measured)
         self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
-        self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
-        self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
-        self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
         for mirror in plan["mirrors"]:
             comp = mirror["component"]
             axis = "XYZ".index(mirror["plane"]["normal"])
@@ -4159,7 +4164,6 @@ class AssemblyRun:
             self.feature(info, mate_feature(j["name"], j["mate_type"], ends, False, j["limits"], j["kind"]))
             if j["posed"] != j["home"]:
                 self.move(info, {j["moving"]: j["posed"]}, force=True)
-        self.state(info, "suppressed", True, [i["name"] for i in plan["inserts"] if i["suppressed"]])
         return info
 
     def version(self, name):
@@ -4340,7 +4344,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 raise RuntimeError("document %s is public (public=%r); not adding to it" % (document, doc.get("public")))
         else:
             status, doc = client.call("POST", "/documents", body={
-                "name": document_name or ("Fixture Builder " + BUILDER_VERSION), "isPublic": False})
+                "name": document_name or ("Fixture Builder " + BUILDER_VERSION), "ownerType": 0, "isPublic": False})
             if status != 200 or not isinstance(doc, dict):
                 raise RuntimeError("creating the document failed (%s): %s" % (status, str(doc)[:300]))
             if doc.get("public") is not False:

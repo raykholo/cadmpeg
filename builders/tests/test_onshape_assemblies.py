@@ -362,12 +362,13 @@ class PlacementTest(unittest.TestCase):
                 self.assertEqual(calls[index + 1], 'read')
         self.assertEqual(len(top_instances(client)), 2)
 
-    def test_empty_success_is_only_accepted_for_insert(self):
+    def test_empty_success_is_accepted_for_insert_and_transforms(self):
         from types import SimpleNamespace
         run = SimpleNamespace(did='D', wid='W', log=[], call=lambda *args: (200, ''))
         info = SimpleNamespace(eid='E')
         self.assertEqual(runtime.AssemblyRun.post(run, info, runtime.ASM_INSTANCES, {}, 'insert'), '')
-        for suffix in (runtime.ASM_FEATURES, runtime.ASM_OCCURRENCES, runtime.ASM_TRANSFORMS):
+        self.assertEqual(runtime.AssemblyRun.post(run, info, runtime.ASM_TRANSFORMS, {}, 'move'), '')
+        for suffix in (runtime.ASM_FEATURES, runtime.ASM_MODIFY):
             with self.assertRaisesRegex(RuntimeError, r'failed \(200\)'):
                 runtime.AssemblyRun.post(run, info, suffix, {}, 'other')
 
@@ -406,24 +407,57 @@ class PlacementTest(unittest.TestCase):
             self.assertEqual(row['status'], 'failed')
             self.assertIn('expected exactly one new rootAssembly.instances id, found %d' % count, row['error'])
 
+    def test_assembly_creation_retries_one_500(self):
+        client = mock_for(['A21a'])
+        client.fail('create_assembly', 500)
+        row, client, _ = build('A21a', client)
+        self.assertEqual(row['status'], 'ok')
+        self.assertEqual(kinds(client).count('create_assembly'), 3)
+
+    def test_source_document_failure_reports_status_and_body(self):
+        client = mock_for(['A23a'])
+        original = client.call
+        def call(method, path, query=None, body=None):
+            if method == 'POST' and path == '/documents' and hasattr(client, 'document_count'):
+                return 403, {'message': 'source denied'}
+            return original(method, path, query, body)
+        client.call = call
+        row, _, _ = build('A23a', client)
+        self.assertIn('creating source document failed (403)', row['error'])
+        self.assertIn('source denied', row['error'])
+
+    def test_state_changes_use_modify_or_name_builder_limit(self):
+        client = mock_for(['A11a'])
+        row, client, _ = build('A11a', client)
+        eid = next(iter(client.assemblies))
+        info = runtime.AsmInfo(eid, 'test')
+        info.ids['block'] = next(iter(client.assemblies[eid]['instances']))
+        run = runtime.AssemblyRun(client, 'd', 'w', ROWS['A11a'], {}, [], None)
+        run.state(info, 'suppressed', True, ['block'])
+        self.assertEqual(bodies(client, 'modify')[-1],
+                         {'suppressionStates': {info.ids['block']: {'value': 'true'}}})
+        for field in ('hidden', 'fixed'):
+            with self.assertRaisesRegex(runtime.NotScripted, 'builder cannot change'):
+                run.state(info, field, True, ['block'])
+
     def test_the_call_sequence_of_a_row_with_no_mate(self):
         row, client, _ = build('A11a')
         # block at the origin is not posted; block2 is turned and moved; block is fixed, block2 is not; then the read-back
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences', 'read'])
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'read'])
         [(move)] = bodies(client, 'transforms')
         self.assertEqual(move['isRelative'], False)
         rot, t = runtime.transform_parts(move['transform'])
         self.assertEqual([round(c, 6) for c in t], [40.0, 0.0, 0.0])
         self.assertEqual([round(c, 6) for c in rot[0]], [0.0, -1.0, 0.0])
-        self.assertEqual([b['fixed'] for b in bodies(client, 'occurrences')], [True, False])
+        self.assertEqual([b['isFixed'] for b in bodies(client, 'instances')], [True, False])
         self.assertEqual([i['type'] for i in top_instances(client)], ['Part Studio', 'Part Studio'])
         # one Part Studio holds P01a for both instances: document, assembly, Part Studio
         self.assertEqual(len(client.made), 2)
 
     def test_a_subassembly_is_an_assembly_element_inserted_as_an_instance(self):
         row, client, _ = build('A12a')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences',  # A12-sub
-                                         'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',  # A12-sub
+                                         'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',
                                          'read'])
         inserts = bodies(client, 'instances')
         self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
@@ -623,7 +657,7 @@ class JointTest(unittest.TestCase):
     def test_a_joint_is_built_at_its_home_pose_then_moved_to_the_pose(self):
         # A15b: the block sits turned 30 degrees about Z; both parts start at the origin, the revolute mate is added, then it turns
         row, client, _ = build('A15b')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'occurrences', 'occurrences', 'connector',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'connector',
                                          'connector', 'mate', 'transforms', 'read'])
         [(t, rot)] = [(t, r) for r, t in self.posed(client)]
         self.assertEqual([round(c, 9) for c in t], [0.0, 0.0, 0.0])
@@ -755,7 +789,7 @@ class CleanUpTest(unittest.TestCase):
         self.assertNotIn('left in the document', log)
 
     def test_every_endpoint_that_fails_is_cleaned_up_after(self):
-        for endpoint in ('instances', 'transforms', 'occurrences', 'connector', 'mate', 'read', 'create_assembly'):
+        for endpoint in ('instances', 'transforms', 'connector', 'mate', 'read'):
             design_id = 'A15b' if endpoint in ('connector', 'mate') else 'A11a' if endpoint != 'occurrences' else 'A01a'
             client = mock_for([design_id])
             client.fail(endpoint, 500)

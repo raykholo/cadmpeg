@@ -426,6 +426,8 @@ class Application:
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
+            assert body.get("isPublic") is False
+            assert body.get("ownerType", 0) == 0
             self.document_count = getattr(self, "document_count", 0) + 1
             did = "d" * 24 if self.document_count == 1 else self.next_id("D")
             return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
@@ -469,6 +471,7 @@ class Application:
                 self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
         if path.endswith("/features") and method == "POST":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("F"))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
@@ -552,28 +555,27 @@ class Application:
             else:
                 return 404, {"message": "no element %s to insert" % source}
             iid = self.next_id("I")
-            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
-                                     "fixed": False, "hidden": False, "transform": IDENTITY_16,
+            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                     "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
                                      "documentId": body["documentId"], "versionId": body.get("versionId")}
             return 200, ""
-        if suffix in ("/occurrencetransforms", "/occurrences"):
-            name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
-            self.asm_log.append((name, body))
-            failed = self.trip(name)
+        if suffix == "/occurrences":
+            return 404, {"message": "unknown endpoint"}
+        if suffix == "/modify":
+            self.asm_log.append(("modify", body))
+            for iid, state in body["suppressionStates"].items():
+                asm["instances"][iid]["suppressed"] = state["value"] == "true"
+            return 200, {}
+        if suffix == "/occurrencetransforms":
+            self.asm_log.append(("transforms", body))
+            failed = self.trip("transforms")
             if failed:
                 return failed
             for occ in body["occurrences"]:
-                if len(occ["path"]) != 1 or occ["path"][0] not in asm["instances"]:
-                    return 404, {"message": "no occurrence %s" % occ["path"]}
-                inst = asm["instances"][occ["path"][0]]
-                if name == "transforms":
-                    inst["transform"] = list(body["transform"])
-                else:
-                    for field in ("fixed", "hidden", "suppressed"):
-                        if field in body:
-                            inst[field] = body[field]
-            return 200, {}
+                asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
+            return 200, ""
         if suffix == "/features":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("M"))
             name = "connector" if feat["featureType"] == "mateConnector" else "mate"
             self.asm_log.append((name, body))
