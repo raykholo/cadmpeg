@@ -16368,6 +16368,30 @@ The scope tail GUID starts 79 bytes before the reference count. The kind starts 
 | 0 | `guid_to_reference_count` | `bytes[79]` | little | spec | LP-UTF16 GUID and the bytes before the reference count. |
 | 1 | `reference_count_to_kind` | `bytes[63]` | little | spec | Reference count, one typed reference, and eight bytes. |
 
+## `assembly_ownerless_as_built_scope`
+
+Spec §Assembly operands · layout: byte offsets · size: 334 B
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/assembly_alignment.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 21 | 11 | `first_leading_reference` | `bytes[11]` | little | spec | An ownerless As-built scope |
+| 32 | 11 | `second_leading_reference` | `bytes[11]` | little | spec | An ownerless As-built scope |
+| 43 | 4 | `locator_count` | `u32` | little | spec | An ownerless As-built scope |
+| 47 | 11 | `first_locator_reference` | `bytes[11]` | little | spec | An ownerless As-built scope |
+| 58 | 11 | `second_locator_reference` | `bytes[11]` | little | spec | An ownerless As-built scope |
+| 69 | 11 | `joint_reference` | `bytes[11]` | little | spec | An ownerless As-built scope |
+| 159 | 4 | `reference_count` | `u32` | little | spec | An ownerless As-built scope |
+
+Unstated regions:
+
+- `0..21` (21 B): Fields outside the connector reference run.
+- `80..159` (79 B): Fields outside the connector reference run.
+- `163..334` (171 B): Reference members, family name and scope tail.
+
 ## Not tabulated
 
 | Area | Spec | Reason |
