@@ -155,7 +155,7 @@ fn a_part_member_projects_its_stored_timeline_states() {
         .unwrap();
     let decoded = part.decoded.as_mut().unwrap().as_mut().unwrap();
     let scopes = [1, 2].map(|state| {
-        let record = 100 + state as u32;
+        let record = 100 + u32::try_from(state).expect("state index fits u32");
         let mut scope = DesignParameterScope::empty(
             &format!("{STREAM}:design-parameter-scope#{record}"),
             DesignFeatureKind::BaseFeature,

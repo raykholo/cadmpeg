@@ -120,7 +120,7 @@ pub(crate) struct Sources<'a> {
 /// What the projection states beside the design.
 #[derive(Default)]
 pub(crate) struct Projected {
-    pub(crate) projected_ends: usize,
+    pub(crate) line_endpoints: usize,
     /// The native records that the evaluations reference and the document does
     /// not hold.
     pub(crate) carried: Vec<UnknownRecord>,
@@ -643,7 +643,7 @@ pub(crate) fn project_with_states(
         _ => {}
     }
     Ok(Projected {
-        projected_ends,
+        line_endpoints: projected_ends,
         carried,
         marks,
         member_scopes,

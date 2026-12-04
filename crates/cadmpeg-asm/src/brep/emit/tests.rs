@@ -1619,7 +1619,11 @@ fn split_line_edges_keep_the_new_vertex_and_its_parameter() {
                 [sign * 5.0, sign * 20.0],
             ),
         ];
-        for (revision, ends, expected) in revisions {
+        for (revision, mut ends, mut expected) in revisions {
+            if reversed {
+                ends.reverse();
+                expected.reverse();
+            }
             let records = [line.clone(), revision];
             let by_index = records
                 .iter()

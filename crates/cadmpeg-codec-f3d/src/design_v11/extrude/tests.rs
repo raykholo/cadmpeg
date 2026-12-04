@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
+use std::collections::{BTreeSet, HashMap};
+
 use cadmpeg_core::serde_erase::json;
 use cadmpeg_ir::design::evaluation::EvaluationStatus;
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
@@ -1151,7 +1153,7 @@ fn a_member_extrude_can_pick_a_synthesized_sketch_owner() {
             "f3d:member.f3d@FusionAssetName[Active]/Design1/BulkStream.dat:sketch#20".to_owned(),
         ),
     });
-    let owners = sketch::outside(&model, &[], &Default::default(), &Default::default())
+    let owners = sketch::outside(&model, &[], &BTreeSet::default(), &BTreeSet::default())
         .into_values()
         .flatten()
         .collect::<Vec<_>>();
@@ -1203,7 +1205,7 @@ fn a_member_extrude_can_pick_a_synthesized_sketch_owner() {
             "member.f3d@",
             owners.clone(),
             &[],
-            &Default::default(),
+            &HashMap::default(),
             &mut projected,
             &mut Vec::new(),
         )

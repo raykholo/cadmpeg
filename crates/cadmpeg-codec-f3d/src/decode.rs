@@ -2676,7 +2676,7 @@ pub(crate) fn decode_scanned(
             )?;
             geometry_admission::record_projected(
                 &mut decoded.body.coverage,
-                projected.projected_ends,
+                projected.line_endpoints,
             );
             refresh_parameter_unit_loss(ctx, &decoded.ir, &mut decoded.body.losses)?;
             decoded.source_fidelity.attach_native_unknown_records(

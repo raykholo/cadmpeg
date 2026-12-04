@@ -4592,7 +4592,7 @@ pub(super) fn emit_edges(
             cadmpeg_core::CodecError::malformed("ASM record index exceeds the i64 range")
         })?;
         if is_edge_record(r) && kept_edges.contains(&i) {
-            let (Some(start), Some(end)) = (r.ref_at(3), r.ref_at(5)) else {
+            let (Some(mut start), Some(mut end)) = (r.ref_at(3), r.ref_at(5)) else {
                 continue;
             };
             if !kept_vertices.contains(&start) || !kept_vertices.contains(&end) {
@@ -4631,6 +4631,10 @@ pub(super) fn emit_edges(
                                 .map_or(1.0, |vector| norm3(*vector));
                             a *= scale * LEN_TO_MM;
                             b *= scale * LEN_TO_MM;
+                            if a > b {
+                                std::mem::swap(&mut a, &mut b);
+                                std::mem::swap(&mut start, &mut end);
+                            }
                         }
                     }
                     Some([a, b])

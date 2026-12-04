@@ -1258,7 +1258,9 @@ fn a_point_only_patch_writes_dependent_line_parameters() {
                     0
                 );
             }
-            _ => panic!("the point-only edit must use the patch writer"),
+            MutationOutcome::Refused { .. } => {
+                panic!("the point-only edit must use the patch writer")
+            }
         },
     );
     assert!(ran);

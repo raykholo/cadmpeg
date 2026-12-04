@@ -406,7 +406,7 @@ fn finalize_result(
                 match result {
                     Ok((carried, projected_ends)) => {
                         projected.carried.extend(carried);
-                        projected.projected_ends += projected_ends;
+                        projected.line_endpoints += projected_ends;
                     }
                     Err(error) => body
                         .losses
@@ -420,7 +420,7 @@ fn finalize_result(
     }
     crate::decode::geometry_admission::record_projected(
         &mut body.coverage,
-        projected.projected_ends,
+        projected.line_endpoints,
     );
     source_fidelity.attach_native_unknown_records(&mut ir, "f3d", projected.carried, ctx)?;
     crate::design_v11::exactness::annotate(&ir, &mut source_fidelity.annotations, projected.marks)?;

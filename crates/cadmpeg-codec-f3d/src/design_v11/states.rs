@@ -157,7 +157,6 @@ pub(crate) fn project(
     };
     let read = reader.read(sources.scan, &mut evaluations, &mut carried);
     let projected_ends = reader.projected_ends;
-    drop(reader);
     let unfit = || "the walk does not fit the decode's resource limits left".to_owned();
     let outcome = match read {
         _ if local.resource_refusal().is_some() => Err(unfit()),
