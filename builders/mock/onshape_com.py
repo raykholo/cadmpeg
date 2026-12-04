@@ -429,10 +429,10 @@ class Application:
             self.document_count = getattr(self, "document_count", 0) + 1
             did = "d" * 24 if self.document_count == 1 else self.next_id("D")
             return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
-        snapshot = re.match(r"/partstudios/d/\w+/v/(\w+)/e/(\w+)/", path)
+        snapshot = re.match(r"/(?:partstudios|parts)/d/\w+/v/(\w+)/e/(\w+)/", path)
         if snapshot:
             return self.versions[snapshot[1]][snapshot[2]].call(method, path.replace("/v/" + snapshot[1], "/w/" + "w" * 24), query, body)
-        studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
+        studio = re.match(r"/(?:partstudios|parts)/d/\w+/w/\w+/e/(\w+)/", path)
         if studio and studio[1] in self.studios:
             child = self.studios[studio[1]]
             if method == "POST" and path.endswith("/features") and body["feature"].get("featureType") == "extrude":

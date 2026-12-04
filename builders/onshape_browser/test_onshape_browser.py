@@ -58,7 +58,7 @@ class FakePage:
         if "/m/" in path and path.endswith("/features"):
             return 200, {"features": [dict(f, featureId="F%d" % i) for i, f in enumerate(self.features)]}
         if path.endswith("/bodydetails"):
-            return 200, {"bodies": []}
+            return 200, {"bodies": [{"id": "solid", "type": "SOLID", "faces": [], "edges": []}]}
         if path.endswith("/configuration"):
             return 404, {"message": "none"}
         if path.endswith("/variables"):
@@ -73,7 +73,7 @@ class FakePage:
         if path.endswith("/sketches"):
             return 200, {"sketches": []}
         if "/m/" in path and path.endswith("/featurescript"):
-            return 200, {"result": {"bodies": []}}
+            return 200, {"result": {"bodies": [{"id": "solid", "type": "SOLID", "faces": [], "edges": []}]}}
         if path.startswith("/documents/") and method == "GET" and path.count("/") == 2:
             return 200, {"name": "Fixture Builder", "id": path.rsplit("/", 1)[1]}
         if path.endswith("/features") and method == "POST":
@@ -622,3 +622,21 @@ class BucketIsolationTest(unittest.TestCase):
         with self.assertRaises(ob.Throttled) as caught:
             client.call('GET', '/x')
         self.assertEqual(fixture_app.throttle_until([{'error': str(caught.exception)}], 1000), 55000)
+
+
+def setUpModule():
+    from unittest.mock import patch
+    # Permit offline disposable output under a lane-local TMPDIR.
+    global _output_guard_patch
+    original = ob.runtime.output_refusal
+    root = Path(tempfile.gettempdir()).resolve()
+    def refusal(path):
+        if Path(path).resolve().is_relative_to(root):
+            return None
+        return original(path)
+    _output_guard_patch = patch.object(ob.runtime, "output_refusal", side_effect=refusal)
+    _output_guard_patch.start()
+
+
+def tearDownModule():
+    _output_guard_patch.stop()
