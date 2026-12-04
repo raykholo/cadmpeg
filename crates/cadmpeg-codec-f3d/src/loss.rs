@@ -2861,6 +2861,7 @@ impl F3dLossCode {
             | Self::UnfoldSelectionNative
             | Self::UnfoldEnvelopeUnresolved
             | Self::UnfoldMaterialScalarFactorAssumed
+            | Self::FeatureFaceRecipePriorFeatureAssumed
             | Self::UnfoldRuleFactorUnresolved
             | Self::UnfoldSettingsRuleReferenceAssumed
             | Self::RefoldGroupSourceAssumed
@@ -2927,7 +2928,6 @@ impl F3dLossCode {
             | Self::HistoryBindingWorkExceeded
             | Self::RecipeSideSearchBudgetExceeded
             | Self::FaceRecipeMatchWorkExceeded
-            | Self::FeatureFaceRecipePriorFeatureAssumed
             | Self::ParameterOrderBudgetExceeded
             | Self::HistoryRecordFramingFailed
             | Self::MeshContainerUndecoded
@@ -5479,6 +5479,12 @@ mod tests {
                 "code {text} is not lowercase kebab"
             );
         }
+    }
+
+    #[test]
+    fn prior_feature_profile_assumption_is_a_warning() {
+        let note = F3dLossCode::FeatureFaceRecipePriorFeatureAssumed.note("profile boundary");
+        assert_eq!(note.severity, cadmpeg_ir::report::Severity::Warning);
     }
 
     /// The note builder fixes severity from the codec-specific code.
