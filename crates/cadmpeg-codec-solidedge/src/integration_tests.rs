@@ -1492,3 +1492,29 @@ fn full_decode_states_folder_members_as_features_and_reports_the_folder() {
     assert!(codes.iter().any(|code| code == "feature.folder-unread"));
     assert!(!codes.iter().any(|code| code == "feature.kind-unknown"));
 }
+
+#[test]
+fn inspection_locates_swept_records_and_classifies_scale_presence() {
+    for (scale, state) in [(NULL_REAL, 0), (0.25, 1)] {
+        let partition = test_support::swept_ring_partition(scale);
+        let records = cadmpeg_parasolid::records::PrimaryRecords::read(&partition)
+            .unwrap()
+            .unwrap();
+        let swept = records.nodes().find(|node| node.kind() == 67).unwrap();
+        let range = swept.range();
+        let bytes = test_support::with_partitions(&[partition.clone()]);
+        let summary = SolidEdgeCodec
+            .inspect(&mut Cursor::new(bytes), &InspectOptions::default())
+            .unwrap();
+        assert!(summary.notes.iter().any(|note| note.ends_with(&format!(
+            " 67 {} {}",
+            range.start,
+            range.len()
+        ))));
+        assert!(summary
+            .notes
+            .iter()
+            .any(|note| note.starts_with("structure sweep ")
+                && note.ends_with(&format!(" {} {state}", range.start))));
+    }
+}

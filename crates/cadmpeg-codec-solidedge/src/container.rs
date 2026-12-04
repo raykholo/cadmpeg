@@ -105,6 +105,74 @@ pub(crate) fn summary(
             CompoundEntry::Stream(_) => ContainerRole::Stream,
         }),
         losses,
-        Vec::new(),
+        structure(ctx, &snapshot)?,
     ))
+}
+
+fn structure(
+    ctx: &DecodeContext<'_>,
+    snapshot: &CompoundSnapshot<'_>,
+) -> Result<Vec<String>, CodecError> {
+    let mut notes = Vec::new();
+    for entry in snapshot.entries() {
+        let CompoundEntry::Stream(entry) = entry else {
+            continue;
+        };
+        if !crate::partition::is_primary(entry.path()) {
+            continue;
+        }
+        let source = snapshot.open(ctx, entry)?;
+        let Ok(payload) = crate::partition::payload(source) else {
+            continue;
+        };
+        let origin = payload.start() - source.start();
+        let Some(records) = cadmpeg_parasolid::records::PrimaryRecords::read(payload.window())?
+        else {
+            continue;
+        };
+        for node in records.nodes() {
+            let range = node.range();
+            notes.push(format!(
+                "structure partition {} {} {} {}",
+                entry.path(),
+                node.kind(),
+                origin + range.start,
+                range.len()
+            ));
+            if node.kind() == cadmpeg_parasolid::records::node_type::SWEPT_SURF {
+                let state = match node.is_null("scale") {
+                    Some(true) => 0,
+                    Some(false) => 1,
+                    None => 2,
+                };
+                notes.push(format!(
+                    "structure sweep {} {} {state}",
+                    entry.path(),
+                    origin + range.start
+                ));
+            }
+        }
+    }
+    if let (Some(map_entry), Some(cluster_entry)) = (
+        snapshot.stream(crate::psm::SPACE_MAP_STREAM),
+        snapshot.stream("PSMcluster0"),
+    ) {
+        let map_bytes = snapshot.open(ctx, map_entry)?;
+        let cluster_bytes = snapshot.open(ctx, cluster_entry)?;
+        if let Some(map) = crate::psm::SpaceMap::parse(map_bytes.window()) {
+            if let Some(cluster) = crate::psm::Cluster::parse(cluster_bytes.window(), &map) {
+                for item in map.items() {
+                    if let Some(object) = cluster.object(item.id) {
+                        notes.push(format!(
+                            "structure object PSMcluster0 {} {} {}",
+                            object.form,
+                            item.offset,
+                            object.bytes.len()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    Ok(notes)
 }
