@@ -826,6 +826,20 @@
         },
         "tip_angle": {
           "type": "number"
+        },
+        "thread_standard": {
+          "enum": [
+            "ISO"
+          ]
+        },
+        "thread_size": {
+          "enum": [
+            "M6x1"
+          ]
+        },
+        "tapped_depth": {
+          "type": "number",
+          "exclusiveMinimum": 0
         }
       },
       "required": [

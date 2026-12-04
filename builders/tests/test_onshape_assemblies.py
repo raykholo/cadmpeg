@@ -209,7 +209,7 @@ class SpecTest(unittest.TestCase):
             with self.subTest(recipe=rid):
                 with mock.patch.object(runtime, 'selector_script', wraps=runtime.selector_script) as selectors:
                     row, client, _ = build(rid)
-                self.assertNotEqual(row['status'], 'not_scripted', row['error'])
+                self.assertEqual(row['status'], 'ok', row['error'])
                 feature = next(f for f in client.features if f['featureType'] == 'pattern')
                 pinned = json.loads(json.dumps(feature))
                 seed_query = params(feature)['seeds']['queries'][0]
@@ -653,7 +653,7 @@ class JointTest(unittest.TestCase):
     def test_origin_connectors_use_the_part_studio_origin_found_once_per_studio(self):
         _, client, _ = build('A15a')
         evaluations = [m for m, p in client.log if p.endswith('/featurescript')]
-        self.assertGreaterEqual(len(evaluations), 4)  # two parts measured, two origins resolved
+        self.assertGreaterEqual(len(evaluations), 2)  # two origins resolved; measurements use REST
         a, b = connectors(client)
         self.assertEqual([len(params(c)['originQuery']['queries'][0]['deterministicIds']) for c in (a, b)], [1, 1])
 
