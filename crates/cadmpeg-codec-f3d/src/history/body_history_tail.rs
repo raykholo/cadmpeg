@@ -229,24 +229,6 @@ fn collect_with_work(
             continue;
         }
         if current == head.state_id {
-            if let Some(slot) = super::body_closures::stable_ref(body.as_str()) {
-                if let Some((start, end, previous)) = interior_gap(
-                    (features, placements),
-                    (history_index, history, histories),
-                    states,
-                    (body, slot, work),
-                    &mut touch_cache,
-                ) {
-                    let mut tail = unproved(
-                        head.id.clone(),
-                        TailStart::Known(start),
-                        Some(end),
-                        work.exhausted(),
-                    );
-                    tail.previous = previous;
-                    tails.push(tail);
-                }
-            }
             continue;
         }
         let Some(slot) = super::body_closures::stable_ref(body.as_str()) else {

@@ -427,42 +427,6 @@ fn a_feature_that_reaches_the_head_has_no_tail() {
 }
 
 #[test]
-fn a_change_between_two_features_of_a_body_is_retained_though_the_final_state_is_placed() {
-    for (middle_changes, feature_count) in [(true, 3), (false, 2)] {
-        let old = scope(59);
-        let mut new = scope(64);
-        new.id.push_str("-last");
-        let first = feature(&old, 1);
-        let mut last = feature(&new, 1);
-        last.id = FeatureId::mint("test:model:feature#last").unwrap();
-        last.ordinal = 2;
-        let features = vec![first.clone(), last];
-        let found = collect(
-            &features,
-            &[old, new],
-            &[three_state_history(middle_changes)],
-            &Default::default(),
-            None,
-        );
-        let mut model = Model::default();
-        model.features = features;
-        model.product_definitions.push(definition());
-        let mut losses = vec![];
-        append(&mut model, &found, &mut losses).unwrap();
-        assert_eq!(model.features.len(), feature_count);
-        assert_eq!(losses.len(), usize::from(middle_changes));
-        if middle_changes {
-            assert_eq!(
-                losses[0].code,
-                F3dLossCode::FeatureBodyHistoryIncomplete.kind()
-            );
-            assert!(losses[0].message.contains("from state 59 to 61"));
-            assert!(losses[0].message.contains(first.id.as_str()));
-        }
-    }
-}
-
-#[test]
 fn a_geometry_unchanged_tail_preserves_the_linked_history() {
     let scope = scope(59);
     let mut history = history();
@@ -1026,33 +990,6 @@ fn a_large_untouched_body_has_a_complete_interval() {
                 state_id: 0,
             }),
         }],
-        histories,
-        None,
-    );
-    assert!(found.tails.is_empty());
-    assert!(found.unread.is_empty());
-    let final_feature = FeatureId::mint("test:model:feature#final").unwrap();
-    let found = collect_changes(
-        &[
-            Change {
-                feature: &feature,
-                ordinal: 0,
-                bodies: &bodies,
-                placement: Some(PlacedState {
-                    history: 0,
-                    state_id: 0,
-                }),
-            },
-            Change {
-                feature: &final_feature,
-                ordinal: 1,
-                bodies: &bodies,
-                placement: Some(PlacedState {
-                    history: 0,
-                    state_id: 139,
-                }),
-            },
-        ],
         histories,
         None,
     );
