@@ -30,7 +30,7 @@
 
 **Known.** A swept surface stores a `section` curve, a unit `sweep` direction, and `scale`. With a null `scale` the sweep parameter is the distance along the direction.
 
-**Need.** A part whose swept face stores a non-null `scale`, with its edge or pcurve parameters along the sweep.
+**Need.** Build a part whose swept face stores a non-null `scale`. Save an unchanged control and two independent changes of sweep extent. Compare the section, sweep direction, scale, and edge or pcurve sweep parameters at both end planes. Compare displacement along the unit sweep with the signed parameter span. Change extrusion side separately to determine the sign rule.
 
 ### DR-1015. Feature suppression, rollback and folders
 
