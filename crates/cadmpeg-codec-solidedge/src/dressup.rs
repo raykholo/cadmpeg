@@ -776,6 +776,7 @@ pub(crate) fn project(
 ) {
     let mut selections = 0_usize;
     let mut threads = 0_usize;
+    let mut thread_depth_methods = 0_usize;
     for entry in listed {
         let Kind::Function(Some(function)) = &entry.kind else {
             continue;
@@ -810,6 +811,13 @@ pub(crate) fn project(
         match read {
             Ok(read) => {
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                    if let FeatureOperation::Hole(hole) = &read.operation {
+                        thread_depth_methods += usize::from(
+                            hole.thread
+                                .as_ref()
+                                .is_some_and(|thread| thread.length.is_some()),
+                        );
+                    }
                     feature.definition.operation = read.operation;
                     selections += usize::from(read.selection_unread);
                     threads += usize::from(read.thread_unread);
@@ -827,6 +835,14 @@ pub(crate) fn project(
             "{selections} feature(s) select edges or faces that are not read; each states an \
              unread selection"
         )));
+    }
+    if thread_depth_methods > 0 {
+        losses.push(
+            SolidEdgeLossCode::FeatureThreadDepthMethodAssumed.note(format!(
+                "{thread_depth_methods} tapped hole feature(s) state the stored positive thread \
+             depth as a blind thread length; the thread depth method is assumed"
+            )),
+        );
     }
     if threads > 0 {
         losses.push(SolidEdgeLossCode::FeatureThreadUnread.note(format!(

@@ -648,6 +648,13 @@ fn thread_depth_is_a_blind_thread_length_in_millimetres() {
         stored.thread = Some((6.647, 8.0, "M8x1.25"));
         stored.thread_depth = depth;
         let result = hole_with(stored, 16.0, 1.0, &[[0.0, 0.0]], &[]);
+        assert_eq!(
+            codes(&result)
+                .iter()
+                .filter(|code| code.as_str() == "feature.thread-depth-method-assumed")
+                .count(),
+            1
+        );
         let thread = hole(&result).thread.as_ref().unwrap();
         match &thread.length {
             Some(ThreadLength::Blind(length)) => assert!(near(mm(Some(length)), depth)),
@@ -660,6 +667,7 @@ fn thread_depth_is_a_blind_thread_length_in_millimetres() {
 fn zero_thread_depth_states_no_thread_length() {
     let result = threaded(3);
     assert_eq!(hole(&result).thread.as_ref().unwrap().length, None);
+    assert!(!codes(&result).contains(&"feature.thread-depth-method-assumed".to_owned()));
 }
 
 #[test]
@@ -690,6 +698,7 @@ fn thread_values_of_a_hole_of_another_type_do_not_apply() {
         stored.sink_degrees = 90.0;
         let result = hole_with(stored, 16.0, 1.0, &[[0.0, 0.0]], &[]);
         assert_eq!(hole(&result).thread, None);
+        assert!(!codes(&result).contains(&"feature.thread-depth-method-assumed".to_owned()));
         assert!(!codes(&result).contains(&"feature.thread-unread".to_owned()));
     }
 }
@@ -834,4 +843,33 @@ fn round_of_a_straight_edge_states_the_edge_line() {
         other => panic!("expected an edge set, found {other:?}"),
     }
     assert!(!codes(&result).contains(&"feature.selection-unread".to_owned()));
+}
+
+#[test]
+fn tapped_counterbore_keeps_thread_depth_with_a_method_assumption() {
+    let mut stored = props(3, 0.007);
+    stored.head_diameter = 0.014;
+    stored.head_depth = 0.004;
+    stored.thread = Some((6.647, 8.0, "M8x1.25"));
+    stored.thread_depth = 11.0;
+    let result = hole_with(stored, 22.0, 1.0, &[[0.0, 0.0]], &[]);
+    let hole = hole(&result);
+    match &hole.shape {
+        HoleShape::Bore(bore) => {
+            assert!(near(mm(bore.diameter.as_ref()), 7.0));
+            match bore.head.as_ref().unwrap() {
+                HoleHead::Counterbore { diameter, depth } => {
+                    assert!(near(mm(diameter.as_ref()), 14.0));
+                    assert!(near(mm(depth.as_ref()), 4.0));
+                }
+                other => panic!("expected a counterbore, found {other:?}"),
+            }
+        }
+        other => panic!("expected a bore, found {other:?}"),
+    }
+    match &hole.thread.as_ref().unwrap().length {
+        Some(ThreadLength::Blind(length)) => assert!(near(mm(Some(length)), 11.0)),
+        other => panic!("expected a blind thread length, found {other:?}"),
+    }
+    assert!(codes(&result).contains(&"feature.thread-depth-method-assumed".to_owned()));
 }
