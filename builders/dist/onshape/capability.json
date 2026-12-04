@@ -360,8 +360,8 @@
   "why_not": ""
  },
  "O01a": {
-  "scripted": false,
-  "why_not": "The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its four interpolation points; an offline-supported payload for this sketch is unavailable."
+  "scripted": true,
+  "why_not": ""
  },
  "O02a": {
   "scripted": true,
