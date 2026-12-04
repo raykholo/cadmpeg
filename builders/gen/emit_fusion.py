@@ -2947,6 +2947,25 @@ def translate(ops):
                               faces=params.get('faces', []), remove=params.get('remove'))
             elif action == 'coil':
                 coil = dict(params)
+                if op.get('app') == 'fusion' and 'section' in coil:
+                    # F13 supplies its section directly rather than in a preceding sketch.
+                    # Reuse the shared helix-wire sweep, including its handedness read-back.
+                    fields = {'plane', 'center', 'axis', 'diameter', 'pitch', 'revolutions', 'angle',
+                              'section', 'section_size', 'section_position', 'hand', 'rotation'}
+                    if (set(coil) != fields or coil['plane'] != 'XY' or coil['center'] != [0, 0, 0]
+                            or coil['axis'] != 'Z' or coil['angle'] != 0 or coil['section'] != 'circular'
+                            or coil['section_position'] != 'on_center' or type(coil['rotation']) is not bool
+                            or coil['hand'] != ('left' if coil['rotation'] else 'right')):
+                        reject('Fusion coil requires a centered XY circular section with consistent hand and rotation')
+                    for key in ('diameter', 'section_size', 'pitch', 'revolutions'):
+                        number(coil[key], 'coil ' + key)
+                    if coil['section_size'] >= min(coil['diameter'], coil['pitch']):
+                        reject('Fusion coil section must be smaller than its diameter and pitch')
+                    features.append(dict(type='Sketch', plane='XZ', entities=[dict(
+                        type='circle', c=[coil['diameter']/2, 0, 0], r=coil['section_size']/2)]))
+                    coil = dict(axis='Z', direction='+', pitch=coil['pitch'], revolutions=coil['revolutions'],
+                                taper=0, size_type='pitch_revolution', ends='default',
+                                rotation='opposite_default' if coil['rotation'] else 'default')
                 if (set(coil) - {'axis', 'direction', 'pitch', 'revolutions', 'taper', 'size_type', 'rotation',
                                  'ends', 'height'}
                         or coil.get('direction') not in ('+', '-') or coil.get('taper') != 0
