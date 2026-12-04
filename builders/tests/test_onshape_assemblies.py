@@ -31,13 +31,12 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A21a', 'A21b', 'A21c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A16a', 'A16b', 'A16c', 'A21a', 'A21b', 'A21c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
-                'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
                 'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23a': 'linked', 'A23b': 'virtual', 'A23c': 'references',
                 'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
@@ -141,9 +140,6 @@ class SpecTest(unittest.TestCase):
         self.assertIn('five degrees of freedom', angle)
         self.assertIn('rotationType', angle)
         self.assertNotIn('only the limit', angle)
-        slider = ROWS['A16a']['not_scripted']
-        self.assertIn('a limit of this builder, not of Onshape', slider)
-        self.assertIn('connector', slider)
         for design_id in NOT_SCRIPTED:
             why = ROWS[design_id]['not_scripted']
             for claim in ('Onshape has no', 'an Onshape assembly has no', 'always follows', 'a fixed relation by type'):
@@ -683,12 +679,25 @@ class JointTest(unittest.TestCase):
         self.assertEqual(turned['home'][1], [0.0, 0.0, 5.0])
         self.assertEqual(turned['home'][0], runtime.IDENTITY)
 
-    def test_a_slider_along_x_is_refused_before_any_call(self):
-        row, client, _ = build('A16b')
-        self.assertEqual(row['status'], 'not_scripted')
-        self.assertIn('slider joint runs along the X axis', row['error'])
-        self.assertIn('a limit of this builder, not of Onshape', row['error'])
-        self.assertEqual(client.asm_log, [])
+    def test_a16_connector_frames_and_slider_limits(self):
+        for design_id, high in [('A16a', 20), ('A16b', 20), ('A16c', 40)]:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            self.assertTrue(row['placements'].startswith('pass ('))
+            a, b = connectors(client)
+            for c in (a, b):
+                p = params(c)
+                self.assertEqual(p['rotationType'], runtime.enum('rotationType', 'Rotation axis', 'ABOUT_Y'))
+                self.assertEqual(p['rotation'], runtime.qty('rotation', '90.0 deg'))
+                self.assertEqual(p['transform'], runtime.boolean('transform', True))
+                self.assertFalse(p['flipPrimary']['value'])
+            self.assertEqual(params(a)['translationZ'], runtime.qty('translationZ', '10.0 mm'))
+            self.assertNotIn('translationZ', params(b))
+            mate = next(f for f in client.features if f['featureType'] == 'mate')
+            self.assertEqual(mate['mateType'], 'SLIDER')
+            self.assertTrue(params(mate)['limitsEnabled']['value'])
+            self.assertEqual(params(mate)['maximumOffset']['expression'], '%s.0 mm' % high)
+            self.assertEqual(params(mate)['minimumOffset']['expression'], '0.0 mm' if high == 40 else '-20.0 mm')
 
     def test_a_joint_whose_moving_part_is_grounded_is_refused(self):
         ops = json.loads(json.dumps(ROWS['A15a']['ops']))
