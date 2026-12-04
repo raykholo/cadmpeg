@@ -4,9 +4,10 @@ Recipes for tiny CAD parts, drawings, and Fusion CAM files used for clean-room n
 
 - Source: `recipes.html` (print-styled HTML)
 - Output: `cad-fixture-recipes-vX.Y.pdf`
-- Build: `flatpak run --filesystem=$PWD com.google.Chrome --headless=new --no-pdf-header-footer --print-to-pdf=$PWD/cad-fixture-recipes-vX.Y.pdf file://$PWD/recipes.html`
+- Build: `python3 tools/booklet_pdf.py render` (headless Chromium; writes the PDF and `booklet-pdf.stamp`)
+- Check: `python3 tools/booklet_pdf.py check` (CI and deploy run it: they fail when `recipes.html` or its fonts changed after the last render)
 
-Bump the version line in `recipes.html`, note it in CHANGELOG.md, rebuild, commit, tag `vX.Y`.
+Bump the version line and the `<title>` in `recipes.html`, note it in CHANGELOG.md, render, commit, tag `vX.Y`.
 
 Each recipe has its own revision. When a version changes a recipe, bump the `r` number under its
 ID in `recipes.html` (`<td class="id">P04<span class="rev">r3</span></td>`; none means r1) and add

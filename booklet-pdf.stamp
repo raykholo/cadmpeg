@@ -1,0 +1,11 @@
+{
+ "version": "1.86",
+ "sha256": "e1ceb7842eb6de8e2c8c8951724380b8939b950fb8dc7db42e0fcd1030549276",
+ "inputs": [
+  "recipes.html",
+  "portal/assets/fonts/archivo-v25-latin.woff2",
+  "portal/assets/fonts/plex-mono-v23-400-latin.woff2",
+  "portal/assets/fonts/plex-mono-v23-500-latin.woff2",
+  "portal/assets/fonts/plex-sans-v23-latin.woff2"
+ ]
+}
