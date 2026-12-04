@@ -347,6 +347,10 @@
   "scripted": true,
   "why_not": ""
  },
+ "F42a": {
+  "scripted": false,
+  "why_not": "not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the builder has no Split Line adapter"
+ },
  "P01a": {
   "scripted": true,
   "why_not": ""

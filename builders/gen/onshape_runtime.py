@@ -63,11 +63,11 @@ def poll_delays():
 POLL_DELAYS = poll_delays()
 MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
-# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 42 calls, with the extra DRAWING_JSON
-# export that reads them and the REST bounding-box and mass-property reads; 39 without the export), each of its 8 polled
+# D13a to D18a in the mock when the views list does not name the views (D16a: 41 calls, with the extra DRAWING_JSON
+# export that reads them; 38 without the export), each of its 8 polled
 # requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
-# Part Studio when it fails at the last step: 42 + 8 * 15 + 2 = 164. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 164
+# Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 163
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -1742,16 +1742,17 @@ class Builder:
         return fid
 
     def measure(self):
+        script = ("function(context is Context, queries is map) {\n"
+                  "  const bodies = qAllModifiableSolidBodies();\n"
+                  "  if (size(evaluateQuery(context, bodies)) == 0) return {'volume': 0};\n"
+                  "  const bounds = evBox3d(context, {'topology': bodies, 'tight': true});\n"
+                  "  return {'volume': evVolume(context, {'entities': bodies}) / (millimeter ^ 3),\n"
+                  "          'min': [bounds.minCorner[0] / millimeter, bounds.minCorner[1] / millimeter, bounds.minCorner[2] / millimeter],\n"
+                  "          'max': [bounds.maxCorner[0] / millimeter, bounds.maxCorner[1] / millimeter, bounds.maxCorner[2] / millimeter]};\n"
+                  "}")
         if self.measured is None:
-            box = self.rest("boundingboxes", {"includeHidden": False, "includeWireBodies": False})
-            mass = self.rest("massproperties")
-            bodies = mass.get("bodies", {})
-            values = [bodies["-all-"]] if "-all-" in bodies else bodies.values()
-            result = {"volume": sum(v["volume"][0] for v in values) * 1e9}
-            if all(k in box for k in ("lowX", "lowY", "lowZ", "highX", "highY", "highZ")):
-                result.update(min=[box["low" + c] * 1000 for c in "XYZ"],
-                              max=[box["high" + c] * 1000 for c in "XYZ"])
-            self.measured = (result, "REST")
+            result, raw = self.evaluate(script)
+            self.measured = (result, str(raw.get("libraryVersion", "")))
         return self.measured
 
 
