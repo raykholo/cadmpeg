@@ -235,7 +235,8 @@ class SpecTest(unittest.TestCase):
                         occurrence('direction', ['seed', 'block'], ['face']),
                         runtime.qty('distance', distance), runtime.qty('instanceCount', count),
                         runtime.boolean('equalSpacing', False), runtime.boolean('flipPrimary', False)]})
-                point = [10, 0, 5] if axis == 'X' else [0, 5, 5]
+                # A21 uses P01a: its centered 20 x 30 block has its +Y face at y=15.
+                point = [10, 0, 5] if axis == 'X' else [0, 15, 5]
                 self.assertIn(mock.call([('face', {'contains': point, 'normal': '+' + axis})]),
                               selectors.call_args_list)
 

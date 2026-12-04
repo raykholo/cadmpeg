@@ -3662,7 +3662,15 @@ def derive_key(plan):
             r = mat_mul(rot, ins["R"])
             at = [a + b for a, b in zip(mat_vec(rot, ins["t"]), t)]
             if ins["kind"] == "sub":
-                walk(subs[ins["ref"]], prefix + ins["name"] + "/", r, at)
+                pattern = next((v for v in p["patterns"] if v["component"] == ins["name"]), None)
+                count = pattern["dir1"]["count"] if pattern else 1
+                for n in range(count):
+                    offset = [0.0, 0.0, 0.0]
+                    if pattern:
+                        offset["XYZ".index(pattern["dir1"]["axis"])] = n * pattern["dir1"]["spacing"]
+                    copy_at = [a + b for a, b in zip(at, mat_vec(rot, offset))]
+                    name = ins["name"] + ("#%d" % (n + 1) if pattern else "")
+                    walk(subs[ins["ref"]], prefix + name + "/", r, copy_at)
                 continue
             free = not prefix and ins["name"] in moved and not ins["grounded"]
             item = {"path": prefix + ins["name"], "part": ins["ref"], "t": at, "R": r, "suppressed": ins["suppressed"],
@@ -3907,6 +3915,9 @@ class AssemblyRun:
                                "parameters": [enum("patternType", "Pattern type", "LINEAR"), seed, direction,
                                               qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
                                               boolean("equalSpacing", False), boolean("flipPrimary", False)]})
+            if info.recipes[comp] is not None:
+                # Part patterns retain the existing unnumbered seed placement check.
+                continue
             # Pattern occurrences are created by the feature, not /instances.
             # The answer key numbers the seed as #1 and preserves child paths.
             root = self.definition(info)

@@ -536,12 +536,13 @@ class Application:
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
-            if feat["featureType"] == "pattern":
+            if feat["featureType"] == "pattern" and asm["instances"][
+                    feat["parameters"][1]["queries"][0]["path"][0]]["type"] == "Assembly":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
                 seed = asm["instances"][params["seeds"]["queries"][0]["path"][0]]
                 # The direction query selects the positive normal of a source face.
                 query = params["direction"]["queries"][0]
-                source = seed
+                source = asm["instances"][query["path"][0]]
                 for iid in query["path"][1:]:
                     source = self.assemblies[source["elementId"]]["instances"][iid]
                 studio = self.studios[source["elementId"]]
