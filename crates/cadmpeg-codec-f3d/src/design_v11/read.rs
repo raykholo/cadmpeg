@@ -1192,14 +1192,38 @@ impl<'a> Read<'a> {
         &self,
         scope: &'a DesignParameterScope,
     ) -> Option<(OrderedSelection, Option<Exactness>)> {
-        let selected = scope.swept_selection.as_ref()?;
-        let profile = selected.profile.as_ref()?;
+        let selected = scope.swept_selection.as_ref().or_else(|| {
+            crate::design::profile_select::region_trace(
+                "admission.shown_profile",
+                "let selected = scope.swept_selection.as_ref();",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
+            None
+        })?;
+        let profile = selected.profile.as_ref().or_else(|| {
+            crate::design::profile_select::region_trace(
+                "admission.shown_profile",
+                "let profile = selected.profile.as_ref();",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
+            None
+        })?;
         let exactness = match profile {
             DesignSelectedProfile::Sketch(_) => None,
             _ if selected.inferred => Some(Exactness::Inferred),
             _ => Some(Exactness::Derived),
         };
-        Some((self.selected_profile(profile)?, exactness))
+        Some((
+            self.selected_profile(profile).or_else(|| {
+                crate::design::profile_select::region_trace(
+                    "admission.shown_profile",
+                    "Some((self.selected_profile(profile), exactness))",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
+                None
+            })?,
+            exactness,
+        ))
     }
 
     /// The profile of an extrusion or a revolution that its records store.
@@ -1263,18 +1287,27 @@ impl<'a> Read<'a> {
                 vec![self
                     .sketches
                     .contains(sketch)
-                    .then(|| selections::picked(whole))?]
+                    .then(|| selections::picked(whole)).or_else(|| { crate::design::profile_select::region_trace("admission.selected_profile", ".then(|| selections::picked(whole))]", format_args!("check failed at {}:{}", file!(), line!())); None })?]
             }
-            DesignSelectedProfile::Regions(regions) => self.selected_regions(regions)?,
+            DesignSelectedProfile::Regions(regions) => self.selected_regions(regions).or_else(|| { crate::design::profile_select::region_trace("admission.selected_profile", "DesignSelectedProfile::Regions(regions) => self.selected_regions(regions),", format_args!("check failed at {}:{}", file!(), line!())); None })?,
             DesignSelectedProfile::Entities(entities) => entities
                 .iter()
                 .map(|id| {
                     let pick = || selections::picked(PickTarget::SketchEntity(id.clone()));
                     self.entity_ids.contains(id).then(pick)
                 })
-                .collect::<Option<_>>()?,
+                .collect::<Option<_>>().or_else(|| { crate::design::profile_select::region_trace("admission.selected_profile", ".collect::<Option<_>>(),", format_args!("check failed at {}:{}", file!(), line!())); None })?,
         };
-        selections::selection(picks).ok()
+        selections::selection(picks)
+            .map_err(|error| {
+                crate::design::profile_select::region_trace(
+                    "admission.selected_profile",
+                    "selection_constructor",
+                    format_args!("error={error:?}"),
+                );
+                error
+            })
+            .ok()
     }
 
     /// A pick of each region of `selected`.
@@ -1284,9 +1317,20 @@ impl<'a> Read<'a> {
             .iter()
             .map(|region| {
                 let mut uses = region.outer.iter().chain(region.holes.iter().flatten());
-                (self.sketches.contains(sketch)
-                    && uses.all(|usage| self.entity_ids.contains(&usage.entity)))
-                .then(|| {
+                let admitted = self.sketches.contains(sketch)
+                    && uses.all(|usage| self.entity_ids.contains(&usage.entity));
+                if !admitted {
+                    crate::design::profile_select::region_trace(
+                        "admission.selected_regions",
+                        "sketch_or_boundary_entity_absent",
+                        format_args!(
+                            "sketch={} sketch_present={} region={region:?}",
+                            sketch,
+                            self.sketches.contains(sketch)
+                        ),
+                    );
+                }
+                admitted.then(|| {
                     selections::picked(PickTarget::SketchRegion {
                         sketch: sketch.clone(),
                         region: region.clone(),

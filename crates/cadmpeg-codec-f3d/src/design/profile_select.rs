@@ -42,6 +42,31 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use std::collections::{HashMap, HashSet};
 
+thread_local! {
+    static REGION_TRACE_FEATURE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+pub(crate) fn with_region_trace<T>(feature: &str, operation: impl FnOnce() -> T) -> T {
+    if std::env::var_os("CADMPEG_F3D_REGION_TRACE").is_none() {
+        return operation();
+    }
+    let previous = REGION_TRACE_FEATURE.with(|current| current.replace(feature.to_owned()));
+    let result = operation();
+    REGION_TRACE_FEATURE.with(|current| current.replace(previous));
+    result
+}
+
+pub(crate) fn region_trace(stage: &str, reason: &str, facts: std::fmt::Arguments<'_>) {
+    if std::env::var_os("CADMPEG_F3D_REGION_TRACE").is_some() {
+        REGION_TRACE_FEATURE.with(|feature| {
+            eprintln!(
+                "REGION_TRACE\t{}\t{stage}\t{reason}\t{facts}",
+                feature.borrow()
+            );
+        });
+    }
+}
+
 mod cap_regions;
 mod compact_members;
 pub(crate) mod face_profile_sets;
@@ -166,7 +191,65 @@ pub(crate) fn bind_extrude_profile_selections(
 ) -> Result<Vec<cadmpeg_ir::report::loss::LossNote>, CodecError> {
     let mut losses = Vec::new();
     for extrusion in extrusions {
-        bind_one_extrude_profile_selection(extrusion, inputs, &mut losses)?;
+        let feature = extrusion.feature.to_string();
+        with_region_trace(&feature, || {
+            region_trace(
+                "binder",
+                "input",
+                format_args!(
+                    "scope={} profile={:?} travel={:?}",
+                    extrusion.scope.id, extrusion.profile, extrusion.travel
+                ),
+            );
+            for group in inputs.curve_resolution.groups.iter().filter(|group| {
+                native_stream(&group.id) == native_stream(&extrusion.scope.id)
+                    && group.scope_record_index == extrusion.scope.record_index
+            }) {
+                region_trace(
+                    "binder",
+                    "ordered_members",
+                    format_args!(
+                        "group={} role={:?} members={:?}",
+                        group.id,
+                        group.role(),
+                        group.members()
+                    ),
+                );
+            }
+            for selection in inputs
+                .curve_resolution
+                .profile_curves
+                .iter()
+                .filter(|selection| {
+                    native_stream(&selection.id) == native_stream(&extrusion.scope.id)
+                        && selection.scope_record_index == extrusion.scope.record_index
+                })
+            {
+                region_trace("binder", "identity_frame", format_args!("selection={} group={} ordinal={} start={} end={} lists_end={:?} valid_layout={} compact={} complete_loop_groups={} groups={:?}", selection.record_index, selection.group_record_index, selection.group_member_ordinal, selection.identity_record_offset, selection.identity_end_offset, selection.lists_end(), selection.valid_layout(), selection.compact_references(), selection.complete_loop_groups(), selection.groups));
+            }
+            for sketch in inputs.sketches.iter().filter(|sketch| {
+                sketch.native_ref.as_deref().and_then(native_stream)
+                    == native_stream(&extrusion.scope.id)
+            }) {
+                region_trace(
+                    "binder",
+                    "sketch_loops",
+                    format_args!(
+                        "sketch={} loop_count={} closed_loops={:?}",
+                        sketch.id,
+                        sketch.profiles.len(),
+                        sketch.profiles
+                    ),
+                );
+            }
+            let result = bind_one_extrude_profile_selection(extrusion, inputs, &mut losses);
+            region_trace(
+                "binder",
+                "result",
+                format_args!("profile={:?} result={:?}", extrusion.profile, result),
+            );
+            result
+        })?;
     }
     Ok(losses)
 }
@@ -4712,24 +4795,64 @@ fn resolve_profile_curve_regions(
     resolution: &EntitySelectionPathResolution<'_>,
 ) -> Option<crate::design::profiles::ProfileRef> {
     use crate::design::profiles::{PlanarProfileRef, ProfileRef, SketchProfileRegion};
-    let stream = native_stream(&group.id)?;
-    let (sketch, curves) =
-        profile_curve_selection_candidates(group, stream, resolution, false, false)?;
+    let stream = native_stream(&group.id).or_else(|| {
+        region_trace(
+            "complete_loop",
+            "let stream = native_stream(&group.id);",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
+        None
+    })?;
+    let (sketch, curves) = profile_curve_selection_candidates(
+        group, stream, resolution, false, false,
+    )
+    .or_else(|| {
+        region_trace(
+            "complete_loop",
+            "profile_curve_selection_candidates(group, stream, resolution, false, false);",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
+        None
+    })?;
     let source = resolution
         .sketches
         .iter()
-        .find(|source| source.id == sketch)?;
+        .find(|source| source.id == sketch)
+        .or_else(|| {
+            region_trace(
+                "complete_loop",
+                ".find(|source| source.id == sketch);",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
+            None
+        })?;
     let mut regions = Vec::new();
     let mut curve_cursor = 0usize;
     for (ordinal, record_index) in group.members().iter().enumerate() {
-        let selection = resolution.profile_curves.iter().find(|selection| {
-            native_stream(&selection.id) == Some(stream)
-                && selection.scope_record_index == group.scope_record_index
-                && selection.group_record_index == group.record_index
-                && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
-                && selection.record_index == record_index.value
-        })?;
+        let selection = resolution
+            .profile_curves
+            .iter()
+            .find(|selection| {
+                native_stream(&selection.id) == Some(stream)
+                    && selection.scope_record_index == group.scope_record_index
+                    && selection.group_record_index == group.record_index
+                    && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
+                    && selection.record_index == record_index.value
+            })
+            .or_else(|| {
+                region_trace(
+                    "complete_loop",
+                    "});",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
+                None
+            })?;
         if !selection.valid_layout() {
+            region_trace(
+                "complete_loop",
+                "invalid_layout",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
             return None;
         }
         for loops in selection.regions() {
@@ -4737,8 +4860,22 @@ fn resolve_profile_curve_regions(
             let mut holes = Vec::new();
             let mut used = HashSet::new();
             for loop_ in loops {
-                let end = curve_cursor.checked_add(loop_.entries.len())?;
-                let selected = curves.get(curve_cursor..end)?;
+                let end = curve_cursor.checked_add(loop_.entries.len()).or_else(|| {
+                    region_trace(
+                        "complete_loop",
+                        "let end = curve_cursor.checked_add(loop_.entries.len());",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?;
+                let selected = curves.get(curve_cursor..end).or_else(|| {
+                    region_trace(
+                        "complete_loop",
+                        "let selected = curves.get(curve_cursor..end);",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?;
                 curve_cursor = end;
                 let mut distinct = HashSet::new();
                 if selected
@@ -4746,6 +4883,11 @@ fn resolve_profile_curve_regions(
                     .flatten()
                     .any(|curve| !distinct.insert(curve))
                 {
+                    region_trace(
+                        "complete_loop",
+                        "repeated_curve_in_loop",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
                     return None;
                 }
                 let mut matches = source
@@ -4753,29 +4895,82 @@ fn resolve_profile_curve_regions(
                     .iter()
                     .enumerate()
                     .filter(|(_, profile)| profile_matches_entry_candidates(profile, selected));
-                let (index, _) = matches.next()?;
+                let (index, _) = matches.next().or_else(|| {
+                    region_trace(
+                        "complete_loop",
+                        "no_matching_neutral_loop",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?;
                 if matches.next().is_some() {
+                    region_trace(
+                        "complete_loop",
+                        "multiple_matching_loops",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
                     return None;
                 }
-                let index = u32::try_from(index).ok()?;
+                let index = u32::try_from(index).ok().or_else(|| {
+                    region_trace(
+                        "complete_loop",
+                        "let index = u32::try_from(index).ok();",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?;
                 if !used.insert(index) {
+                    region_trace(
+                        "complete_loop",
+                        "reused_neutral_loop",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
                     return None;
                 }
                 if loop_.outer {
                     if outer.replace(index).is_some() {
+                        region_trace(
+                            "complete_loop",
+                            "multiple_exterior_loops",
+                            format_args!("check failed at {}:{}", file!(), line!()),
+                        );
                         return None;
                     }
                 } else {
                     holes.push(index);
                 }
             }
-            let region = SketchProfileRegion::loops(outer?, holes).ok()?;
+            let region = SketchProfileRegion::loops(
+                outer.or_else(|| {
+                    region_trace(
+                        "complete_loop",
+                        "let region = SketchProfileRegion::loops(outer, holes).ok();",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?,
+                holes,
+            )
+            .ok()
+            .or_else(|| {
+                region_trace(
+                    "complete_loop",
+                    "let region = SketchProfileRegion::loops(outer, holes).ok();",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
+                None
+            })?;
             if !regions.contains(&region) {
                 regions.push(region);
             }
         }
     }
     if curve_cursor != curves.len() {
+        region_trace(
+            "complete_loop",
+            "curve_cursor_mismatch",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return None;
     }
     PlanarProfileRef::sketch_regions(sketch, regions)
@@ -4870,6 +5065,15 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
 ) -> Result<Option<crate::design::profiles::ProfileRef>, CodecError> {
     use crate::design::profiles::{PlanarProfileRef, ProfileRef};
     let Some(stream) = native_stream(&group.id) else {
+        region_trace(
+            "arrangement",
+            "native_stream_absent",
+            format_args!(
+                "allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}",
+                file!(),
+                line!()
+            ),
+        );
         return Ok(None);
     };
     let selections = resolution
@@ -4893,10 +5097,28 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                 })
             }))
     {
+        region_trace(
+            "arrangement",
+            "compact_policy",
+            format_args!(
+                "allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}",
+                file!(),
+                line!()
+            ),
+        );
         return Ok(None);
     }
     let Some((sketch, curves)) = profile_curve_selection_curves(group, stream, resolution, compact)
     else {
+        region_trace(
+            "arrangement",
+            "curve_join_failed",
+            format_args!(
+                "allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}",
+                file!(),
+                line!()
+            ),
+        );
         return Ok(None);
     };
     let Some(source) = resolution
@@ -4904,6 +5126,15 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
         .iter()
         .find(|source| source.id == sketch)
     else {
+        region_trace(
+            "arrangement",
+            "sketch_absent",
+            format_args!(
+                "allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}",
+                file!(),
+                line!()
+            ),
+        );
         return Ok(None);
     };
     let mut regions = Vec::new();
@@ -4922,9 +5153,11 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                 && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
                 && selection.record_index == member.value
         }) else {
+            region_trace("arrangement", "member_selection_absent", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
             return Ok(None);
         };
         if !selection.valid_layout() {
+            region_trace("arrangement", "invalid_layout", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
             return Ok(None);
         }
         for group in &selection.groups {
@@ -4945,9 +5178,11 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                     .iter()
                     .try_fold(cursor, |end, loop_| end.checked_add(loop_.entries.len()))
                 else {
+                    region_trace("arrangement", "entry_count_overflow", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
                     return Ok(None);
                 };
                 let Some(program) = curves.get(cursor..end) else {
+                    region_trace("arrangement", "program_slice_absent", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
                     return Ok(None);
                 };
                 cursor = end;
@@ -4996,6 +5231,7 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                         }
                     }
                     if !single_exterior {
+                        region_trace("arrangement", "non_single_exterior_after_ring_match_failed", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
                         return Ok(None);
                     }
                     let union_candidate =
@@ -5061,6 +5297,7 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                             );
                             continue;
                         }
+                        region_trace("arrangement", "crossing_loop_match_failed", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
                         return Ok(None);
                     };
                     assumed = true;
@@ -5092,6 +5329,7 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
                     scoped.profile_work,
                     scoped.ctx,
                 )? {
+                    region_trace("arrangement", "further_regions_compose_first_failed", format_args!("allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}", file!(), line!()));
                     return Ok(None);
                 }
                 continue;
@@ -5104,6 +5342,15 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
         }
     }
     if cursor != curves.len() {
+        region_trace(
+            "arrangement",
+            "curve_cursor_mismatch",
+            format_args!(
+                "allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}",
+                file!(),
+                line!()
+            ),
+        );
         return Ok(None);
     }
     // A later member can repeat a group whose first region was removed as
@@ -5112,6 +5359,15 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
     if !allow_assumptions
         && (assumed || island_absence || flags_read || coincident || crossing_runs)
     {
+        region_trace(
+            "arrangement",
+            "assumptions_disallowed",
+            format_args!(
+                "allow_assumptions={allow_assumptions} resolve_unions={resolve_unions} check={}:{}",
+                file!(),
+                line!()
+            ),
+        );
         return Ok(None);
     }
     let profile = PlanarProfileRef::sketch_regions(sketch, regions)
@@ -5134,6 +5390,7 @@ fn resolve_profile_curve_arrangement_regions_with_unions(
             scoped.profile_work.note_coincident_direction_assumed();
         }
     }
+    region_trace("arrangement", "result", format_args!("profile={profile:?}"));
     Ok(profile)
 }
 
@@ -5268,7 +5525,14 @@ fn profile_curve_selection_candidates(
         ($value:expr) => {
             match $value {
                 Some(value) => value,
-                None => return None,
+                None => {
+                    region_trace(
+                        "identity_join",
+                        stringify!($value),
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    return None;
+                }
             }
         };
     }
@@ -5290,14 +5554,62 @@ fn profile_curve_selection_candidates(
                 && selection.record_index == record_index
         });
         let selection = available!(matches.next());
-        if !selection.valid_layout()
-            || selection.compact_references()
-                && !allow_compact_fragments
-                && !selection.complete_loop_groups()
-            || matches.next().is_some()
-            || sketch_scope.is_some_and(|scope| scope != selection.sketch_scope_record_index)
-            || owner_text.is_some_and(|text: &str| text != selection.owner_text)
+        if !selection.valid_layout() {
+            region_trace(
+                "identity_join",
+                "invalid_layout",
+                format_args!(
+                    "group={} selection={} allow_compact_fragments={allow_compact_fragments}",
+                    group.id, selection.record_index
+                ),
+            );
+            return None;
+        }
+        if selection.compact_references()
+            && !allow_compact_fragments
+            && !selection.complete_loop_groups()
         {
+            region_trace(
+                "identity_join",
+                "compact_fragments_disallowed",
+                format_args!(
+                    "group={} selection={} allow_compact_fragments={allow_compact_fragments}",
+                    group.id, selection.record_index
+                ),
+            );
+            return None;
+        }
+        if matches.next().is_some() {
+            region_trace(
+                "identity_join",
+                "duplicate_selection",
+                format_args!(
+                    "group={} selection={} allow_compact_fragments={allow_compact_fragments}",
+                    group.id, selection.record_index
+                ),
+            );
+            return None;
+        }
+        if sketch_scope.is_some_and(|scope| scope != selection.sketch_scope_record_index) {
+            region_trace(
+                "identity_join",
+                "sketch_scope_mismatch",
+                format_args!(
+                    "group={} selection={} allow_compact_fragments={allow_compact_fragments}",
+                    group.id, selection.record_index
+                ),
+            );
+            return None;
+        }
+        if owner_text.is_some_and(|text: &str| text != selection.owner_text) {
+            region_trace(
+                "identity_join",
+                "owner_text_mismatch",
+                format_args!(
+                    "group={} selection={} allow_compact_fragments={allow_compact_fragments}",
+                    group.id, selection.record_index
+                ),
+            );
             return None;
         }
         sketch_scope = Some(selection.sketch_scope_record_index);
@@ -5305,12 +5617,25 @@ fn profile_curve_selection_candidates(
         selections.push(selection);
     }
     let sketch_scope = available!(sketch_scope);
-    let mut matching_placements =
-        selection_placements(resolution.placements, stream, sketch_scope, &selections).into_iter();
+    let placements = selection_placements(resolution.placements, stream, sketch_scope, &selections);
+    region_trace(
+        "identity_join",
+        "placement_candidates",
+        format_args!(
+            "group={} owner={owner_text:?} scope={sketch_scope} placements={placements:?}",
+            group.id
+        ),
+    );
+    let mut matching_placements = placements.into_iter();
     let placement = available!(matching_placements.next());
     if matching_placements.next().is_some()
         || owner_text != Some(placement.entity_id.suffix().to_string().as_str())
     {
+        region_trace(
+            "identity_join",
+            "placement_duplicate_or_owner_mismatch",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return None;
     }
     let owner_reference = available!(u32::try_from(placement.entity_id.suffix()).ok());
@@ -5320,6 +5645,11 @@ fn profile_curve_selection_candidates(
         .iter()
         .any(|candidate| candidate.id == sketch)
     {
+        region_trace(
+            "identity_join",
+            "neutral_sketch_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return None;
     }
     let mut curves = Vec::new();
@@ -5366,7 +5696,20 @@ fn profile_curve_selection_candidates(
                     }
                 })
                 .collect();
+            region_trace(
+                "identity_join",
+                "entry_candidates",
+                format_args!(
+                    "group={} entry={entry:?} records={matches:?} curves={ids:?}",
+                    group.id
+                ),
+            );
             if ids.is_empty() && !allow_missing {
+                region_trace(
+                    "identity_join",
+                    "entry_identity_absent",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
                 return None;
             }
             candidates.push(ids);
@@ -5383,6 +5726,11 @@ fn profile_curve_selection_candidates(
                 )
         })
     }) {
+        region_trace(
+            "identity_join",
+            "neutral_curve_absent_or_point",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return None;
     }
     Some((sketch, curves))
@@ -5404,11 +5752,27 @@ fn profile_curve_selection_curves(
         resolution,
         allow_compact_fragments,
         false,
-    )?;
+    )
+    .or_else(|| {
+        region_trace(
+            "single_curve_per_entry",
+            "curve_candidates_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
+        None
+    })?;
     let curves = entries
         .into_iter()
         .map(|mut ids| (ids.len() == 1).then(|| ids.remove(0)))
-        .collect::<Option<Vec<_>>>()?;
+        .collect::<Option<Vec<_>>>()
+        .or_else(|| {
+            region_trace(
+                "single_curve_per_entry",
+                "entry_has_not_exactly_one_curve",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
+            None
+        })?;
     Some((sketch, curves))
 }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve a typed curve-loop selection through its certified Extrude transition.
 
+use super::region_trace;
+
 use super::{
     cap_regions, profile_curve_selection_candidates, EntitySelectionPathResolution,
     ScopedExtrudeProfileResolution,
@@ -23,6 +25,11 @@ pub(super) fn resolve(
     sweep: &ExtrudeTravel,
 ) -> Result<Option<(PlanarProfileRef, Vec<F3dLossCode>)>, CodecError> {
     let Some(stream) = native_stream(&group.id) else {
+        region_trace(
+            "certificate.resolve",
+            "native_stream_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let compact = resolution.profile_curves.iter().any(|selection| {
@@ -34,6 +41,11 @@ pub(super) fn resolve(
     let Some((sketch, curves)) =
         profile_curve_selection_candidates(group, stream, resolution, compact, false)
     else {
+        region_trace(
+            "certificate.resolve",
+            "curve_join_failed",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let Some(source) = resolution
@@ -41,9 +53,19 @@ pub(super) fn resolve(
         .iter()
         .find(|source| source.id == sketch)
     else {
+        region_trace(
+            "certificate.resolve",
+            "sketch_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let candidate = certified_regions_bounded_by(source, &curves, scoped, states, sweep)?;
+    region_trace(
+        "certificate.resolve",
+        "certified_regions_bounded_by",
+        format_args!("states={states:?} sweep={sweep:?} candidate={candidate:?}"),
+    );
     if candidate.is_some() {
         return Ok(candidate);
     }
@@ -53,15 +75,35 @@ pub(super) fn resolve(
             && selection.group_record_index == group.record_index
     });
     let Some(selection) = selections.next() else {
+        region_trace(
+            "certificate.resolve",
+            "selection_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if selections.next().is_some() {
+        region_trace(
+            "certificate.resolve",
+            "multiple_selections",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let [stored] = selection.groups.as_slice() else {
+        region_trace(
+            "certificate.resolve",
+            "requires_one_group",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let [ring] = stored.region.as_slice() else {
+        region_trace(
+            "certificate.resolve",
+            "requires_one_ring",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if !ring.outer
@@ -71,6 +113,11 @@ pub(super) fn resolve(
             flag > 1 || ordinal == 0 || ordinal > count
         })
     {
+        region_trace(
+            "certificate.resolve",
+            "outer_further_or_incidence_check",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let named: Vec<SketchEntityId> = curves.iter().flatten().cloned().collect();
@@ -88,9 +135,19 @@ pub(super) fn resolve_stale(
     sweep: &ExtrudeTravel,
 ) -> Result<Option<(PlanarProfileRef, Vec<F3dLossCode>)>, CodecError> {
     let Some(stream) = native_stream(&group.id) else {
+        region_trace(
+            "certificate.resolve_stale",
+            "native_stream_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let [member] = group.members() else {
+        region_trace(
+            "certificate.resolve_stale",
+            "requires_one_member",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let mut selections = resolution.profile_curves.iter().filter(|selection| {
@@ -99,26 +156,56 @@ pub(super) fn resolve_stale(
             && selection.group_record_index == group.record_index
     });
     let Some(selection) = selections.next() else {
+        region_trace(
+            "certificate.resolve_stale",
+            "selection_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if selections.next().is_some()
         || selection.record_index != member.value
         || selection.compact_references()
     {
+        region_trace(
+            "certificate.resolve_stale",
+            "selection_record_or_compact_check",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let [stored] = selection.groups.as_slice() else {
+        region_trace(
+            "certificate.resolve_stale",
+            "requires_one_group",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if !stored.further.is_empty() {
+        region_trace(
+            "certificate.resolve_stale",
+            "further_regions_present",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let Some((sketch, entries)) =
         super::profile_curve_selection_candidates(group, stream, resolution, false, true)
     else {
+        region_trace(
+            "certificate.resolve_stale",
+            "curve_join_failed",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if !entries.iter().any(Vec::is_empty) || entries.iter().any(|ids| ids.len() > 1) {
+        region_trace(
+            "certificate.resolve_stale",
+            "requires_missing_and_single_piece_entries",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let Some(sketch) = resolution
@@ -126,6 +213,11 @@ pub(super) fn resolve_stale(
         .iter()
         .find(|source| source.id == sketch)
     else {
+        region_trace(
+            "certificate.resolve_stale",
+            "sketch_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let mut rings = Vec::new();
@@ -135,13 +227,28 @@ pub(super) fn resolve_stale(
         let mut members = Vec::new();
         for entry in &ring.entries {
             let [direction @ (0 | 1), _, _] = entry.entry_fields else {
+                region_trace(
+                    "certificate.resolve_stale",
+                    "traversal_flag_invalid",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
                 return Ok(None);
             };
             let Some(ids) = entries.next() else {
+                region_trace(
+                    "certificate.resolve_stale",
+                    "entry_absent",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
                 return Ok(None);
             };
             if let Some(entity) = ids.into_iter().next() {
                 if named.contains(&entity) {
+                    region_trace(
+                        "certificate.resolve_stale",
+                        "repeated_named_entity",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
                     return Ok(None);
                 }
                 named.push(entity.clone());
@@ -152,11 +259,21 @@ pub(super) fn resolve_stale(
             }
         }
         if members.is_empty() {
+            region_trace(
+                "certificate.resolve_stale",
+                "empty_ring",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
             return Ok(None);
         }
         rings.push(members);
     }
     if entries.next().is_some() {
+        region_trace(
+            "certificate.resolve_stale",
+            "unused_entries",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let entities = resolution
@@ -176,6 +293,11 @@ pub(super) fn resolve_stale(
         scoped.ctx,
     )?
     else {
+        region_trace(
+            "certificate.resolve_stale",
+            "member_ring_match_failed",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if initial.regions.len() != 1
@@ -184,6 +306,11 @@ pub(super) fn resolve_stale(
         || initial.island_absence
         || work.assumed_flags().into_iter().any(|assumed| assumed)
     {
+        region_trace(
+            "certificate.resolve_stale",
+            "initial_region_ambiguous_or_assumed",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     let SketchProfileRegion::Trimmed {
@@ -191,6 +318,11 @@ pub(super) fn resolve_stale(
         hole_boundaries,
     } = &initial.regions[0]
     else {
+        region_trace(
+            "certificate.resolve_stale",
+            "initial_region_not_trimmed",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     for (ring, members) in stored.region.iter().zip(&rings) {
@@ -214,6 +346,11 @@ pub(super) fn resolve_stale(
             .count()
             != 1
         {
+            region_trace(
+                "certificate.resolve_stale",
+                "ring_boundary_membership_failed",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
             return Ok(None);
         }
     }
@@ -224,12 +361,27 @@ pub(super) fn resolve_stale(
     let Some((candidate, mut losses)) =
         certified_regions_bounded_by(sketch, &curves, scoped, states, sweep)?
     else {
+        region_trace(
+            "certificate.resolve_stale",
+            "certificate_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let PlanarProfileRef::SketchRegions { regions, .. } = &candidate else {
+        region_trace(
+            "certificate.resolve_stale",
+            "candidate_not_regions",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if !super::compact_members::boundaries_agree(&initial.regions, regions) {
+        region_trace(
+            "certificate.resolve_stale",
+            "boundaries_disagree",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
     losses.push(F3dLossCode::FeatureProfileRegionIdentitiesStale);
@@ -252,9 +404,19 @@ pub(super) fn certified_regions_bounded_by(
         _ => cap_regions::compact::added_candidate(sketch, scoped, states, sweep)?,
     };
     let Some(candidate) = candidate else {
+        region_trace(
+            "certificate.certified_regions_bounded_by",
+            "cap_candidate_absent",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     let PlanarProfileRef::SketchRegions { regions, .. } = &candidate else {
+        region_trace(
+            "certificate.certified_regions_bounded_by",
+            "candidate_not_regions",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     };
     if !cap_regions::overlap::regions_are_disjoint(
@@ -263,9 +425,20 @@ pub(super) fn certified_regions_bounded_by(
         scoped.linear_tolerance,
         scoped.ctx,
     )? {
+        region_trace(
+            "certificate.certified_regions_bounded_by",
+            "regions_not_disjoint",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
         return Ok(None);
     }
-    Ok(stored_entry_losses(regions, curves, scoped)?.map(|losses| (candidate, losses)))
+    let losses = stored_entry_losses(regions, curves, scoped)?;
+    region_trace(
+        "certificate.certified_regions_bounded_by",
+        "stored_entry_losses",
+        format_args!("losses={losses:?}"),
+    );
+    Ok(losses.map(|losses| (candidate, losses)))
 }
 
 /// The losses the stored entries `curves` charge against the certified
@@ -328,6 +501,11 @@ fn stored_entry_losses(
             }
         }
         if !enters {
+            region_trace(
+                "certificate.stored_entry_losses",
+                "entry_neither_boundary_nor_interior",
+                format_args!("check failed at {}:{}", file!(), line!()),
+            );
             return Ok(None);
         }
     }

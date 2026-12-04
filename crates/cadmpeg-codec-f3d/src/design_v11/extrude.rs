@@ -318,13 +318,41 @@ pub(super) fn extrude(
 
 /// The profile of an extrusion or a revolution.
 pub(super) fn profile(source: &mut Source<'_>) -> OrderedSelection {
+    let feature = source.feature.to_string();
+    crate::design::profile_select::with_region_trace(&feature, || traced_profile(source))
+}
+
+fn traced_profile(source: &mut Source<'_>) -> OrderedSelection {
+    crate::design::profile_select::region_trace(
+        "admission",
+        "input",
+        format_args!(
+            "scope={} swept_selection={:?} profile_regions={:?}",
+            source.scope.id, source.scope.swept_selection, source.scope.profile_regions
+        ),
+    );
     if let Some((profile, shown)) = source.read.shown_profile(source.scope) {
+        crate::design::profile_select::region_trace(
+            "admission",
+            "shown_profile_accepted",
+            format_args!("profile={profile:?}"),
+        );
         if let Some(exactness) = shown {
             source.mark("value.profile", exactness);
         }
         return profile;
     }
+    crate::design::profile_select::region_trace(
+        "admission",
+        "shown_profile_rejected",
+        format_args!("scope={}", source.scope.id),
+    );
     let Some(profile) = source.read.stored_profile(source.scope) else {
+        crate::design::profile_select::region_trace(
+            "admission",
+            "stored_profile_absent",
+            format_args!("scope={}", source.scope.id),
+        );
         return source.unread("the profile selection");
     };
     let part_of_sketch = |picks: &Picks<Ordered>| {
@@ -334,6 +362,11 @@ pub(super) fn profile(source: &mut Source<'_>) -> OrderedSelection {
         )))
     };
     if part_of_sketch(&profile.picks) {
+        crate::design::profile_select::region_trace(
+            "admission",
+            "native_pick_within_sketch",
+            format_args!("profile={profile:?}"),
+        );
         source.unread.push("the regions of the profile selection");
     }
     profile

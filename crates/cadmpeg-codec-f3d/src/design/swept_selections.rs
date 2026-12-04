@@ -32,6 +32,8 @@ use crate::records::topology::extrude_selection::DesignExtrudeFaceRole;
 use crate::records::topology::face::DesignFaceOperand;
 use crate::records::topology::sketch_profile::DesignSketchProfileOperand;
 
+use crate::design::profile_select::{region_trace, with_region_trace};
+
 /// The records that show what a scope selects.
 pub(crate) struct Sources<'a> {
     pub(crate) scopes: &'a [DesignParameterScope],
@@ -61,11 +63,20 @@ pub(crate) fn read(
     let mut selected = Selected::default();
     for extrusion in extrusions {
         let planar = extrusion.profile.planar();
-        let selection = DesignSweptSelection {
-            profile: planar.and_then(|planar| profile(planar, sources)),
-            axis: None,
-            inferred: extrusion.inferred,
-        };
+        let selection = with_region_trace(extrusion.feature.as_str(), || {
+            region_trace("projection", "input", format_args!("profile={planar:?}"));
+            let selection = DesignSweptSelection {
+                profile: planar.and_then(|planar| profile(planar, sources)),
+                axis: None,
+                inferred: extrusion.inferred,
+            };
+            region_trace(
+                "projection",
+                "result",
+                format_args!("selection={selection:?}"),
+            );
+            selection
+        });
         selected.scope(extrusion.scope, selection);
         if let Some(PlanarProfileRef::HistoricalFaces {
             state_id,
@@ -302,21 +313,62 @@ fn profile(profile: &PlanarProfileRef, sources: &Sources<'_>) -> Option<DesignSe
         } => Some(DesignSelectedProfile::Regions(DesignSelectedRegions {
             sketch: sketch.clone(),
             regions: regions(
-                held(sketch)?,
+                held(sketch).or_else(|| {
+                    region_trace(
+                        "projection.profile",
+                        "held(sketch),",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?,
                 (sources.entities, sources.arrangements),
                 selected.iter(),
-            )?,
+            )
+            .or_else(|| {
+                region_trace(
+                    "projection.profile",
+                    "regions_projection_failed",
+                    format_args!("check failed at {}:{}", file!(), line!()),
+                );
+                None
+            })?,
         })),
         PlanarProfileRef::SketchProfiles { sketch, profiles } => {
             Some(DesignSelectedProfile::Regions(DesignSelectedRegions {
                 sketch: sketch.clone(),
-                regions: vec![sole_region(held(sketch)?, sources.entities, profiles)?],
+                regions: vec![sole_region(
+                    held(sketch).or_else(|| {
+                        region_trace(
+                            "projection.profile",
+                            "regions: vec![sole_region(held(sketch), sources.entities, profiles)],",
+                            format_args!("check failed at {}:{}", file!(), line!()),
+                        );
+                        None
+                    })?,
+                    sources.entities,
+                    profiles,
+                )
+                .or_else(|| {
+                    region_trace(
+                        "projection.profile",
+                        "regions: vec![sole_region(held(sketch), sources.entities, profiles)],",
+                        format_args!("check failed at {}:{}", file!(), line!()),
+                    );
+                    None
+                })?],
             }))
         }
         PlanarProfileRef::SketchEntities { entities, .. } => Some(DesignSelectedProfile::Entities(
             entities.iter().cloned().collect(),
         )),
-        _ => None,
+        _ => {
+            region_trace(
+                "projection.profile",
+                "profile_variant_has_no_neutral_regions",
+                format_args!("profile={profile:?}"),
+            );
+            None
+        }
     }
 }
 
@@ -330,21 +382,21 @@ fn regions<'a>(
         .into_iter()
         .map(|region| match region {
             SketchProfileRegion::Loops { loops } => {
-                let ring = |index: u32| ring(sketch, usize::try_from(index).ok()?);
+                let ring = |index: u32| ring(sketch, usize::try_from(index).ok().or_else(|| { region_trace("projection.regions", "let ring = |index: u32| ring(sketch, usize::try_from(index).ok());", format_args!("check failed at {}:{}", file!(), line!())); None })?);
                 Some(SketchRegion {
-                    outer: ring(loops.outer())?,
+                    outer: ring(loops.outer()).or_else(|| { region_trace("projection.regions", "outer: ring(loops.outer()),", format_args!("check failed at {}:{}", file!(), line!())); None })?,
                     holes: loops
                         .holes()
                         .iter()
                         .map(|index| ring(*index))
-                        .collect::<Option<_>>()?,
+                        .collect::<Option<_>>().or_else(|| { region_trace("projection.regions", ".collect::<Option<_>>(),", format_args!("check failed at {}:{}", file!(), line!())); None })?,
                 })
             }
             SketchProfileRegion::Trimmed {
                 outer_boundary,
                 hole_boundaries,
             } => {
-                let arrangement = arrangements.get(entities, &sketch.id).ok()?;
+                let arrangement = arrangements.get(entities, &sketch.id).ok().or_else(|| { region_trace("projection.regions", "let arrangement = arrangements.get(entities, &sketch.id).ok();", format_args!("check failed at {}:{}", file!(), line!())); None })?;
                 let holes = hole_boundaries
                     .iter()
                     .map(|hole| {
@@ -377,14 +429,24 @@ fn regions<'a>(
                         }
                     })
                     .collect::<Vec<_>>();
-                arrangement.region(outer_boundary, &holes).ok()
+                arrangement.region(outer_boundary, &holes).map_err(|error| {
+                    region_trace("projection.regions", "arrangement.region", format_args!("error={error:?} outer={outer_boundary:?} holes={holes:?}"));
+                    error
+                }).ok()
             }
         })
         .collect()
 }
 
 fn ring(sketch: &Sketch, index: usize) -> Option<Vec<BoundaryUse>> {
-    let ring = sketch.profiles.get(index)?;
+    let ring = sketch.profiles.get(index).or_else(|| {
+        region_trace(
+            "projection.ring",
+            "let ring = sketch.profiles.get(index);",
+            format_args!("check failed at {}:{}", file!(), line!()),
+        );
+        None
+    })?;
     let uses = ring.iter().map(|usage| BoundaryUse {
         entity: usage.entity.clone(),
         fragment: None,
@@ -400,6 +462,15 @@ fn sole_region(
     selected: &[u32],
 ) -> Option<SketchRegion> {
     let (outer, [0], 1) = (ring(sketch, 0)?, selected, sketch.profiles.len()) else {
+        region_trace(
+            "projection.sole_region",
+            "requires_one_loop_and_index_zero",
+            format_args!(
+                "sketch={} loop_count={} selected={selected:?}",
+                sketch.id,
+                sketch.profiles.len()
+            ),
+        );
         return None;
     };
     let bounds_hole = |entity: &SketchEntity| {
@@ -411,7 +482,15 @@ fn sole_region(
             )
             && !outer.iter().any(|usage| usage.entity == *entity.id())
     };
-    (!entities.iter().any(bounds_hole)).then(|| SketchRegion {
+    let has_other_curve = entities.iter().any(bounds_hole);
+    if has_other_curve {
+        region_trace(
+            "projection.sole_region",
+            "unselected_nonconstruction_curve",
+            format_args!("sketch={} outer={outer:?}", sketch.id),
+        );
+    }
+    (!has_other_curve).then(|| SketchRegion {
         outer,
         holes: Vec::new(),
     })

@@ -555,16 +555,28 @@ pub(in crate::design::profile_select) fn removed_candidate(
     travel: &ExtrudeTravel,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "super::ScopedExtrudeProfileResolution<'_>, state_ids: (i64, i64), travel: &ExtrudeTravel, ) -> Result<Option<PlanarProfileRef>, CodecError> { let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let Some(transition) = state.transition.as_ref() else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "xtrudeTravel, ) -> Result<Option<PlanarProfileRef>, CodecError> { let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else { return Ok(None); }; let Some(transition) = state.transition.as_ref() else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     if transition.previous_state_id != Some(state_ids.1) {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "return Ok(None); }; let Some(transition) = state.transition.as_ref() else { return Ok(None); }; if transition.previous_state_id != Some(state_ids.1) { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     }
     let Some((before, _)) = unique_state(resolution.histories, state_ids.1) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "return Ok(None); }; if transition.previous_state_id != Some(state_ids.1) { return Ok(None); } let Some((before, _)) = unique_state(resolution.histories, state_ids.1) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let tolerance = resolution.linear_tolerance;
     let Some(planes) = changed_planes(
@@ -573,7 +585,10 @@ pub(in crate::design::profile_select) fn removed_candidate(
         &transition.topology.faces,
         tolerance,
     ) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "let Some(planes) = changed_planes( sketch, (before, after), &transition.topology.faces, tolerance, ) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let work = ProfileGeometryWork::new();
     let Some(regions) = atomic_sketch_regions(
@@ -584,10 +599,20 @@ pub(in crate::design::profile_select) fn removed_candidate(
         resolution.ctx,
     )?
     else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace(
+                "compact.removed_candidate",
+                "resolution.entities, tolerance, &work, resolution.ctx, )? else { return Ok(None);",
+                format_args!("states={state_ids:?} check={}:{}", file!(), line!()),
+            );
+            return Ok(None);
+        };
     };
     let Some(sampled) = sample_regions(&regions, tolerance, resolution.profile_work) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "resolution.ctx, )? else { return Ok(None); }; let Some(sampled) = sample_regions(&regions, tolerance, resolution.profile_work) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let selected: Vec<_> = sampled
         .iter()
@@ -608,10 +633,16 @@ pub(in crate::design::profile_select) fn removed_candidate(
     let Some(ResolvedProfileSelection::Regions(regions)) =
         super::trimmed_selection(&sampled, &selected, tolerance)
     else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", "} else { selected }; let Some(ResolvedProfileSelection::Regions(regions)) = super::trimmed_selection(&sampled, &selected, tolerance) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let Ok(candidate) = PlanarProfileRef::sketch_regions(sketch.id.clone(), regions) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.removed_candidate", " Some(ResolvedProfileSelection::Regions(regions)) = super::trimmed_selection(&sampled, &selected, tolerance) else { return Ok(None); }; let Ok(candidate) = PlanarProfileRef::sketch_regions(sketch.id.clone(), regions) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     if selection_agrees(
         sketch,
@@ -622,6 +653,11 @@ pub(in crate::design::profile_select) fn removed_candidate(
     )? {
         Ok(Some(candidate))
     } else {
+        crate::design::profile_select::region_trace(
+            "compact.removed_candidate",
+            "selection_agrees_failed",
+            format_args!("states={state_ids:?}"),
+        );
         Ok(None)
     }
 }
@@ -671,20 +707,32 @@ pub(in crate::design::profile_select) fn added_candidate(
         travel.operation,
         DesignExtrudeOperation::Join | DesignExtrudeOperation::NewBody
     ) {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "return two_sided::added_candidate(sketch, resolution, state_ids, travel); } if !matches!( travel.operation, DesignExtrudeOperation::Join | DesignExtrudeOperation::NewBody ) { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     }
     let Some(far) = blind_length(travel) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "travel.operation, DesignExtrudeOperation::Join | DesignExtrudeOperation::NewBody ) { return Ok(None); } let Some(far) = blind_length(travel) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "return Ok(None); } let Some(far) = blind_length(travel) else { return Ok(None); }; let Some((after, state)) = unique_state(resolution.histories, state_ids.0) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let Some(transition) = state
         .transition
         .as_ref()
         .filter(|transition| transition.previous_state_id == Some(state_ids.1))
     else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "}; let Some(transition) = state .transition .as_ref() .filter(|transition| transition.previous_state_id == Some(state_ids.1)) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let frame = PlaneFrame::of_sketch(sketch);
     let Some((height, caps)) = super::far_caps(
@@ -693,10 +741,16 @@ pub(in crate::design::profile_select) fn added_candidate(
         &transition.topology.faces.inserted,
         resolution.linear_tolerance,
     ) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "let Some((height, caps)) = super::far_caps( &frame, after, &transition.topology.faces.inserted, resolution.linear_tolerance, ) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     if (height - far).abs() > resolution.linear_tolerance || caps.iter().any(Cap::assumed) {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "&transition.topology.faces.inserted, resolution.linear_tolerance, ) else { return Ok(None); }; if (height - far).abs() > resolution.linear_tolerance || caps.iter().any(Cap::assumed) { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     }
     let work = ProfileGeometryWork::new();
     let scoped = super::super::ScopedExtrudeProfileResolution {
@@ -706,17 +760,26 @@ pub(in crate::design::profile_select) fn added_candidate(
     let Some(ResolvedProfileSelection::Regions(regions)) =
         super::cap_profile_selection(sketch, scoped, state_ids.0, state_ids.1, None)?
     else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "profile_work: &work, ..resolution }; let Some(ResolvedProfileSelection::Regions(regions)) = super::cap_profile_selection(sketch, scoped, state_ids.0, state_ids.1, None)? else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     if work.assumed_flags().into_iter().any(|assumed| assumed) {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "let Some(ResolvedProfileSelection::Regions(regions)) = super::cap_profile_selection(sketch, scoped, state_ids.0, state_ids.1, None)? else { return Ok(None); }; if work.assumed_flags().into_iter().any(|assumed| assumed) { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     }
     let outline = caps
         .iter()
         .flat_map(|cap| cap.pieces.iter().cloned())
         .collect::<Vec<_>>();
     let Some((before, _)) = unique_state(resolution.histories, state_ids.1) else {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "} let outline = caps .iter() .flat_map(|cap| cap.pieces.iter().cloned()) .collect::<Vec<_>>(); let Some((before, _)) = unique_state(resolution.histories, state_ids.1) else { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     };
     let deleted = deleted_sides(before, &transition.topology.faces.deleted, &frame);
     if !inserted_sides_agree(
@@ -728,7 +791,10 @@ pub(in crate::design::profile_select) fn added_candidate(
         (far.min(0.0), far.max(0.0)),
         resolution.linear_tolerance,
     ) {
-        return Ok(None);
+        {
+            crate::design::profile_select::region_trace("compact.added_candidate", "&deleted, &frame, &outline, (far.min(0.0), far.max(0.0)), resolution.linear_tolerance, ) { return Ok(None);", format_args!("states={state_ids:?} check={}:{}", file!(), line!()));
+            return Ok(None);
+        };
     }
     Ok(PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok())
 }

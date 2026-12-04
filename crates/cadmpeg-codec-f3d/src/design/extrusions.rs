@@ -77,6 +77,21 @@ pub(crate) fn read<'a>(
             scope.record_index,
         );
         if scope.extrude_prologue().is_none() || !authored.contains_key(&key) {
+            crate::design::profile_select::with_region_trace(
+                crate::ids::neutral_feature_id(scope).as_str(),
+                || {
+                    crate::design::profile_select::region_trace(
+                        "extrusions.read",
+                        "prologue_or_authored_scope_absent",
+                        format_args!(
+                            "scope={} prologue_present={} authored={}",
+                            scope.id,
+                            scope.extrude_prologue().is_some(),
+                            authored.contains_key(&key)
+                        ),
+                    );
+                },
+            );
             continue;
         }
         let groups = sources.groups.iter().filter(|group| {
@@ -91,6 +106,20 @@ pub(crate) fn read<'a>(
             sources.faces,
             sources.placements,
         )?;
+        crate::design::profile_select::with_region_trace(
+            crate::ids::neutral_feature_id(scope).as_str(),
+            || {
+                crate::design::profile_select::region_trace(
+                    "extrusions.read",
+                    "travel_and_profile",
+                    format_args!(
+                        "scope={} travel={travel:?} profile={profile:?} admitted={}",
+                        scope.id,
+                        travel.is_some() && profile.is_some()
+                    ),
+                );
+            },
+        );
         if let (Some(travel), Some(profile)) = (travel, profile) {
             extrusions.push(Extrusion {
                 scope,
