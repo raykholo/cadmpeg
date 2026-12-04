@@ -9,12 +9,12 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 410 | 332 | 78 |
-| Inventor | 219 | 211 | 8 |
+| Fusion | 412 | 332 | 80 |
+| Inventor | 220 | 212 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 211 | 181 | 30 |
-| Solid Edge | 252 | 245 | 7 |
-| SolidWorks | 177 | 156 | 21 |
+| Onshape | 212 | 182 | 30 |
+| Solid Edge | 253 | 246 | 7 |
+| SolidWorks | 178 | 156 | 22 |
 | FreeCAD | 299 | 0 | 299 |
 | Creo | 141 | 0 | 141 |
 
@@ -67,7 +67,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | S02e | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02e in creo_recipes.creojs, or make s02e.prt by hand from its steps a… |
 | S02f | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02f in creo_recipes.creojs, or make s02f.prt by hand from its steps a… |
 | S02g | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02g in creo_recipes.creojs, or make s02g.prt by hand from its steps a… |
-| S02h | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02h in creo_recipes.creojs, or make s02h.prt by hand from its steps a… |
+| S02h | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | not yet: Onshape sheetMetalStart defaultBendReliefDepthScale accepts 1.0 to 5.0 times the sheet thickness (library 3132); the… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02h in creo_recipes.creojs, or make s02h.prt by hand from its steps a… |
 | S02i | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | not yet: Onshape cached sheetMetalFlange and sheetMetalStart specs expose no Arc/Straight Line bend-transition parameter; flan… | not yet: We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not se… | not yet: skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position,… | not yet: the SheetMetal add-on has no bend transition option on a flange: its wall feature (SMBendWall) has no property for an… | not yet: no Creo.JS function for this design yet: write S02i in creo_recipes.creojs, or make s02i.prt by hand from its steps a… |
 | S03a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S03a in creo_recipes.creojs, or make s03a.prt by hand from its steps a… |
 | S03b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S03b in creo_recipes.creojs, or make s03b.prt by hand from its steps a… |
@@ -300,7 +300,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F39b | — | scripted | — | — | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — |
-| F49a | — | scripted | — | — | — | — | — | — | — |
+| F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — |
+| F44a | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — |
+| F44b | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — |
 | F43a | — | not yet: Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs… | — | — | — | — | — | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — |
 | F45b | — | scripted | — | — | — | — | — | — | — |
@@ -372,13 +374,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | X07b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X08a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X08b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X09a | — | scripted | scripted | — | not yet: interpolation_spline_sketch: the builder lacks the interpolated spline entity serialization; the cached feature specs… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X09a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10d | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10e | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURN… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10g | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |

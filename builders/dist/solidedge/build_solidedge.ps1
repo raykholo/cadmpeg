@@ -30,7 +30,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.12.02.2"
+    Public Const BuilderVersion As String = "2026.12.03.3"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
     Public PartLabel As String = ""
@@ -4063,7 +4063,7 @@ Public Module SolidEdgeFixtureBuilder
     Private flangeDiagnosticText As String = ""
     Private Sub BuildDesign(ByVal doc As Object, ByVal id As String)
 4042: Dim arc10, arc6, arc8, axial18, axial6, axis12, axis7, axisline11, axisline6, bend18, bend21, bend34, chamfer14, chamfer15, chamfer16, circle10, circle14, circle15, circle16, circle4, circle5, componentmodel10, componentmodel12, componentmodel13, componentmodel15, componentmodel16, componentmodel19, componentmodel20, componentmodel22, componentmodel23, componentmodel6, componentmodel7, componentmodel9, corner13, diagnostic13, diagnostic16, dimension11, dimension12, dimension13, dimension14, dimension15, dimension16, dimension17, dimension18, dimension19, dimension20, dimension21, dimension22, dimension24, dimension25, dimension28, dimension29, dimension5, dimension6, dimension7, dimension8, dimension9, edge10, edge12, edge13, edge14, edge15, edge16, edge23, edge26, edge27, edge28, edge29, edge7, extent13, face10, face11, face12, face13, face14, face15, face16, face17, face19, face20, face21, face22, face23, face24, face7, face8, face9, feature10, feature12, feature14, feature16, feature18, feature19, feature20, feature22, feature24, feature25, feature27, feature31, feature7, feature8, feature9, filename1, filename13, filename2, filename4, filename5, flange14, flange17, ground15, ground3, ground4, ground5, ground6, hem17, hole16, hole19, hole20, hole24, hole26, holedata15, holedata18, holedata19, holedata23, holedata25, line10, line11, line12, line13, line14, line15, line16, line17, line18, line19, line20, line21, line22, line23, line24, line25, line26, line27, line4, line5, line6, line7, line8, line9, mirror20, mirror27, mirror28, mirror33, model, occurrence14, occurrence2, occurrence3, occurrence4, occurrence5, occurrence6, path1, pattern19, pattern22, pattern23, plane1, plane10, plane11, plane12, plane13, plane14, plane15, plane16, plane17, plane18, plane19, plane2, plane20, plane21, plane22, plane24, plane25, plane26, plane27, plane3, plane32, plane4, plane5, point13, point16, point17, point21, point23, profile12, profile13, profile14, profile15, profile16, profile17, profile19, profile20, profile22, profile23, profile3, profile4, profile7, ps11, ps12, ps13, ps14, ps15, ps16, ps18, ps19, ps2, ps21, ps22, ps3, ps6, rebend20, rebend33, reference11, reference12, reference14, reference15, reference17, reference18, reference21, reference22, reference24, reference25, reference8, reference9, relation12, relation13, relation14, relation19, relation25, relation26, relation7, round13, round14, round15, round16, round17, round30, spline4, surface21, thinwall13, unbend16, validation10, validation12, validation14, validation16, validation17, validation18, validation20, validation21, validation22, validation23, validation24, validation26, validation30, validation5, validation6, validation7, validation8, vertex14, vertex15, volume11, volume12, volume13, volume14, volume15, volume16, volume17, volume18, volume19, volume20, volume21, volume22, volume23, volume24, volume25, volume26, volume27, volume28, volume29, volume31, volume32, volume34, volume35, volume6, volume7, volume8, volume9, width114, width215 As Object
-4043: Dim array1, array10, array100, array101, array102, array103, array104, array105, array106, array107, array108, array109, array11, array110, array111, array112, array113, array114, array115, array116, array117, array118, array119, array12, array120, array121, array122, array123, array124, array125, array126, array127, array128, array129, array13, array130, array131, array132, array133, array134, array135, array136, array137, array138, array139, array14, array140, array141, array142, array143, array144, array145, array146, array147, array148, array149, array15, array150, array151, array152, array153, array154, array155, array156, array157, array158, array159, array16, array160, array161, array162, array163, array164, array165, array166, array167, array168, array169, array17, array170, array171, array172, array173, array174, array175, array176, array177, array178, array179, array18, array180, array181, array182, array183, array184, array185, array186, array187, array188, array189, array19, array190, array191, array192, array193, array194, array195, array196, array197, array198, array199, array2, array20, array200, array201, array202, array203, array204, array205, array206, array207, array208, array209, array21, array210, array211, array212, array213, array214, array215, array216, array217, array218, array219, array22, array220, array221, array222, array223, array224, array225, array226, array227, array228, array229, array23, array230, array231, array232, array233, array234, array235, array236, array237, array238, array239, array24, array240, array241, array242, array243, array244, array245, array246, array247, array248, array249, array25, array250, array251, array252, array253, array254, array255, array256, array257, array258, array259, array26, array260, array261, array262, array263, array264, array265, array266, array267, array268, array269, array27, array270, array271, array272, array273, array274, array275, array276, array277, array278, array279, array28, array280, array281, array282, array283, array284, array285, array286, array287, array288, array289, array29, array290, array291, array292, array293, array294, array295, array296, array297, array298, array299, array3, array30, array300, array301, array302, array303, array304, array305, array306, array307, array308, array309, array31, array310, array311, array312, array313, array314, array315, array316, array317, array318, array319, array32, array320, array321, array322, array323, array324, array325, array326, array327, array328, array329, array33, array330, array331, array332, array333, array334, array335, array34, array35, array36, array37, array38, array39, array4, array40, array41, array42, array43, array44, array45, array46, array47, array48, array49, array5, array50, array51, array52, array53, array54, array55, array56, array57, array58, array59, array6, array60, array61, array62, array63, array64, array65, array66, array67, array68, array69, array7, array70, array71, array72, array73, array74, array75, array76, array77, array78, array79, array8, array80, array81, array82, array83, array84, array85, array86, array87, array88, array89, array9, array90, array91, array92, array93, array94, array95, array96, array97, array98, array99 As Array
+4043: Dim array1, array10, array100, array101, array102, array103, array104, array105, array106, array107, array108, array109, array11, array110, array111, array112, array113, array114, array115, array116, array117, array118, array119, array12, array120, array121, array122, array123, array124, array125, array126, array127, array128, array129, array13, array130, array131, array132, array133, array134, array135, array136, array137, array138, array139, array14, array140, array141, array142, array143, array144, array145, array146, array147, array148, array149, array15, array150, array151, array152, array153, array154, array155, array156, array157, array158, array159, array16, array160, array161, array162, array163, array164, array165, array166, array167, array168, array169, array17, array170, array171, array172, array173, array174, array175, array176, array177, array178, array179, array18, array180, array181, array182, array183, array184, array185, array186, array187, array188, array189, array19, array190, array191, array192, array193, array194, array195, array196, array197, array198, array199, array2, array20, array200, array201, array202, array203, array204, array205, array206, array207, array208, array209, array21, array210, array211, array212, array213, array214, array215, array216, array217, array218, array219, array22, array220, array221, array222, array223, array224, array225, array226, array227, array228, array229, array23, array230, array231, array232, array233, array234, array235, array236, array237, array238, array239, array24, array240, array241, array242, array243, array244, array245, array246, array247, array248, array249, array25, array250, array251, array252, array253, array254, array255, array256, array257, array258, array259, array26, array260, array261, array262, array263, array264, array265, array266, array267, array268, array269, array27, array270, array271, array272, array273, array274, array275, array276, array277, array278, array279, array28, array280, array281, array282, array283, array284, array285, array286, array287, array288, array289, array29, array290, array291, array292, array293, array294, array295, array296, array297, array298, array299, array3, array30, array300, array301, array302, array303, array304, array305, array306, array307, array308, array309, array31, array310, array311, array312, array313, array314, array315, array316, array317, array318, array319, array32, array320, array321, array322, array323, array324, array325, array326, array327, array328, array329, array33, array330, array331, array332, array333, array334, array335, array336, array34, array35, array36, array37, array38, array39, array4, array40, array41, array42, array43, array44, array45, array46, array47, array48, array49, array5, array50, array51, array52, array53, array54, array55, array56, array57, array58, array59, array6, array60, array61, array62, array63, array64, array65, array66, array67, array68, array69, array7, array70, array71, array72, array73, array74, array75, array76, array77, array78, array79, array8, array80, array81, array82, array83, array84, array85, array86, array87, array88, array89, array9, array90, array91, array92, array93, array94, array95, array96, array97, array98, array99 As Array
         Try
         flangeDiagnosticText = ""
         jointRecords.Clear()
@@ -15500,6 +15500,106 @@ Public Module SolidEdgeFixtureBuilder
 15477: DriveJoint(occurrence5, "revolute", 0.0, 90)
 15478: stepName = "helpers.CheckAssembly"
 15479: CheckAssembly(doc, 2, 3, 2)
+            Case "F42a"
+15481: stepName = "helpers.BasePlane"
+15482: plane1 = BasePlane(doc, "XY")
+15483: stepName = "doc.ProfileSets.Add"
+15484: ps2 = doc.ProfileSets.Add()
+15485: stepName = "ps2.Profiles.Add"
+15486: profile3 = ps2.Profiles.Add(plane1)
+15487: stepName = "profile3.Lines2d.AddBy2Points"
+15488: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1))
+15489: stepName = "profile3.Lines2d.AddBy2Points"
+15490: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.02, 0.0, 0), Coordinate(profile3, 0.04, 0.02, 0.0, 1))
+15491: stepName = "profile3.Lines2d.AddBy2Points"
+15492: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.02, 0.0, 0), Coordinate(profile3, 0.04, 0.02, 0.0, 1), Coordinate(profile3, 0.0, 0.02, 0.0, 0), Coordinate(profile3, 0.0, 0.02, 0.0, 1))
+15493: stepName = "profile3.Lines2d.AddBy2Points"
+15494: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.02, 0.0, 0), Coordinate(profile3, 0.0, 0.02, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+15495: stepName = "profile3.Relations2d.AddKeypoint"
+15496: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+15497: stepName = "profile3.Relations2d.AddKeypoint"
+15498: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+15499: stepName = "profile3.Relations2d.AddKeypoint"
+15500: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+15501: stepName = "profile3.Relations2d.AddKeypoint"
+15502: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+15503: stepName = "profile3.Relations2d.AddFix"
+15504: profile3.Relations2d.AddFix(line4)
+15505: stepName = "profile3.Relations2d.AddFix"
+15506: profile3.Relations2d.AddFix(line6)
+15507: stepName = "profile3.Dimensions.Constraint"
+15508: profile3.Dimensions.Constraint = False
+15509: stepName = "profile3.Dimensions.AddLength"
+15510: dimension8 = profile3.Dimensions.AddLength(line4)
+15511: stepName = "profile3.Dimensions.AddLength"
+15512: dimension9 = profile3.Dimensions.AddLength(line5)
+15513: stepName = "profile3.End"
+15514: validation10 = profile3.[End](12)
+15515: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+15516: stepName = "profile3.Visible"
+15517: profile3.Visible = False
+15518: stepName = "helpers.BodyVolume"
+15519: volume11 = BodyVolume(doc)
+15520: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+15521: array314 = TypedArray("Profile", New Object() {profile3})
+15522: model = doc.Models.AddFiniteExtrudedProtrusion(1, array314, PlaneSide(plane1, 2, 2), 0.01)
+15523: stepName = "helpers.CheckFeature"
+15524: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+15525: stepName = "model.ExtrudedProtrusions.Item"
+15526: feature12 = model.ExtrudedProtrusions.Item(1)
+15527: stepName = "helpers.FaceAt"
+15528: face13 = FaceAt(model, 0.01, 0.01, 0.01, 0, 0, 1)
+15529: stepName = "helpers.BasePlane"
+15530: plane14 = BasePlane(doc, "YZ")
+15531: stepName = "doc.RefPlanes.AddParallelByDistance"
+15532: plane15 = doc.RefPlanes.AddParallelByDistance(plane14, 0.02, PlaneSide(plane14, 0, 2))
+15533: stepName = "helpers.SplitFaceBy"
+15534: SplitFaceBy(model, face13, plane15)
+15535: stepName = "helpers.FaceAt"
+15536: face16 = FaceAt(model, 0.01, 0.01, 0.01, 0, 0, 1)
+15537: stepName = "doc.RefPlanes.AddParallelByDistance"
+15538: plane17 = doc.RefPlanes.AddParallelByDistance(face16, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+15539: stepName = "doc.ProfileSets.Add"
+15540: ps18 = doc.ProfileSets.Add()
+15541: stepName = "ps18.Profiles.Add"
+15542: profile19 = ps18.Profiles.Add(plane17)
+15543: stepName = "profile19.Lines2d.AddBy2Points"
+15544: line20 = profile19.Lines2d.AddBy2Points(Coordinate(profile19, 0.005, 0.005, 0.01, 0), Coordinate(profile19, 0.005, 0.005, 0.01, 1), Coordinate(profile19, 0.015, 0.005, 0.01, 0), Coordinate(profile19, 0.015, 0.005, 0.01, 1))
+15545: stepName = "profile19.Lines2d.AddBy2Points"
+15546: line21 = profile19.Lines2d.AddBy2Points(Coordinate(profile19, 0.015, 0.005, 0.01, 0), Coordinate(profile19, 0.015, 0.005, 0.01, 1), Coordinate(profile19, 0.015, 0.015, 0.01, 0), Coordinate(profile19, 0.015, 0.015, 0.01, 1))
+15547: stepName = "profile19.Lines2d.AddBy2Points"
+15548: line22 = profile19.Lines2d.AddBy2Points(Coordinate(profile19, 0.015, 0.015, 0.01, 0), Coordinate(profile19, 0.015, 0.015, 0.01, 1), Coordinate(profile19, 0.005, 0.015, 0.01, 0), Coordinate(profile19, 0.005, 0.015, 0.01, 1))
+15549: stepName = "profile19.Lines2d.AddBy2Points"
+15550: line23 = profile19.Lines2d.AddBy2Points(Coordinate(profile19, 0.005, 0.015, 0.01, 0), Coordinate(profile19, 0.005, 0.015, 0.01, 1), Coordinate(profile19, 0.005, 0.005, 0.01, 0), Coordinate(profile19, 0.005, 0.005, 0.01, 1))
+15551: stepName = "profile19.Relations2d.AddKeypoint"
+15552: profile19.Relations2d.AddKeypoint(line20, 1, line21, 0)
+15553: stepName = "profile19.Relations2d.AddKeypoint"
+15554: profile19.Relations2d.AddKeypoint(line21, 1, line22, 0)
+15555: stepName = "profile19.Relations2d.AddKeypoint"
+15556: profile19.Relations2d.AddKeypoint(line22, 1, line23, 0)
+15557: stepName = "profile19.Relations2d.AddKeypoint"
+15558: profile19.Relations2d.AddKeypoint(line23, 1, line20, 0)
+15559: stepName = "profile19.Relations2d.AddFix"
+15560: profile19.Relations2d.AddFix(line20)
+15561: stepName = "profile19.Relations2d.AddFix"
+15562: profile19.Relations2d.AddFix(line22)
+15563: stepName = "profile19.Dimensions.Constraint"
+15564: profile19.Dimensions.Constraint = False
+15565: stepName = "profile19.Dimensions.AddLength"
+15566: dimension24 = profile19.Dimensions.AddLength(line20)
+15567: stepName = "profile19.Dimensions.AddLength"
+15568: dimension25 = profile19.Dimensions.AddLength(line21)
+15569: stepName = "profile19.End"
+15570: validation26 = profile19.[End](12)
+15571: If CInt(validation26) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation26))
+15572: stepName = "profile19.Visible"
+15573: profile19.Visible = False
+15574: stepName = "helpers.BodyVolume"
+15575: volume28 = BodyVolume(doc)
+15576: stepName = "model.ExtrudedCutouts.AddFinite"
+15577: feature27 = model.ExtrudedCutouts.AddFinite(profile19, 1, PlaneSide(plane17, 2, 1), 0.003)
+15578: stepName = "helpers.CheckFeature"
+15579: CheckFeature(doc, feature27, volume28, "change", "model.ExtrudedCutouts.AddFinite", False)
             Case "D01a"
             Case "D01b"
             Case "D01c"
@@ -15513,182 +15613,182 @@ Public Module SolidEdgeFixtureBuilder
             Case "D03b"
             Case "D03c"
             Case "D04a"
-15493: stepName = "helpers.BasePlane"
-15494: plane1 = BasePlane(doc, "XZ")
-15495: stepName = "doc.ProfileSets.Add"
-15496: ps2 = doc.ProfileSets.Add()
-15497: stepName = "ps2.Profiles.Add"
-15498: profile3 = ps2.Profiles.Add(plane1)
-15499: stepName = "profile3.Lines2d.AddBy2Points"
-15500: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1))
-15501: stepName = "profile3.Dimensions.Constraint"
-15502: profile3.Dimensions.Constraint = False
-15503: stepName = "profile3.Dimensions.AddLength"
-15504: dimension5 = profile3.Dimensions.AddLength(line4)
-15505: stepName = "profile3.Lines2d.AddBy2Points"
-15506: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1))
-15507: stepName = "profile3.Dimensions.Constraint"
-15508: profile3.Dimensions.Constraint = False
-15509: stepName = "profile3.Dimensions.AddLength"
-15510: dimension7 = profile3.Dimensions.AddLength(line6)
-15511: stepName = "profile3.Lines2d.AddBy2Points"
-15512: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1))
-15513: stepName = "profile3.Dimensions.Constraint"
-15514: profile3.Dimensions.Constraint = False
-15515: stepName = "profile3.Dimensions.AddLength"
-15516: dimension9 = profile3.Dimensions.AddLength(line8)
-15517: stepName = "profile3.Lines2d.AddBy2Points"
-15518: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1))
-15519: stepName = "profile3.Dimensions.Constraint"
-15520: profile3.Dimensions.Constraint = False
-15521: stepName = "profile3.Dimensions.AddLength"
-15522: dimension11 = profile3.Dimensions.AddLength(line10)
-15523: stepName = "profile3.Lines2d.AddBy2Points"
-15524: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1))
-15525: stepName = "profile3.Dimensions.Constraint"
-15526: profile3.Dimensions.Constraint = False
-15527: stepName = "profile3.Dimensions.AddLength"
-15528: dimension13 = profile3.Dimensions.AddLength(line12)
-15529: stepName = "profile3.Lines2d.AddBy2Points"
-15530: line14 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-15531: stepName = "profile3.Dimensions.Constraint"
-15532: profile3.Dimensions.Constraint = False
-15533: stepName = "profile3.Dimensions.AddLength"
-15534: dimension15 = profile3.Dimensions.AddLength(line14)
-15535: stepName = "profile3.Relations2d.AddKeypoint"
-15536: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
-15537: stepName = "profile3.Relations2d.AddKeypoint"
-15538: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
-15539: stepName = "profile3.Relations2d.AddKeypoint"
-15540: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
-15541: stepName = "profile3.Relations2d.AddKeypoint"
-15542: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
-15543: stepName = "profile3.Relations2d.AddKeypoint"
-15544: profile3.Relations2d.AddKeypoint(line12, 1, line14, 0)
-15545: stepName = "profile3.Relations2d.AddFix"
-15546: profile3.Relations2d.AddFix(line4)
-15547: stepName = "profile3.End"
-15548: validation16 = profile3.[End](12)
-15549: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
-15550: stepName = "profile3.Visible"
-15551: profile3.Visible = False
-15552: stepName = "helpers.BodyVolume"
-15553: volume17 = BodyVolume(doc)
-15554: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-15555: array314 = TypedArray("Profile", New Object() {profile3})
-15556: model = doc.Models.AddFiniteExtrudedProtrusion(1, array314, PlaneSide(plane1, 1, 2), 0.03)
-15557: stepName = "helpers.CheckFeature"
-15558: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-15559: stepName = "model.ExtrudedProtrusions.Item"
-15560: feature18 = model.ExtrudedProtrusions.Item(1)
-15561: stepName = "helpers.FaceAt"
-15562: face19 = FaceAt(model, 0.025, 0.015, 0.005, 0, 0, 1)
-15563: stepName = "doc.RefPlanes.AddParallelByDistance"
-15564: plane20 = doc.RefPlanes.AddParallelByDistance(face19, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-15565: stepName = "doc.ProfileSets.Add"
-15566: ps21 = doc.ProfileSets.Add()
-15567: stepName = "ps21.Profiles.Add"
-15568: profile22 = ps21.Profiles.Add(plane20)
-15569: stepName = "profile22.Holes2d.Add"
-15570: point23 = profile22.Holes2d.Add(Coordinate(profile22, 0.025, 0.015, 0.005, 0), Coordinate(profile22, 0.025, 0.015, 0.005, 1))
-15571: stepName = "profile22.End"
-15572: validation24 = profile22.[End](1)
-15573: If CInt(validation24) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation24))
-15574: stepName = "profile22.Visible"
-15575: profile22.Visible = False
-15576: stepName = "doc.HoleDataCollection.Add"
-15577: holedata25 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-15578: stepName = "helpers.BodyVolume"
-15579: volume27 = BodyVolume(doc)
-15580: stepName = "model.Holes.AddThroughAll"
-15581: hole26 = model.Holes.AddThroughAll(profile22, 1, holedata25)
-15582: stepName = "helpers.CheckFeature"
-15583: CheckFeature(doc, hole26, volume27, "change", "model.Holes.AddThroughAll", False)
+15593: stepName = "helpers.BasePlane"
+15594: plane1 = BasePlane(doc, "XZ")
+15595: stepName = "doc.ProfileSets.Add"
+15596: ps2 = doc.ProfileSets.Add()
+15597: stepName = "ps2.Profiles.Add"
+15598: profile3 = ps2.Profiles.Add(plane1)
+15599: stepName = "profile3.Lines2d.AddBy2Points"
+15600: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1))
+15601: stepName = "profile3.Dimensions.Constraint"
+15602: profile3.Dimensions.Constraint = False
+15603: stepName = "profile3.Dimensions.AddLength"
+15604: dimension5 = profile3.Dimensions.AddLength(line4)
+15605: stepName = "profile3.Lines2d.AddBy2Points"
+15606: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1))
+15607: stepName = "profile3.Dimensions.Constraint"
+15608: profile3.Dimensions.Constraint = False
+15609: stepName = "profile3.Dimensions.AddLength"
+15610: dimension7 = profile3.Dimensions.AddLength(line6)
+15611: stepName = "profile3.Lines2d.AddBy2Points"
+15612: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1))
+15613: stepName = "profile3.Dimensions.Constraint"
+15614: profile3.Dimensions.Constraint = False
+15615: stepName = "profile3.Dimensions.AddLength"
+15616: dimension9 = profile3.Dimensions.AddLength(line8)
+15617: stepName = "profile3.Lines2d.AddBy2Points"
+15618: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1))
+15619: stepName = "profile3.Dimensions.Constraint"
+15620: profile3.Dimensions.Constraint = False
+15621: stepName = "profile3.Dimensions.AddLength"
+15622: dimension11 = profile3.Dimensions.AddLength(line10)
+15623: stepName = "profile3.Lines2d.AddBy2Points"
+15624: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1))
+15625: stepName = "profile3.Dimensions.Constraint"
+15626: profile3.Dimensions.Constraint = False
+15627: stepName = "profile3.Dimensions.AddLength"
+15628: dimension13 = profile3.Dimensions.AddLength(line12)
+15629: stepName = "profile3.Lines2d.AddBy2Points"
+15630: line14 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+15631: stepName = "profile3.Dimensions.Constraint"
+15632: profile3.Dimensions.Constraint = False
+15633: stepName = "profile3.Dimensions.AddLength"
+15634: dimension15 = profile3.Dimensions.AddLength(line14)
+15635: stepName = "profile3.Relations2d.AddKeypoint"
+15636: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
+15637: stepName = "profile3.Relations2d.AddKeypoint"
+15638: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
+15639: stepName = "profile3.Relations2d.AddKeypoint"
+15640: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
+15641: stepName = "profile3.Relations2d.AddKeypoint"
+15642: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+15643: stepName = "profile3.Relations2d.AddKeypoint"
+15644: profile3.Relations2d.AddKeypoint(line12, 1, line14, 0)
+15645: stepName = "profile3.Relations2d.AddFix"
+15646: profile3.Relations2d.AddFix(line4)
+15647: stepName = "profile3.End"
+15648: validation16 = profile3.[End](12)
+15649: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
+15650: stepName = "profile3.Visible"
+15651: profile3.Visible = False
+15652: stepName = "helpers.BodyVolume"
+15653: volume17 = BodyVolume(doc)
+15654: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+15655: array315 = TypedArray("Profile", New Object() {profile3})
+15656: model = doc.Models.AddFiniteExtrudedProtrusion(1, array315, PlaneSide(plane1, 1, 2), 0.03)
+15657: stepName = "helpers.CheckFeature"
+15658: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+15659: stepName = "model.ExtrudedProtrusions.Item"
+15660: feature18 = model.ExtrudedProtrusions.Item(1)
+15661: stepName = "helpers.FaceAt"
+15662: face19 = FaceAt(model, 0.025, 0.015, 0.005, 0, 0, 1)
+15663: stepName = "doc.RefPlanes.AddParallelByDistance"
+15664: plane20 = doc.RefPlanes.AddParallelByDistance(face19, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+15665: stepName = "doc.ProfileSets.Add"
+15666: ps21 = doc.ProfileSets.Add()
+15667: stepName = "ps21.Profiles.Add"
+15668: profile22 = ps21.Profiles.Add(plane20)
+15669: stepName = "profile22.Holes2d.Add"
+15670: point23 = profile22.Holes2d.Add(Coordinate(profile22, 0.025, 0.015, 0.005, 0), Coordinate(profile22, 0.025, 0.015, 0.005, 1))
+15671: stepName = "profile22.End"
+15672: validation24 = profile22.[End](1)
+15673: If CInt(validation24) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation24))
+15674: stepName = "profile22.Visible"
+15675: profile22.Visible = False
+15676: stepName = "doc.HoleDataCollection.Add"
+15677: holedata25 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+15678: stepName = "helpers.BodyVolume"
+15679: volume27 = BodyVolume(doc)
+15680: stepName = "model.Holes.AddThroughAll"
+15681: hole26 = model.Holes.AddThroughAll(profile22, 1, holedata25)
+15682: stepName = "helpers.CheckFeature"
+15683: CheckFeature(doc, hole26, volume27, "change", "model.Holes.AddThroughAll", False)
             Case "D05a"
             Case "D06a"
-15586: stepName = "helpers.BasePlane"
-15587: plane1 = BasePlane(doc, "XY")
-15588: stepName = "doc.ProfileSets.Add"
-15589: ps2 = doc.ProfileSets.Add()
-15590: stepName = "ps2.Profiles.Add"
-15591: profile3 = ps2.Profiles.Add(plane1)
-15592: stepName = "profile3.Lines2d.AddBy2Points"
-15593: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
-15594: stepName = "profile3.Dimensions.Constraint"
-15595: profile3.Dimensions.Constraint = False
-15596: stepName = "profile3.Dimensions.AddLength"
-15597: dimension5 = profile3.Dimensions.AddLength(line4)
-15598: stepName = "profile3.Lines2d.AddBy2Points"
-15599: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1))
-15600: stepName = "profile3.Dimensions.Constraint"
-15601: profile3.Dimensions.Constraint = False
-15602: stepName = "profile3.Dimensions.AddLength"
-15603: dimension7 = profile3.Dimensions.AddLength(line6)
-15604: stepName = "profile3.Lines2d.AddBy2Points"
-15605: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1), Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1))
-15606: stepName = "profile3.Dimensions.Constraint"
-15607: profile3.Dimensions.Constraint = False
-15608: stepName = "profile3.Dimensions.AddLength"
-15609: dimension9 = profile3.Dimensions.AddLength(line8)
-15610: stepName = "profile3.Lines2d.AddBy2Points"
-15611: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
-15612: stepName = "profile3.Dimensions.Constraint"
-15613: profile3.Dimensions.Constraint = False
-15614: stepName = "profile3.Dimensions.AddLength"
-15615: dimension11 = profile3.Dimensions.AddLength(line10)
-15616: stepName = "profile3.Lines2d.AddBy2Points"
-15617: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-15618: stepName = "profile3.Dimensions.Constraint"
-15619: profile3.Dimensions.Constraint = False
-15620: stepName = "profile3.Dimensions.AddLength"
-15621: dimension13 = profile3.Dimensions.AddLength(line12)
-15622: stepName = "profile3.Relations2d.AddKeypoint"
-15623: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
-15624: stepName = "profile3.Relations2d.AddKeypoint"
-15625: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
-15626: stepName = "profile3.Relations2d.AddKeypoint"
-15627: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
-15628: stepName = "profile3.Relations2d.AddKeypoint"
-15629: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
-15630: stepName = "profile3.Relations2d.AddFix"
-15631: profile3.Relations2d.AddFix(line4)
-15632: stepName = "profile3.End"
-15633: validation14 = profile3.[End](12)
-15634: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-15635: stepName = "profile3.Visible"
-15636: profile3.Visible = False
-15637: stepName = "helpers.BodyVolume"
-15638: volume15 = BodyVolume(doc)
-15639: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-15640: array315 = TypedArray("Profile", New Object() {profile3})
-15641: model = doc.Models.AddFiniteExtrudedProtrusion(1, array315, PlaneSide(plane1, 2, 2), 0.01)
-15642: stepName = "helpers.CheckFeature"
-15643: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-15644: stepName = "model.ExtrudedProtrusions.Item"
-15645: feature16 = model.ExtrudedProtrusions.Item(1)
-15646: stepName = "helpers.FaceAt"
-15647: face17 = FaceAt(model, 0.02, 0.02, 0.01, 0, 0, 1)
-15648: stepName = "doc.RefPlanes.AddParallelByDistance"
-15649: plane18 = doc.RefPlanes.AddParallelByDistance(face17, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-15650: stepName = "doc.ProfileSets.Add"
-15651: ps19 = doc.ProfileSets.Add()
-15652: stepName = "ps19.Profiles.Add"
-15653: profile20 = ps19.Profiles.Add(plane18)
-15654: stepName = "profile20.Holes2d.Add"
-15655: point21 = profile20.Holes2d.Add(Coordinate(profile20, 0.02, 0.02, 0.01, 0), Coordinate(profile20, 0.02, 0.02, 0.01, 1))
-15656: stepName = "profile20.End"
-15657: validation22 = profile20.[End](1)
-15658: If CInt(validation22) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation22))
-15659: stepName = "profile20.Visible"
-15660: profile20.Visible = False
-15661: stepName = "doc.HoleDataCollection.Add"
-15662: holedata23 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.01, 0.0, 0.0, 0.0, 0.0, 0)
-15663: stepName = "helpers.BodyVolume"
-15664: volume25 = BodyVolume(doc)
-15665: stepName = "model.Holes.AddThroughAll"
-15666: hole24 = model.Holes.AddThroughAll(profile20, 1, holedata23)
-15667: stepName = "helpers.CheckFeature"
-15668: CheckFeature(doc, hole24, volume25, "change", "model.Holes.AddThroughAll", False)
+15686: stepName = "helpers.BasePlane"
+15687: plane1 = BasePlane(doc, "XY")
+15688: stepName = "doc.ProfileSets.Add"
+15689: ps2 = doc.ProfileSets.Add()
+15690: stepName = "ps2.Profiles.Add"
+15691: profile3 = ps2.Profiles.Add(plane1)
+15692: stepName = "profile3.Lines2d.AddBy2Points"
+15693: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
+15694: stepName = "profile3.Dimensions.Constraint"
+15695: profile3.Dimensions.Constraint = False
+15696: stepName = "profile3.Dimensions.AddLength"
+15697: dimension5 = profile3.Dimensions.AddLength(line4)
+15698: stepName = "profile3.Lines2d.AddBy2Points"
+15699: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1))
+15700: stepName = "profile3.Dimensions.Constraint"
+15701: profile3.Dimensions.Constraint = False
+15702: stepName = "profile3.Dimensions.AddLength"
+15703: dimension7 = profile3.Dimensions.AddLength(line6)
+15704: stepName = "profile3.Lines2d.AddBy2Points"
+15705: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1), Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1))
+15706: stepName = "profile3.Dimensions.Constraint"
+15707: profile3.Dimensions.Constraint = False
+15708: stepName = "profile3.Dimensions.AddLength"
+15709: dimension9 = profile3.Dimensions.AddLength(line8)
+15710: stepName = "profile3.Lines2d.AddBy2Points"
+15711: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
+15712: stepName = "profile3.Dimensions.Constraint"
+15713: profile3.Dimensions.Constraint = False
+15714: stepName = "profile3.Dimensions.AddLength"
+15715: dimension11 = profile3.Dimensions.AddLength(line10)
+15716: stepName = "profile3.Lines2d.AddBy2Points"
+15717: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+15718: stepName = "profile3.Dimensions.Constraint"
+15719: profile3.Dimensions.Constraint = False
+15720: stepName = "profile3.Dimensions.AddLength"
+15721: dimension13 = profile3.Dimensions.AddLength(line12)
+15722: stepName = "profile3.Relations2d.AddKeypoint"
+15723: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
+15724: stepName = "profile3.Relations2d.AddKeypoint"
+15725: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
+15726: stepName = "profile3.Relations2d.AddKeypoint"
+15727: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
+15728: stepName = "profile3.Relations2d.AddKeypoint"
+15729: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+15730: stepName = "profile3.Relations2d.AddFix"
+15731: profile3.Relations2d.AddFix(line4)
+15732: stepName = "profile3.End"
+15733: validation14 = profile3.[End](12)
+15734: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+15735: stepName = "profile3.Visible"
+15736: profile3.Visible = False
+15737: stepName = "helpers.BodyVolume"
+15738: volume15 = BodyVolume(doc)
+15739: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+15740: array316 = TypedArray("Profile", New Object() {profile3})
+15741: model = doc.Models.AddFiniteExtrudedProtrusion(1, array316, PlaneSide(plane1, 2, 2), 0.01)
+15742: stepName = "helpers.CheckFeature"
+15743: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+15744: stepName = "model.ExtrudedProtrusions.Item"
+15745: feature16 = model.ExtrudedProtrusions.Item(1)
+15746: stepName = "helpers.FaceAt"
+15747: face17 = FaceAt(model, 0.02, 0.02, 0.01, 0, 0, 1)
+15748: stepName = "doc.RefPlanes.AddParallelByDistance"
+15749: plane18 = doc.RefPlanes.AddParallelByDistance(face17, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+15750: stepName = "doc.ProfileSets.Add"
+15751: ps19 = doc.ProfileSets.Add()
+15752: stepName = "ps19.Profiles.Add"
+15753: profile20 = ps19.Profiles.Add(plane18)
+15754: stepName = "profile20.Holes2d.Add"
+15755: point21 = profile20.Holes2d.Add(Coordinate(profile20, 0.02, 0.02, 0.01, 0), Coordinate(profile20, 0.02, 0.02, 0.01, 1))
+15756: stepName = "profile20.End"
+15757: validation22 = profile20.[End](1)
+15758: If CInt(validation22) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation22))
+15759: stepName = "profile20.Visible"
+15760: profile20.Visible = False
+15761: stepName = "doc.HoleDataCollection.Add"
+15762: holedata23 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.01, 0.0, 0.0, 0.0, 0.0, 0)
+15763: stepName = "helpers.BodyVolume"
+15764: volume25 = BodyVolume(doc)
+15765: stepName = "model.Holes.AddThroughAll"
+15766: hole24 = model.Holes.AddThroughAll(profile20, 1, holedata23)
+15767: stepName = "helpers.CheckFeature"
+15768: CheckFeature(doc, hole24, volume25, "change", "model.Holes.AddThroughAll", False)
             Case "D07a"
             Case "D08a"
             Case "D08b"
@@ -15705,1003 +15805,1003 @@ Public Module SolidEdgeFixtureBuilder
             Case "D18a"
             Case "D19a"
             Case "A12a/A12-sub"
-15685: stepName = "helpers.Dependency"
-15686: filename1 = Dependency("P01a")
-15687: stepName = "doc.Occurrences.AddByFilename"
-15688: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15689: stepName = "helpers.ClearInitialRelations"
-15690: ClearInitialRelations(occurrence2)
-15691: stepName = "occurrence2.PutTransform"
-15692: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15693: stepName = "doc.Relations3d.AddGround"
-15694: ground3 = doc.Relations3d.AddGround(occurrence2)
-15695: stepName = "helpers.Dependency"
-15696: filename4 = Dependency("P16a")
-15697: stepName = "doc.Occurrences.AddByFilename"
-15698: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15699: stepName = "helpers.ClearInitialRelations"
-15700: ClearInitialRelations(occurrence5)
-15701: stepName = "occurrence5.PutTransform"
-15702: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15703: stepName = "doc.Relations3d.AddGround"
-15704: ground6 = doc.Relations3d.AddGround(occurrence5)
-15705: stepName = "helpers.CheckAssembly"
-15706: CheckAssembly(doc, 2, 2, 0)
+15785: stepName = "helpers.Dependency"
+15786: filename1 = Dependency("P01a")
+15787: stepName = "doc.Occurrences.AddByFilename"
+15788: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15789: stepName = "helpers.ClearInitialRelations"
+15790: ClearInitialRelations(occurrence2)
+15791: stepName = "occurrence2.PutTransform"
+15792: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15793: stepName = "doc.Relations3d.AddGround"
+15794: ground3 = doc.Relations3d.AddGround(occurrence2)
+15795: stepName = "helpers.Dependency"
+15796: filename4 = Dependency("P16a")
+15797: stepName = "doc.Occurrences.AddByFilename"
+15798: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15799: stepName = "helpers.ClearInitialRelations"
+15800: ClearInitialRelations(occurrence5)
+15801: stepName = "occurrence5.PutTransform"
+15802: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15803: stepName = "doc.Relations3d.AddGround"
+15804: ground6 = doc.Relations3d.AddGround(occurrence5)
+15805: stepName = "helpers.CheckAssembly"
+15806: CheckAssembly(doc, 2, 2, 0)
             Case "A12b/A12-sub"
-15708: stepName = "helpers.Dependency"
-15709: filename1 = Dependency("P01a")
-15710: stepName = "doc.Occurrences.AddByFilename"
-15711: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15712: stepName = "helpers.ClearInitialRelations"
-15713: ClearInitialRelations(occurrence2)
-15714: stepName = "occurrence2.PutTransform"
-15715: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15716: stepName = "doc.Relations3d.AddGround"
-15717: ground3 = doc.Relations3d.AddGround(occurrence2)
-15718: stepName = "helpers.Dependency"
-15719: filename4 = Dependency("P16a")
-15720: stepName = "doc.Occurrences.AddByFilename"
-15721: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15722: stepName = "helpers.ClearInitialRelations"
-15723: ClearInitialRelations(occurrence5)
-15724: stepName = "occurrence5.PutTransform"
-15725: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15726: stepName = "doc.Relations3d.AddGround"
-15727: ground6 = doc.Relations3d.AddGround(occurrence5)
-15728: stepName = "helpers.CheckAssembly"
-15729: CheckAssembly(doc, 2, 2, 0)
+15808: stepName = "helpers.Dependency"
+15809: filename1 = Dependency("P01a")
+15810: stepName = "doc.Occurrences.AddByFilename"
+15811: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15812: stepName = "helpers.ClearInitialRelations"
+15813: ClearInitialRelations(occurrence2)
+15814: stepName = "occurrence2.PutTransform"
+15815: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15816: stepName = "doc.Relations3d.AddGround"
+15817: ground3 = doc.Relations3d.AddGround(occurrence2)
+15818: stepName = "helpers.Dependency"
+15819: filename4 = Dependency("P16a")
+15820: stepName = "doc.Occurrences.AddByFilename"
+15821: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15822: stepName = "helpers.ClearInitialRelations"
+15823: ClearInitialRelations(occurrence5)
+15824: stepName = "occurrence5.PutTransform"
+15825: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15826: stepName = "doc.Relations3d.AddGround"
+15827: ground6 = doc.Relations3d.AddGround(occurrence5)
+15828: stepName = "helpers.CheckAssembly"
+15829: CheckAssembly(doc, 2, 2, 0)
             Case "A12c/A12-sub"
-15731: stepName = "helpers.Dependency"
-15732: filename1 = Dependency("P01a")
-15733: stepName = "doc.Occurrences.AddByFilename"
-15734: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15735: stepName = "helpers.ClearInitialRelations"
-15736: ClearInitialRelations(occurrence2)
-15737: stepName = "occurrence2.PutTransform"
-15738: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15739: stepName = "doc.Relations3d.AddGround"
-15740: ground3 = doc.Relations3d.AddGround(occurrence2)
-15741: stepName = "helpers.Dependency"
-15742: filename4 = Dependency("P16a")
-15743: stepName = "doc.Occurrences.AddByFilename"
-15744: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15745: stepName = "helpers.ClearInitialRelations"
-15746: ClearInitialRelations(occurrence5)
-15747: stepName = "occurrence5.PutTransform"
-15748: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15749: stepName = "doc.Relations3d.AddGround"
-15750: ground6 = doc.Relations3d.AddGround(occurrence5)
-15751: stepName = "helpers.CheckAssembly"
-15752: CheckAssembly(doc, 2, 2, 0)
+15831: stepName = "helpers.Dependency"
+15832: filename1 = Dependency("P01a")
+15833: stepName = "doc.Occurrences.AddByFilename"
+15834: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15835: stepName = "helpers.ClearInitialRelations"
+15836: ClearInitialRelations(occurrence2)
+15837: stepName = "occurrence2.PutTransform"
+15838: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15839: stepName = "doc.Relations3d.AddGround"
+15840: ground3 = doc.Relations3d.AddGround(occurrence2)
+15841: stepName = "helpers.Dependency"
+15842: filename4 = Dependency("P16a")
+15843: stepName = "doc.Occurrences.AddByFilename"
+15844: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15845: stepName = "helpers.ClearInitialRelations"
+15846: ClearInitialRelations(occurrence5)
+15847: stepName = "occurrence5.PutTransform"
+15848: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15849: stepName = "doc.Relations3d.AddGround"
+15850: ground6 = doc.Relations3d.AddGround(occurrence5)
+15851: stepName = "helpers.CheckAssembly"
+15852: CheckAssembly(doc, 2, 2, 0)
             Case "A13a/A13-pair"
-15754: stepName = "helpers.Dependency"
-15755: filename1 = Dependency("P01a")
-15756: stepName = "doc.Occurrences.AddByFilename"
-15757: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15758: stepName = "helpers.ClearInitialRelations"
-15759: ClearInitialRelations(occurrence2)
-15760: stepName = "occurrence2.PutTransform"
-15761: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15762: stepName = "doc.Relations3d.AddGround"
-15763: ground3 = doc.Relations3d.AddGround(occurrence2)
-15764: stepName = "helpers.Dependency"
-15765: filename4 = Dependency("P16a")
-15766: stepName = "doc.Occurrences.AddByFilename"
-15767: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15768: stepName = "helpers.ClearInitialRelations"
-15769: ClearInitialRelations(occurrence5)
-15770: stepName = "occurrence5.PutTransform"
-15771: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15772: stepName = "doc.Relations3d.AddGround"
-15773: ground6 = doc.Relations3d.AddGround(occurrence5)
-15774: stepName = "helpers.CheckAssembly"
-15775: CheckAssembly(doc, 2, 2, 0)
+15854: stepName = "helpers.Dependency"
+15855: filename1 = Dependency("P01a")
+15856: stepName = "doc.Occurrences.AddByFilename"
+15857: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15858: stepName = "helpers.ClearInitialRelations"
+15859: ClearInitialRelations(occurrence2)
+15860: stepName = "occurrence2.PutTransform"
+15861: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15862: stepName = "doc.Relations3d.AddGround"
+15863: ground3 = doc.Relations3d.AddGround(occurrence2)
+15864: stepName = "helpers.Dependency"
+15865: filename4 = Dependency("P16a")
+15866: stepName = "doc.Occurrences.AddByFilename"
+15867: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15868: stepName = "helpers.ClearInitialRelations"
+15869: ClearInitialRelations(occurrence5)
+15870: stepName = "occurrence5.PutTransform"
+15871: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15872: stepName = "doc.Relations3d.AddGround"
+15873: ground6 = doc.Relations3d.AddGround(occurrence5)
+15874: stepName = "helpers.CheckAssembly"
+15875: CheckAssembly(doc, 2, 2, 0)
             Case "A13a/A13-mid"
-15777: stepName = "helpers.Dependency"
-15778: filename1 = Dependency("P02a")
-15779: stepName = "doc.Occurrences.AddByFilename"
-15780: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15781: stepName = "helpers.ClearInitialRelations"
-15782: ClearInitialRelations(occurrence2)
-15783: stepName = "occurrence2.PutTransform"
-15784: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15785: stepName = "doc.Relations3d.AddGround"
-15786: ground3 = doc.Relations3d.AddGround(occurrence2)
-15787: stepName = "helpers.SubAssemblyFile"
-15788: filename4 = SubAssemblyFile(doc, "A13a/A13-pair", "A13-pair")
-15789: stepName = "doc.Occurrences.AddByFilename"
-15790: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15791: stepName = "helpers.ClearInitialRelations"
-15792: ClearInitialRelations(occurrence5)
-15793: stepName = "occurrence5.PutTransform"
-15794: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15795: stepName = "doc.Relations3d.AddGround"
-15796: ground6 = doc.Relations3d.AddGround(occurrence5)
-15797: stepName = "helpers.CheckAssembly"
-15798: CheckAssembly(doc, 2, 2, 0)
+15877: stepName = "helpers.Dependency"
+15878: filename1 = Dependency("P02a")
+15879: stepName = "doc.Occurrences.AddByFilename"
+15880: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15881: stepName = "helpers.ClearInitialRelations"
+15882: ClearInitialRelations(occurrence2)
+15883: stepName = "occurrence2.PutTransform"
+15884: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15885: stepName = "doc.Relations3d.AddGround"
+15886: ground3 = doc.Relations3d.AddGround(occurrence2)
+15887: stepName = "helpers.SubAssemblyFile"
+15888: filename4 = SubAssemblyFile(doc, "A13a/A13-pair", "A13-pair")
+15889: stepName = "doc.Occurrences.AddByFilename"
+15890: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15891: stepName = "helpers.ClearInitialRelations"
+15892: ClearInitialRelations(occurrence5)
+15893: stepName = "occurrence5.PutTransform"
+15894: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15895: stepName = "doc.Relations3d.AddGround"
+15896: ground6 = doc.Relations3d.AddGround(occurrence5)
+15897: stepName = "helpers.CheckAssembly"
+15898: CheckAssembly(doc, 2, 2, 0)
             Case "A13b/A13-pair"
-15800: stepName = "helpers.Dependency"
-15801: filename1 = Dependency("P01a")
-15802: stepName = "doc.Occurrences.AddByFilename"
-15803: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15804: stepName = "helpers.ClearInitialRelations"
-15805: ClearInitialRelations(occurrence2)
-15806: stepName = "occurrence2.PutTransform"
-15807: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15808: stepName = "doc.Relations3d.AddGround"
-15809: ground3 = doc.Relations3d.AddGround(occurrence2)
-15810: stepName = "helpers.Dependency"
-15811: filename4 = Dependency("P16a")
-15812: stepName = "doc.Occurrences.AddByFilename"
-15813: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15814: stepName = "helpers.ClearInitialRelations"
-15815: ClearInitialRelations(occurrence5)
-15816: stepName = "occurrence5.PutTransform"
-15817: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15818: stepName = "doc.Relations3d.AddGround"
-15819: ground6 = doc.Relations3d.AddGround(occurrence5)
-15820: stepName = "helpers.CheckAssembly"
-15821: CheckAssembly(doc, 2, 2, 0)
+15900: stepName = "helpers.Dependency"
+15901: filename1 = Dependency("P01a")
+15902: stepName = "doc.Occurrences.AddByFilename"
+15903: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15904: stepName = "helpers.ClearInitialRelations"
+15905: ClearInitialRelations(occurrence2)
+15906: stepName = "occurrence2.PutTransform"
+15907: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15908: stepName = "doc.Relations3d.AddGround"
+15909: ground3 = doc.Relations3d.AddGround(occurrence2)
+15910: stepName = "helpers.Dependency"
+15911: filename4 = Dependency("P16a")
+15912: stepName = "doc.Occurrences.AddByFilename"
+15913: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15914: stepName = "helpers.ClearInitialRelations"
+15915: ClearInitialRelations(occurrence5)
+15916: stepName = "occurrence5.PutTransform"
+15917: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15918: stepName = "doc.Relations3d.AddGround"
+15919: ground6 = doc.Relations3d.AddGround(occurrence5)
+15920: stepName = "helpers.CheckAssembly"
+15921: CheckAssembly(doc, 2, 2, 0)
             Case "A13b/A13-mid"
-15823: stepName = "helpers.Dependency"
-15824: filename1 = Dependency("P02a")
-15825: stepName = "doc.Occurrences.AddByFilename"
-15826: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15827: stepName = "helpers.ClearInitialRelations"
-15828: ClearInitialRelations(occurrence2)
-15829: stepName = "occurrence2.PutTransform"
-15830: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15831: stepName = "doc.Relations3d.AddGround"
-15832: ground3 = doc.Relations3d.AddGround(occurrence2)
-15833: stepName = "helpers.SubAssemblyFile"
-15834: filename4 = SubAssemblyFile(doc, "A13b/A13-pair", "A13-pair")
-15835: stepName = "doc.Occurrences.AddByFilename"
-15836: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15837: stepName = "helpers.ClearInitialRelations"
-15838: ClearInitialRelations(occurrence5)
-15839: stepName = "occurrence5.PutTransform"
-15840: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15841: stepName = "doc.Relations3d.AddGround"
-15842: ground6 = doc.Relations3d.AddGround(occurrence5)
-15843: stepName = "helpers.CheckAssembly"
-15844: CheckAssembly(doc, 2, 2, 0)
+15923: stepName = "helpers.Dependency"
+15924: filename1 = Dependency("P02a")
+15925: stepName = "doc.Occurrences.AddByFilename"
+15926: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15927: stepName = "helpers.ClearInitialRelations"
+15928: ClearInitialRelations(occurrence2)
+15929: stepName = "occurrence2.PutTransform"
+15930: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15931: stepName = "doc.Relations3d.AddGround"
+15932: ground3 = doc.Relations3d.AddGround(occurrence2)
+15933: stepName = "helpers.SubAssemblyFile"
+15934: filename4 = SubAssemblyFile(doc, "A13b/A13-pair", "A13-pair")
+15935: stepName = "doc.Occurrences.AddByFilename"
+15936: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15937: stepName = "helpers.ClearInitialRelations"
+15938: ClearInitialRelations(occurrence5)
+15939: stepName = "occurrence5.PutTransform"
+15940: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15941: stepName = "doc.Relations3d.AddGround"
+15942: ground6 = doc.Relations3d.AddGround(occurrence5)
+15943: stepName = "helpers.CheckAssembly"
+15944: CheckAssembly(doc, 2, 2, 0)
             Case "A21a/A21-pair"
-15846: stepName = "helpers.Dependency"
-15847: filename1 = Dependency("P01a")
-15848: stepName = "doc.Occurrences.AddByFilename"
-15849: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15850: stepName = "helpers.ClearInitialRelations"
-15851: ClearInitialRelations(occurrence2)
-15852: stepName = "occurrence2.PutTransform"
-15853: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15854: stepName = "doc.Relations3d.AddGround"
-15855: ground3 = doc.Relations3d.AddGround(occurrence2)
-15856: stepName = "helpers.Dependency"
-15857: filename4 = Dependency("P16a")
-15858: stepName = "doc.Occurrences.AddByFilename"
-15859: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15860: stepName = "helpers.ClearInitialRelations"
-15861: ClearInitialRelations(occurrence5)
-15862: stepName = "occurrence5.PutTransform"
-15863: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15864: stepName = "doc.Relations3d.AddGround"
-15865: ground6 = doc.Relations3d.AddGround(occurrence5)
-15866: stepName = "helpers.CheckAssembly"
-15867: CheckAssembly(doc, 2, 2, 0)
+15946: stepName = "helpers.Dependency"
+15947: filename1 = Dependency("P01a")
+15948: stepName = "doc.Occurrences.AddByFilename"
+15949: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15950: stepName = "helpers.ClearInitialRelations"
+15951: ClearInitialRelations(occurrence2)
+15952: stepName = "occurrence2.PutTransform"
+15953: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15954: stepName = "doc.Relations3d.AddGround"
+15955: ground3 = doc.Relations3d.AddGround(occurrence2)
+15956: stepName = "helpers.Dependency"
+15957: filename4 = Dependency("P16a")
+15958: stepName = "doc.Occurrences.AddByFilename"
+15959: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15960: stepName = "helpers.ClearInitialRelations"
+15961: ClearInitialRelations(occurrence5)
+15962: stepName = "occurrence5.PutTransform"
+15963: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15964: stepName = "doc.Relations3d.AddGround"
+15965: ground6 = doc.Relations3d.AddGround(occurrence5)
+15966: stepName = "helpers.CheckAssembly"
+15967: CheckAssembly(doc, 2, 2, 0)
             Case "A21b/A21-pair"
-15869: stepName = "helpers.Dependency"
-15870: filename1 = Dependency("P01a")
-15871: stepName = "doc.Occurrences.AddByFilename"
-15872: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15873: stepName = "helpers.ClearInitialRelations"
-15874: ClearInitialRelations(occurrence2)
-15875: stepName = "occurrence2.PutTransform"
-15876: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15877: stepName = "doc.Relations3d.AddGround"
-15878: ground3 = doc.Relations3d.AddGround(occurrence2)
-15879: stepName = "helpers.Dependency"
-15880: filename4 = Dependency("P16a")
-15881: stepName = "doc.Occurrences.AddByFilename"
-15882: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15883: stepName = "helpers.ClearInitialRelations"
-15884: ClearInitialRelations(occurrence5)
-15885: stepName = "occurrence5.PutTransform"
-15886: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15887: stepName = "doc.Relations3d.AddGround"
-15888: ground6 = doc.Relations3d.AddGround(occurrence5)
-15889: stepName = "helpers.CheckAssembly"
-15890: CheckAssembly(doc, 2, 2, 0)
+15969: stepName = "helpers.Dependency"
+15970: filename1 = Dependency("P01a")
+15971: stepName = "doc.Occurrences.AddByFilename"
+15972: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15973: stepName = "helpers.ClearInitialRelations"
+15974: ClearInitialRelations(occurrence2)
+15975: stepName = "occurrence2.PutTransform"
+15976: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+15977: stepName = "doc.Relations3d.AddGround"
+15978: ground3 = doc.Relations3d.AddGround(occurrence2)
+15979: stepName = "helpers.Dependency"
+15980: filename4 = Dependency("P16a")
+15981: stepName = "doc.Occurrences.AddByFilename"
+15982: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+15983: stepName = "helpers.ClearInitialRelations"
+15984: ClearInitialRelations(occurrence5)
+15985: stepName = "occurrence5.PutTransform"
+15986: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+15987: stepName = "doc.Relations3d.AddGround"
+15988: ground6 = doc.Relations3d.AddGround(occurrence5)
+15989: stepName = "helpers.CheckAssembly"
+15990: CheckAssembly(doc, 2, 2, 0)
             Case "A21c/A21-pair"
-15892: stepName = "helpers.Dependency"
-15893: filename1 = Dependency("P01a")
-15894: stepName = "doc.Occurrences.AddByFilename"
-15895: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15896: stepName = "helpers.ClearInitialRelations"
-15897: ClearInitialRelations(occurrence2)
-15898: stepName = "occurrence2.PutTransform"
-15899: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15900: stepName = "doc.Relations3d.AddGround"
-15901: ground3 = doc.Relations3d.AddGround(occurrence2)
-15902: stepName = "helpers.Dependency"
-15903: filename4 = Dependency("P16a")
-15904: stepName = "doc.Occurrences.AddByFilename"
-15905: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15906: stepName = "helpers.ClearInitialRelations"
-15907: ClearInitialRelations(occurrence5)
-15908: stepName = "occurrence5.PutTransform"
-15909: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15910: stepName = "doc.Relations3d.AddGround"
-15911: ground6 = doc.Relations3d.AddGround(occurrence5)
-15912: stepName = "helpers.CheckAssembly"
-15913: CheckAssembly(doc, 2, 2, 0)
+15992: stepName = "helpers.Dependency"
+15993: filename1 = Dependency("P01a")
+15994: stepName = "doc.Occurrences.AddByFilename"
+15995: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+15996: stepName = "helpers.ClearInitialRelations"
+15997: ClearInitialRelations(occurrence2)
+15998: stepName = "occurrence2.PutTransform"
+15999: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+16000: stepName = "doc.Relations3d.AddGround"
+16001: ground3 = doc.Relations3d.AddGround(occurrence2)
+16002: stepName = "helpers.Dependency"
+16003: filename4 = Dependency("P16a")
+16004: stepName = "doc.Occurrences.AddByFilename"
+16005: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+16006: stepName = "helpers.ClearInitialRelations"
+16007: ClearInitialRelations(occurrence5)
+16008: stepName = "occurrence5.PutTransform"
+16009: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+16010: stepName = "doc.Relations3d.AddGround"
+16011: ground6 = doc.Relations3d.AddGround(occurrence5)
+16012: stepName = "helpers.CheckAssembly"
+16013: CheckAssembly(doc, 2, 2, 0)
             Case "A22a/A21-pair"
-15915: stepName = "helpers.Dependency"
-15916: filename1 = Dependency("P01a")
-15917: stepName = "doc.Occurrences.AddByFilename"
-15918: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15919: stepName = "helpers.ClearInitialRelations"
-15920: ClearInitialRelations(occurrence2)
-15921: stepName = "occurrence2.PutTransform"
-15922: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15923: stepName = "doc.Relations3d.AddGround"
-15924: ground3 = doc.Relations3d.AddGround(occurrence2)
-15925: stepName = "helpers.Dependency"
-15926: filename4 = Dependency("P16a")
-15927: stepName = "doc.Occurrences.AddByFilename"
-15928: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15929: stepName = "helpers.ClearInitialRelations"
-15930: ClearInitialRelations(occurrence5)
-15931: stepName = "occurrence5.PutTransform"
-15932: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15933: stepName = "doc.Relations3d.AddGround"
-15934: ground6 = doc.Relations3d.AddGround(occurrence5)
-15935: stepName = "helpers.CheckAssembly"
-15936: CheckAssembly(doc, 2, 2, 0)
+16015: stepName = "helpers.Dependency"
+16016: filename1 = Dependency("P01a")
+16017: stepName = "doc.Occurrences.AddByFilename"
+16018: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+16019: stepName = "helpers.ClearInitialRelations"
+16020: ClearInitialRelations(occurrence2)
+16021: stepName = "occurrence2.PutTransform"
+16022: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+16023: stepName = "doc.Relations3d.AddGround"
+16024: ground3 = doc.Relations3d.AddGround(occurrence2)
+16025: stepName = "helpers.Dependency"
+16026: filename4 = Dependency("P16a")
+16027: stepName = "doc.Occurrences.AddByFilename"
+16028: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+16029: stepName = "helpers.ClearInitialRelations"
+16030: ClearInitialRelations(occurrence5)
+16031: stepName = "occurrence5.PutTransform"
+16032: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+16033: stepName = "doc.Relations3d.AddGround"
+16034: ground6 = doc.Relations3d.AddGround(occurrence5)
+16035: stepName = "helpers.CheckAssembly"
+16036: CheckAssembly(doc, 2, 2, 0)
             Case "A22b/A21-pair"
-15938: stepName = "helpers.Dependency"
-15939: filename1 = Dependency("P01a")
-15940: stepName = "doc.Occurrences.AddByFilename"
-15941: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15942: stepName = "helpers.ClearInitialRelations"
-15943: ClearInitialRelations(occurrence2)
-15944: stepName = "occurrence2.PutTransform"
-15945: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15946: stepName = "doc.Relations3d.AddGround"
-15947: ground3 = doc.Relations3d.AddGround(occurrence2)
-15948: stepName = "helpers.Dependency"
-15949: filename4 = Dependency("P16a")
-15950: stepName = "doc.Occurrences.AddByFilename"
-15951: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15952: stepName = "helpers.ClearInitialRelations"
-15953: ClearInitialRelations(occurrence5)
-15954: stepName = "occurrence5.PutTransform"
-15955: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15956: stepName = "doc.Relations3d.AddGround"
-15957: ground6 = doc.Relations3d.AddGround(occurrence5)
-15958: stepName = "helpers.CheckAssembly"
-15959: CheckAssembly(doc, 2, 2, 0)
+16038: stepName = "helpers.Dependency"
+16039: filename1 = Dependency("P01a")
+16040: stepName = "doc.Occurrences.AddByFilename"
+16041: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+16042: stepName = "helpers.ClearInitialRelations"
+16043: ClearInitialRelations(occurrence2)
+16044: stepName = "occurrence2.PutTransform"
+16045: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+16046: stepName = "doc.Relations3d.AddGround"
+16047: ground3 = doc.Relations3d.AddGround(occurrence2)
+16048: stepName = "helpers.Dependency"
+16049: filename4 = Dependency("P16a")
+16050: stepName = "doc.Occurrences.AddByFilename"
+16051: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+16052: stepName = "helpers.ClearInitialRelations"
+16053: ClearInitialRelations(occurrence5)
+16054: stepName = "occurrence5.PutTransform"
+16055: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+16056: stepName = "doc.Relations3d.AddGround"
+16057: ground6 = doc.Relations3d.AddGround(occurrence5)
+16058: stepName = "helpers.CheckAssembly"
+16059: CheckAssembly(doc, 2, 2, 0)
             Case "A24a/A24-pair"
-15961: stepName = "helpers.Dependency"
-15962: filename1 = Dependency("P01a")
-15963: stepName = "doc.Occurrences.AddByFilename"
-15964: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-15965: stepName = "helpers.ClearInitialRelations"
-15966: ClearInitialRelations(occurrence2)
-15967: stepName = "occurrence2.PutTransform"
-15968: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-15969: stepName = "doc.Relations3d.AddGround"
-15970: ground3 = doc.Relations3d.AddGround(occurrence2)
-15971: stepName = "helpers.Dependency"
-15972: filename4 = Dependency("P16a")
-15973: stepName = "doc.Occurrences.AddByFilename"
-15974: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-15975: stepName = "helpers.ClearInitialRelations"
-15976: ClearInitialRelations(occurrence5)
-15977: stepName = "occurrence5.PutTransform"
-15978: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-15979: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-15980: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-15981: stepName = "helpers.FaceAt"
-15982: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.0, 0, 0, -1)
-15983: stepName = "doc.CreateReference"
-15984: reference8 = doc.CreateReference(occurrence5, face7)
-15985: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-15986: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
-15987: stepName = "helpers.FaceAt"
-15988: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
-15989: stepName = "doc.CreateReference"
-15990: reference11 = doc.CreateReference(occurrence2, face10)
-15991: stepName = "doc.Relations3d.AddPlanar"
-15992: array316 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
-15993: array317 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
-15994: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array316, array317)
-15995: stepName = "relation12.FixedOffset"
-15996: relation12.FixedOffset = True
-15997: stepName = "relation12.Offset"
-15998: relation12.Offset = 0.0
-15999: stepName = "relation12.NormalsAligned"
-16000: relation12.NormalsAligned = False
-16001: stepName = "helpers.CheckJoint"
-16002: CheckJoint(relation12, "planar", 0.0, 0.0, False)
-16003: stepName = "helpers.CheckAssembly"
-16004: CheckAssembly(doc, 2, 2, 1)
+16061: stepName = "helpers.Dependency"
+16062: filename1 = Dependency("P01a")
+16063: stepName = "doc.Occurrences.AddByFilename"
+16064: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+16065: stepName = "helpers.ClearInitialRelations"
+16066: ClearInitialRelations(occurrence2)
+16067: stepName = "occurrence2.PutTransform"
+16068: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+16069: stepName = "doc.Relations3d.AddGround"
+16070: ground3 = doc.Relations3d.AddGround(occurrence2)
+16071: stepName = "helpers.Dependency"
+16072: filename4 = Dependency("P16a")
+16073: stepName = "doc.Occurrences.AddByFilename"
+16074: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+16075: stepName = "helpers.ClearInitialRelations"
+16076: ClearInitialRelations(occurrence5)
+16077: stepName = "occurrence5.PutTransform"
+16078: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+16079: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+16080: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
+16081: stepName = "helpers.FaceAt"
+16082: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.0, 0, 0, -1)
+16083: stepName = "doc.CreateReference"
+16084: reference8 = doc.CreateReference(occurrence5, face7)
+16085: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+16086: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+16087: stepName = "helpers.FaceAt"
+16088: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+16089: stepName = "doc.CreateReference"
+16090: reference11 = doc.CreateReference(occurrence2, face10)
+16091: stepName = "doc.Relations3d.AddPlanar"
+16092: array317 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
+16093: array318 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
+16094: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array317, array318)
+16095: stepName = "relation12.FixedOffset"
+16096: relation12.FixedOffset = True
+16097: stepName = "relation12.Offset"
+16098: relation12.Offset = 0.0
+16099: stepName = "relation12.NormalsAligned"
+16100: relation12.NormalsAligned = False
+16101: stepName = "helpers.CheckJoint"
+16102: CheckJoint(relation12, "planar", 0.0, 0.0, False)
+16103: stepName = "helpers.CheckAssembly"
+16104: CheckAssembly(doc, 2, 2, 1)
             Case "A24b/A24-pair"
-16006: stepName = "helpers.Dependency"
-16007: filename1 = Dependency("P01a")
-16008: stepName = "doc.Occurrences.AddByFilename"
-16009: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-16010: stepName = "helpers.ClearInitialRelations"
-16011: ClearInitialRelations(occurrence2)
-16012: stepName = "occurrence2.PutTransform"
-16013: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-16014: stepName = "doc.Relations3d.AddGround"
-16015: ground3 = doc.Relations3d.AddGround(occurrence2)
-16016: stepName = "helpers.Dependency"
-16017: filename4 = Dependency("P16a")
-16018: stepName = "doc.Occurrences.AddByFilename"
-16019: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-16020: stepName = "helpers.ClearInitialRelations"
-16021: ClearInitialRelations(occurrence5)
-16022: stepName = "occurrence5.PutTransform"
-16023: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
-16024: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-16025: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-16026: stepName = "helpers.FaceAt"
-16027: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.0, 0, 0, -1)
-16028: stepName = "doc.CreateReference"
-16029: reference8 = doc.CreateReference(occurrence5, face7)
-16030: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-16031: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
-16032: stepName = "helpers.FaceAt"
-16033: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
-16034: stepName = "doc.CreateReference"
-16035: reference11 = doc.CreateReference(occurrence2, face10)
-16036: stepName = "doc.Relations3d.AddPlanar"
-16037: array318 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
-16038: array319 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
-16039: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array318, array319)
-16040: stepName = "relation12.FixedOffset"
-16041: relation12.FixedOffset = True
-16042: stepName = "relation12.Offset"
-16043: relation12.Offset = 0.0
-16044: stepName = "relation12.NormalsAligned"
-16045: relation12.NormalsAligned = False
-16046: stepName = "helpers.CheckJoint"
-16047: CheckJoint(relation12, "planar", 0.0, 0.0, False)
-16048: stepName = "helpers.CheckAssembly"
-16049: CheckAssembly(doc, 2, 2, 1)
+16106: stepName = "helpers.Dependency"
+16107: filename1 = Dependency("P01a")
+16108: stepName = "doc.Occurrences.AddByFilename"
+16109: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+16110: stepName = "helpers.ClearInitialRelations"
+16111: ClearInitialRelations(occurrence2)
+16112: stepName = "occurrence2.PutTransform"
+16113: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+16114: stepName = "doc.Relations3d.AddGround"
+16115: ground3 = doc.Relations3d.AddGround(occurrence2)
+16116: stepName = "helpers.Dependency"
+16117: filename4 = Dependency("P16a")
+16118: stepName = "doc.Occurrences.AddByFilename"
+16119: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+16120: stepName = "helpers.ClearInitialRelations"
+16121: ClearInitialRelations(occurrence5)
+16122: stepName = "occurrence5.PutTransform"
+16123: occurrence5.PutTransform(0.0, 0.0, 0.01, 0, 0, 0)
+16124: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+16125: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
+16126: stepName = "helpers.FaceAt"
+16127: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.0, 0, 0, -1)
+16128: stepName = "doc.CreateReference"
+16129: reference8 = doc.CreateReference(occurrence5, face7)
+16130: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+16131: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+16132: stepName = "helpers.FaceAt"
+16133: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+16134: stepName = "doc.CreateReference"
+16135: reference11 = doc.CreateReference(occurrence2, face10)
+16136: stepName = "doc.Relations3d.AddPlanar"
+16137: array319 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
+16138: array320 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
+16139: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array319, array320)
+16140: stepName = "relation12.FixedOffset"
+16141: relation12.FixedOffset = True
+16142: stepName = "relation12.Offset"
+16143: relation12.Offset = 0.0
+16144: stepName = "relation12.NormalsAligned"
+16145: relation12.NormalsAligned = False
+16146: stepName = "helpers.CheckJoint"
+16147: CheckJoint(relation12, "planar", 0.0, 0.0, False)
+16148: stepName = "helpers.CheckAssembly"
+16149: CheckAssembly(doc, 2, 2, 1)
             Case "F10a-block"
-16051: stepName = "helpers.BasePlane"
-16052: plane1 = BasePlane(doc, "XY")
-16053: stepName = "doc.ProfileSets.Add"
-16054: ps2 = doc.ProfileSets.Add()
-16055: stepName = "ps2.Profiles.Add"
-16056: profile3 = ps2.Profiles.Add(plane1)
-16057: stepName = "profile3.Lines2d.AddBy2Points"
-16058: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16059: stepName = "profile3.Lines2d.AddBy2Points"
-16060: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16061: stepName = "profile3.Lines2d.AddBy2Points"
-16062: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16063: stepName = "profile3.Lines2d.AddBy2Points"
-16064: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16065: stepName = "profile3.Relations2d.AddKeypoint"
-16066: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16067: stepName = "profile3.Relations2d.AddKeypoint"
-16068: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16069: stepName = "profile3.Relations2d.AddKeypoint"
-16070: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16071: stepName = "profile3.Relations2d.AddKeypoint"
-16072: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16073: stepName = "profile3.Relations2d.AddFix"
-16074: profile3.Relations2d.AddFix(line4)
-16075: stepName = "profile3.Relations2d.AddFix"
-16076: profile3.Relations2d.AddFix(line6)
-16077: stepName = "profile3.Dimensions.Constraint"
-16078: profile3.Dimensions.Constraint = False
-16079: stepName = "profile3.Dimensions.AddLength"
-16080: dimension8 = profile3.Dimensions.AddLength(line4)
-16081: stepName = "profile3.Dimensions.AddLength"
-16082: dimension9 = profile3.Dimensions.AddLength(line5)
-16083: stepName = "profile3.End"
-16084: validation10 = profile3.[End](12)
-16085: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16086: stepName = "profile3.Visible"
-16087: profile3.Visible = False
-16088: stepName = "helpers.BodyVolume"
-16089: volume11 = BodyVolume(doc)
-16090: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16091: array320 = TypedArray("Profile", New Object() {profile3})
-16092: model = doc.Models.AddFiniteExtrudedProtrusion(1, array320, PlaneSide(plane1, 2, 2), 0.01)
-16093: stepName = "helpers.CheckFeature"
-16094: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16095: stepName = "model.ExtrudedProtrusions.Item"
-16096: feature12 = model.ExtrudedProtrusions.Item(1)
+16151: stepName = "helpers.BasePlane"
+16152: plane1 = BasePlane(doc, "XY")
+16153: stepName = "doc.ProfileSets.Add"
+16154: ps2 = doc.ProfileSets.Add()
+16155: stepName = "ps2.Profiles.Add"
+16156: profile3 = ps2.Profiles.Add(plane1)
+16157: stepName = "profile3.Lines2d.AddBy2Points"
+16158: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16159: stepName = "profile3.Lines2d.AddBy2Points"
+16160: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16161: stepName = "profile3.Lines2d.AddBy2Points"
+16162: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16163: stepName = "profile3.Lines2d.AddBy2Points"
+16164: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16165: stepName = "profile3.Relations2d.AddKeypoint"
+16166: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16167: stepName = "profile3.Relations2d.AddKeypoint"
+16168: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16169: stepName = "profile3.Relations2d.AddKeypoint"
+16170: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16171: stepName = "profile3.Relations2d.AddKeypoint"
+16172: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16173: stepName = "profile3.Relations2d.AddFix"
+16174: profile3.Relations2d.AddFix(line4)
+16175: stepName = "profile3.Relations2d.AddFix"
+16176: profile3.Relations2d.AddFix(line6)
+16177: stepName = "profile3.Dimensions.Constraint"
+16178: profile3.Dimensions.Constraint = False
+16179: stepName = "profile3.Dimensions.AddLength"
+16180: dimension8 = profile3.Dimensions.AddLength(line4)
+16181: stepName = "profile3.Dimensions.AddLength"
+16182: dimension9 = profile3.Dimensions.AddLength(line5)
+16183: stepName = "profile3.End"
+16184: validation10 = profile3.[End](12)
+16185: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16186: stepName = "profile3.Visible"
+16187: profile3.Visible = False
+16188: stepName = "helpers.BodyVolume"
+16189: volume11 = BodyVolume(doc)
+16190: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16191: array321 = TypedArray("Profile", New Object() {profile3})
+16192: model = doc.Models.AddFiniteExtrudedProtrusion(1, array321, PlaneSide(plane1, 2, 2), 0.01)
+16193: stepName = "helpers.CheckFeature"
+16194: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16195: stepName = "model.ExtrudedProtrusions.Item"
+16196: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10a-pin"
-16098: stepName = "helpers.BasePlane"
-16099: plane1 = BasePlane(doc, "XY")
-16100: stepName = "doc.ProfileSets.Add"
-16101: ps2 = doc.ProfileSets.Add()
-16102: stepName = "ps2.Profiles.Add"
-16103: profile3 = ps2.Profiles.Add(plane1)
-16104: stepName = "profile3.Circles2d.AddByCenterRadius"
-16105: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16106: stepName = "profile3.Relations2d.AddFix"
-16107: profile3.Relations2d.AddFix(circle4)
-16108: stepName = "profile3.Dimensions.Constraint"
-16109: profile3.Dimensions.Constraint = False
-16110: stepName = "profile3.Dimensions.AddCircularDiameter"
-16111: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16112: stepName = "profile3.End"
-16113: validation6 = profile3.[End](12)
-16114: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16115: stepName = "profile3.Visible"
-16116: profile3.Visible = False
-16117: stepName = "helpers.BodyVolume"
-16118: volume7 = BodyVolume(doc)
-16119: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16120: array321 = TypedArray("Profile", New Object() {profile3})
-16121: model = doc.Models.AddFiniteExtrudedProtrusion(1, array321, PlaneSide(plane1, 2, 2), 0.02)
-16122: stepName = "helpers.CheckFeature"
-16123: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16124: stepName = "model.ExtrudedProtrusions.Item"
-16125: feature8 = model.ExtrudedProtrusions.Item(1)
+16198: stepName = "helpers.BasePlane"
+16199: plane1 = BasePlane(doc, "XY")
+16200: stepName = "doc.ProfileSets.Add"
+16201: ps2 = doc.ProfileSets.Add()
+16202: stepName = "ps2.Profiles.Add"
+16203: profile3 = ps2.Profiles.Add(plane1)
+16204: stepName = "profile3.Circles2d.AddByCenterRadius"
+16205: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16206: stepName = "profile3.Relations2d.AddFix"
+16207: profile3.Relations2d.AddFix(circle4)
+16208: stepName = "profile3.Dimensions.Constraint"
+16209: profile3.Dimensions.Constraint = False
+16210: stepName = "profile3.Dimensions.AddCircularDiameter"
+16211: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16212: stepName = "profile3.End"
+16213: validation6 = profile3.[End](12)
+16214: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16215: stepName = "profile3.Visible"
+16216: profile3.Visible = False
+16217: stepName = "helpers.BodyVolume"
+16218: volume7 = BodyVolume(doc)
+16219: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16220: array322 = TypedArray("Profile", New Object() {profile3})
+16221: model = doc.Models.AddFiniteExtrudedProtrusion(1, array322, PlaneSide(plane1, 2, 2), 0.02)
+16222: stepName = "helpers.CheckFeature"
+16223: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16224: stepName = "model.ExtrudedProtrusions.Item"
+16225: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "F10b-block"
-16127: stepName = "helpers.BasePlane"
-16128: plane1 = BasePlane(doc, "XY")
-16129: stepName = "doc.ProfileSets.Add"
-16130: ps2 = doc.ProfileSets.Add()
-16131: stepName = "ps2.Profiles.Add"
-16132: profile3 = ps2.Profiles.Add(plane1)
-16133: stepName = "profile3.Lines2d.AddBy2Points"
-16134: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16135: stepName = "profile3.Lines2d.AddBy2Points"
-16136: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16137: stepName = "profile3.Lines2d.AddBy2Points"
-16138: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16139: stepName = "profile3.Lines2d.AddBy2Points"
-16140: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16141: stepName = "profile3.Relations2d.AddKeypoint"
-16142: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16143: stepName = "profile3.Relations2d.AddKeypoint"
-16144: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16145: stepName = "profile3.Relations2d.AddKeypoint"
-16146: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16147: stepName = "profile3.Relations2d.AddKeypoint"
-16148: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16149: stepName = "profile3.Relations2d.AddFix"
-16150: profile3.Relations2d.AddFix(line4)
-16151: stepName = "profile3.Relations2d.AddFix"
-16152: profile3.Relations2d.AddFix(line6)
-16153: stepName = "profile3.Dimensions.Constraint"
-16154: profile3.Dimensions.Constraint = False
-16155: stepName = "profile3.Dimensions.AddLength"
-16156: dimension8 = profile3.Dimensions.AddLength(line4)
-16157: stepName = "profile3.Dimensions.AddLength"
-16158: dimension9 = profile3.Dimensions.AddLength(line5)
-16159: stepName = "profile3.End"
-16160: validation10 = profile3.[End](12)
-16161: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16162: stepName = "profile3.Visible"
-16163: profile3.Visible = False
-16164: stepName = "helpers.BodyVolume"
-16165: volume11 = BodyVolume(doc)
-16166: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16167: array322 = TypedArray("Profile", New Object() {profile3})
-16168: model = doc.Models.AddFiniteExtrudedProtrusion(1, array322, PlaneSide(plane1, 2, 2), 0.01)
-16169: stepName = "helpers.CheckFeature"
-16170: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16171: stepName = "model.ExtrudedProtrusions.Item"
-16172: feature12 = model.ExtrudedProtrusions.Item(1)
+16227: stepName = "helpers.BasePlane"
+16228: plane1 = BasePlane(doc, "XY")
+16229: stepName = "doc.ProfileSets.Add"
+16230: ps2 = doc.ProfileSets.Add()
+16231: stepName = "ps2.Profiles.Add"
+16232: profile3 = ps2.Profiles.Add(plane1)
+16233: stepName = "profile3.Lines2d.AddBy2Points"
+16234: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16235: stepName = "profile3.Lines2d.AddBy2Points"
+16236: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16237: stepName = "profile3.Lines2d.AddBy2Points"
+16238: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16239: stepName = "profile3.Lines2d.AddBy2Points"
+16240: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16241: stepName = "profile3.Relations2d.AddKeypoint"
+16242: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16243: stepName = "profile3.Relations2d.AddKeypoint"
+16244: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16245: stepName = "profile3.Relations2d.AddKeypoint"
+16246: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16247: stepName = "profile3.Relations2d.AddKeypoint"
+16248: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16249: stepName = "profile3.Relations2d.AddFix"
+16250: profile3.Relations2d.AddFix(line4)
+16251: stepName = "profile3.Relations2d.AddFix"
+16252: profile3.Relations2d.AddFix(line6)
+16253: stepName = "profile3.Dimensions.Constraint"
+16254: profile3.Dimensions.Constraint = False
+16255: stepName = "profile3.Dimensions.AddLength"
+16256: dimension8 = profile3.Dimensions.AddLength(line4)
+16257: stepName = "profile3.Dimensions.AddLength"
+16258: dimension9 = profile3.Dimensions.AddLength(line5)
+16259: stepName = "profile3.End"
+16260: validation10 = profile3.[End](12)
+16261: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16262: stepName = "profile3.Visible"
+16263: profile3.Visible = False
+16264: stepName = "helpers.BodyVolume"
+16265: volume11 = BodyVolume(doc)
+16266: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16267: array323 = TypedArray("Profile", New Object() {profile3})
+16268: model = doc.Models.AddFiniteExtrudedProtrusion(1, array323, PlaneSide(plane1, 2, 2), 0.01)
+16269: stepName = "helpers.CheckFeature"
+16270: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16271: stepName = "model.ExtrudedProtrusions.Item"
+16272: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10b-pin"
-16174: stepName = "helpers.BasePlane"
-16175: plane1 = BasePlane(doc, "XY")
-16176: stepName = "doc.ProfileSets.Add"
-16177: ps2 = doc.ProfileSets.Add()
-16178: stepName = "ps2.Profiles.Add"
-16179: profile3 = ps2.Profiles.Add(plane1)
-16180: stepName = "profile3.Circles2d.AddByCenterRadius"
-16181: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16182: stepName = "profile3.Relations2d.AddFix"
-16183: profile3.Relations2d.AddFix(circle4)
-16184: stepName = "profile3.Dimensions.Constraint"
-16185: profile3.Dimensions.Constraint = False
-16186: stepName = "profile3.Dimensions.AddCircularDiameter"
-16187: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16188: stepName = "profile3.End"
-16189: validation6 = profile3.[End](12)
-16190: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16191: stepName = "profile3.Visible"
-16192: profile3.Visible = False
-16193: stepName = "helpers.BodyVolume"
-16194: volume7 = BodyVolume(doc)
-16195: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16196: array323 = TypedArray("Profile", New Object() {profile3})
-16197: model = doc.Models.AddFiniteExtrudedProtrusion(1, array323, PlaneSide(plane1, 2, 2), 0.02)
-16198: stepName = "helpers.CheckFeature"
-16199: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16200: stepName = "model.ExtrudedProtrusions.Item"
-16201: feature8 = model.ExtrudedProtrusions.Item(1)
+16274: stepName = "helpers.BasePlane"
+16275: plane1 = BasePlane(doc, "XY")
+16276: stepName = "doc.ProfileSets.Add"
+16277: ps2 = doc.ProfileSets.Add()
+16278: stepName = "ps2.Profiles.Add"
+16279: profile3 = ps2.Profiles.Add(plane1)
+16280: stepName = "profile3.Circles2d.AddByCenterRadius"
+16281: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16282: stepName = "profile3.Relations2d.AddFix"
+16283: profile3.Relations2d.AddFix(circle4)
+16284: stepName = "profile3.Dimensions.Constraint"
+16285: profile3.Dimensions.Constraint = False
+16286: stepName = "profile3.Dimensions.AddCircularDiameter"
+16287: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16288: stepName = "profile3.End"
+16289: validation6 = profile3.[End](12)
+16290: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16291: stepName = "profile3.Visible"
+16292: profile3.Visible = False
+16293: stepName = "helpers.BodyVolume"
+16294: volume7 = BodyVolume(doc)
+16295: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16296: array324 = TypedArray("Profile", New Object() {profile3})
+16297: model = doc.Models.AddFiniteExtrudedProtrusion(1, array324, PlaneSide(plane1, 2, 2), 0.02)
+16298: stepName = "helpers.CheckFeature"
+16299: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16300: stepName = "model.ExtrudedProtrusions.Item"
+16301: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "F10c-block"
-16203: stepName = "helpers.BasePlane"
-16204: plane1 = BasePlane(doc, "XY")
-16205: stepName = "doc.ProfileSets.Add"
-16206: ps2 = doc.ProfileSets.Add()
-16207: stepName = "ps2.Profiles.Add"
-16208: profile3 = ps2.Profiles.Add(plane1)
-16209: stepName = "profile3.Lines2d.AddBy2Points"
-16210: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16211: stepName = "profile3.Lines2d.AddBy2Points"
-16212: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16213: stepName = "profile3.Lines2d.AddBy2Points"
-16214: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16215: stepName = "profile3.Lines2d.AddBy2Points"
-16216: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16217: stepName = "profile3.Relations2d.AddKeypoint"
-16218: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16219: stepName = "profile3.Relations2d.AddKeypoint"
-16220: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16221: stepName = "profile3.Relations2d.AddKeypoint"
-16222: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16223: stepName = "profile3.Relations2d.AddKeypoint"
-16224: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16225: stepName = "profile3.Relations2d.AddFix"
-16226: profile3.Relations2d.AddFix(line4)
-16227: stepName = "profile3.Relations2d.AddFix"
-16228: profile3.Relations2d.AddFix(line6)
-16229: stepName = "profile3.Dimensions.Constraint"
-16230: profile3.Dimensions.Constraint = False
-16231: stepName = "profile3.Dimensions.AddLength"
-16232: dimension8 = profile3.Dimensions.AddLength(line4)
-16233: stepName = "profile3.Dimensions.AddLength"
-16234: dimension9 = profile3.Dimensions.AddLength(line5)
-16235: stepName = "profile3.End"
-16236: validation10 = profile3.[End](12)
-16237: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16238: stepName = "profile3.Visible"
-16239: profile3.Visible = False
-16240: stepName = "helpers.BodyVolume"
-16241: volume11 = BodyVolume(doc)
-16242: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16243: array324 = TypedArray("Profile", New Object() {profile3})
-16244: model = doc.Models.AddFiniteExtrudedProtrusion(1, array324, PlaneSide(plane1, 2, 2), 0.01)
-16245: stepName = "helpers.CheckFeature"
-16246: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16247: stepName = "model.ExtrudedProtrusions.Item"
-16248: feature12 = model.ExtrudedProtrusions.Item(1)
+16303: stepName = "helpers.BasePlane"
+16304: plane1 = BasePlane(doc, "XY")
+16305: stepName = "doc.ProfileSets.Add"
+16306: ps2 = doc.ProfileSets.Add()
+16307: stepName = "ps2.Profiles.Add"
+16308: profile3 = ps2.Profiles.Add(plane1)
+16309: stepName = "profile3.Lines2d.AddBy2Points"
+16310: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16311: stepName = "profile3.Lines2d.AddBy2Points"
+16312: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16313: stepName = "profile3.Lines2d.AddBy2Points"
+16314: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16315: stepName = "profile3.Lines2d.AddBy2Points"
+16316: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16317: stepName = "profile3.Relations2d.AddKeypoint"
+16318: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16319: stepName = "profile3.Relations2d.AddKeypoint"
+16320: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16321: stepName = "profile3.Relations2d.AddKeypoint"
+16322: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16323: stepName = "profile3.Relations2d.AddKeypoint"
+16324: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16325: stepName = "profile3.Relations2d.AddFix"
+16326: profile3.Relations2d.AddFix(line4)
+16327: stepName = "profile3.Relations2d.AddFix"
+16328: profile3.Relations2d.AddFix(line6)
+16329: stepName = "profile3.Dimensions.Constraint"
+16330: profile3.Dimensions.Constraint = False
+16331: stepName = "profile3.Dimensions.AddLength"
+16332: dimension8 = profile3.Dimensions.AddLength(line4)
+16333: stepName = "profile3.Dimensions.AddLength"
+16334: dimension9 = profile3.Dimensions.AddLength(line5)
+16335: stepName = "profile3.End"
+16336: validation10 = profile3.[End](12)
+16337: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16338: stepName = "profile3.Visible"
+16339: profile3.Visible = False
+16340: stepName = "helpers.BodyVolume"
+16341: volume11 = BodyVolume(doc)
+16342: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16343: array325 = TypedArray("Profile", New Object() {profile3})
+16344: model = doc.Models.AddFiniteExtrudedProtrusion(1, array325, PlaneSide(plane1, 2, 2), 0.01)
+16345: stepName = "helpers.CheckFeature"
+16346: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16347: stepName = "model.ExtrudedProtrusions.Item"
+16348: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10c-pin"
-16250: stepName = "helpers.BasePlane"
-16251: plane1 = BasePlane(doc, "XY")
-16252: stepName = "doc.ProfileSets.Add"
-16253: ps2 = doc.ProfileSets.Add()
-16254: stepName = "ps2.Profiles.Add"
-16255: profile3 = ps2.Profiles.Add(plane1)
-16256: stepName = "profile3.Circles2d.AddByCenterRadius"
-16257: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16258: stepName = "profile3.Relations2d.AddFix"
-16259: profile3.Relations2d.AddFix(circle4)
-16260: stepName = "profile3.Dimensions.Constraint"
-16261: profile3.Dimensions.Constraint = False
-16262: stepName = "profile3.Dimensions.AddCircularDiameter"
-16263: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16264: stepName = "profile3.End"
-16265: validation6 = profile3.[End](12)
-16266: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16267: stepName = "profile3.Visible"
-16268: profile3.Visible = False
-16269: stepName = "helpers.BodyVolume"
-16270: volume7 = BodyVolume(doc)
-16271: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16272: array325 = TypedArray("Profile", New Object() {profile3})
-16273: model = doc.Models.AddFiniteExtrudedProtrusion(1, array325, PlaneSide(plane1, 2, 2), 0.02)
-16274: stepName = "helpers.CheckFeature"
-16275: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16276: stepName = "model.ExtrudedProtrusions.Item"
-16277: feature8 = model.ExtrudedProtrusions.Item(1)
+16350: stepName = "helpers.BasePlane"
+16351: plane1 = BasePlane(doc, "XY")
+16352: stepName = "doc.ProfileSets.Add"
+16353: ps2 = doc.ProfileSets.Add()
+16354: stepName = "ps2.Profiles.Add"
+16355: profile3 = ps2.Profiles.Add(plane1)
+16356: stepName = "profile3.Circles2d.AddByCenterRadius"
+16357: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16358: stepName = "profile3.Relations2d.AddFix"
+16359: profile3.Relations2d.AddFix(circle4)
+16360: stepName = "profile3.Dimensions.Constraint"
+16361: profile3.Dimensions.Constraint = False
+16362: stepName = "profile3.Dimensions.AddCircularDiameter"
+16363: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16364: stepName = "profile3.End"
+16365: validation6 = profile3.[End](12)
+16366: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16367: stepName = "profile3.Visible"
+16368: profile3.Visible = False
+16369: stepName = "helpers.BodyVolume"
+16370: volume7 = BodyVolume(doc)
+16371: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16372: array326 = TypedArray("Profile", New Object() {profile3})
+16373: model = doc.Models.AddFiniteExtrudedProtrusion(1, array326, PlaneSide(plane1, 2, 2), 0.02)
+16374: stepName = "helpers.CheckFeature"
+16375: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16376: stepName = "model.ExtrudedProtrusions.Item"
+16377: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "F10d-block"
-16279: stepName = "helpers.BasePlane"
-16280: plane1 = BasePlane(doc, "XY")
-16281: stepName = "doc.ProfileSets.Add"
-16282: ps2 = doc.ProfileSets.Add()
-16283: stepName = "ps2.Profiles.Add"
-16284: profile3 = ps2.Profiles.Add(plane1)
-16285: stepName = "profile3.Lines2d.AddBy2Points"
-16286: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16287: stepName = "profile3.Lines2d.AddBy2Points"
-16288: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16289: stepName = "profile3.Lines2d.AddBy2Points"
-16290: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16291: stepName = "profile3.Lines2d.AddBy2Points"
-16292: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16293: stepName = "profile3.Relations2d.AddKeypoint"
-16294: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16295: stepName = "profile3.Relations2d.AddKeypoint"
-16296: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16297: stepName = "profile3.Relations2d.AddKeypoint"
-16298: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16299: stepName = "profile3.Relations2d.AddKeypoint"
-16300: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16301: stepName = "profile3.Relations2d.AddFix"
-16302: profile3.Relations2d.AddFix(line4)
-16303: stepName = "profile3.Relations2d.AddFix"
-16304: profile3.Relations2d.AddFix(line6)
-16305: stepName = "profile3.Dimensions.Constraint"
-16306: profile3.Dimensions.Constraint = False
-16307: stepName = "profile3.Dimensions.AddLength"
-16308: dimension8 = profile3.Dimensions.AddLength(line4)
-16309: stepName = "profile3.Dimensions.AddLength"
-16310: dimension9 = profile3.Dimensions.AddLength(line5)
-16311: stepName = "profile3.End"
-16312: validation10 = profile3.[End](12)
-16313: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16314: stepName = "profile3.Visible"
-16315: profile3.Visible = False
-16316: stepName = "helpers.BodyVolume"
-16317: volume11 = BodyVolume(doc)
-16318: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16319: array326 = TypedArray("Profile", New Object() {profile3})
-16320: model = doc.Models.AddFiniteExtrudedProtrusion(1, array326, PlaneSide(plane1, 2, 2), 0.01)
-16321: stepName = "helpers.CheckFeature"
-16322: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16323: stepName = "model.ExtrudedProtrusions.Item"
-16324: feature12 = model.ExtrudedProtrusions.Item(1)
+16379: stepName = "helpers.BasePlane"
+16380: plane1 = BasePlane(doc, "XY")
+16381: stepName = "doc.ProfileSets.Add"
+16382: ps2 = doc.ProfileSets.Add()
+16383: stepName = "ps2.Profiles.Add"
+16384: profile3 = ps2.Profiles.Add(plane1)
+16385: stepName = "profile3.Lines2d.AddBy2Points"
+16386: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16387: stepName = "profile3.Lines2d.AddBy2Points"
+16388: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16389: stepName = "profile3.Lines2d.AddBy2Points"
+16390: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16391: stepName = "profile3.Lines2d.AddBy2Points"
+16392: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16393: stepName = "profile3.Relations2d.AddKeypoint"
+16394: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16395: stepName = "profile3.Relations2d.AddKeypoint"
+16396: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16397: stepName = "profile3.Relations2d.AddKeypoint"
+16398: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16399: stepName = "profile3.Relations2d.AddKeypoint"
+16400: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16401: stepName = "profile3.Relations2d.AddFix"
+16402: profile3.Relations2d.AddFix(line4)
+16403: stepName = "profile3.Relations2d.AddFix"
+16404: profile3.Relations2d.AddFix(line6)
+16405: stepName = "profile3.Dimensions.Constraint"
+16406: profile3.Dimensions.Constraint = False
+16407: stepName = "profile3.Dimensions.AddLength"
+16408: dimension8 = profile3.Dimensions.AddLength(line4)
+16409: stepName = "profile3.Dimensions.AddLength"
+16410: dimension9 = profile3.Dimensions.AddLength(line5)
+16411: stepName = "profile3.End"
+16412: validation10 = profile3.[End](12)
+16413: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16414: stepName = "profile3.Visible"
+16415: profile3.Visible = False
+16416: stepName = "helpers.BodyVolume"
+16417: volume11 = BodyVolume(doc)
+16418: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16419: array327 = TypedArray("Profile", New Object() {profile3})
+16420: model = doc.Models.AddFiniteExtrudedProtrusion(1, array327, PlaneSide(plane1, 2, 2), 0.01)
+16421: stepName = "helpers.CheckFeature"
+16422: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16423: stepName = "model.ExtrudedProtrusions.Item"
+16424: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10d-pin"
-16326: stepName = "helpers.BasePlane"
-16327: plane1 = BasePlane(doc, "XY")
-16328: stepName = "doc.ProfileSets.Add"
-16329: ps2 = doc.ProfileSets.Add()
-16330: stepName = "ps2.Profiles.Add"
-16331: profile3 = ps2.Profiles.Add(plane1)
-16332: stepName = "profile3.Circles2d.AddByCenterRadius"
-16333: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16334: stepName = "profile3.Relations2d.AddFix"
-16335: profile3.Relations2d.AddFix(circle4)
-16336: stepName = "profile3.Dimensions.Constraint"
-16337: profile3.Dimensions.Constraint = False
-16338: stepName = "profile3.Dimensions.AddCircularDiameter"
-16339: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16340: stepName = "profile3.End"
-16341: validation6 = profile3.[End](12)
-16342: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16343: stepName = "profile3.Visible"
-16344: profile3.Visible = False
-16345: stepName = "helpers.BodyVolume"
-16346: volume7 = BodyVolume(doc)
-16347: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16348: array327 = TypedArray("Profile", New Object() {profile3})
-16349: model = doc.Models.AddFiniteExtrudedProtrusion(1, array327, PlaneSide(plane1, 2, 2), 0.02)
-16350: stepName = "helpers.CheckFeature"
-16351: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16352: stepName = "model.ExtrudedProtrusions.Item"
-16353: feature8 = model.ExtrudedProtrusions.Item(1)
+16426: stepName = "helpers.BasePlane"
+16427: plane1 = BasePlane(doc, "XY")
+16428: stepName = "doc.ProfileSets.Add"
+16429: ps2 = doc.ProfileSets.Add()
+16430: stepName = "ps2.Profiles.Add"
+16431: profile3 = ps2.Profiles.Add(plane1)
+16432: stepName = "profile3.Circles2d.AddByCenterRadius"
+16433: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16434: stepName = "profile3.Relations2d.AddFix"
+16435: profile3.Relations2d.AddFix(circle4)
+16436: stepName = "profile3.Dimensions.Constraint"
+16437: profile3.Dimensions.Constraint = False
+16438: stepName = "profile3.Dimensions.AddCircularDiameter"
+16439: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16440: stepName = "profile3.End"
+16441: validation6 = profile3.[End](12)
+16442: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16443: stepName = "profile3.Visible"
+16444: profile3.Visible = False
+16445: stepName = "helpers.BodyVolume"
+16446: volume7 = BodyVolume(doc)
+16447: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16448: array328 = TypedArray("Profile", New Object() {profile3})
+16449: model = doc.Models.AddFiniteExtrudedProtrusion(1, array328, PlaneSide(plane1, 2, 2), 0.02)
+16450: stepName = "helpers.CheckFeature"
+16451: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16452: stepName = "model.ExtrudedProtrusions.Item"
+16453: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "F10e-block"
-16355: stepName = "helpers.BasePlane"
-16356: plane1 = BasePlane(doc, "XY")
-16357: stepName = "doc.ProfileSets.Add"
-16358: ps2 = doc.ProfileSets.Add()
-16359: stepName = "ps2.Profiles.Add"
-16360: profile3 = ps2.Profiles.Add(plane1)
-16361: stepName = "profile3.Lines2d.AddBy2Points"
-16362: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16363: stepName = "profile3.Lines2d.AddBy2Points"
-16364: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16365: stepName = "profile3.Lines2d.AddBy2Points"
-16366: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16367: stepName = "profile3.Lines2d.AddBy2Points"
-16368: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16369: stepName = "profile3.Relations2d.AddKeypoint"
-16370: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16371: stepName = "profile3.Relations2d.AddKeypoint"
-16372: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16373: stepName = "profile3.Relations2d.AddKeypoint"
-16374: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16375: stepName = "profile3.Relations2d.AddKeypoint"
-16376: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16377: stepName = "profile3.Relations2d.AddFix"
-16378: profile3.Relations2d.AddFix(line4)
-16379: stepName = "profile3.Relations2d.AddFix"
-16380: profile3.Relations2d.AddFix(line6)
-16381: stepName = "profile3.Dimensions.Constraint"
-16382: profile3.Dimensions.Constraint = False
-16383: stepName = "profile3.Dimensions.AddLength"
-16384: dimension8 = profile3.Dimensions.AddLength(line4)
-16385: stepName = "profile3.Dimensions.AddLength"
-16386: dimension9 = profile3.Dimensions.AddLength(line5)
-16387: stepName = "profile3.End"
-16388: validation10 = profile3.[End](12)
-16389: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16390: stepName = "profile3.Visible"
-16391: profile3.Visible = False
-16392: stepName = "helpers.BodyVolume"
-16393: volume11 = BodyVolume(doc)
-16394: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16395: array328 = TypedArray("Profile", New Object() {profile3})
-16396: model = doc.Models.AddFiniteExtrudedProtrusion(1, array328, PlaneSide(plane1, 2, 2), 0.01)
-16397: stepName = "helpers.CheckFeature"
-16398: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16399: stepName = "model.ExtrudedProtrusions.Item"
-16400: feature12 = model.ExtrudedProtrusions.Item(1)
+16455: stepName = "helpers.BasePlane"
+16456: plane1 = BasePlane(doc, "XY")
+16457: stepName = "doc.ProfileSets.Add"
+16458: ps2 = doc.ProfileSets.Add()
+16459: stepName = "ps2.Profiles.Add"
+16460: profile3 = ps2.Profiles.Add(plane1)
+16461: stepName = "profile3.Lines2d.AddBy2Points"
+16462: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16463: stepName = "profile3.Lines2d.AddBy2Points"
+16464: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16465: stepName = "profile3.Lines2d.AddBy2Points"
+16466: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16467: stepName = "profile3.Lines2d.AddBy2Points"
+16468: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16469: stepName = "profile3.Relations2d.AddKeypoint"
+16470: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16471: stepName = "profile3.Relations2d.AddKeypoint"
+16472: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16473: stepName = "profile3.Relations2d.AddKeypoint"
+16474: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16475: stepName = "profile3.Relations2d.AddKeypoint"
+16476: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16477: stepName = "profile3.Relations2d.AddFix"
+16478: profile3.Relations2d.AddFix(line4)
+16479: stepName = "profile3.Relations2d.AddFix"
+16480: profile3.Relations2d.AddFix(line6)
+16481: stepName = "profile3.Dimensions.Constraint"
+16482: profile3.Dimensions.Constraint = False
+16483: stepName = "profile3.Dimensions.AddLength"
+16484: dimension8 = profile3.Dimensions.AddLength(line4)
+16485: stepName = "profile3.Dimensions.AddLength"
+16486: dimension9 = profile3.Dimensions.AddLength(line5)
+16487: stepName = "profile3.End"
+16488: validation10 = profile3.[End](12)
+16489: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16490: stepName = "profile3.Visible"
+16491: profile3.Visible = False
+16492: stepName = "helpers.BodyVolume"
+16493: volume11 = BodyVolume(doc)
+16494: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16495: array329 = TypedArray("Profile", New Object() {profile3})
+16496: model = doc.Models.AddFiniteExtrudedProtrusion(1, array329, PlaneSide(plane1, 2, 2), 0.01)
+16497: stepName = "helpers.CheckFeature"
+16498: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16499: stepName = "model.ExtrudedProtrusions.Item"
+16500: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10e-pin"
-16402: stepName = "helpers.BasePlane"
-16403: plane1 = BasePlane(doc, "XY")
-16404: stepName = "doc.ProfileSets.Add"
-16405: ps2 = doc.ProfileSets.Add()
-16406: stepName = "ps2.Profiles.Add"
-16407: profile3 = ps2.Profiles.Add(plane1)
-16408: stepName = "profile3.Circles2d.AddByCenterRadius"
-16409: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16410: stepName = "profile3.Relations2d.AddFix"
-16411: profile3.Relations2d.AddFix(circle4)
-16412: stepName = "profile3.Dimensions.Constraint"
-16413: profile3.Dimensions.Constraint = False
-16414: stepName = "profile3.Dimensions.AddCircularDiameter"
-16415: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16416: stepName = "profile3.End"
-16417: validation6 = profile3.[End](12)
-16418: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16419: stepName = "profile3.Visible"
-16420: profile3.Visible = False
-16421: stepName = "helpers.BodyVolume"
-16422: volume7 = BodyVolume(doc)
-16423: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16424: array329 = TypedArray("Profile", New Object() {profile3})
-16425: model = doc.Models.AddFiniteExtrudedProtrusion(1, array329, PlaneSide(plane1, 2, 2), 0.02)
-16426: stepName = "helpers.CheckFeature"
-16427: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16428: stepName = "model.ExtrudedProtrusions.Item"
-16429: feature8 = model.ExtrudedProtrusions.Item(1)
+16502: stepName = "helpers.BasePlane"
+16503: plane1 = BasePlane(doc, "XY")
+16504: stepName = "doc.ProfileSets.Add"
+16505: ps2 = doc.ProfileSets.Add()
+16506: stepName = "ps2.Profiles.Add"
+16507: profile3 = ps2.Profiles.Add(plane1)
+16508: stepName = "profile3.Circles2d.AddByCenterRadius"
+16509: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16510: stepName = "profile3.Relations2d.AddFix"
+16511: profile3.Relations2d.AddFix(circle4)
+16512: stepName = "profile3.Dimensions.Constraint"
+16513: profile3.Dimensions.Constraint = False
+16514: stepName = "profile3.Dimensions.AddCircularDiameter"
+16515: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16516: stepName = "profile3.End"
+16517: validation6 = profile3.[End](12)
+16518: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16519: stepName = "profile3.Visible"
+16520: profile3.Visible = False
+16521: stepName = "helpers.BodyVolume"
+16522: volume7 = BodyVolume(doc)
+16523: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16524: array330 = TypedArray("Profile", New Object() {profile3})
+16525: model = doc.Models.AddFiniteExtrudedProtrusion(1, array330, PlaneSide(plane1, 2, 2), 0.02)
+16526: stepName = "helpers.CheckFeature"
+16527: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16528: stepName = "model.ExtrudedProtrusions.Item"
+16529: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "F10f-block"
-16431: stepName = "helpers.BasePlane"
-16432: plane1 = BasePlane(doc, "XY")
-16433: stepName = "doc.ProfileSets.Add"
-16434: ps2 = doc.ProfileSets.Add()
-16435: stepName = "ps2.Profiles.Add"
-16436: profile3 = ps2.Profiles.Add(plane1)
-16437: stepName = "profile3.Lines2d.AddBy2Points"
-16438: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16439: stepName = "profile3.Lines2d.AddBy2Points"
-16440: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16441: stepName = "profile3.Lines2d.AddBy2Points"
-16442: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16443: stepName = "profile3.Lines2d.AddBy2Points"
-16444: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16445: stepName = "profile3.Relations2d.AddKeypoint"
-16446: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16447: stepName = "profile3.Relations2d.AddKeypoint"
-16448: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16449: stepName = "profile3.Relations2d.AddKeypoint"
-16450: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16451: stepName = "profile3.Relations2d.AddKeypoint"
-16452: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16453: stepName = "profile3.Relations2d.AddFix"
-16454: profile3.Relations2d.AddFix(line4)
-16455: stepName = "profile3.Relations2d.AddFix"
-16456: profile3.Relations2d.AddFix(line6)
-16457: stepName = "profile3.Dimensions.Constraint"
-16458: profile3.Dimensions.Constraint = False
-16459: stepName = "profile3.Dimensions.AddLength"
-16460: dimension8 = profile3.Dimensions.AddLength(line4)
-16461: stepName = "profile3.Dimensions.AddLength"
-16462: dimension9 = profile3.Dimensions.AddLength(line5)
-16463: stepName = "profile3.End"
-16464: validation10 = profile3.[End](12)
-16465: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16466: stepName = "profile3.Visible"
-16467: profile3.Visible = False
-16468: stepName = "helpers.BodyVolume"
-16469: volume11 = BodyVolume(doc)
-16470: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16471: array330 = TypedArray("Profile", New Object() {profile3})
-16472: model = doc.Models.AddFiniteExtrudedProtrusion(1, array330, PlaneSide(plane1, 2, 2), 0.01)
-16473: stepName = "helpers.CheckFeature"
-16474: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16475: stepName = "model.ExtrudedProtrusions.Item"
-16476: feature12 = model.ExtrudedProtrusions.Item(1)
+16531: stepName = "helpers.BasePlane"
+16532: plane1 = BasePlane(doc, "XY")
+16533: stepName = "doc.ProfileSets.Add"
+16534: ps2 = doc.ProfileSets.Add()
+16535: stepName = "ps2.Profiles.Add"
+16536: profile3 = ps2.Profiles.Add(plane1)
+16537: stepName = "profile3.Lines2d.AddBy2Points"
+16538: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16539: stepName = "profile3.Lines2d.AddBy2Points"
+16540: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16541: stepName = "profile3.Lines2d.AddBy2Points"
+16542: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16543: stepName = "profile3.Lines2d.AddBy2Points"
+16544: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16545: stepName = "profile3.Relations2d.AddKeypoint"
+16546: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16547: stepName = "profile3.Relations2d.AddKeypoint"
+16548: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16549: stepName = "profile3.Relations2d.AddKeypoint"
+16550: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16551: stepName = "profile3.Relations2d.AddKeypoint"
+16552: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16553: stepName = "profile3.Relations2d.AddFix"
+16554: profile3.Relations2d.AddFix(line4)
+16555: stepName = "profile3.Relations2d.AddFix"
+16556: profile3.Relations2d.AddFix(line6)
+16557: stepName = "profile3.Dimensions.Constraint"
+16558: profile3.Dimensions.Constraint = False
+16559: stepName = "profile3.Dimensions.AddLength"
+16560: dimension8 = profile3.Dimensions.AddLength(line4)
+16561: stepName = "profile3.Dimensions.AddLength"
+16562: dimension9 = profile3.Dimensions.AddLength(line5)
+16563: stepName = "profile3.End"
+16564: validation10 = profile3.[End](12)
+16565: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16566: stepName = "profile3.Visible"
+16567: profile3.Visible = False
+16568: stepName = "helpers.BodyVolume"
+16569: volume11 = BodyVolume(doc)
+16570: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16571: array331 = TypedArray("Profile", New Object() {profile3})
+16572: model = doc.Models.AddFiniteExtrudedProtrusion(1, array331, PlaneSide(plane1, 2, 2), 0.01)
+16573: stepName = "helpers.CheckFeature"
+16574: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16575: stepName = "model.ExtrudedProtrusions.Item"
+16576: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10f-pin"
-16478: stepName = "helpers.BasePlane"
-16479: plane1 = BasePlane(doc, "XY")
-16480: stepName = "doc.ProfileSets.Add"
-16481: ps2 = doc.ProfileSets.Add()
-16482: stepName = "ps2.Profiles.Add"
-16483: profile3 = ps2.Profiles.Add(plane1)
-16484: stepName = "profile3.Circles2d.AddByCenterRadius"
-16485: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16486: stepName = "profile3.Relations2d.AddFix"
-16487: profile3.Relations2d.AddFix(circle4)
-16488: stepName = "profile3.Dimensions.Constraint"
-16489: profile3.Dimensions.Constraint = False
-16490: stepName = "profile3.Dimensions.AddCircularDiameter"
-16491: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16492: stepName = "profile3.End"
-16493: validation6 = profile3.[End](12)
-16494: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16495: stepName = "profile3.Visible"
-16496: profile3.Visible = False
-16497: stepName = "helpers.BodyVolume"
-16498: volume7 = BodyVolume(doc)
-16499: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16500: array331 = TypedArray("Profile", New Object() {profile3})
-16501: model = doc.Models.AddFiniteExtrudedProtrusion(1, array331, PlaneSide(plane1, 2, 2), 0.02)
-16502: stepName = "helpers.CheckFeature"
-16503: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16504: stepName = "model.ExtrudedProtrusions.Item"
-16505: feature8 = model.ExtrudedProtrusions.Item(1)
+16578: stepName = "helpers.BasePlane"
+16579: plane1 = BasePlane(doc, "XY")
+16580: stepName = "doc.ProfileSets.Add"
+16581: ps2 = doc.ProfileSets.Add()
+16582: stepName = "ps2.Profiles.Add"
+16583: profile3 = ps2.Profiles.Add(plane1)
+16584: stepName = "profile3.Circles2d.AddByCenterRadius"
+16585: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16586: stepName = "profile3.Relations2d.AddFix"
+16587: profile3.Relations2d.AddFix(circle4)
+16588: stepName = "profile3.Dimensions.Constraint"
+16589: profile3.Dimensions.Constraint = False
+16590: stepName = "profile3.Dimensions.AddCircularDiameter"
+16591: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16592: stepName = "profile3.End"
+16593: validation6 = profile3.[End](12)
+16594: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16595: stepName = "profile3.Visible"
+16596: profile3.Visible = False
+16597: stepName = "helpers.BodyVolume"
+16598: volume7 = BodyVolume(doc)
+16599: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16600: array332 = TypedArray("Profile", New Object() {profile3})
+16601: model = doc.Models.AddFiniteExtrudedProtrusion(1, array332, PlaneSide(plane1, 2, 2), 0.02)
+16602: stepName = "helpers.CheckFeature"
+16603: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16604: stepName = "model.ExtrudedProtrusions.Item"
+16605: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "F10g-block"
-16507: stepName = "helpers.BasePlane"
-16508: plane1 = BasePlane(doc, "XY")
-16509: stepName = "doc.ProfileSets.Add"
-16510: ps2 = doc.ProfileSets.Add()
-16511: stepName = "ps2.Profiles.Add"
-16512: profile3 = ps2.Profiles.Add(plane1)
-16513: stepName = "profile3.Lines2d.AddBy2Points"
-16514: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16515: stepName = "profile3.Lines2d.AddBy2Points"
-16516: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16517: stepName = "profile3.Lines2d.AddBy2Points"
-16518: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16519: stepName = "profile3.Lines2d.AddBy2Points"
-16520: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16521: stepName = "profile3.Relations2d.AddKeypoint"
-16522: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16523: stepName = "profile3.Relations2d.AddKeypoint"
-16524: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16525: stepName = "profile3.Relations2d.AddKeypoint"
-16526: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16527: stepName = "profile3.Relations2d.AddKeypoint"
-16528: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16529: stepName = "profile3.Relations2d.AddFix"
-16530: profile3.Relations2d.AddFix(line4)
-16531: stepName = "profile3.Relations2d.AddFix"
-16532: profile3.Relations2d.AddFix(line6)
-16533: stepName = "profile3.Dimensions.Constraint"
-16534: profile3.Dimensions.Constraint = False
-16535: stepName = "profile3.Dimensions.AddLength"
-16536: dimension8 = profile3.Dimensions.AddLength(line4)
-16537: stepName = "profile3.Dimensions.AddLength"
-16538: dimension9 = profile3.Dimensions.AddLength(line5)
-16539: stepName = "profile3.End"
-16540: validation10 = profile3.[End](12)
-16541: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16542: stepName = "profile3.Visible"
-16543: profile3.Visible = False
-16544: stepName = "helpers.BodyVolume"
-16545: volume11 = BodyVolume(doc)
-16546: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16547: array332 = TypedArray("Profile", New Object() {profile3})
-16548: model = doc.Models.AddFiniteExtrudedProtrusion(1, array332, PlaneSide(plane1, 2, 2), 0.01)
-16549: stepName = "helpers.CheckFeature"
-16550: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16551: stepName = "model.ExtrudedProtrusions.Item"
-16552: feature12 = model.ExtrudedProtrusions.Item(1)
+16607: stepName = "helpers.BasePlane"
+16608: plane1 = BasePlane(doc, "XY")
+16609: stepName = "doc.ProfileSets.Add"
+16610: ps2 = doc.ProfileSets.Add()
+16611: stepName = "ps2.Profiles.Add"
+16612: profile3 = ps2.Profiles.Add(plane1)
+16613: stepName = "profile3.Lines2d.AddBy2Points"
+16614: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16615: stepName = "profile3.Lines2d.AddBy2Points"
+16616: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16617: stepName = "profile3.Lines2d.AddBy2Points"
+16618: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16619: stepName = "profile3.Lines2d.AddBy2Points"
+16620: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16621: stepName = "profile3.Relations2d.AddKeypoint"
+16622: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16623: stepName = "profile3.Relations2d.AddKeypoint"
+16624: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16625: stepName = "profile3.Relations2d.AddKeypoint"
+16626: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16627: stepName = "profile3.Relations2d.AddKeypoint"
+16628: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16629: stepName = "profile3.Relations2d.AddFix"
+16630: profile3.Relations2d.AddFix(line4)
+16631: stepName = "profile3.Relations2d.AddFix"
+16632: profile3.Relations2d.AddFix(line6)
+16633: stepName = "profile3.Dimensions.Constraint"
+16634: profile3.Dimensions.Constraint = False
+16635: stepName = "profile3.Dimensions.AddLength"
+16636: dimension8 = profile3.Dimensions.AddLength(line4)
+16637: stepName = "profile3.Dimensions.AddLength"
+16638: dimension9 = profile3.Dimensions.AddLength(line5)
+16639: stepName = "profile3.End"
+16640: validation10 = profile3.[End](12)
+16641: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16642: stepName = "profile3.Visible"
+16643: profile3.Visible = False
+16644: stepName = "helpers.BodyVolume"
+16645: volume11 = BodyVolume(doc)
+16646: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16647: array333 = TypedArray("Profile", New Object() {profile3})
+16648: model = doc.Models.AddFiniteExtrudedProtrusion(1, array333, PlaneSide(plane1, 2, 2), 0.01)
+16649: stepName = "helpers.CheckFeature"
+16650: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16651: stepName = "model.ExtrudedProtrusions.Item"
+16652: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "F10g-pin"
-16554: stepName = "helpers.BasePlane"
-16555: plane1 = BasePlane(doc, "XY")
-16556: stepName = "doc.ProfileSets.Add"
-16557: ps2 = doc.ProfileSets.Add()
-16558: stepName = "ps2.Profiles.Add"
-16559: profile3 = ps2.Profiles.Add(plane1)
-16560: stepName = "profile3.Circles2d.AddByCenterRadius"
-16561: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-16562: stepName = "profile3.Relations2d.AddFix"
-16563: profile3.Relations2d.AddFix(circle4)
-16564: stepName = "profile3.Dimensions.Constraint"
-16565: profile3.Dimensions.Constraint = False
-16566: stepName = "profile3.Dimensions.AddCircularDiameter"
-16567: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-16568: stepName = "profile3.End"
-16569: validation6 = profile3.[End](12)
-16570: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-16571: stepName = "profile3.Visible"
-16572: profile3.Visible = False
-16573: stepName = "helpers.BodyVolume"
-16574: volume7 = BodyVolume(doc)
-16575: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16576: array333 = TypedArray("Profile", New Object() {profile3})
-16577: model = doc.Models.AddFiniteExtrudedProtrusion(1, array333, PlaneSide(plane1, 2, 2), 0.02)
-16578: stepName = "helpers.CheckFeature"
-16579: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16580: stepName = "model.ExtrudedProtrusions.Item"
-16581: feature8 = model.ExtrudedProtrusions.Item(1)
+16654: stepName = "helpers.BasePlane"
+16655: plane1 = BasePlane(doc, "XY")
+16656: stepName = "doc.ProfileSets.Add"
+16657: ps2 = doc.ProfileSets.Add()
+16658: stepName = "ps2.Profiles.Add"
+16659: profile3 = ps2.Profiles.Add(plane1)
+16660: stepName = "profile3.Circles2d.AddByCenterRadius"
+16661: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+16662: stepName = "profile3.Relations2d.AddFix"
+16663: profile3.Relations2d.AddFix(circle4)
+16664: stepName = "profile3.Dimensions.Constraint"
+16665: profile3.Dimensions.Constraint = False
+16666: stepName = "profile3.Dimensions.AddCircularDiameter"
+16667: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+16668: stepName = "profile3.End"
+16669: validation6 = profile3.[End](12)
+16670: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+16671: stepName = "profile3.Visible"
+16672: profile3.Visible = False
+16673: stepName = "helpers.BodyVolume"
+16674: volume7 = BodyVolume(doc)
+16675: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16676: array334 = TypedArray("Profile", New Object() {profile3})
+16677: model = doc.Models.AddFiniteExtrudedProtrusion(1, array334, PlaneSide(plane1, 2, 2), 0.02)
+16678: stepName = "helpers.CheckFeature"
+16679: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16680: stepName = "model.ExtrudedProtrusions.Item"
+16681: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "D09a-D09-part"
-16583: stepName = "helpers.BasePlane"
-16584: plane1 = BasePlane(doc, "XY")
-16585: stepName = "doc.ProfileSets.Add"
-16586: ps2 = doc.ProfileSets.Add()
-16587: stepName = "ps2.Profiles.Add"
-16588: profile3 = ps2.Profiles.Add(plane1)
-16589: stepName = "profile3.Lines2d.AddBy2Points"
-16590: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16591: stepName = "profile3.Lines2d.AddBy2Points"
-16592: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16593: stepName = "profile3.Lines2d.AddBy2Points"
-16594: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16595: stepName = "profile3.Lines2d.AddBy2Points"
-16596: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16597: stepName = "profile3.Relations2d.AddKeypoint"
-16598: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16599: stepName = "profile3.Relations2d.AddKeypoint"
-16600: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16601: stepName = "profile3.Relations2d.AddKeypoint"
-16602: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16603: stepName = "profile3.Relations2d.AddKeypoint"
-16604: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16605: stepName = "profile3.Relations2d.AddFix"
-16606: profile3.Relations2d.AddFix(line4)
-16607: stepName = "profile3.Relations2d.AddFix"
-16608: profile3.Relations2d.AddFix(line6)
-16609: stepName = "profile3.Dimensions.Constraint"
-16610: profile3.Dimensions.Constraint = False
-16611: stepName = "profile3.Dimensions.AddLength"
-16612: dimension8 = profile3.Dimensions.AddLength(line4)
-16613: stepName = "profile3.Dimensions.AddLength"
-16614: dimension9 = profile3.Dimensions.AddLength(line5)
-16615: stepName = "profile3.End"
-16616: validation10 = profile3.[End](12)
-16617: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16618: stepName = "profile3.Visible"
-16619: profile3.Visible = False
-16620: stepName = "helpers.BodyVolume"
-16621: volume11 = BodyVolume(doc)
-16622: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16623: array334 = TypedArray("Profile", New Object() {profile3})
-16624: model = doc.Models.AddFiniteExtrudedProtrusion(1, array334, PlaneSide(plane1, 2, 2), 0.01)
-16625: stepName = "helpers.CheckFeature"
-16626: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16627: stepName = "model.ExtrudedProtrusions.Item"
-16628: feature12 = model.ExtrudedProtrusions.Item(1)
+16683: stepName = "helpers.BasePlane"
+16684: plane1 = BasePlane(doc, "XY")
+16685: stepName = "doc.ProfileSets.Add"
+16686: ps2 = doc.ProfileSets.Add()
+16687: stepName = "ps2.Profiles.Add"
+16688: profile3 = ps2.Profiles.Add(plane1)
+16689: stepName = "profile3.Lines2d.AddBy2Points"
+16690: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16691: stepName = "profile3.Lines2d.AddBy2Points"
+16692: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16693: stepName = "profile3.Lines2d.AddBy2Points"
+16694: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16695: stepName = "profile3.Lines2d.AddBy2Points"
+16696: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16697: stepName = "profile3.Relations2d.AddKeypoint"
+16698: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16699: stepName = "profile3.Relations2d.AddKeypoint"
+16700: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16701: stepName = "profile3.Relations2d.AddKeypoint"
+16702: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16703: stepName = "profile3.Relations2d.AddKeypoint"
+16704: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16705: stepName = "profile3.Relations2d.AddFix"
+16706: profile3.Relations2d.AddFix(line4)
+16707: stepName = "profile3.Relations2d.AddFix"
+16708: profile3.Relations2d.AddFix(line6)
+16709: stepName = "profile3.Dimensions.Constraint"
+16710: profile3.Dimensions.Constraint = False
+16711: stepName = "profile3.Dimensions.AddLength"
+16712: dimension8 = profile3.Dimensions.AddLength(line4)
+16713: stepName = "profile3.Dimensions.AddLength"
+16714: dimension9 = profile3.Dimensions.AddLength(line5)
+16715: stepName = "profile3.End"
+16716: validation10 = profile3.[End](12)
+16717: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16718: stepName = "profile3.Visible"
+16719: profile3.Visible = False
+16720: stepName = "helpers.BodyVolume"
+16721: volume11 = BodyVolume(doc)
+16722: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16723: array335 = TypedArray("Profile", New Object() {profile3})
+16724: model = doc.Models.AddFiniteExtrudedProtrusion(1, array335, PlaneSide(plane1, 2, 2), 0.01)
+16725: stepName = "helpers.CheckFeature"
+16726: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16727: stepName = "model.ExtrudedProtrusions.Item"
+16728: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "D09b-D09-part"
-16630: stepName = "helpers.BasePlane"
-16631: plane1 = BasePlane(doc, "XY")
-16632: stepName = "doc.ProfileSets.Add"
-16633: ps2 = doc.ProfileSets.Add()
-16634: stepName = "ps2.Profiles.Add"
-16635: profile3 = ps2.Profiles.Add(plane1)
-16636: stepName = "profile3.Lines2d.AddBy2Points"
-16637: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-16638: stepName = "profile3.Lines2d.AddBy2Points"
-16639: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-16640: stepName = "profile3.Lines2d.AddBy2Points"
-16641: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-16642: stepName = "profile3.Lines2d.AddBy2Points"
-16643: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-16644: stepName = "profile3.Relations2d.AddKeypoint"
-16645: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-16646: stepName = "profile3.Relations2d.AddKeypoint"
-16647: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-16648: stepName = "profile3.Relations2d.AddKeypoint"
-16649: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-16650: stepName = "profile3.Relations2d.AddKeypoint"
-16651: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-16652: stepName = "profile3.Relations2d.AddFix"
-16653: profile3.Relations2d.AddFix(line4)
-16654: stepName = "profile3.Relations2d.AddFix"
-16655: profile3.Relations2d.AddFix(line6)
-16656: stepName = "profile3.Dimensions.Constraint"
-16657: profile3.Dimensions.Constraint = False
-16658: stepName = "profile3.Dimensions.AddLength"
-16659: dimension8 = profile3.Dimensions.AddLength(line4)
-16660: stepName = "profile3.Dimensions.AddLength"
-16661: dimension9 = profile3.Dimensions.AddLength(line5)
-16662: stepName = "profile3.End"
-16663: validation10 = profile3.[End](12)
-16664: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-16665: stepName = "profile3.Visible"
-16666: profile3.Visible = False
-16667: stepName = "helpers.BodyVolume"
-16668: volume11 = BodyVolume(doc)
-16669: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-16670: array335 = TypedArray("Profile", New Object() {profile3})
-16671: model = doc.Models.AddFiniteExtrudedProtrusion(1, array335, PlaneSide(plane1, 2, 2), 0.01)
-16672: stepName = "helpers.CheckFeature"
-16673: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-16674: stepName = "model.ExtrudedProtrusions.Item"
-16675: feature12 = model.ExtrudedProtrusions.Item(1)
+16730: stepName = "helpers.BasePlane"
+16731: plane1 = BasePlane(doc, "XY")
+16732: stepName = "doc.ProfileSets.Add"
+16733: ps2 = doc.ProfileSets.Add()
+16734: stepName = "ps2.Profiles.Add"
+16735: profile3 = ps2.Profiles.Add(plane1)
+16736: stepName = "profile3.Lines2d.AddBy2Points"
+16737: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+16738: stepName = "profile3.Lines2d.AddBy2Points"
+16739: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+16740: stepName = "profile3.Lines2d.AddBy2Points"
+16741: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+16742: stepName = "profile3.Lines2d.AddBy2Points"
+16743: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+16744: stepName = "profile3.Relations2d.AddKeypoint"
+16745: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+16746: stepName = "profile3.Relations2d.AddKeypoint"
+16747: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+16748: stepName = "profile3.Relations2d.AddKeypoint"
+16749: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+16750: stepName = "profile3.Relations2d.AddKeypoint"
+16751: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+16752: stepName = "profile3.Relations2d.AddFix"
+16753: profile3.Relations2d.AddFix(line4)
+16754: stepName = "profile3.Relations2d.AddFix"
+16755: profile3.Relations2d.AddFix(line6)
+16756: stepName = "profile3.Dimensions.Constraint"
+16757: profile3.Dimensions.Constraint = False
+16758: stepName = "profile3.Dimensions.AddLength"
+16759: dimension8 = profile3.Dimensions.AddLength(line4)
+16760: stepName = "profile3.Dimensions.AddLength"
+16761: dimension9 = profile3.Dimensions.AddLength(line5)
+16762: stepName = "profile3.End"
+16763: validation10 = profile3.[End](12)
+16764: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+16765: stepName = "profile3.Visible"
+16766: profile3.Visible = False
+16767: stepName = "helpers.BodyVolume"
+16768: volume11 = BodyVolume(doc)
+16769: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+16770: array336 = TypedArray("Profile", New Object() {profile3})
+16771: model = doc.Models.AddFiniteExtrudedProtrusion(1, array336, PlaneSide(plane1, 2, 2), 0.01)
+16772: stepName = "helpers.CheckFeature"
+16773: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+16774: stepName = "model.ExtrudedProtrusions.Item"
+16775: feature12 = model.ExtrudedProtrusions.Item(1)
             Case Else
-16677: Throw New Exception("No emitted design: " & id)
+16777: Throw New Exception("No emitted design: " & id)
         End Select
         Catch ex As Exception
-16680: If flangeDiagnosticText <> "" Then LogMessage(id & ": " & flangeDiagnosticText)
-16681: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+16780: If flangeDiagnosticText <> "" Then LogMessage(id & ": " & flangeDiagnosticText)
+16781: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Sub
@@ -16712,15 +16812,15 @@ Public Class InteropSink
     Public Sub ReportEvent(ByVal kind As System.Runtime.InteropServices.ImporterEventKind, ByVal code As Integer, ByVal message As String) Implements System.Runtime.InteropServices.ITypeLibImporterNotifySink.ReportEvent
     End Sub
     Public Function ResolveRef(ByVal library As Object) As System.Reflection.Assembly Implements System.Runtime.InteropServices.ITypeLibImporterNotifySink.ResolveRef
-16692: Return ConvertLibrary(DirectCast(library, System.Runtime.InteropServices.ComTypes.ITypeLib))
+16792: Return ConvertLibrary(DirectCast(library, System.Runtime.InteropServices.ComTypes.ITypeLib))
     End Function
     Public Shared Function ConvertLibrary(ByVal library As System.Runtime.InteropServices.ComTypes.ITypeLib) As System.Reflection.Assembly
-16695: Dim name As String = System.Runtime.InteropServices.Marshal.GetTypeLibName(library)
-16696: If Cache.ContainsKey(name) Then Return Cache(name)
-16697: Dim converter As New System.Runtime.InteropServices.TypeLibConverter()
-16698: Dim result As System.Reflection.Assembly = converter.ConvertTypeLibToAssembly(library, "Interop." & name & ".dll", System.Runtime.InteropServices.TypeLibImporterFlags.None, New InteropSink(), Nothing, Nothing, "Interop." & name, Nothing)
+16795: Dim name As String = System.Runtime.InteropServices.Marshal.GetTypeLibName(library)
+16796: If Cache.ContainsKey(name) Then Return Cache(name)
+16797: Dim converter As New System.Runtime.InteropServices.TypeLibConverter()
+16798: Dim result As System.Reflection.Assembly = converter.ConvertTypeLibToAssembly(library, "Interop." & name & ".dll", System.Runtime.InteropServices.TypeLibImporterFlags.None, New InteropSink(), Nothing, Nothing, "Interop." & name, Nothing)
         Cache.Add(name, result)
-16700: Return result
+16800: Return result
     End Function
 End Class
 ' The host: everything around the recipe loop, in VB so the same code runs from the program Solid Edge starts
@@ -17179,7 +17279,7 @@ End Module
     Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll','System.IO.Compression.dll','System.IO.Compression.FileSystem.dll'
     $publicRoot = [SolidEdgeFixtureHost]::PublicRoot()
     $designs = @'
-[{"id":"P01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7200,"bbox":[[-10,-15,0],[10,15,12]]}},{"id":"P02a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":62831.85,"bbox":[[-30,-30,0],[30,30,40]]}},{"id":"P02b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":47123.89,"bbox":[[null,null,0],[null,null,40]],"hints":[{"bbox":[[null,null,-40],[null,null,0]],"text":"It sits below the XY plane (upside down). Fig. 2 shows how to keep it above."}]}},{"id":"P03a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5803.65,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P03b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5671.7,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5991.42,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P04b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980.69,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P04c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5982.83,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5961.36,"text":"Both edges look like R3, so it was probably made from P04b. Open P04a (R2), add the second edge to the same fillet, and Save As P04c."}]}},{"id":"P04d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":null,"bbox":[[-10,-15,0],[10,15,10]],"manual":"How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm\u00b3 if the radius grows evenly from R1 at the bottom to R3 at the top)."}},{"id":"P04e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":null,"bbox":[[-10,-15,0],[10,15,10]],"manual":"By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm\u00b3), so we compare the volume by hand."}},{"id":"P05a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5990,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P05b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5977.5,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P05c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5960,"text":"Both distances look like 2. Distance 1 is 1, Distance 2 is 2."}]}},{"id":"P05d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980,"bbox":[[-10,-15,0],[10,15,10]],"manual":"Flip swaps the 1 and the 2 between the faces, so its numbers match your P05c on purpose; we check by hand that the 2 is on the other face. P05d must not be the same as P05c.","hints":[{"volume":5960,"text":"Both distances look like 2. Distance 1 is 1, Distance 2 is 2."}]}},{"id":"P05e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5976.91,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5930.72,"text":"The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."},{"volume":5960,"text":"Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."}]}},{"id":"P05f","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5976.91,"bbox":[[-10,-15,0],[10,15,10]],"manual":"Flip moves the 2 to the other face, so its numbers match your P05e on purpose; we check by hand that the 2 runs along the other face. P05f must not be the same as P05e.","hints":[{"volume":5930.72,"text":"The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."},{"volume":5960,"text":"Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."}]}},{"id":"P06a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2098.5,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P06b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2672,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P07a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":11623.01,"bbox":[[0,0,0],[60,40,5]]}},{"id":"P07b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":11497.35,"bbox":[[0,0,0],[60,40,5]]}},{"id":"P08a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":13288.94,"bbox":[[-30,-30,0],[30,30,5]]}},{"id":"P08b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":13006.19,"bbox":[[-30,-30,0],[30,30,5]]}},{"id":"P09a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6250,"bbox":[[-10,-20,0],[10,20,10]]}},{"id":"P09b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6300,"bbox":[[-10,-20,0],[10,20,10]]}},{"id":"P10a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":825.71}},{"id":"P10b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":1290.17}},{"id":"P11a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"bbox":[[-10,-10,0],[10,10,30]]}},{"id":"P11b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"bbox":[[-10,-10,0],[10,10,40]]}},{"id":"P12a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"size":[20,30,10]}},{"id":"P12b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9375,"size":[25,30,12.5]}},{"id":"P13a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"bbox":[[-5,-5,15],[5,5,20]]}},{"id":"P13b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"bbox":[[-5,-5,20],[5,5,25]]}},{"id":"P14a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":299.43}},{"id":"P14b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":318.09}},{"id":"P15a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P15b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P16a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"size":[5,5,20]}},{"id":"S01a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":12000,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S01b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2.5,"bend_radius":1,"k_factor":0.44},"volume":15000,"bbox":[[0,0,0],[100,60,2.5]]}},{"id":"S02a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"bbox":[[0,0,0],[100,null,20]]}},{"id":"S02b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":16428.32,"bbox":[[0,0,0],[100,null,25]]}},{"id":"S02c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"The volume depends on the option you picked; we compare it by hand."}},{"id":"S02d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"The volume depends on the option you picked; we compare it by hand."}},{"id":"S02e","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"The volume depends on the option you picked; we compare it by hand."}},{"id":"S02f","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[100,null,20]],"manual":"A part-width flange adds bend reliefs at its ends; we compare it by hand."}},{"id":"S02g","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[100,null,20]],"manual":"A part-width flange adds bend reliefs at its ends; we compare it by hand."}},{"id":"S02h","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"bbox":[[0,0,0],[100,null,20]],"manual":"The relief depth doesn't change this part's shape, so we check the setting in the file by hand."}},{"id":"S02i","scripted":false,"why_not":"We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not select a bend transition. We have no verified transition-selection path through Flanges.Add or MultiEdgeFlanges.Add. Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"We check the bend transition by hand."}},{"id":"S03a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03e","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03f","scripted":false,"why_not":"We checked the public SDK Flange.BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, and CloseCorners.Add; none establishes a different result while retaining full-width/default relief. We checked MultiEdgeFlanges.Add, BendReliefType, UseGlobalBendReliefWidth, BendReliefWidth and CloseCorners.Add; an explicit width would change the requested default. Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S04a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":16970.8}},{"id":"S04b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":17027.88}},{"id":"S04c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A double hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S04d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A teardrop hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S04e","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A rolled hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S04f","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":16970.8,"manual":"Folding the hem the other way keeps the same size and volume, so we check the direction in the file by hand."}},{"id":"S04g","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A longer hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S05a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}],"flat":[116.95,76.95]}},{"id":"S06a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32}},{"id":"S06b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32}},{"id":"S06c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"manual":"The relief width doesn't change this part's size or volume, so we check the setting in the file by hand."}},{"id":"S06d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"manual":"The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."}},{"id":"S07a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11996.14,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S07b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11989.27,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S07c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11984.55,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11943.45,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11830.35,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11660.71,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11660.71,"bbox":[[0,0,0],[100,60,2]],"flat":[100,60]}},{"id":"A01a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01d","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01e","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A02a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A02b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A03a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A03b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A04a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A04b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A05a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A05b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A06a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A06b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A07a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A07b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A08a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A08b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A09a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A09b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A10a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A10b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A11a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A11b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A11c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A12a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A12b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A12c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A13a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A13b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A14a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A14b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A14c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A15a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A15b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A15c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A16a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A16b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A16c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A17a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A17b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A18a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A18b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A18c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A19a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A19b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A19c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A20a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A20b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A20c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A21a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A21b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A21c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A22a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A22b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A23a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A23b","scripted":false,"why_not":"We checked the public SDK Occurrence.Replace: it replaces the referenced file, without documenting an embedded local copy. We place linked external parts with Occurrences.AddByFilename (A23a); A23b requests break_link on the pin, producing a local copy while the block stays linked. AddByFilename retains an external file reference; we have no verified embedding or link-breaking call for this operation. Copying the source file would still leave an external reference","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A23c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A24a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A24b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25d","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A26a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A26b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"S08a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"manual":"The size depends on which side the thickness went; we compare it by hand."}},{"id":"S08b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"manual":"The size depends on which side the thickness went; we compare it by hand."}},{"id":"S09a","scripted":false,"why_not":"We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.AddBaseContourFlange creates a base rather than attaching to the existing edge. We checked the installed member-name inventory: AddByEdge is absent (the inventory does not establish collection ownership or signatures). Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (Solid Edge 2026, 2026-11-23, hidden application, 8 probe runs). ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open up-20-then-10 profile on the end plane at x = 0, on a parallel plane, on a plane normal to the edge, starting at z = 0 or 2, with the wall on either side of the edge and the lip toward +Y or -Y, with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape but not a contour flange, so the recipe is not built that way","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"bbox":[[0,null,0],[100,null,null]],"manual":"The flange shape depends on the edge options; we compare it by hand."}},{"id":"S09b","scripted":false,"why_not":"We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.AddBaseContourFlange creates a base rather than attaching to the existing edge. We checked the installed member-name inventory: AddByEdge is absent (the inventory does not establish collection ownership or signatures). Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (Solid Edge 2026, 2026-11-23, hidden application, 8 probe runs). ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open up-20-then-10 profile on the end plane at x = 0, on a parallel plane, on a plane normal to the edge, starting at z = 0 or 2, with the wall on either side of the edge and the lip toward +Y or -Y, with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape but not a contour flange, so the recipe is not built that way","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"bbox":[[0,null,0],[100,null,null]],"manual":"The flange shape depends on the edge options; we compare it by hand."}},{"id":"S10a","scripted":false,"why_not":"We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlangeByFace (an edge and its connecting face); none documents joining two separate faces. We have no verified two-face join path: Bends.Add folds one existing sheet, while Tabs.AddTab adds a flat face. Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"bbox":[[0,0,0],[100,null,30]],"manual":"The bend depends on its options; we compare it by hand."}},{"id":"S11a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"volume":15390.62,"bbox":[[0,0,0],[100,76.95,2]]}},{"id":"S11b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"volume":15428.32,"bbox":[[0,0,0],[100,null,20]]}},{"id":"S12a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"volume":14780.78,"bbox":[[0,0,0],[100,null,20]]}},{"id":"S14a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{}},{"id":"S15a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{}},{"id":"S15b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{}},{"id":"X01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2000,"bbox":[[0,0,0],[50,10,5]]}},{"id":"X01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2000,"bbox":[[0,0,0],[50,10,5]]}},{"id":"X01c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":1000,"bbox":[[30,0,0],[50,10,5]]}},{"id":"X02a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5607.3,"bbox":[[-20,-15,0],[20,15,5]],"hints":[{"volume":6000,"text":"The block is solid: the extrude took the disc too. Take only the region between the circle and the rectangle."}]}},{"id":"X02b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"bbox":[[-5,-5,0],[5,5,5]]}},{"id":"X02c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-20,-15,0],[20,15,5]]}},{"id":"X03a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":500,"bbox":[[20,10,0],[30,20,5]]}},{"id":"X03b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":3000,"bbox":[[0,0,0],[30,20,5]]}},{"id":"X03c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5500,"bbox":[[0,0,0],[50,30,5]]}},{"id":"X04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6500,"bbox":[[-10,-15,0],[10,15,15]]}},{"id":"X04b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5700,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X05a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[0,0,0],[50,20,10]]}},{"id":"X05b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":8000,"bbox":[[0,0,0],[50,20,15]]}},{"id":"X06a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":785.4,"bbox":[[-10,0,0],[10,10,5]]}},{"id":"X06b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":785.4,"bbox":[[-10,0,0],[10,10,5]]}},{"id":"X06c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":1392.7,"bbox":[[-15,-5,0],[15,5,5]]}},{"id":"X07a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X07b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X08a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980.69,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X08b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5946.35,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X09a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"bbox":[[null,null,0],[null,null,5]]}},{"id":"X10a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10f","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10g","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X11a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X11b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X12a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X12b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X12c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X13a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X13b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X14a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X14b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X15a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X15b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"E01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"E01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,-5],[10,15,5]]}},{"id":"E01c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":8400,"bbox":[[-10,-15,-4],[10,15,10]]}},{"id":"E01d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7200,"bbox":[[-10,-15,0],[10,15,12]]}},{"id":"E01e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9000,"bbox":[[-10,-15,-3],[10,15,12]]}},{"id":"E01f","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5572.76,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":6447.65,"text":"The taper went outward, so the block widens as it rises. Use \u22125\u00b0 (or flip the taper) so it narrows."}]}},{"id":"E02a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9015.93,"bbox":[[-10,-15,0],[10,15,15]],"hints":[{"volume":7005.31,"text":"The cylinder joined the block. For a, the operation is New Solid, so it stays a second body."}]}},{"id":"E02b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7005.31,"bbox":[[-10,-15,0],[10,15,15]]}},{"id":"E02c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":3989.38,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"E02d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2010.62,"bbox":[[-8,-8,0],[8,8,10]]}},{"id":"E02e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":3989.38,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"E03a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":60000,"bbox":[[0,0,0],[100,60,10]],"hints":[{"volume":18000,"text":"Only the x 0\u202630 side is left. For a, the method is Split Solid, so both bodies stay."},{"volume":42000,"text":"Only the x 30\u2026100 side is left. For a, the method is Split Solid, so both bodies stay."}]}},{"id":"E03b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":18000,"bbox":[[0,0,0],[30,60,10]],"hints":[{"volume":42000,"text":"The wrong side was removed: b keeps x 0\u202630 and removes the +X side."}]}},{"id":"E03c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":42000,"bbox":[[30,0,0],[100,60,10]],"hints":[{"volume":18000,"text":"The wrong side was removed: c keeps x 30\u2026100 and removes the \u2212X side."}]}},{"id":"E03d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":60000,"bbox":[[0,0,0],[100,60,10]],"manual":"Splitting with a surface gives the same bodies as the work plane, so we check the method in the file by hand."}},{"id":"E03e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":60000,"manual":"Splitting with a surface gives the same two solids as the work plane (the surface is removed afterwards), so it looks the same as E03a and we check the method in the file by hand."}},{"id":"F01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7200,"bbox":[[-10,-15,0],[10,15,12]]}},{"id":"F04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5803.65,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F04b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5671.7,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F04c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5882.19,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5803.65,"text":"The hole goes all the way through. Set Extents to Distance, depth 6."}]}},{"id":"F04d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5803.65,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F04e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5872.36,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5901.85,"text":"The 6 mm reached the drill tip rather than where the tip starts. Note on the card how Fusion measured it; we check this one by hand."},{"volume":5882.19,"text":"The hole has a flat bottom. Set Drill Point to Angle, 118\u00b0."}]}},{"id":"F10a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10d","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10e","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10f","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10g","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10h","scripted":false,"why_not":"We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resolve the measured rigid-set failure. We have no verified locked 30-degree joint path through Relations3d.AddAngular, AddAxial with FixedRotate, or a rigid set: measured on Solid Edge 2026 (2026-11-23), Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"D01a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Top"},{"type":"projected","orientation":"Right"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01c","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"isometric"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01d","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A3","orientation":"portrait_if_available","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01e","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"detail","center":"base_top_right_corner","diameter":5,"scale":"2:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01f","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[{"type":"linear","value":20,"axis":"width"},{"type":"linear","value":10,"axis":"height"}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01g","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":{"text":"TEST NOTE","leader":"base_top_edge"},"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01h","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"D01H","part_number":"P-001","designer":"VOL"},"export":null,"edit":null,"update":false}},{"id":"D02a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]},{"number":2,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","model":"F01a","orientation":"Top","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D03a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"},"placement":"beside"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D03b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"},"placement":"beside"}],"dimensions":[{"view":"A-A","type":"linear","value":5,"across":"hole"}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D03c","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"},"placement":"beside"}],"dimensions":[{"view":"A-A","type":"linear","value":5,"across":"hole"}],"note":null,"parts_list":null,"balloons":[],"centerlines":[{"view":"A-A","axis":"hole"}]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9608.63,"bbox":[[0,0,0],[40,30,30]]}},{"id":"D05a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D04a","stem":"D04a","bbox":[[0,0,0],[40,30,30]],"kind":"part","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}],"file":"D04a.par","parts":[{"id":"D04a","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D04a","views":[{"type":"base","orientation":"show_L","scale":"1:1"},{"type":"projected","direction":"vertical"},{"type":"projected","direction":"beside"}],"dimensions":[{"type":"linear","value":40,"between":[[0,0,0],[40,0,0]]},{"type":"linear","value":30,"between":[[0,0,0],[0,0,30]]},{"type":"linear","value":5,"between":[[40,0,0],[40,0,5]]},{"type":"linear","value":25,"between":[[0,15,5],[25,15,5]]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":{"format":"DXF","version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D06a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":21214.6,"bbox":[[0,0,0],[60,40,10]]}},{"id":"D07a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D06a","stem":"D06a","bbox":[[0,0,0],[60,40,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}],"file":"D06a.par","parts":[{"id":"D06a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"portrait","model":"D06a","views":[{"type":"base","scale":"1:1","labels":true},{"type":"projected","direction":"vertical","scale":"1:2","labels":true},{"type":"projected","direction":"beside","scale":"2:1","labels":true}],"dimensions":[{"type":"linear","value":60},{"type":"aligned","value":28.28},{"type":"radius","value":5},{"type":"angle","edges":[[[60,20],[40,40]],[[40,40],[0,40]]]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]},{"number":2,"size":"Letter","orientation":"landscape","model":"D06a","views":[{"type":"base","scale":"1:1","labels":true},{"type":"projected","direction":"vertical","scale":"1:2","labels":true},{"type":"projected","direction":"beside","scale":"2:1","labels":true}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":{"format":"DXF","all_sheets":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D08a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F10a","stem":"F10a","bbox":[[-10.0,-15.0,0],[10.0,15.0,30]],"kind":"assembly","ops":[{"type":"assembly","component":{"name":"block","grounded":true,"ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}},{"type":"assembly","component":{"name":"pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}},{"type":"app_specific","app":"fusion","op":"joint","params":{"type":"rigid","a":{"component":"pin","at":[0,0,0]},"b":{"component":"block","at":[0,0,10]},"axis":"Z"}}],"file":"F10a.asm","parts":[{"id":"F10a-block","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]},{"id":"F10a-pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}],"components":[{"name":"block","file":"F10a-block.par","at":[0,0,0],"grounded":true},{"name":"pin","file":"F10a-pin.par","at":[0,0,10],"grounded":false}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F10a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":{"placement":"top_right"},"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D08b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F10a","stem":"F10a","bbox":[[-10.0,-15.0,0],[10.0,15.0,30]],"kind":"assembly","ops":[{"type":"assembly","component":{"name":"block","grounded":true,"ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}},{"type":"assembly","component":{"name":"pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}},{"type":"app_specific","app":"fusion","op":"joint","params":{"type":"rigid","a":{"component":"pin","at":[0,0,0]},"b":{"component":"block","at":[0,0,10]},"axis":"Z"}}],"file":"F10a.asm","parts":[{"id":"F10a-block","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]},{"id":"F10a-pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}],"components":[{"name":"block","file":"F10a-block.par","at":[0,0,0],"grounded":true},{"name":"pin","file":"F10a-pin.par","at":[0,0,10],"grounded":false}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F10a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":{"placement":"top_right"},"balloons":["block","pin"],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D09a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D09-part","stem":"D09a-D09-part","bbox":null,"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"D09a-D09-part.par","parts":[{"id":"D09a-D09-part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D09-part","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D09b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D09-part","stem":"D09b-D09-part","bbox":null,"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"D09b-D09-part.par","parts":[{"id":"D09b-D09-part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D09-part","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":{"name":"D09-part","feature":"extrude","distance":12},"update":true}},{"id":"D10a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":10,"expect":10,"between":[[-10,0,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":15,"expect":15,"between":[[0,-15,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"F04a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D11a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D04a","stem":"D04a","bbox":[[0,0,0],[40,30,30]],"kind":"part","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}],"file":"D04a.par","parts":[{"id":"D04a","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":25,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":40,"expect":40,"between":[[0,0,0],[40,0,0]]},{"type":"linear","value":30,"expect":30,"between":[[0,0,0],[0,0,30]]},{"type":"linear","value":5,"expect":5,"between":[[40,0,0],[40,0,5]]},{"type":"linear","value":25,"expect":25,"between":[[0,15,5],[25,15,5]]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[],"x_min":0}],"title_block":{"title":"D04a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D12a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D06a","stem":"D06a","bbox":[[0,0,0],[60,40,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}],"file":"D06a.par","parts":[{"id":"D06a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D06a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":20,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":60,"expect":60,"between":[[0,0,0],[60,0,0]]},{"type":"linear","value":40,"expect":40,"between":[[0,0,10],[0,40,10]]},{"type":"linear","value":10,"expect":10,"between":[[60,0,0],[60,0,10]]},{"type":"linear","value":20,"expect":20,"between":[[0,20,10],[20,20,10]],"by_position":true,"centre":[30.0,20.0,5.0]},{"type":"linear","value":20,"expect":20,"between":[[60,0,10],[60,20,10]],"by_position":true,"centre":[30.0,20.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[],"x_min":0}],"title_block":{"title":"D06a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D13a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P03a","stem":"P03a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"P03a.par","parts":[{"id":"P03a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P03a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":10,"expect":10,"between":[[-10,0,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":15,"expect":15,"between":[[0,-15,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P03a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D14a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P03b","stem":"P03b","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"counterbore","dia":5,"through_all":true,"cb_dia":9,"cb_depth":3}],"file":"P03b.par","parts":[{"id":"P03b","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"counterbore","dia":5,"through_all":true,"cb_dia":9,"cb_depth":3}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P03b","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":10,"expect":10,"between":[[-10,0,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":15,"expect":15,"between":[[0,-15,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P03b drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D15a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P07a","stem":"P07a","bbox":[[0,0,0],[60,40,5]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_2pt","p1":[0,0,0],"p2":[60,40,0]}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[5,5,5],"on_face":{"face":{"contains":[5,5,5],"normal":"+Z"}},"hole_type":"simple","dia":4,"through_all":true,"name":"hole"},{"type":"pattern_rect","feature":"hole","dir1":{"axis":"X","count":3,"spacing":10},"dir2":{"axis":"Y","count":2,"spacing":10}}],"file":"P07a.par","parts":[{"id":"P07a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_2pt","p1":[0,0,0],"p2":[60,40,0]}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[5,5,5],"on_face":{"face":{"contains":[5,5,5],"normal":"+Z"}},"hole_type":"simple","dia":4,"through_all":true,"name":"hole"},{"type":"pattern_rect","feature":"hole","dir1":{"axis":"X","count":3,"spacing":10},"dir2":{"axis":"Y","count":2,"spacing":10}}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P07a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":5,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":60,"expect":60,"between":[[0,0,5],[60,0,5]]},{"type":"linear","value":40,"expect":40,"between":[[0,0,5],[0,40,5]]},{"type":"linear","value":5,"expect":5,"between":[[60,0,0],[60,0,5]]},{"type":"linear","value":5,"expect":5,"between":[[0,5,5],[5,5,5]],"by_position":true,"centre":[30.0,20.0,2.5]},{"type":"linear","value":10,"expect":10,"between":[[5,5,5],[15,5,5]],"by_position":true,"centre":[30.0,20.0,2.5]},{"type":"linear","value":10,"expect":10,"between":[[5,5,5],[5,15,5]],"by_position":true,"centre":[30.0,20.0,2.5]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[],"x_min":0}],"title_block":{"title":"P07a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D16a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P08a","stem":"P08a","bbox":[[-30,-30,0],[30,30,5]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":30}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,0,5],"on_face":{"face":{"contains":[20,0,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true,"name":"hole"},{"type":"pattern_circ","feature":"hole","axis":"Z","count":6,"angle":360}],"file":"P08a.par","parts":[{"id":"P08a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":30}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,0,5],"on_face":{"face":{"contains":[20,0,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true,"name":"hole"},{"type":"pattern_circ","feature":"hole","axis":"Z","count":6,"angle":360}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P08a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":20,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":60,"expect":60,"between":[[-30,0,5],[30,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]},{"type":"linear","value":5,"expect":5,"between":[[30,0,0],[30,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]},{"type":"linear","value":20,"expect":20,"between":[[0,0,5],[20,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]},{"type":"linear","value":40,"expect":40,"between":[[-20,0,5],[20,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P08a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D17a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P06a","stem":"P06a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":1.5,"direction":"inside"}],"file":"P06a.par","parts":[{"id":"P06a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":1.5,"direction":"inside"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P06a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":1.5,"expect":1.5,"between":[[-10,0,10],[-8.5,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":1.5,"expect":1.5,"between":[[0,-15,10],[0,-13.5,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P06a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D18a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P06b","stem":"P06b","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":2,"direction":"inside"}],"file":"P06b.par","parts":[{"id":"P06b","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":2,"direction":"inside"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P06b","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":2,"expect":2,"between":[[-10,0,10],[-8,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":2,"expect":2,"between":[[0,-15,10],[0,-13,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P06b drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D19a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F10a","stem":"F10a","bbox":[[-10.0,-15.0,0],[10.0,15.0,30]],"kind":"assembly","ops":[{"type":"assembly","component":{"name":"block","grounded":true,"ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}},{"type":"assembly","component":{"name":"pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}},{"type":"app_specific","app":"fusion","op":"joint","params":{"type":"rigid","a":{"component":"pin","at":[0,0,0]},"b":{"component":"block","at":[0,0,10]},"axis":"Z"}}],"file":"F10a.asm","parts":[{"id":"F10a-block","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]},{"id":"F10a-pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}],"components":[{"name":"block","file":"F10a-block.par","at":[0,0,0],"grounded":true},{"name":"pin","file":"F10a-pin.par","at":[0,0,10],"grounded":false}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F10a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,0],[10,-15,0]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,0],[-10,15,0]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]],"by_position":true,"centre":[0.0,0.0,15.0]},{"type":"linear","value":20,"expect":20,"between":[[2.5,0,10],[2.5,0,30]],"by_position":true,"centre":[0.0,0.0,15.0]},{"type":"linear","value":5,"expect":5,"between":[[-2.5,0,30],[2.5,0,30]],"by_position":true,"centre":[0.0,0.0,15.0]}],"note":null,"parts_list":{"placement":"top_right"},"balloons":[],"centerlines":[]}],"title_block":{"title":"F10a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}}]
+[{"id":"P01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7200,"bbox":[[-10,-15,0],[10,15,12]]}},{"id":"P02a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":62831.85,"bbox":[[-30,-30,0],[30,30,40]]}},{"id":"P02b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":47123.89,"bbox":[[null,null,0],[null,null,40]],"hints":[{"bbox":[[null,null,-40],[null,null,0]],"text":"It sits below the XY plane (upside down). Fig. 2 shows how to keep it above."}]}},{"id":"P03a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5803.65,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P03b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5671.7,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5991.42,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P04b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980.69,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P04c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5982.83,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5961.36,"text":"Both edges look like R3, so it was probably made from P04b. Open P04a (R2), add the second edge to the same fillet, and Save As P04c."}]}},{"id":"P04d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":null,"bbox":[[-10,-15,0],[10,15,10]],"manual":"How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm\u00b3 if the radius grows evenly from R1 at the bottom to R3 at the top)."}},{"id":"P04e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":null,"bbox":[[-10,-15,0],[10,15,10]],"manual":"By symmetry, the evenly varying fillet has the same volume as P04d (about 5990.7 mm\u00b3), so we compare the volume by hand."}},{"id":"P05a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5990,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P05b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5977.5,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P05c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5960,"text":"Both distances look like 2. Distance 1 is 1, Distance 2 is 2."}]}},{"id":"P05d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980,"bbox":[[-10,-15,0],[10,15,10]],"manual":"Flip swaps the 1 and the 2 between the faces, so its numbers match your P05c on purpose; we check by hand that the 2 is on the other face. P05d must not be the same as P05c.","hints":[{"volume":5960,"text":"Both distances look like 2. Distance 1 is 1, Distance 2 is 2."}]}},{"id":"P05e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5976.91,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5930.72,"text":"The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."},{"volume":5960,"text":"Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."}]}},{"id":"P05f","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5976.91,"bbox":[[-10,-15,0],[10,15,10]],"manual":"Flip moves the 2 to the other face, so its numbers match your P05e on purpose; we check by hand that the 2 runs along the other face. P05f must not be the same as P05e.","hints":[{"volume":5930.72,"text":"The cut is 2 \u00d7 3.46, not 2 \u00d7 1.15: the angle looks like 60\u00b0, or it was measured from the other face. Check the Angle is 30; if it is, write on the card that the app measured it from the other face."},{"volume":5960,"text":"Both sides of the cut look like 2: the angle may still be 45\u00b0. Set the Angle to 30."}]}},{"id":"P06a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2098.5,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P06b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2672,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P07a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":11623.01,"bbox":[[0,0,0],[60,40,5]]}},{"id":"P07b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":11497.35,"bbox":[[0,0,0],[60,40,5]]}},{"id":"P08a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":13288.94,"bbox":[[-30,-30,0],[30,30,5]]}},{"id":"P08b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":13006.19,"bbox":[[-30,-30,0],[30,30,5]]}},{"id":"P09a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6250,"bbox":[[-10,-20,0],[10,20,10]]}},{"id":"P09b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6300,"bbox":[[-10,-20,0],[10,20,10]]}},{"id":"P10a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":825.71}},{"id":"P10b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":1290.17}},{"id":"P11a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"bbox":[[-10,-10,0],[10,10,30]]}},{"id":"P11b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"bbox":[[-10,-10,0],[10,10,40]]}},{"id":"P12a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"size":[20,30,10]}},{"id":"P12b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9375,"size":[25,30,12.5]}},{"id":"P13a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"bbox":[[-5,-5,15],[5,5,20]]}},{"id":"P13b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"bbox":[[-5,-5,20],[5,5,25]]}},{"id":"P14a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":299.43}},{"id":"P14b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":318.09}},{"id":"P15a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P15b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"P16a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"size":[5,5,20]}},{"id":"S01a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":12000,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S01b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2.5,"bend_radius":1,"k_factor":0.44},"volume":15000,"bbox":[[0,0,0],[100,60,2.5]]}},{"id":"S02a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"bbox":[[0,0,0],[100,null,20]]}},{"id":"S02b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":16428.32,"bbox":[[0,0,0],[100,null,25]]}},{"id":"S02c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"The volume depends on the option you picked; we compare it by hand."}},{"id":"S02d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"The volume depends on the option you picked; we compare it by hand."}},{"id":"S02e","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"The volume depends on the option you picked; we compare it by hand."}},{"id":"S02f","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[100,null,20]],"manual":"A part-width flange adds bend reliefs at its ends; we compare it by hand."}},{"id":"S02g","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[100,null,20]],"manual":"A part-width flange adds bend reliefs at its ends; we compare it by hand."}},{"id":"S02h","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"bbox":[[0,0,0],[100,null,20]],"manual":"The relief depth doesn't change this part's shape, so we check the setting in the file by hand."}},{"id":"S02i","scripted":false,"why_not":"We checked the public SDK Flanges.Add, AddByMatchFace and AddFlangeByFace; matching or referencing a face does not select a bend transition. We have no verified transition-selection path through Flanges.Add or MultiEdgeFlanges.Add. Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"We check the bend transition by hand."}},{"id":"S03a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03e","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S03f","scripted":false,"why_not":"We checked the public SDK Flange.BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, and CloseCorners.Add; none establishes a different result while retaining full-width/default relief. We checked MultiEdgeFlanges.Add, BendReliefType, UseGlobalBendReliefWidth, BendReliefWidth and CloseCorners.Add; an explicit width would change the requested default. Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"differs_from":"a","hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}]}},{"id":"S04a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":16970.8}},{"id":"S04b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":17027.88}},{"id":"S04c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A double hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S04d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A teardrop hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S04e","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A rolled hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S04f","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":16970.8,"manual":"Folding the hem the other way keeps the same size and volume, so we check the direction in the file by hand."}},{"id":"S04g","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"A longer hem has values the recipe leaves as they come; we check it by hand.","differs_from":"a"}},{"id":"S05a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"bbox":[[0,0,0],[null,null,20]],"hints":[{"bbox":[[null,null,null],[null,null,25]],"text":"The flanges are 25 tall; the recipe says 20. Also check the bend radius is 1: a new rule can default it to the thickness (2)."}],"flat":[116.95,76.95]}},{"id":"S06a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32}},{"id":"S06b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32}},{"id":"S06c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"manual":"The relief width doesn't change this part's size or volume, so we check the setting in the file by hand."}},{"id":"S06d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":15428.32,"manual":"The relief shape doesn't change this part's size or volume, so we check the setting in the file by hand."}},{"id":"S07a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11996.14,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S07b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11989.27,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S07c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11984.55,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11943.45,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11830.35,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13c","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11660.71,"bbox":[[0,0,0],[100,60,2]]}},{"id":"S13d","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"volume":11660.71,"bbox":[[0,0,0],[100,60,2]],"flat":[100,60]}},{"id":"A01a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01d","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A01e","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A02a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A02b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A03a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A03b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A04a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A04b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A05a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A05b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A06a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A06b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A07a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A07b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A08a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A08b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A09a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A09b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A10a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A10b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A11a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A11b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A11c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A12a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A12b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A12c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A13a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A13b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A14a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A14b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A14c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A15a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A15b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A15c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A16a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A16b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A16c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A17a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A17b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A18a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A18b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A18c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A19a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A19b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A19c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A20a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A20b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A20c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A21a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A21b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A21c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A22a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A22b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A23a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A23b","scripted":false,"why_not":"We checked the public SDK Occurrence.Replace: it replaces the referenced file, without documenting an embedded local copy. We place linked external parts with Occurrences.AddByFilename (A23a); A23b requests break_link on the pin, producing a local copy while the block stays linked. AddByFilename retains an external file reference; we have no verified embedding or link-breaking call for this operation. Copying the source file would still leave an external reference","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A23c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A24a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A24b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A25d","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A26a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"A26b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"S08a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"manual":"The size depends on which side the thickness went; we compare it by hand."}},{"id":"S08b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"manual":"The size depends on which side the thickness went; we compare it by hand."}},{"id":"S09a","scripted":false,"why_not":"We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.AddBaseContourFlange creates a base rather than attaching to the existing edge. We checked the installed member-name inventory: AddByEdge is absent (the inventory does not establish collection ownership or signatures). Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (Solid Edge 2026, 2026-11-23, hidden application, 8 probe runs). ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open up-20-then-10 profile on the end plane at x = 0, on a parallel plane, on a plane normal to the edge, starting at z = 0 or 2, with the wall on either side of the edge and the lip toward +Y or -Y, with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape but not a contour flange, so the recipe is not built that way","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"bbox":[[0,null,0],[100,null,null]],"manual":"The flange shape depends on the edge options; we compare it by hand."}},{"id":"S09b","scripted":false,"why_not":"We checked the public SDK ContourFlanges.Add, AddEx and AddSync; no AddByEdge variant is documented there. Models.AddBaseContourFlange creates a base rather than attaching to the existing edge. We checked the installed member-name inventory: AddByEdge is absent (the inventory does not establish collection ownership or signatures). Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (Solid Edge 2026, 2026-11-23, hidden application, 8 probe runs). ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open up-20-then-10 profile on the end plane at x = 0, on a parallel plane, on a plane normal to the edge, starting at z = 0 or 2, with the wall on either side of the edge and the lip toward +Y or -Y, with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape but not a contour flange, so the recipe is not built that way","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"bbox":[[0,null,0],[100,null,null]],"manual":"The flange shape depends on the edge options; we compare it by hand."}},{"id":"S10a","scripted":false,"why_not":"We checked the public SDK Bends.Add (one profile), Flanges.AddByMatchFace (match a face or plane) and Flanges.AddFlangeByFace (an edge and its connecting face); none documents joining two separate faces. We have no verified two-face join path: Bends.Add folds one existing sheet, while Tabs.AddTab adds a flat face. Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"bbox":[[0,0,0],[100,null,30]],"manual":"The bend depends on its options; we compare it by hand."}},{"id":"S11a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"volume":15390.62,"bbox":[[0,0,0],[100,76.95,2]]}},{"id":"S11b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"volume":15428.32,"bbox":[[0,0,0],[100,null,20]]}},{"id":"S12a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{"volume":14780.78,"bbox":[[0,0,0],[100,null,20]]}},{"id":"S14a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{}},{"id":"S15a","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{}},{"id":"S15b","scripted":true,"why_not":"","progid":"SolidEdge.SheetMetalDocument","suffix":".psm","expect":{}},{"id":"X01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2000,"bbox":[[0,0,0],[50,10,5]]}},{"id":"X01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2000,"bbox":[[0,0,0],[50,10,5]]}},{"id":"X01c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":1000,"bbox":[[30,0,0],[50,10,5]]}},{"id":"X02a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5607.3,"bbox":[[-20,-15,0],[20,15,5]],"hints":[{"volume":6000,"text":"The block is solid: the extrude took the disc too. Take only the region between the circle and the rectangle."}]}},{"id":"X02b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":392.7,"bbox":[[-5,-5,0],[5,5,5]]}},{"id":"X02c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-20,-15,0],[20,15,5]]}},{"id":"X03a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":500,"bbox":[[20,10,0],[30,20,5]]}},{"id":"X03b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":3000,"bbox":[[0,0,0],[30,20,5]]}},{"id":"X03c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5500,"bbox":[[0,0,0],[50,30,5]]}},{"id":"X04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6500,"bbox":[[-10,-15,0],[10,15,15]]}},{"id":"X04b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5700,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X05a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[0,0,0],[50,20,10]]}},{"id":"X05b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":8000,"bbox":[[0,0,0],[50,20,15]]}},{"id":"X06a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":785.4,"bbox":[[-10,0,0],[10,10,5]]}},{"id":"X06b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":785.4,"bbox":[[-10,0,0],[10,10,5]]}},{"id":"X06c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":1392.7,"bbox":[[-15,-5,0],[15,5,5]]}},{"id":"X07a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X07b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X08a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5980.69,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X08b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5946.35,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"X09a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"bbox":[[null,null,0],[null,null,5]]}},{"id":"X10a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10f","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X10g","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X11a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X11b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X12a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X12b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X12c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X13a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X13b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X14a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X14b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X15a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"X15b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{}},{"id":"E01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"E01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,-5],[10,15,5]]}},{"id":"E01c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":8400,"bbox":[[-10,-15,-4],[10,15,10]]}},{"id":"E01d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7200,"bbox":[[-10,-15,0],[10,15,12]]}},{"id":"E01e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9000,"bbox":[[-10,-15,-3],[10,15,12]]}},{"id":"E01f","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5572.76,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":6447.65,"text":"The taper went outward, so the block widens as it rises. Use \u22125\u00b0 (or flip the taper) so it narrows."}]}},{"id":"E02a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9015.93,"bbox":[[-10,-15,0],[10,15,15]],"hints":[{"volume":7005.31,"text":"The cylinder joined the block. For a, the operation is New Solid, so it stays a second body."}]}},{"id":"E02b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7005.31,"bbox":[[-10,-15,0],[10,15,15]]}},{"id":"E02c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":3989.38,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"E02d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":2010.62,"bbox":[[-8,-8,0],[8,8,10]]}},{"id":"E02e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":3989.38,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"E03a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":60000,"bbox":[[0,0,0],[100,60,10]],"hints":[{"volume":18000,"text":"Only the x 0\u202630 side is left. For a, the method is Split Solid, so both bodies stay."},{"volume":42000,"text":"Only the x 30\u2026100 side is left. For a, the method is Split Solid, so both bodies stay."}]}},{"id":"E03b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":18000,"bbox":[[0,0,0],[30,60,10]],"hints":[{"volume":42000,"text":"The wrong side was removed: b keeps x 0\u202630 and removes the +X side."}]}},{"id":"E03c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":42000,"bbox":[[30,0,0],[100,60,10]],"hints":[{"volume":18000,"text":"The wrong side was removed: c keeps x 30\u2026100 and removes the \u2212X side."}]}},{"id":"E03d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":60000,"bbox":[[0,0,0],[100,60,10]],"manual":"Splitting with a surface gives the same bodies as the work plane, so we check the method in the file by hand."}},{"id":"E03e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":60000,"manual":"Splitting with a surface gives the same two solids as the work plane (the surface is removed afterwards), so it looks the same as E03a and we check the method in the file by hand."}},{"id":"F01a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F01b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7200,"bbox":[[-10,-15,0],[10,15,12]]}},{"id":"F04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5803.65,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F04b","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5671.7,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F04c","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5882.19,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5803.65,"text":"The hole goes all the way through. Set Extents to Distance, depth 6."}]}},{"id":"F04d","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5803.65,"bbox":[[-10,-15,0],[10,15,10]]}},{"id":"F04e","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":5872.36,"bbox":[[-10,-15,0],[10,15,10]],"hints":[{"volume":5901.85,"text":"The 6 mm reached the drill tip rather than where the tip starts. Note on the card how Fusion measured it; we check this one by hand."},{"volume":5882.19,"text":"The hole has a flat bottom. Set Drill Point to Angle, 118\u00b0."}]}},{"id":"F10a","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10b","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10c","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10d","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10e","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10f","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10g","scripted":true,"why_not":"","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F10h","scripted":false,"why_not":"We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resolve the measured rigid-set failure. We have no verified locked 30-degree joint path through Relations3d.AddAngular, AddAxial with FixedRotate, or a rigid set: measured on Solid Edge 2026 (2026-11-23), Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint","progid":"SolidEdge.AssemblyDocument","suffix":".asm","expect":{}},{"id":"F42a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":7700,"bbox":[[0,0,0],[40,20,10]],"faces":12,"manual":"One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."}},{"id":"D01a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Top"},{"type":"projected","orientation":"Right"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01c","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"isometric"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01d","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A3","orientation":"portrait_if_available","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01e","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"detail","center":"base_top_right_corner","diameter":5,"scale":"2:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01f","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[{"type":"linear","value":20,"axis":"width"},{"type":"linear","value":10,"axis":"height"}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01g","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":{"text":"TEST NOTE","leader":"base_top_edge"},"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D01h","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"D01H","part_number":"P-001","designer":"VOL"},"export":null,"edit":null,"update":false}},{"id":"D02a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F01a","stem":"F01a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"F01a.par","parts":[{"id":"F01a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]},{"number":2,"size":"A4","orientation":"landscape","model":"F01a","views":[{"type":"base","model":"F01a","orientation":"Top","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D03a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"},"placement":"beside"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D03b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"},"placement":"beside"}],"dimensions":[{"view":"A-A","type":"linear","value":5,"across":"hole"}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D03c","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"},"placement":"beside"}],"dimensions":[{"view":"A-A","type":"linear","value":5,"across":"hole"}],"note":null,"parts_list":null,"balloons":[],"centerlines":[{"view":"A-A","axis":"hole"}]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D04a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":9608.63,"bbox":[[0,0,0],[40,30,30]]}},{"id":"D05a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D04a","stem":"D04a","bbox":[[0,0,0],[40,30,30]],"kind":"part","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}],"file":"D04a.par","parts":[{"id":"D04a","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D04a","views":[{"type":"base","orientation":"show_L","scale":"1:1"},{"type":"projected","direction":"vertical"},{"type":"projected","direction":"beside"}],"dimensions":[{"type":"linear","value":40,"between":[[0,0,0],[40,0,0]]},{"type":"linear","value":30,"between":[[0,0,0],[0,0,30]]},{"type":"linear","value":5,"between":[[40,0,0],[40,0,5]]},{"type":"linear","value":25,"between":[[0,15,5],[25,15,5]]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":{"format":"DXF","version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D06a","scripted":true,"why_not":"","progid":"SolidEdge.PartDocument","suffix":".par","expect":{"volume":21214.6,"bbox":[[0,0,0],[60,40,10]]}},{"id":"D07a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D06a","stem":"D06a","bbox":[[0,0,0],[60,40,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}],"file":"D06a.par","parts":[{"id":"D06a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"portrait","model":"D06a","views":[{"type":"base","scale":"1:1","labels":true},{"type":"projected","direction":"vertical","scale":"1:2","labels":true},{"type":"projected","direction":"beside","scale":"2:1","labels":true}],"dimensions":[{"type":"linear","value":60},{"type":"aligned","value":28.28},{"type":"radius","value":5},{"type":"angle","edges":[[[60,20],[40,40]],[[40,40],[0,40]]]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]},{"number":2,"size":"Letter","orientation":"landscape","model":"D06a","views":[{"type":"base","scale":"1:1","labels":true},{"type":"projected","direction":"vertical","scale":"1:2","labels":true},{"type":"projected","direction":"beside","scale":"2:1","labels":true}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":{"format":"DXF","all_sheets":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D08a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F10a","stem":"F10a","bbox":[[-10.0,-15.0,0],[10.0,15.0,30]],"kind":"assembly","ops":[{"type":"assembly","component":{"name":"block","grounded":true,"ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}},{"type":"assembly","component":{"name":"pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}},{"type":"app_specific","app":"fusion","op":"joint","params":{"type":"rigid","a":{"component":"pin","at":[0,0,0]},"b":{"component":"block","at":[0,0,10]},"axis":"Z"}}],"file":"F10a.asm","parts":[{"id":"F10a-block","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]},{"id":"F10a-pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}],"components":[{"name":"block","file":"F10a-block.par","at":[0,0,0],"grounded":true},{"name":"pin","file":"F10a-pin.par","at":[0,0,10],"grounded":false}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F10a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":{"placement":"top_right"},"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D08b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F10a","stem":"F10a","bbox":[[-10.0,-15.0,0],[10.0,15.0,30]],"kind":"assembly","ops":[{"type":"assembly","component":{"name":"block","grounded":true,"ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}},{"type":"assembly","component":{"name":"pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}},{"type":"app_specific","app":"fusion","op":"joint","params":{"type":"rigid","a":{"component":"pin","at":[0,0,0]},"b":{"component":"block","at":[0,0,10]},"axis":"Z"}}],"file":"F10a.asm","parts":[{"id":"F10a-block","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]},{"id":"F10a-pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}],"components":[{"name":"block","file":"F10a-block.par","at":[0,0,0],"grounded":true},{"name":"pin","file":"F10a-pin.par","at":[0,0,10],"grounded":false}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F10a","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":{"placement":"top_right"},"balloons":["block","pin"],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D09a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D09-part","stem":"D09a-D09-part","bbox":null,"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"D09a-D09-part.par","parts":[{"id":"D09a-D09-part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D09-part","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":null,"update":false}},{"id":"D09b","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D09-part","stem":"D09b-D09-part","bbox":null,"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}],"file":"D09b-D09-part.par","parts":[{"id":"D09b-D09-part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D09-part","views":[{"type":"base","orientation":"Front","scale":"1:1"}],"dimensions":[],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":"default","export":null,"edit":{"name":"D09-part","feature":"extrude","distance":12},"update":true}},{"id":"D10a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F04a","stem":"F04a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"F04a.par","parts":[{"id":"F04a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":10,"expect":10,"between":[[-10,0,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":15,"expect":15,"between":[[0,-15,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"F04a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D11a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D04a","stem":"D04a","bbox":[[0,0,0],[40,30,30]],"kind":"part","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}],"file":"D04a.par","parts":[{"id":"D04a","ops":[{"type":"sketch","plane":"XZ","entities":[{"type":"line","a":[0,0,0],"b":[40,0,0]},{"type":"line","a":[40,0,0],"b":[40,0,5]},{"type":"line","a":[40,0,5],"b":[5,0,5]},{"type":"line","a":[5,0,5],"b":[5,0,30]},{"type":"line","a":[5,0,30],"b":[0,0,30]},{"type":"line","a":[0,0,30],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":30,"direction":"+","op":"new","extent":"distance","axis":"Y"},{"type":"hole","at":[25,15,5],"on_face":{"face":{"contains":[25,15,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D04a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":25,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":40,"expect":40,"between":[[0,0,0],[40,0,0]]},{"type":"linear","value":30,"expect":30,"between":[[0,0,0],[0,0,30]]},{"type":"linear","value":5,"expect":5,"between":[[40,0,0],[40,0,5]]},{"type":"linear","value":25,"expect":25,"between":[[0,15,5],[25,15,5]]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[],"x_min":0}],"title_block":{"title":"D04a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D12a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"D06a","stem":"D06a","bbox":[[0,0,0],[60,40,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}],"file":"D06a.par","parts":[{"id":"D06a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"line","a":[0,0,0],"b":[60,0,0]},{"type":"line","a":[60,0,0],"b":[60,20,0]},{"type":"line","a":[60,20,0],"b":[40,40,0]},{"type":"line","a":[40,40,0],"b":[0,40,0]},{"type":"line","a":[0,40,0],"b":[0,0,0]}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,20,10],"on_face":{"face":{"contains":[20,20,10],"normal":"+Z"}},"hole_type":"simple","dia":10,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"D06a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":20,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":60,"expect":60,"between":[[0,0,0],[60,0,0]]},{"type":"linear","value":40,"expect":40,"between":[[0,0,10],[0,40,10]]},{"type":"linear","value":10,"expect":10,"between":[[60,0,0],[60,0,10]]},{"type":"linear","value":20,"expect":20,"between":[[0,20,10],[20,20,10]],"by_position":true,"centre":[30.0,20.0,5.0]},{"type":"linear","value":20,"expect":20,"between":[[60,0,10],[60,20,10]],"by_position":true,"centre":[30.0,20.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[],"x_min":0}],"title_block":{"title":"D06a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D13a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P03a","stem":"P03a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}],"file":"P03a.par","parts":[{"id":"P03a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"simple","dia":5,"through_all":true}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P03a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":10,"expect":10,"between":[[-10,0,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":15,"expect":15,"between":[[0,-15,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P03a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D14a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P03b","stem":"P03b","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"counterbore","dia":5,"through_all":true,"cb_dia":9,"cb_depth":3}],"file":"P03b.par","parts":[{"id":"P03b","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[0,0,10],"on_face":{"face":{"contains":[0,0,10],"normal":"+Z"}},"hole_type":"counterbore","dia":5,"through_all":true,"cb_dia":9,"cb_depth":3}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P03b","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":10,"expect":10,"between":[[-10,0,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":15,"expect":15,"between":[[0,-15,10],[0,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P03b drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D15a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P07a","stem":"P07a","bbox":[[0,0,0],[60,40,5]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_2pt","p1":[0,0,0],"p2":[60,40,0]}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[5,5,5],"on_face":{"face":{"contains":[5,5,5],"normal":"+Z"}},"hole_type":"simple","dia":4,"through_all":true,"name":"hole"},{"type":"pattern_rect","feature":"hole","dir1":{"axis":"X","count":3,"spacing":10},"dir2":{"axis":"Y","count":2,"spacing":10}}],"file":"P07a.par","parts":[{"id":"P07a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_2pt","p1":[0,0,0],"p2":[60,40,0]}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[5,5,5],"on_face":{"face":{"contains":[5,5,5],"normal":"+Z"}},"hole_type":"simple","dia":4,"through_all":true,"name":"hole"},{"type":"pattern_rect","feature":"hole","dir1":{"axis":"X","count":3,"spacing":10},"dir2":{"axis":"Y","count":2,"spacing":10}}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P07a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":5,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":60,"expect":60,"between":[[0,0,5],[60,0,5]]},{"type":"linear","value":40,"expect":40,"between":[[0,0,5],[0,40,5]]},{"type":"linear","value":5,"expect":5,"between":[[60,0,0],[60,0,5]]},{"type":"linear","value":5,"expect":5,"between":[[0,5,5],[5,5,5]],"by_position":true,"centre":[30.0,20.0,2.5]},{"type":"linear","value":10,"expect":10,"between":[[5,5,5],[15,5,5]],"by_position":true,"centre":[30.0,20.0,2.5]},{"type":"linear","value":10,"expect":10,"between":[[5,5,5],[5,15,5]],"by_position":true,"centre":[30.0,20.0,2.5]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[],"x_min":0}],"title_block":{"title":"P07a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D16a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P08a","stem":"P08a","bbox":[[-30,-30,0],[30,30,5]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":30}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,0,5],"on_face":{"face":{"contains":[20,0,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true,"name":"hole"},{"type":"pattern_circ","feature":"hole","axis":"Z","count":6,"angle":360}],"file":"P08a.par","parts":[{"id":"P08a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":30}],"dims":true},{"type":"extrude","profile":"last","distance":5,"direction":"+","op":"new","extent":"distance"},{"type":"hole","at":[20,0,5],"on_face":{"face":{"contains":[20,0,5],"normal":"+Z"}},"hole_type":"simple","dia":6,"through_all":true,"name":"hole"},{"type":"pattern_circ","feature":"hole","axis":"Z","count":6,"angle":360}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P08a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":20,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":60,"expect":60,"between":[[-30,0,5],[30,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]},{"type":"linear","value":5,"expect":5,"between":[[30,0,0],[30,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]},{"type":"linear","value":20,"expect":20,"between":[[0,0,5],[20,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]},{"type":"linear","value":40,"expect":40,"between":[[-20,0,5],[20,0,5]],"by_position":true,"centre":[0.0,0.0,2.5]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P08a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D17a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P06a","stem":"P06a","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":1.5,"direction":"inside"}],"file":"P06a.par","parts":[{"id":"P06a","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":1.5,"direction":"inside"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P06a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":1.5,"expect":1.5,"between":[[-10,0,10],[-8.5,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":1.5,"expect":1.5,"between":[[0,-15,10],[0,-13.5,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P06a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D18a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"P06b","stem":"P06b","bbox":[[-10,-15,0],[10,15,10]],"kind":"part","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":2,"direction":"inside"}],"file":"P06b.par","parts":[{"id":"P06b","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"},{"type":"shell","remove_faces":[{"face":{"contains":[0,0,10],"normal":"+Z"}}],"thickness":2,"direction":"inside"}]}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"P06b","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"},{"type":"section","label":"A-A","line":{"x":0,"direction":"vertical"}}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,10],[10,-15,10]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,10],[-10,15,10]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]]},{"type":"linear","value":2,"expect":2,"between":[[-10,0,10],[-8,0,10]],"by_position":true,"centre":[0.0,0.0,5.0]},{"type":"linear","value":2,"expect":2,"between":[[0,-15,10],[0,-13,10]],"by_position":true,"centre":[0.0,0.0,5.0]}],"note":null,"parts_list":null,"balloons":[],"centerlines":[]}],"title_block":{"title":"P06b drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}},{"id":"D19a","scripted":true,"why_not":"","progid":"SolidEdge.DraftDocument","suffix":".dft","expect":{},"draft":{"models":[{"name":"F10a","stem":"F10a","bbox":[[-10.0,-15.0,0],[10.0,15.0,30]],"kind":"assembly","ops":[{"type":"assembly","component":{"name":"block","grounded":true,"ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]}},{"type":"assembly","component":{"name":"pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}},{"type":"app_specific","app":"fusion","op":"joint","params":{"type":"rigid","a":{"component":"pin","at":[0,0,0]},"b":{"component":"block","at":[0,0,10]},"axis":"Z"}}],"file":"F10a.asm","parts":[{"id":"F10a-block","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"rect_center","c":[0,0,0],"w":20,"h":30}],"dims":true},{"type":"extrude","profile":"last","distance":10,"direction":"+","op":"new","extent":"distance"}]},{"id":"F10a-pin","ops":[{"type":"sketch","plane":"XY","entities":[{"type":"circle","c":[0,0,0],"r":2.5}],"dims":true},{"type":"extrude","profile":"last","distance":20,"direction":"+","op":"new","extent":"distance"}]}],"components":[{"name":"block","file":"F10a-block.par","at":[0,0,0],"grounded":true},{"name":"pin","file":"F10a-pin.par","at":[0,0,10],"grounded":false}]}],"sheets":[{"number":1,"size":"A4","orientation":"landscape","model":"F10a","views":[{"type":"base","orientation":"Front","scale":"1:1"},{"type":"projected","orientation":"Right"},{"type":"projected","orientation":"Top"},{"type":"iso","scale":"1:2"}],"dimensions":[{"type":"linear","value":20,"expect":20,"between":[[-10,-15,0],[10,-15,0]]},{"type":"linear","value":30,"expect":30,"between":[[-10,-15,0],[-10,15,0]]},{"type":"linear","value":10,"expect":10,"between":[[10,-15,0],[10,-15,10]],"by_position":true,"centre":[0.0,0.0,15.0]},{"type":"linear","value":20,"expect":20,"between":[[2.5,0,10],[2.5,0,30]],"by_position":true,"centre":[0.0,0.0,15.0]},{"type":"linear","value":5,"expect":5,"between":[[-2.5,0,30],[2.5,0,30]],"by_position":true,"centre":[0.0,0.0,15.0]}],"note":null,"parts_list":{"placement":"top_right"},"balloons":[],"centerlines":[]}],"title_block":{"title":"F10a drawing","designer":"Fixture Builder"},"export":{"format":"DXF","pdf":true,"version":[2018,2000],"scale":"1:1","text":"not_exploded"},"edit":null,"update":false}}]
 '@
     # A redirected or scheduled run is unattended: no question, no Desktop copy, no Explorer window (the operator's runs on a shared PC).
     if ([Console]::IsOutputRedirected -or [Console]::IsInputRedirected) { $env:FIXTURE_UNATTENDED = '1' }
