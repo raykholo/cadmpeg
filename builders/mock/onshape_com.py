@@ -655,7 +655,12 @@ class Application:
 
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
-        solid fails: every face of the slab becomes a wall and the walls collide."""
+        solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
+        Onshape does over REST."""
+        if feat.get("featureType") == "newSketch" and any(
+                str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+                for e in feat.get("entities") or []):
+            return "WARNING"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
