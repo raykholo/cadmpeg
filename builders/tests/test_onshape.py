@@ -92,7 +92,8 @@ class RevolveTest(unittest.TestCase):
         self.assertTrue(p['fullRevolve']['value'])
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
-        # sketch, axis evaluation, revolve, measurement; the first Part Studio comes with the document.
+        # sketch, axis evaluation, revolve, and measurement;
+        # the first Part Studio comes with the document.
         self.assertEqual(row['build_calls'], 4)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
@@ -214,7 +215,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
+        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
                                 ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 

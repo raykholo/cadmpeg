@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Booklet coverage, provenance, geometry and shared generation contract."""
 import copy
 from html.parser import HTMLParser
@@ -85,7 +86,7 @@ def booklet_rows(app):
         # The SolidWorks spec also carries F04 (from the Fusion rows; Extents To has no SolidWorks route, so its variant d is left out), D06 (the
         # Inventor row) and the drawing companions D10 and D12 of those two parts; the booklet marks them for other programs.
         extra = app == 'solidworks' and (section, rid) in SOLIDWORKS_EXTRA
-        include = include or extra
+        include = include or extra or (rid == "F42" and app in ("inventor", "onshape", "solidworks"))
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
             if extra and rid == 'F04':
@@ -242,7 +243,7 @@ class SpecTests(unittest.TestCase):
                     expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
                             else len(list(core.iter_recipes(self.specs[app]))))
                 # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (101).
-                expected += 111 if app == 'solidedge' else 0
+                expected += 112 if app == 'solidedge' else 0
                 self.assertEqual(counts['designs'], expected)
                 self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
                 self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)

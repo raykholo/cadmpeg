@@ -249,6 +249,12 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('split', 'splitBody'), self.feature_calls('E03a'))
         self.assertIn(('split', 'splitFace'), self.feature_calls('E03d'))
 
+    def test_f42_split_precedes_face_supported_pocket(self):
+        log = self.feature_calls('F42a')
+        split = log.index(('split', 'splitFace'))
+        self.assertTrue(any(c[0] == 'sketch' for c in log[split+1:]))
+        self.assertTrue(any(c[:2] == ('feature', 'extrude') for c in log[split+1:]))
+
     def test_e03_trim_split_removes_the_half_on_the_named_side(self):
         for did in ('E03b', 'E03c'):
             log = self.feature_calls(did)

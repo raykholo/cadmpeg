@@ -183,7 +183,10 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F39b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F40a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - F41a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
+- F42a: history-only: the required native split-face topology and face-supported pocket cannot be preserved in OpenSCAD CSG.
 - F43a: history-only: three levels of linked external designs, each placed with its own rotation and offset, are native component links; OpenSCAD keeps only the resulting solid.
+- F44a: history-only: a sheet-metal Face feature and the side its material goes to are native sheet-metal rules; OpenSCAD keeps only the resulting solid.
+- F44b: history-only: a sheet-metal Face feature and the side its material goes to are native sheet-metal rules; OpenSCAD keeps only the resulting solid.
 - F45a: history-only: native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.
 - F45b: history-only: native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.
 - F48a: history-only: revolving one of two sketch regions that share an edge tests which region the program picks in a sketch; OpenSCAD has no sketch regions and keeps only the resulting solid.

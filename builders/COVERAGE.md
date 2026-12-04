@@ -9,13 +9,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 411 | 333 | 78 |
-| Inventor | 221 | 213 | 8 |
+| Fusion | 412 | 332 | 80 |
+| Inventor | 220 | 212 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 213 | 182 | 31 |
-| Solid Edge | 254 | 245 | 9 |
-| SolidWorks | 179 | 158 | 21 |
-| FreeCAD | 301 | 0 | 301 |
+| Onshape | 212 | 182 | 30 |
+| Solid Edge | 253 | 246 | 7 |
+| SolidWorks | 178 | 156 | 22 |
+| FreeCAD | 299 | 0 | 299 |
 | Creo | 141 | 0 | 141 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
@@ -300,6 +300,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F39b | — | scripted | — | — | — | — | — | — | — |
 | F40a | — | scripted | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — |
+| F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — |
+| F44a | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — |
+| F44b | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — |
 | F43a | — | not yet: Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs… | — | — | — | — | — | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — |
 | F45b | — | scripted | — | — | — | — | — | — | — |
@@ -351,8 +354,6 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — |
-| P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
-| P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
@@ -373,13 +374,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | X07b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X08a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X08b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X09a | — | scripted | scripted | — | not yet: interpolation_spline_sketch: the builder lacks the interpolated spline entity serialization; the cached feature specs… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X09a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10d | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10e | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURN… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10g | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |

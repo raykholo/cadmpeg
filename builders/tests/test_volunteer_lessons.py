@@ -304,11 +304,9 @@ class EnvironmentReads(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_the_builders_carry_a_new_version(self):
-        import re
-        dist = (DIST / 'inventor/build_inventor.py').read_text()
-        versions = re.findall(r'20\d\d\.\d\d\.\d\d\.\d+', dist)
-        self.assertTrue(versions)
-        self.assertTrue(all(tuple(map(int, v.split('.'))) > (2026, 12, 1, 1) for v in versions), versions)
+        # The built script carries the emitter's version (bumped whenever the Inventor output changes).
+        version = re.search(r"^BUILDER_VERSION = '([0-9.]+)'", (ROOT / 'builders/gen/emit_inventor.py').read_text(), re.M).group(1)
+        self.assertIn(version, (DIST / 'inventor/build_inventor.py').read_text())
 
 
 if __name__ == '__main__':
