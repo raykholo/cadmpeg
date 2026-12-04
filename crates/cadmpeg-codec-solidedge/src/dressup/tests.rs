@@ -852,7 +852,7 @@ fn tapped_counterbore_keeps_thread_depth_with_a_method_assumption() {
     stored.head_depth = 0.004;
     stored.thread = Some((6.647, 8.0, "M8x1.25"));
     stored.thread_depth = 11.0;
-    let result = hole_with(stored, 22.0, 1.0, &[[0.0, 0.0]], &[]);
+    let result = hole_with(stored, 16.0, 1.0, &[[0.0, 0.0]], &[]);
     let hole = hole(&result);
     match &hole.shape {
         HoleShape::Bore(bore) => {
