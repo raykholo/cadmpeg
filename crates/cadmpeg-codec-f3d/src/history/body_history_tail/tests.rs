@@ -634,3 +634,81 @@ fn a_body_with_an_unknown_slot_keeps_the_tail() {
         .set_outputs(DistinctMembers::try_from(vec![unknown]).unwrap());
     assert_unproved(&[feature], &[scope], &[history()], "from state 59 to 64");
 }
+
+#[test]
+fn interior_gaps_compare_only_the_output_bodys_records() {
+    use crate::history_records::{AsmEntityVersion, CachedRecordArchive};
+    use cadmpeg_asm::sab::{Record, Token};
+
+    for (changed_body, identical, expected) in [(1, false, 0), (2, false, 1), (2, true, 0)] {
+        let source = three_state_history(false);
+        let mut archive = HashMap::new();
+        let states = source
+            .states()
+            .iter()
+            .map(|state| {
+                let topology = topology(false);
+                let versions = topology
+                    .slots()
+                    .into_iter()
+                    .map(|slot| {
+                        let revised = state.state_id != 59
+                            && [changed_body, if changed_body == 1 { 110 } else { 120 }]
+                                .contains(&slot);
+                        let revision = slot + if revised { 1000 } else { 0 };
+                        archive.insert(
+                            revision,
+                            Record {
+                                index: 0,
+                                name: "plane-surface".into(),
+                                tokens: vec![
+                                    Token::Ref(-1),
+                                    Token::Long(if revised && !identical { 1 } else { 0 }),
+                                ]
+                                .into(),
+                                offset: 0,
+                                len: 0,
+                            },
+                        );
+                        AsmEntityVersion {
+                            entity_ref: slot,
+                            record_ref: revision,
+                        }
+                    })
+                    .collect();
+                (state.clone(), Some(topology), versions)
+            })
+            .collect();
+        let history =
+            crate::test_support::history::history(source.id.clone(), 0, None, false, states);
+        history.cache_record_archive(CachedRecordArchive {
+            archive,
+            subtypes: Default::default(),
+        });
+        let output = [body(2)];
+        let first = FeatureId::mint("test:model:feature#first").unwrap();
+        let last = FeatureId::mint("test:model:feature#last").unwrap();
+        let changes = [
+            Change {
+                feature: &first,
+                ordinal: 1,
+                bodies: &output,
+                placement: Some(PlacedState {
+                    history: 0,
+                    state_id: 59,
+                }),
+            },
+            Change {
+                feature: &last,
+                ordinal: 2,
+                bodies: &output,
+                placement: Some(PlacedState {
+                    history: 0,
+                    state_id: 64,
+                }),
+            },
+        ];
+        let found = super::collect(&changes, &[history], None);
+        assert_eq!(found.tails.len(), expected);
+    }
+}
