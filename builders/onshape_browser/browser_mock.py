@@ -54,12 +54,14 @@ class Application:
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
+            assert body.get("ownerType", 0) == 0
             self.document_count = getattr(self, "document_count", 0) + 1
             did = "d" * 24 if self.document_count == 1 else self.next_id("D")
             return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
             return 200, {"id": self.next_id("E")}
         if path.endswith("/features") and method == "POST":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("F"))
             return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
         if method == "GET" and path.endswith("/boundingboxes"):
