@@ -56,6 +56,16 @@ class Application:
         if path.endswith("/features") and method == "POST":
             feat = dict(body["feature"], featureId=self.next_id("F"))
             return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
+        if method == "GET" and path.endswith("/boundingboxes"):
+            measured = self.evaluate("evVolume")
+            return 200, {prefix + axis: measured[key][i] / 1000.0
+                         for prefix, key in (("low", "min"), ("high", "max"))
+                         for i, axis in enumerate("XYZ")}
+        if method == "GET" and path.endswith("/massproperties"):
+            volume = self.evaluate("evVolume")["volume"] / 1e9
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+        if method == "GET" and path.endswith("/bodydetails"):
+            return 200, {"bodies": []}
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
