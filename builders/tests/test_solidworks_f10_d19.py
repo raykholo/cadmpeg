@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """F10a (the block and the pin, two components made inside one assembly recipe) and its companion drawing D19a (with a parts list) on SolidWorks.
 
 F10a. The spec's component form {type: assembly, component: {name, grounded, ops}} is a part made inside the assembly recipe. SolidWorks has no
@@ -112,11 +113,11 @@ class SpecEntries(unittest.TestCase):
     def test_the_counts_follow_the_four_new_designs(self):
         # F10a, F10d, F10e and D19a: 166 + 4 designs; the three assemblies are scripted, and D19a is scripted in the spec (the package draws it).
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual(len(DESIGNS), 183)
+        self.assertEqual(len(DESIGNS), 184)
         coverage = json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']
         # Scripted in the builder: F10a, F10d and F10e (+3, 146 -> 149); D19a is a recipe the builder never makes (the package draws it), so it is one more not-yet (20 -> 21).
         # P17a-f add six not-scripted thread designs.
-        self.assertEqual((coverage['designs'], coverage['scripted'], coverage['not_yet']), (183, 156, 27))
+        self.assertEqual((coverage['designs'], coverage['scripted'], coverage['not_yet']), (184, 156, 28))
         self.assertEqual(sorted(d['id'] for d in DESIGNS if d['id'] in ('F10a', 'F10d', 'F10e', 'D19a')), ['D19a', 'F10a', 'F10d', 'F10e'])
 
 
