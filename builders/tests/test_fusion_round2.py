@@ -31,6 +31,24 @@ class FusionRoundTwoTests(unittest.TestCase):
             self.assertLess(position,len(log),'Missing ordered call: '+repr(call))
             position += 1
 
+    def test_thin_and_body_move_use_native_inputs(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F20d', 'F22c')]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertTrue(all(r['status'] == 'ok' for r in results), results)
+        self.assertIn(('thin_extrude', 0, '2 mm'), log)
+        self.assertIn(('free_move', 0, 2, 0), log)
+        self.assertIn(('feature', 'move'), log)
+
+    def test_native_history_refusals_name_api_limit(self):
+        source = base.emitter.emit({'recipes': []})['builders/dist/fusion/fixture_job.py']
+        ns = {'__name__': 'test'}
+        exec(source, ns)
+        for action, member in (('primitive', 'TemporaryBRepManager'), ('align', 'AlignFeatures'),
+                               ('emboss', 'EmbossFeatures.createInput')):
+            with self.assertRaisesRegex(Exception, member):
+                ns['translate']([{'type': 'app_specific', 'app': 'fusion', 'op': action, 'params': {}}])
+
     def test_countersinks_multiple_points_and_native_depth_tips(self):
         points = [[-5,-5,10],[5,5,10]]
         rows = []
@@ -120,7 +138,7 @@ class FusionRoundTwoTests(unittest.TestCase):
             with self.assertRaises(scope['NotScripted']):
                 scope['translate'](row['ops'])
 
-    def test_both_front_ends_all_182_designs(self):
+    def test_both_front_ends_all_188_designs(self):
         spec = json.loads(base.SPEC.read_text())
         _,standalone,calls,folder,_ = self.execute(spec)
         # Each front end needs its own output parent; preserve the first batch.
@@ -131,10 +149,30 @@ class FusionRoundTwoTests(unittest.TestCase):
         _,queue,queue_calls,_,_ = self.execute(spec,queue=True)
         self.assertEqual([(r['id'],r['status'],r['error'],r['files']) for r in standalone],
                          [(r['id'],r['status'],r['error'],r['files']) for r in queue])
-        self.assertEqual(sum(r['status']=='ok' for r in queue),140)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
+        # F43 adds one not-yet-scripted design (three-level nested placement).
+        # F51 adds four scriptable API recipes to both front ends; real Fusion
+        # geometry remains manual and Join refusal is tested separately.
+        # F45 adds two scripted To Object designs.
+        # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
+        # F42a adds one more; F44a/b add two not-yet-scripted designs (sheet-metal Face material side).
+        self.assertEqual(len(queue),193)
+        # F13a/b script their coils with the section given in the coil itself.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),150)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
-        self.assertEqual([c[:2] for c in calls],[c[:2] for c in queue_calls])
+        def comparable(value):
+            # Each front end creates fresh face objects. Compare their geometry,
+            # retaining the selected side and bounds rather than object identity.
+            if isinstance(value, base.mock.PlanarFace):
+                return ('plane', tuple(value.low), tuple(value.high), value.axis, value.sign)
+            if isinstance(value, base.mock.CylinderFace):
+                return ('cylinder', (value.center.x, value.center.y, value.center.z),
+                        value.radius, value.low, value.high, value.internal)
+            if isinstance(value, tuple):
+                return tuple(comparable(item) for item in value)
+            return value
+        self.assertEqual([comparable(c[:2]) for c in calls],
+                         [comparable(c[:2]) for c in queue_calls])
         for call in ('joint_rigid','joint_revolute','joint_slider','joint_cylindrical','joint_pin_slot',
                      'joint_planar','joint_ball','circle','plane_offset','plane_midplane','plane_tangent','plane_path'):
             self.assertTrue(any(c[0]==call for c in calls),call)

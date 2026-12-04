@@ -79,6 +79,7 @@ class DrawingState:
         self.throttle_poll = None
         self.throttle_delete = False
         self.delete_status = {}
+        self.configurations = {}  # element id -> posted configuration table
         self.deleted = []
         self.status_polls = 0
         self.formats = ["PDF", "DXF", "DRAWING_JSON", "STEP"]
@@ -331,6 +332,7 @@ class Application:
         # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
         self.model = self.design.get("model") or self.design
         self.calls = 0
+        self.featurescript_calls = 0
         self.log = []
         self.ids = 0
         self.holes = [op for op in self.model.get("ops", []) if op.get("type") == "hole"]
@@ -349,6 +351,7 @@ class Application:
         self.sketches = {}  # feature id of a sketch -> {"plane": plane or None, "entities": [...]}
         self.studios = {}  # element id of a component's Part Studio -> its Application
         self.assemblies = {}  # element id of an Assembly -> {"name", "instances": {id: {...}}, "features": {id: feature}}
+        self.configurations = {}  # element id -> posted configuration table
         self.deleted = []  # element ids removed by DELETE /elements
         self.made = []  # element ids of every Part Studio of a component and every Assembly, in creation order
         self.failures = {}  # endpoint name -> [status, times left]
@@ -373,6 +376,8 @@ class Application:
 
     def call(self, method, path, query=None, body=None, raw=False):
         self.calls += 1
+        if method == "POST" and path.endswith("/featurescript"):
+            self.featurescript_calls += 1
         self.log.append((method, path))
         answer = self.drawing.call(method, path, query, body, raw)
         if answer is not None:
@@ -403,6 +408,13 @@ class Application:
                 self.studios[eid] = Application(dict(component, id=body["name"]))
                 self.made.append(eid)
             return 200, {"id": eid}
+        configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
+        if configuration and method == "POST":
+            failed = self.trip("configuration")
+            if failed:
+                return failed
+            self.configurations[configuration[1]] = json.loads(json.dumps(body))
+            return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
             return self.assembly_call(method, path, body)
         if "/features/featureid/" in path and method == "DELETE":
@@ -427,6 +439,19 @@ class Application:
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
                     self.bodies += 1
             return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
+        if method == "GET" and path.endswith("/boundingboxes"):
+            measured = self.evaluate("evVolume")
+            return 200, {prefix + axis: measured[key][i] / 1000.0
+                         for prefix, key in (("low", "min"), ("high", "max"))
+                         for i, axis in enumerate("XYZ")}
+        if method == "GET" and path.endswith("/massproperties"):
+            volume = self.evaluate("evVolume")["volume"] / 1e9
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+        if method == "GET" and path.endswith("/bodydetails"):
+            # Explicit topology fixtures model curves independently of selector requests.
+            return 200, self.model.get("bodydetails", {"bodies": [
+                {"id": "body%d" % i, "type": "SOLID", "faces": [], "edges": [], "vertices": []}
+                for i in range(self.bodies)]})
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
@@ -478,7 +503,7 @@ class Application:
             iid = self.next_id("I")
             asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
                                      "fixed": False, "hidden": False, "transform": IDENTITY_16}
-            return 200, {"instanceId": iid}
+            return 200, ""
         if suffix in ("/occurrencetransforms", "/occurrences"):
             name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
             self.asm_log.append((name, body))
@@ -507,7 +532,7 @@ class Application:
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if len(path) != 1 or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
-            else:
+            elif feat["featureType"] == "mate":
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
