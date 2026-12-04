@@ -768,8 +768,8 @@
   "why_not": ""
  },
  "X09a": {
-  "scripted": false,
-  "why_not": "interpolation_spline_sketch: the builder lacks the interpolated spline entity serialization; the cached feature specs do not describe sketch entities. This is an implementation gap, not an Onshape limitation"
+  "scripted": true,
+  "why_not": ""
  },
  "X10a": {
   "scripted": true,
@@ -793,7 +793,7 @@
  },
  "X10f": {
   "scripted": false,
-  "why_not": "coil size type spiral (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior"
+  "why_not": "coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly"
  },
  "X10g": {
   "scripted": true,
