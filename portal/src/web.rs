@@ -9,7 +9,7 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod builder;
-pub use builder::{refile_pairs, rerecord_batch, RefileArgs};
+pub use builder::{move_batch, refile_pairs, rerecord_batch, RefileArgs};
 mod bulk;
 mod remeasure;
 pub use remeasure::remeasure;
@@ -18742,6 +18742,61 @@ esac
         assert_eq!(r.status(), StatusCode::OK);
         let again = pair_json(r).await;
         assert_eq!(again["not_stored"], j["not_stored"]);
+    }
+
+    #[tokio::test]
+    async fn move_batch_moves_rows_files_and_apps_and_rolls_back_failures() {
+        let st = pair_state();
+        let old = bot_volunteer(&st, "move-source", None, "fusion");
+        let new = bot_volunteer(&st, "move-target", None, "");
+        let zip = fusion_zip_of(&["P01a", "X01a"], &[
+            ("P01a.f3d", b"fusion p".to_vec()),
+            ("P01a.step", b"ISO-10303-21; p".to_vec()),
+            ("X01a.f3d", b"fusion x".to_vec()),
+            ("X01a.step", b"ISO-10303-21; x".to_vec()),
+        ]);
+        let response = portal_builder_post(&st, &old.token, Some(&zip), &[]).await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let batch = pair_json(response).await["batch_id"].as_i64().unwrap();
+        let paths: Vec<String> = {
+            let c = st.conn().unwrap();
+            let mut q = c.prepare("SELECT stored_path FROM uploads ORDER BY id").unwrap();
+            q.query_map([], |r| r.get(0)).unwrap().collect::<Result<_,_>>().unwrap()
+        };
+        assert_eq!(paths.len(), 2);
+        st.conn().unwrap().execute("INSERT INTO builder_receipts(batch_id,volunteer_id,discord_user_id,created) VALUES(?1,?2,'receipt',0)", rusqlite::params![batch,old.id]).unwrap();
+        assert!(builder::move_batch(&st, -1, &new.handle, true).is_err());
+        assert!(builder::move_batch(&st, batch, "missing", true).is_err());
+        assert!(builder::move_batch(&st, batch, &old.handle, true).is_err());
+        let folder = st.data_dir.join("uploads").join(safe_handle(&new.handle));
+        let destination = folder.join(std::path::Path::new(&paths[0]).file_name().unwrap());
+        builder::move_batch(&st, batch, &new.handle, false).unwrap();
+        assert!(!folder.exists());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(&destination, b"occupied").unwrap();
+        assert!(builder::move_batch(&st, batch, &new.handle, true).is_err());
+        assert_eq!(std::fs::read(&destination).unwrap(), b"occupied");
+        std::fs::remove_file(&destination).unwrap();
+        st.conn().unwrap().execute_batch("CREATE TRIGGER refuse_move BEFORE UPDATE ON builder_batches BEGIN SELECT RAISE(ABORT,'injected failure'); END;").unwrap();
+        assert!(builder::move_batch(&st, batch, &new.handle, true).is_err());
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        for path in &paths { assert!(st.data_dir.join(path).is_file()); }
+        assert_eq!(st.conn().unwrap().query_row("SELECT COUNT(*) FROM uploads WHERE volunteer_id=?1", [old.id], |r| r.get::<_,i64>(0)).unwrap(), 2);
+        assert_eq!(db::volunteer_by_id(&*st.conn().unwrap(), new.id).unwrap().unwrap().apps, "");
+        st.conn().unwrap().execute_batch("DROP TRIGGER refuse_move").unwrap();
+        builder::move_batch(&st, batch, &new.handle, true).unwrap();
+        for path in &paths {
+            assert!(!st.data_dir.join(path).exists());
+            assert!(folder.join(std::path::Path::new(path).file_name().unwrap()).is_file());
+        }
+        let c = st.conn().unwrap();
+        for table in ["uploads", "builder_batches", "builder_receipts"] {
+            let n: i64 = c.query_row(&format!("SELECT COUNT(*) FROM {table} WHERE volunteer_id=?1"), [old.id], |r| r.get(0)).unwrap();
+            assert_eq!(n, 0, "{table}");
+        }
+        assert_eq!(db::volunteer_by_id(&c, old.id).unwrap().unwrap().apps, "");
+        assert_eq!(db::volunteer_by_id(&c, new.id).unwrap().unwrap().apps, "fusion");
+        assert_eq!(c.query_row("SELECT volunteer_id FROM events WHERE detail LIKE ?1", [format!("batch {batch} (%")], |r| r.get::<_,i64>(0)).unwrap(), new.id);
     }
 
     #[tokio::test]
