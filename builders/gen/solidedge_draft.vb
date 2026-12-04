@@ -210,28 +210,29 @@
             Next
             If topIdx = 0 OrElse slopeIdx = 0 Then Throw New Exception("the view has no sloped edge or top edge for an angle")
             Dim t As Object = view.DVLines2d.Item(topIdx), s As Object = view.DVLines2d.Item(slopeIdx)
-            ' The pick points choose which of the four angles the dimension measures. Measured on Solid Edge 2026 (z87,
-            ' 2026-12-04, builder 2026.12.03.3): the top edge's start and the sloped edge's end gave 315, the outside of the
-            ' corner. Pick each edge at its end away from the corner the two edges make, so the dimension spans the plate's
-            ' own 135-degree corner; if Solid Edge still reads the outside (above 180), try the other end pairs.
+            ' Measured on Solid Edge 2026 (z87, 2026-12-04): AddAngleBetweenObjects(top, sloped) reads 315, the outside of the
+            ' corner, whichever end of each edge is picked (all four end pairs read 315, builder 2026.12.04.1 part 11): the
+            ' dimension turns from the first object to the second. So the sloped edge goes first, which gives the inside
+            ' (45, the recipe accepts it as the supplement of 135); each edge is picked at its end away from the corner.
             Dim tl As Double() = all(topIdx - 1), sl As Double() = all(slopeIdx - 1)
             Dim slope As Double = (sl(3) - sl(1)) / (sl(2) - sl(0))
             Dim cornerX As Double = sl(0) + (tl(1) - sl(1)) / slope, cornerY As Double = tl(1)
-            Dim tEnds As Double()() = {New Double() {tl(0), tl(1)}, New Double() {tl(2), tl(3)}}
-            Dim sEnds As Double()() = {New Double() {sl(0), sl(1)}, New Double() {sl(2), sl(3)}}
-            If Math.Abs(tEnds(0)(0) - cornerX) < Math.Abs(tEnds(1)(0) - cornerX) Then tEnds = {tEnds(1), tEnds(0)}
-            If Math.Abs(sEnds(0)(1) - cornerY) < Math.Abs(sEnds(1)(1) - cornerY) Then sEnds = {sEnds(1), sEnds(0)}
+            Dim tp As Double() = If(Math.Abs(tl(0) - cornerX) > Math.Abs(tl(2) - cornerX), New Double() {tl(0), tl(1)}, New Double() {tl(2), tl(3)})
+            Dim sp As Double() = If(Math.Abs(sl(1) - cornerY) > Math.Abs(sl(3) - cornerY), New Double() {sl(0), sl(1)}, New Double() {sl(2), sl(3)})
             Dim readings As New List(Of String)()
-            For Each pair As Integer() In New Integer()() {New Integer() {0, 0}, New Integer() {0, 1}, New Integer() {1, 0}, New Integer() {1, 1}}
-                Dim tp As Double() = tEnds(pair(0)), sp As Double() = sEnds(pair(1))
-                d = sh.Dimensions.AddAngleBetweenObjects(t, tp(0), tp(1), 0, False, s, sp(0), sp(1), 0, False)
+            For Each slopeFirst As Boolean In New Boolean() {True, False}
+                If slopeFirst Then
+                    d = sh.Dimensions.AddAngleBetweenObjects(s, sp(0), sp(1), 0, False, t, tp(0), tp(1), 0, False)
+                Else
+                    d = sh.Dimensions.AddAngleBetweenObjects(t, tp(0), tp(1), 0, False, s, sp(0), sp(1), 0, False)
+                End If
                 Dim deg As Double = DDimValue(d) * 180.0 / Math.PI
-                readings.Add(CStr(Math.Round(deg, 2)))
+                readings.Add(If(slopeFirst, "sloped first ", "top first ") & CStr(Math.Round(deg, 2)))
                 If deg <= 180.0 Then Exit For
                 d.Delete()
                 d = Nothing
             Next
-            If d Is Nothing Then Throw New Exception("every pick of the top and sloped edges reads the outside of the corner: " & String.Join(", ", readings.ToArray()))
+            If d Is Nothing Then Throw New Exception("both orders of the top and sloped edges read the outside of the corner: " & String.Join(", ", readings.ToArray()))
         ElseIf kind = "aligned" Then
             Dim all As List(Of Double()) = DLines(view)
             Dim idx As Integer = 0
