@@ -45,7 +45,21 @@ class OFamilyTest(unittest.TestCase):
 
     def test_blocked_dependencies_have_specific_evidence(self):
         from test_onshape import design
-        self.assertIn('newSketch feature spec', design('O01a')['not_scripted'])
+        self.assertNotIn('not_scripted', design('O01a'))
+
+    def test_o01a_spline_is_the_one_sketch(self):
+        fs = self.features('O01a')
+        self.assertEqual(len([f for f in fs if f['featureType'] == 'newSketch']), 1)
+        self.assertEqual(len(fs), 1)
+        sk = fs[0]
+        splines = [e for e in sk['entities'] if e['geometry']['btType'].startswith('BTCurveGeometryInterpolatedSpline')]
+        self.assertEqual(len(splines), 1)
+        g = splines[0]['geometry']
+        self.assertFalse(g['isPeriodic'])
+        self.assertEqual(len(g['interpolationPoints']), 8)
+        for got, want in zip(g['interpolationPoints'],
+                             [-0.025, 0.005, -0.015, 0.015, -0.005, 0.005, 0.005, 0.015]):
+            self.assertAlmostEqual(got, want, places=9)
 
 
     def test_o06_full_hole_payloads(self):
