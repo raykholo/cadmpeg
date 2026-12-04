@@ -492,8 +492,12 @@ class Application:
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
-            volume = self.evaluate("evVolume")["volume"] / 1e9
-            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+            measured = self.evaluate("evVolume")
+            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9
+            centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
+            if self.thicken and "sheetMetalFlange" not in self.feature_types.values():
+                centroid[2] = (-1 if self.thicken["down"] else 1) * self.thicken["t"] / 2000
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
             return 200, self.model.get("bodydetails", {"bodies": [
@@ -584,6 +588,27 @@ class Application:
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+            if feat["featureType"] == "assemblyMirror":
+                params = {p["parameterId"]: p for p in feat["parameters"]}
+                strategy = {p["parameterId"]: p for p in params["actionTypeArray"]["items"][0]["parameters"]}
+                if strategy["actionType"]["value"] != "COPY_AND_TRANSFORM":
+                    return 400, {"message": "mock supports instance mirrors only"}
+                seed = asm["instances"][params["seedInstances"]["queries"][0]["path"][0]]
+                query = params["mirrorPlane"]["queries"][0]["queryString"]
+                connector = next(f for fid, f in asm["features"].items() if 'makeId("%s")' % fid in query)
+                cp = {p["parameterId"]: p for p in connector["parameters"]}
+                face_id = cp["originQuery"]["queries"][0]["deterministicIds"][0]
+                face = self.studios[seed["elementId"]].id_planes[face_id]
+                axis = max(range(3), key=lambda i: abs(face["normal"][i]))
+                # Assume COPY_AND_TRANSFORM exposes an improper occurrence transform.
+                # The connector's local Z follows the selected positive face normal.
+                offset = face["origin"][axis] + float(cp.get("translationZ", {"expression": "0 mm"})["expression"].split()[0])
+                transform = list(seed["transform"])
+                for j in range(4):
+                    transform[4 * axis + j] *= -1
+                transform[4 * axis + 3] += 2 * offset / 1000
+                iid = self.next_id("I")
+                asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             if feat["featureType"] == "pattern" and asm["instances"][
                     feat["parameters"][1]["queries"][0]["path"][0]]["type"] == "Assembly":
                 params = {p["parameterId"]: p for p in feat["parameters"]}

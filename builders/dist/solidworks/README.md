@@ -132,6 +132,11 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 - **A preflight before recipe 1** (about 5 s; for a parts run, before each part). It checks once, one `preflight` line each in the log (`ok`, or `error` with the error number in hex): the part, assembly and drawing templates resolve (only the kinds the run needs), one throw-away part can be made and closed without saving, STEP AP214 is set, the output folder and the Desktop can be written (a tiny test file is made and deleted). A precondition that would fail every recipe stops the run once, with one box that names the fix: no template of a kind the run needs (and no built-in way to make one), or an output folder that cannot be written ("choose a folder this Windows account can write to ... Nothing was built."). Anything else is only logged and the recipes still run (for example a Desktop that cannot be written: the zip then stays in the output folder). The drawings package does the same for its drawing template and output folder.
 - **Clear boxes.** Every finish box says what happened and which file to attach ("Attach this file in the DM:" and its path), or that there is no file to attach and what to tell Dutchy; a run that stops says so and where its log is. When Desktop copying is enabled, only the box shows your Desktop path; logs show `<Desktop>\<zip name>`.
 
+### 2026.12.04.1
+
+- **No Desktop copy by default.** The zip stays only in the output folder (`C:\Users\Public\Documents\FixtureBuilder`) and Explorer opens with it selected; nothing is put on your Desktop. Set `COPY_ZIP_TO_DESKTOP` to `True` near the top of the macro to bring the Desktop copy back. The drawings package does the same. See **Where the zip appears** above.
+- **W02a to W02g, pattern pairs.** Seven new parts, built from the same block and seed: linear, circular and mirror patterns of a boss, and a pocket with and without a two-instance linear pattern at matching spacing. Each pair differs by one pattern feature, so the saved files show what that feature adds.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.

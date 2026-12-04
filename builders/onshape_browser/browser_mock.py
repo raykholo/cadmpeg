@@ -68,8 +68,10 @@ class Application:
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
-            volume = self.evaluate("evVolume")["volume"] / 1e9
-            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+            measured = self.evaluate("evVolume")
+            volume = measured["volume"] / 1e9
+            centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             return 200, {"bodies": []}
         if path.endswith("/featurescript"):

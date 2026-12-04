@@ -130,7 +130,9 @@ export default {
       ));
       const recent = new Map();
       for (const s of await rows(env.DB.prepare(
-        "SELECT card,json FROM (SELECT card,json,id,ROW_NUMBER() OVER (PARTITION BY card ORDER BY id DESC) AS n FROM snapshots WHERE card IN (SELECT kind || ':' || key FROM registrations WHERE public=1 OR kind='project')) WHERE n<=2 ORDER BY card,id",
+        // Each card's last two snapshots through the (card,id) index: about two rows read per card, where the old
+        // window over the table read every snapshot ever stored on every page view.
+        "SELECT s.card,s.json FROM registrations r JOIN snapshots s ON s.id IN (SELECT id FROM snapshots WHERE card = r.kind || ':' || r.key ORDER BY id DESC LIMIT 2) WHERE r.public=1 OR r.kind='project' GROUP BY s.id ORDER BY s.card,s.id",
       ))) {
         if (!recent.has(s.card)) recent.set(s.card, []);
         recent.get(s.card).push(JSON.parse(s.json));
@@ -237,7 +239,8 @@ export default {
         const recent = new Map();
         for (const s of await rows(
           db.prepare(
-            "SELECT card,json FROM (SELECT card,json,id,ROW_NUMBER() OVER (PARTITION BY card ORDER BY id DESC) AS n FROM snapshots) WHERE n<=2 ORDER BY card,id",
+            // Through the (card,id) index, about two rows per registered card (see the tracker query above).
+            "SELECT s.card,s.json FROM (SELECT DISTINCT kind || ':' || key AS card FROM registrations) r JOIN snapshots s ON s.id IN (SELECT id FROM snapshots WHERE card = r.card ORDER BY id DESC LIMIT 2) ORDER BY s.card,s.id",
           ),
         )) {
           if (!recent.has(s.card)) recent.set(s.card, []);
