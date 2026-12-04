@@ -47,10 +47,16 @@ class Application:
     def call(self, method, path, query=None, body=None):
         self.calls += 1
         self.log.append((method, path))
+        if method == "POST" and path.endswith("/versions"):
+            return 200, {"id": self.next_id("V")}
+        if path.startswith("/documents/") and method == "DELETE":
+            return 200, {}
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
-            return 200, {"id": "d" * 24, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
+            self.document_count = getattr(self, "document_count", 0) + 1
+            did = "d" * 24 if self.document_count == 1 else self.next_id("D")
+            return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
             return 200, {"id": self.next_id("E")}
         if path.endswith("/features") and method == "POST":
