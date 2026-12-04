@@ -1632,6 +1632,16 @@ impl<'r> Reader<'r, '_> {
                     .any(|history| id.starts_with(&history.space))
             })
             .collect::<BTreeSet<_>>();
+        let revision_limit = chain
+            .histories
+            .iter()
+            .try_fold(0_usize, |total, history| {
+                total.checked_add(history.blob.bytes.len())
+            })
+            .and_then(|bytes| bytes.checked_mul(stored_states::STATE_WORK_PER_BYTE))
+            .ok_or_else(|| CodecError::malformed("F3D state revision work exceeds the work range"))?
+            .max(stored_states::MAX_STATE_WORK);
+        let revision_work = cadmpeg_core::decode::WorkBudget::new(revision_limit);
         let mut previous = chain
             .heads
             .iter()
@@ -1713,11 +1723,26 @@ impl<'r> Reader<'r, '_> {
                         }
                     },
                 };
-                if let Err(reason) = step(
+                let revision_diff = match RevisionDiff::between(
+                    previous[at]
+                        .0
+                        .as_ref()
+                        .and_then(|want| read.revisions.get(&want.state)),
+                    target
+                        .as_ref()
+                        .and_then(|want| read.revisions.get(&want.state)),
+                    read.revisions.get(&read.head),
+                    &revision_work,
+                ) {
+                    Ok(diff) => diff,
+                    Err(reason) => return Ok(Some(chain.stop(index, reason))),
+                };
+                if let Err(reason) = step_with_revisions(
                     records,
                     next,
                     &read.head_records,
                     current.records(),
+                    &revision_diff,
                     &mut delta,
                 ) {
                     return Ok(Some(chain.stop(
@@ -2178,17 +2203,73 @@ fn sort(topology: &mut Topology) {
     topology_arenas!(order);
 }
 
-/// Adds to `delta` the change from the state `before` to the state `after`
-/// of one blob: each record of `after` that `before` does not hold as it is,
-/// and the removal of each record of `before` that `after` does not hold. A
-/// record that the blob's head holds as it is takes the current geometry's
-/// version. The error names a procedural construction of the change whose
-/// owner `after` does not state.
+#[derive(Default)]
+struct RevisionDiff {
+    changed: HashSet<i64>,
+    historical: HashSet<i64>,
+}
+
+impl RevisionDiff {
+    fn between(
+        before: Option<&HashMap<i64, i64>>,
+        after: Option<&HashMap<i64, i64>>,
+        head: Option<&HashMap<i64, i64>>,
+        budget: &cadmpeg_core::decode::WorkBudget,
+    ) -> Result<Self, String> {
+        let Some(after) = after else {
+            return Ok(Self::default());
+        };
+        if !budget.charge_by(after.len()) {
+            return Err("the state revision comparison work bound is reached".to_owned());
+        }
+        let mut diff = Self::default();
+        for (&slot, revision) in after {
+            if before.and_then(|table| table.get(&slot)) != Some(revision) {
+                diff.changed.insert(slot);
+            }
+            if head.and_then(|table| table.get(&slot)) != Some(revision) {
+                diff.historical.insert(slot);
+            }
+        }
+        Ok(diff)
+    }
+
+    fn contains(slots: &HashSet<i64>, id: &str) -> bool {
+        crate::history::body_closures::stable_ref(id).is_some_and(|slot| slots.contains(&slot))
+    }
+}
+
+#[cfg(test)]
 fn step(
     before: &Topology,
     after: &Topology,
     head: &Topology,
     current: &Topology,
+    delta: &mut StateDelta,
+) -> Result<(), String> {
+    step_with_revisions(
+        before,
+        after,
+        head,
+        current,
+        &RevisionDiff::default(),
+        delta,
+    )
+}
+
+/// Adds to `delta` the change from the state `before` to the state `after`
+/// of one blob: each record of `after` that `before` does not hold as it is,
+/// and the removal of each record of `before` that `after` does not hold. A
+/// record with the head's native revision and decoded value takes the current
+/// geometry's version. A different native revision is stated even when its
+/// decoded value equals the base record. The error names a procedural construction of the change whose
+/// owner `after` does not state.
+fn step_with_revisions(
+    before: &Topology,
+    after: &Topology,
+    head: &Topology,
+    current: &Topology,
+    revisions: &RevisionDiff,
     delta: &mut StateDelta,
 ) -> Result<(), String> {
     macro_rules! diff {
@@ -2206,11 +2287,11 @@ fn step(
             for record in &after.$field {
                 let id = record.record_identity();
                 kept.insert(id);
-                if earlier.get(id) == Some(&record) {
+                if earlier.get(id) == Some(&record) && !RevisionDiff::contains(&revisions.changed, id) {
                     continue;
                 }
                 let value = match (headed.get(id), present.get(id)) {
-                    (Some(&held), Some(&version)) if held == record => version,
+                    (Some(&held), Some(&version)) if held == record && !RevisionDiff::contains(&revisions.historical, id) => version,
                     _ => record,
                 };
                 delta.records.$field.push(value.clone());
@@ -2223,7 +2304,7 @@ fn step(
         })*};
     }
     topology_arenas!(diff);
-    carry_owners(after, head, current, delta)
+    carry_owners(after, head, current, revisions, delta)
 }
 
 /// Adds to `delta` the owning surface or curve, from `after`, of each
@@ -2233,6 +2314,7 @@ fn carry_owners(
     after: &Topology,
     head: &Topology,
     current: &Topology,
+    revisions: &RevisionDiff,
     delta: &mut StateDelta,
 ) -> Result<(), String> {
     let mut surfaces = Vec::new();
@@ -2264,7 +2346,7 @@ fn carry_owners(
                 owner.id, procedural.id
             ));
         }
-        surfaces.push(version(owner, &head.surfaces, &current.surfaces).clone());
+        surfaces.push(version(owner, &head.surfaces, &current.surfaces, revisions).clone());
     }
     let mut curves = Vec::new();
     for procedural in &delta.records.procedural_curves {
@@ -2290,7 +2372,7 @@ fn carry_owners(
                 owner.id, procedural.id
             ));
         }
-        curves.push(version(owner, &head.curves, &current.curves).clone());
+        curves.push(version(owner, &head.curves, &current.curves, revisions).clone());
     }
     delta.records.surfaces.extend(surfaces);
     delta.records.curves.extend(curves);
@@ -2298,15 +2380,24 @@ fn carry_owners(
 }
 
 /// The version of `record` of a state that a delta states: the current
-/// geometry's record where the head holds `record` as it is.
-fn version<'t, R: ArenaRecord + PartialEq>(record: &'t R, head: &[R], current: &'t [R]) -> &'t R {
+/// geometry's record where the head holds the same native revision and value.
+fn version<'t, R: ArenaRecord + PartialEq>(
+    record: &'t R,
+    head: &[R],
+    current: &'t [R],
+    revisions: &RevisionDiff,
+) -> &'t R {
     let id = record.record_identity();
     let held = head.iter().find(|held| held.record_identity() == id);
     match (
         held,
         current.iter().find(|found| found.record_identity() == id),
     ) {
-        (Some(held), Some(found)) if held == record => found,
+        (Some(held), Some(found))
+            if held == record && !RevisionDiff::contains(&revisions.historical, id) =>
+        {
+            found
+        }
         _ => record,
     }
 }

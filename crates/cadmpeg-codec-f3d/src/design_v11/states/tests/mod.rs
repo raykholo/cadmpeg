@@ -48,6 +48,7 @@ use super::{
 
 mod gaps_and_stops;
 mod native_carry;
+mod revision_changes;
 
 fn point(name: &str, x: f64) -> Point {
     Point::new(
@@ -463,6 +464,7 @@ fn plan_of(entries: &[Entry<'_>], stored: &[Stored]) -> Plan {
 /// `states`.
 fn read(head: i64, records: Topology, states: Vec<(Want, Result<StateRecords, String>)>) -> Read {
     Read {
+        revisions: BTreeMap::new(),
         head,
         head_records: records,
         head_consumed: BTreeMap::new(),
