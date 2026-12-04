@@ -1612,3 +1612,11 @@ The other axis-parallel support frames include the frames of those families whos
 **Known.** The position word is `1` or `2` and the datum word `1` or `0` where the geometry of the flange states the option (`sldprt.md` §2, sheet metal). A flange with a profile sketch child writes `7` in the position word. The stream declares the class `moMultiEdgeFlangeDataPerEdge_c` once, so the edge record of a later flange is written with a class token and no declaration marks it.
 
 **Need.** One flange per bend-position option and per height-datum option on one sheet, and the class-token map of the stream (open item EV-05) applied to the later edge records.
+
+### EV-247. Corner relief and hem control semantics
+
+**Question.** Which controls state the corner relief size and ratio, and which controls state the hem form, position and input edge?
+
+**Known.** A corner relief contains a `moOneCornerRelief_c` and a circular, rectangular or tear parameter class. The circular parameter record contains two length values, 0.002 and 0.004 metres; a changed size gives 0.005 metres in the second value. The rectangular record contains an additional 0.0005 metre value. The tear record has a shorter parameter payload. A hem contains a profile, a `HemBend` child and edge-chain data, chain and element records. Its dimension text states `D7` as 8 and `D8` as 1 or 1.5. The relation between the control payloads, the bend dimensions and the selected input topology is unresolved.
+
+**Need.** Save one relief per type on the same corner, then change only its size, ratio or selected corner. Save closed, open, tear-drop and rolled hems on the same edge, then change only length, gap, radius, angle, side or bend position. Compare the parameter records, dimensions and edge-chain references.

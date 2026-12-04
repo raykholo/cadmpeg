@@ -3802,3 +3802,24 @@ The `SourceFidelity.codec_digests` of a SLDPRT decode (CADIR §3.1, Rule B) hold
 | `sldprt_swobjects_local_sha256` | The metadata attributes and the materials of the `swObjects` stream. |
 | `sldprt_swobjects_material_local_sha256` | The materials of the `swObjects` stream. |
 | `sldprt_swobjects_metadata_identity_local_sha256` | The ids and names of the metadata attributes of the `swObjects` stream. |
+
+### Native corner relief and hem controls
+
+`moCornerRelief_c` owns `moOneCornerRelief_c` records. The parameter
+classes are `moCircularCornerReliefParameters_c`,
+`moRectangularCornerReliefParameters_c` and `moTearCornerReliefParameters_c`.
+`moHem_c` owns a profile and a `HemBend` child. Its edge chain uses
+`moHemEdgeChainData_c`, `moHemEdgeChain_c` and `moHemEdgeChainElement_c`.
+The native feature properties `SheetFinish.<lane>.<record>.Class` and
+`SheetFinish.<lane>.<record>.Record` retain each declared control class and
+its bytes through the next class declaration or feature boundary. `Record`
+is hexadecimal text and includes the class declaration. The indices order
+lanes and declarations. The native dimension parameters retain their source
+names and units.
+The properties `SheetFinish.<lane>.Scalar.<index>.Name` and `.Value` retain
+the names and numeric values of the scalar records in the feature interval,
+including its profile and hem-bend child. Length values use metres; angle
+values use radians. A scalar name alone does not state its dimension role.
+Hem scalar records include `D1` values 0.0005 and 0.00075, `D4` equal to π,
+`D7` equal to 0.008, `D8` values 0.001 and 0.0015, and `D9` equal to 0.001.
+Duplicate names remain separate scalar records.

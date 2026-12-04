@@ -2756,6 +2756,10 @@ fn build_ir(
         feature_input_lanes: all_lanes,
         pmi_dimensions,
     };
+    pmi_losses.extend(crate::resolved_features::sheet_finishes::enrich(
+        &mut native.feature_histories,
+        &native.feature_input_lanes,
+    ));
     if solid {
         assign_native_configuration_indices(&read.configurations, &mut native);
     }

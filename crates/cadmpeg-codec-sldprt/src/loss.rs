@@ -503,6 +503,8 @@ pub(crate) enum SldprtLossCode {
     DesignSheetWallUnread,
     /// A sheet-metal edge flange stays native.
     DesignSheetFlangeUnread,
+    /// Corner relief and hem controls retain source semantics.
+    DesignSheetFinishUnread,
     /// A display folder spans the folded and flat histories.
     DesignFlatPatternFolderSplit,
     /// User datums state neither what they follow nor their geometry: the
@@ -874,6 +876,7 @@ impl SldprtLossCode {
             Self::DesignSheetAllowanceUnread => "design.sheet-allowance-unread",
             Self::DesignSheetWallUnread => "design.sheet-wall-unread",
             Self::DesignSheetFlangeUnread => "design.sheet-flange-unread",
+            Self::DesignSheetFinishUnread => "design.sheet-finish-unread",
             Self::DesignNativeValueOmitted => "design.native-value-omitted",
             Self::DesignDatumUnresolved => "design.datum-unresolved",
             Self::DesignFolderDropped => "design.folder-dropped",
@@ -1149,6 +1152,7 @@ impl SldprtLossCode {
             | Self::DesignSheetAllowanceUnread
             | Self::DesignSheetWallUnread
             | Self::DesignSheetFlangeUnread
+            | Self::DesignSheetFinishUnread
             | Self::SketchSecondReading
             | Self::SketchDimensionRepeated
             | Self::DesignExtrudeProfileUnchecked
@@ -1251,6 +1255,7 @@ impl SldprtLossCode {
             | Self::DesignSheetAllowanceUnread
             | Self::DesignSheetWallUnread
             | Self::DesignSheetFlangeUnread
+            | Self::DesignSheetFinishUnread
             | Self::DesignNativeValueOmitted
             | Self::DesignParameterReferenceUnbound => LossTaxonomy::ParametricRecordOmitted,
             Self::DesignParameterDisplayRounded
@@ -1763,6 +1768,7 @@ mod tests {
                 "design.sheet-allowance-unread",
                 "design.sheet-wall-unread",
                 "design.sheet-flange-unread",
+                "design.sheet-finish-unread",
                 "design.flat-pattern-folder-split",
                 "design.datum-unresolved",
                 "design.folder-dropped",
