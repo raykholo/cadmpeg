@@ -12358,6 +12358,8 @@ Parsed by:
 
 Spec §Assembly operands · layout: byte offsets · size: 215 B
 
+Registered locator versions 4 and 5 share this exact null-construction matrix layout.
+
 Parsed by:
 - `crates/cadmpeg-codec-f3d/src/design/assembly.rs`
 
