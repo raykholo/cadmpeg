@@ -4277,6 +4277,9 @@ def fetch_bundle(dutchman, url, root, design_id):
     privacy_check_files(root, [bundle.name])  # before anything is taken out of it
     with zipfile.ZipFile(bundle) as z:
         steps = [n for n in z.namelist() if n.endswith("/export.step")]  # kept as written: Dutchman's own member name
+        manifest = json.loads(z.read("manifest.json")) if "manifest.json" in z.namelist() else {}
+        if any(e.get("type") == "ASSEMBLY" for e in manifest.get("elements", [])):
+            return [bundle.name], calls
         if len(steps) != 1:
             raise RuntimeError("bundle holds %d STEP members" % len(steps))
         (root / (design_id + ".step")).write_bytes(z.read(steps[0]))
