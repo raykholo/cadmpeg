@@ -64,9 +64,23 @@ pub(super) fn primitive(source: &mut Source<'_>) -> Option<FeatureOperation> {
         (None, None) => Some(source.unread("the placement")),
     };
     let inputs = reference.map(|reference| input(reference, None));
+    let placement = if inputs.is_none()
+        && resolved.as_ref().is_some_and(|frame| {
+            frame.origin.get() == cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0)
+                && cadmpeg_ir::math::Vector3::from(frame.x_axis)
+                    == cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0)
+                && cadmpeg_ir::math::Vector3::from(frame.y_axis)
+                    == cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0)
+                && cadmpeg_ir::math::Vector3::from(frame.z_axis)
+                    == cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0)
+        }) {
+        None
+    } else {
+        Some(construction(inputs.into_iter().collect(), resolved))
+    };
     Some(FeatureOperation::Primitive(Box::new(Primitive {
         shape,
-        placement: Some(construction(inputs.into_iter().collect(), resolved)),
+        placement,
         output: output(
             stored.operation,
             Some(BodyForm::Solid),

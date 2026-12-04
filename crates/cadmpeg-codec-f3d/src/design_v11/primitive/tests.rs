@@ -228,3 +228,13 @@ fn a_sphere_and_a_torus_state_their_diameters() {
     );
     assert_eq!(origin(&torus), Some(Point3::new(10.0, 20.0, 30.0)));
 }
+
+#[test]
+fn an_unbound_identity_primitive_placement_is_absent() {
+    let stated = cylinder(2.0, None, Some(SketchPlacementMatrix::IDENTITY));
+    assert!(primitive(&stated).placement.is_none());
+    assert!(
+        matches!(&primitive(&stated).shape, PrimitiveShape::Cylinder { height, .. } if *height == length(20.0))
+    );
+    stated.passes_rule("design.placement-no-inputs-no-bound-step");
+}

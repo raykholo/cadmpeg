@@ -400,6 +400,34 @@ impl Document {
 }
 
 impl Stated {
+    pub(in crate::design_v11) fn passes_rule(&self, rule: &str) {
+        let mut ir = cadmpeg_ir::CadIr::empty();
+        ir.design.features.push(Feature {
+            id: FeatureId::mint("f3d:model:feature#test").unwrap(),
+            name: None,
+            suppressed: None,
+            definition: FeatureDefinition {
+                operation: self.operation.clone(),
+                assembly: None,
+                refine: None,
+                fuzzy_tolerance: None,
+            },
+            placement: None,
+            component: None,
+            driven_by: None,
+            native_ref: None,
+            unstated: None,
+        });
+        let report = cadmpeg_ir::validate::validate_neutral(&ir).unwrap();
+        assert!(
+            !report
+                .findings
+                .iter()
+                .any(|finding| finding.rule.as_str() == rule),
+            "{report:?}"
+        );
+    }
+
     /// The value of each marked field of the operation, with its exactness.
     pub(in crate::design_v11) fn inexact(&self) -> Vec<(serde_json::Value, Exactness)> {
         let operation = json::to_value(&self.operation).unwrap();

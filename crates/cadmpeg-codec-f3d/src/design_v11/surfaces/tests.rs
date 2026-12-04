@@ -545,3 +545,32 @@ fn a_body_copy_extracts_the_bodies_that_its_relation_names() {
     let stated = Document::new([scope(DesignFeatureKind::CopyPasteBodies)]).stated();
     assert!(stated.lost("the copied bodies"));
 }
+
+#[test]
+fn a_single_datum_or_principal_split_tool_states_a_plane() {
+    use crate::design_v11::body::tests::{datum, work_plane};
+    use cadmpeg_ir::design::selection::PrincipalEntity;
+    for target in [
+        datum(&work_plane(40)),
+        PickTarget::Principal {
+            entity: PrincipalEntity::XyPlane,
+            container: None,
+        },
+    ] {
+        let tools = selections::selection(vec![selections::picked(target.clone())]).unwrap();
+        let tool = split_tool(tools);
+        let SplitTool::Plane(plane) = &tool else {
+            panic!("expected a plane")
+        };
+        assert_eq!(picks(reference(&plane.inputs[0]))[0].target, target);
+        let mut stated = trimmed(None);
+        let FeatureOperation::Split(split) = &mut stated.operation else {
+            panic!("expected a split")
+        };
+        let SplitMode::ByTools { tools, .. } = &mut split.mode else {
+            panic!("expected tools")
+        };
+        *tools = tool;
+        stated.passes_rule("design.splittool-geometry-picks-one-datum-principal");
+    }
+}

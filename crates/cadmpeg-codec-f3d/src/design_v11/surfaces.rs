@@ -350,16 +350,40 @@ pub(super) fn trim(source: &mut Source<'_>) -> FeatureOperation {
     FeatureOperation::Split(Box::new(Split {
         mode: SplitMode::ByTools {
             targets: Some(targets),
-            tools: SplitTool::Geometry {
-                tools,
-                extend: None,
-            },
+            tools: split_tool(tools),
             method: None,
             kept,
         },
         native_options: NativeOptions::new(),
         source_settings: NativeOptions::new(),
     }))
+}
+
+fn split_tool(tools: SetSelection) -> SplitTool {
+    if let Picks::Named(picks) = &tools.picks {
+        if let [pick] = picks.as_slice() {
+            if matches!(
+                pick.target,
+                PickTarget::Datum { .. } | PickTarget::Principal { .. }
+            ) {
+                return SplitTool::Plane(construction(
+                    vec![input(
+                        cadmpeg_ir::design::selection::Selection {
+                            at: tools.at,
+                            native: tools.native,
+                            picks: Picks::Named(vec![pick.clone()].try_into().unwrap()),
+                        },
+                        Some((Subject::Whole, Relation::Coincident)),
+                    )],
+                    None,
+                ));
+            }
+        }
+    }
+    SplitTool::Geometry {
+        tools,
+        extend: None,
+    }
 }
 
 /// The cells that the trim removes. A cell of one target is a piece of it.

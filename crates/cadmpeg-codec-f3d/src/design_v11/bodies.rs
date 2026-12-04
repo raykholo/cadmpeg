@@ -108,7 +108,13 @@ fn thickness(stored: &DesignThickenOperation, source: &Source<'_>) -> Option<Thi
         });
     }
     Some(Thickness::OneSide {
-        value: Some(source.owned(PositiveLength::new(size)?, size, Quantity::LENGTH, record)),
+        value: Some({
+            let literal = PositiveLength::new(size)?;
+            match source.owned(literal, size, Quantity::LENGTH, record) {
+                Dimension::Negated(_) => Dimension::Literal(literal),
+                other => other,
+            }
+        }),
         side: Some(if signed > 0.0 {
             WallSide::Outside
         } else {

@@ -612,3 +612,47 @@ fn a_replacement_without_its_lists_states_the_groups_of_its_roles() {
     assert_eq!(names(&replace.faces), [101]);
     assert_eq!(names(&replace.replacement), [111]);
 }
+
+#[test]
+fn a_negative_thickness_parameter_keeps_its_magnitude_and_side() {
+    use cadmpeg_ir::design::parameter::ParameterValue;
+    use cadmpeg_ir::design::units::Quantity;
+    use cadmpeg_ir::design::units::ValueKind;
+    for symmetric in [false] {
+        let mut document = thicken(Some(stored_thickness(-0.2, symmetric)))
+            .parameter(
+                "thickness",
+                ValueKind::Quantity(Quantity::LENGTH),
+                ParameterValue::Number(crate::test_support::real(-2.0)),
+            )
+            .owners([(120, -0.2)]);
+        let native = "f3d:model:parameter#native";
+        document.parameters[0].native_ref = cadmpeg_ir::native::native_record_id(native.to_owned());
+        document.places.insert(
+            native.to_owned(),
+            crate::design_v11::parameters::OwnerPlace {
+                list: (
+                    crate::design_v11::body::tests::STREAM.to_owned(),
+                    crate::design_v11::body::tests::SCOPE,
+                ),
+                ordinal: 0,
+                owner_index: 120,
+                evaluated: crate::test_support::real(-0.2),
+            },
+        );
+        let stated = document.stated();
+        let expected = if symmetric {
+            Thickness::Offsets {
+                outside: Length::new(2.0).map(Dimension::Literal),
+                inside: Length::new(2.0).map(Dimension::Literal),
+            }
+        } else {
+            Thickness::OneSide {
+                value: PositiveLength::new(2.0).map(Dimension::Literal),
+                side: Some(WallSide::Inside),
+            }
+        };
+        assert_eq!(thickened(&stated).thickness, Some(expected));
+        stated.passes_rule("design.dimension-negated-only-signed-quantity-boolean");
+    }
+}
