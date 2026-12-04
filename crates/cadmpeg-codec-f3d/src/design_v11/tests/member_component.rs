@@ -53,7 +53,16 @@ fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it(
             ),
         ),
     ]);
-    let spans = crate::design_v11::span(&definitions, &placers, &scopes);
+    let mut spanned = BTreeMap::<String, BTreeSet<String>>::new();
+    for definition in &definitions {
+        let prefix = crate::ids::document_prefix(definition.id.as_str());
+        let scope = crate::design_v11::host(&scopes, &placers, prefix);
+        spanned
+            .entry(scopes[&scope].0.as_str().to_owned())
+            .or_default()
+            .insert(definition.id.as_str().to_owned());
+    }
+    let spans = crate::design_v11::span(&definitions, &spanned, &scopes);
     assert!(spans[OUTER]
         .bodies
         .contains(&BodyId::mint("f3d:deep.f3d@brep:entity#1").unwrap()));

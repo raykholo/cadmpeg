@@ -63,21 +63,21 @@ const MAX_CROSSING_RUN_MATCH_WORK: usize = 50_000_000;
 // resource-cap: MAX_SUBDIVISIONS = 4
 const MAX_SUBDIVISIONS: f64 = 100_000.0;
 
+type MemberFacesCache = (
+    (
+        crate::design::sketches::Sketch,
+        Vec<crate::design::sketches::SketchEntity>,
+        u64,
+    ),
+    std::rc::Rc<Vec<SketchArrangementFace>>,
+);
+
 /// Local work caps of the sketch-profile geometry that binds extrude profile
 /// selections, and the selections that skipped a search at each cap.
 pub(crate) struct ProfileGeometryWork {
     join_envelope_limit: Cell<Option<usize>>,
     arrangement: WorkBudget,
-    member_faces: std::cell::RefCell<
-        Option<(
-            (
-                crate::design::sketches::Sketch,
-                Vec<crate::design::sketches::SketchEntity>,
-                u64,
-            ),
-            std::rc::Rc<Vec<SketchArrangementFace>>,
-        )>,
-    >,
+    member_faces: std::cell::RefCell<Option<MemberFacesCache>>,
     crossing_run_matches: WorkBudget,
     crossing_run_skipped: Cell<bool>,
     crossing_run_skipped_selections: Cell<usize>,
@@ -1689,7 +1689,7 @@ pub(super) fn arrangement_regions_matching_counted_named_rings(
     )?;
     Ok(selected.map(|mut selected| {
         selected.unnamed_split_ignored = true;
-        selected.island_absence |= full_faces.iter().any(|face| {
+        selected.assumptions.island_absence |= full_faces.iter().any(|face| {
             face.excluded_island == ExcludedIsland::Possible
                 || face.holes.as_ref().is_none_or(|holes| !holes.is_empty())
         });
@@ -1977,8 +1977,10 @@ fn match_member_rings(
         unnamed_split_ignored: false,
         identity_unique,
         regions,
-        coincident,
-        island_absence,
+        assumptions: MemberRingAssumptions {
+            coincident,
+            island_absence,
+        },
         joined_rings,
     }))
 }
@@ -2005,14 +2007,19 @@ pub(super) struct MemberRingRegions {
     pub(super) unnamed_split_ignored: bool,
     pub(super) identity_unique: bool,
     pub(super) regions: Vec<crate::design::profiles::SketchProfileRegion>,
+    pub(super) assumptions: MemberRingAssumptions,
+    /// The number of rings that matched a joined face ring through the
+    /// member-list piece partition.
+    pub(super) joined_rings: usize,
+}
+
+/// The selection assumptions that the loss policy charges.
+pub(super) struct MemberRingAssumptions {
     /// Keep coincident-edge matches for the selection loss policy.
     pub(super) coincident: bool,
     /// Whether a curve outside the arrangement can lie inside a selected
     /// face, so that its region assumes that the curve makes no island in it.
     pub(super) island_absence: bool,
-    /// The number of rings that matched a joined face ring through the
-    /// member-list piece partition.
-    pub(super) joined_rings: usize,
 }
 
 impl MemberRingRegions {
