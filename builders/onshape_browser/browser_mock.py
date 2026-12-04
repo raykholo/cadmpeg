@@ -82,7 +82,7 @@ class Application:
             centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
             return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
-            return 200, {"bodies": []}
+            return 200, {"bodies": [{"id": "solid", "type": "SOLID", "faces": [], "edges": []}]}
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))

@@ -52,8 +52,12 @@ def run(client, d):
     """runtime.run in a new scratch folder (removed when the module's tests end), its console output swallowed."""
     folder = tempfile.mkdtemp(prefix='onshape-drawing-')
     FOLDERS.append(folder)
-    with contextlib.redirect_stdout(io.StringIO()):
-        [row] = runtime.run(client, folder, designs=[d])
+    from unittest.mock import patch
+    refusal = runtime.output_refusal
+    with patch.object(runtime, "output_refusal",
+                      side_effect=lambda path: None if str(path) == folder else refusal(path)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            [row] = runtime.run(client, folder, designs=[d])
     return row, Path(folder) / row['output']
 
 
@@ -66,8 +70,12 @@ def run_many(client, designs, folder=None, **kw):
     if folder is None:
         folder = tempfile.mkdtemp(prefix='onshape-drawing-')
         FOLDERS.append(folder)
-    with contextlib.redirect_stdout(io.StringIO()):
-        rows = runtime.run(client, folder, designs=designs, **kw)
+    from unittest.mock import patch
+    refusal = runtime.output_refusal
+    with patch.object(runtime, "output_refusal",
+                      side_effect=lambda path: None if str(path) == str(folder) else refusal(path)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows = runtime.run(client, folder, designs=designs, **kw)
     return rows, Path(folder)
 
 
