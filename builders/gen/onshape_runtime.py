@@ -63,11 +63,11 @@ def poll_delays():
 POLL_DELAYS = poll_delays()
 MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
-# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 40 calls, with the extra DRAWING_JSON
-# export that reads them; 37 without), each of its 8 polled requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more
-# times, plus the 2 calls that delete the drawing and its Part Studio when it fails at the last step:
-# 40 + 8 * 15 + 2 = 162. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 162
+# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 42 calls, with the extra DRAWING_JSON
+# export that reads them and the REST bounding-box and mass-property reads; 39 without the export), each of its 8 polled
+# requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
+# Part Studio when it fails at the last step: 42 + 8 * 15 + 2 = 164. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 164
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -527,15 +527,13 @@ def plain(value):
 
 
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
-SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc"))
+SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc", "interpolated_spline"))
 BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measures a plane offset along
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
     "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
-                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
 NO_SHEET = {}
@@ -807,11 +805,14 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "interpolation_spline_sketch":
+                base, offset = parse_plane(params["plane"])
+                sketches.append({"base": base, "plane": params["plane"], "edges": []})
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
+                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -924,21 +925,88 @@ class Builder:
         self.sheet = None  # the sheet metal base flange, once made
         self.measured = None  # the last measurement, valid until a feature is added or removed
         self.features = 0
+        self.evaluations = {}  # valid only until the next Part Studio mutation
 
     @property
     def base(self):
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
     def evaluate(self, script):
+        if script in self.evaluations:
+            # Callers may annotate selector rows; never expose the cached object.
+            return json.loads(json.dumps(self.evaluations[script]))
         status, out = self.client.call("POST", self.base + "/featurescript", body={"script": script, "queries": {}})
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("FeatureScript evaluation failed (%s): %s" % (status, str(out)[:300]))
         if out.get("notices"):
             raise RuntimeError("FeatureScript evaluation notices: " + json.dumps(out["notices"])[:300])
-        return plain(out.get("result")), out
+        result = (plain(out.get("result")), out)
+        self.evaluations[script] = json.loads(json.dumps(result))
+        return result
+
+    def rest(self, endpoint, query=None):
+        key = (endpoint, json.dumps(query, sort_keys=True))
+        if key not in self.evaluations:
+            status, out = self.client.call("GET", self.base + "/" + endpoint, query=query)
+            if status != 200 or not isinstance(out, dict):
+                raise RuntimeError("%s failed (%s): %s" % (endpoint, status, str(out)[:300]))
+            self.evaluations[key] = out
+        return json.loads(json.dumps(self.evaluations[key]))
+
+    def geometry_selector(self, kind, sel):
+        if kind not in ("edge", "vertex", "circle_axis"):
+            return None
+        bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+        entities = [e for b in bodies if b.get("type") == "SOLID"
+                    for e in b.get("vertices" if kind == "vertex" else "edges", [])]
+        # Unknown curves require the kernel's exact point/tangent test.
+        if kind == "edge" and any(e.get("curve", {}).get("type") != "LINE" for e in entities):
+            return None
+        if not entities:
+            return None
+        def vec(v):
+            return [v[c] for c in "xyz"] if isinstance(v, dict) else v
+        ids = []
+        for e in entities:
+            if kind == "vertex":
+                hit = math.dist([v * 1000 for v in vec(e["point"])], sel) <= TOL_MM
+            elif kind == "edge":
+                g = e["geometry"]
+                a, b = ([v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint"))
+                delta = [y - x for x, y in zip(a, b)]
+                length = math.sqrt(dot(delta, delta))
+                if length <= TOL_MM:
+                    continue
+                unit = [v / length for v in delta]
+                offset = [p - x for p, x in zip(sel["through"], a)]
+                t = dot(offset, unit)
+                d = sel.get("dir") or sel.get("tangent")
+                d = axis_vector(d) if isinstance(d, str) else d
+                hit = (-TOL_MM <= t <= length + TOL_MM and
+                       math.dist(offset, [t * v for v in unit]) <= TOL_MM and
+                       abs(dot(unit, d)) > 1 - EPS_PARALLEL)
+            else:
+                c = e.get("curve", {})
+                if c.get("type") != "CIRCLE":
+                    continue
+                origin, direction = sel
+                if not (c.get("normal") or c.get("zAxis")) or not c.get("origin"):
+                    return None
+                normal = vec(c.get("normal") or c.get("zAxis"))
+                offset = [v * 1000 - p for v, p in zip(vec(c["origin"]), origin)]
+                hit = (abs(dot(normal, direction)) > 1 - EPS_PARALLEL and
+                       math.dist(offset, [dot(offset, direction) * v for v in direction]) <= TOL_MM)
+            if hit:
+                ids.append(e["id"])
+        return {"ids": ids}
 
     def resolve(self, selectors):
-        rows, _ = self.evaluate(selector_script(selectors))
+        rows = [self.geometry_selector(kind, sel) for kind, sel in selectors]
+        pending = [s for s, row in zip(selectors, rows) if row is None]
+        if pending:
+            fallback, _ = self.evaluate(selector_script(pending))
+            it = iter(fallback)
+            rows = [next(it) if row is None else row for row in rows]
         if not isinstance(rows, list) or len(rows) != len(selectors):
             raise RuntimeError("selector evaluation returned %r" % (rows,))
         for (kind, sel), row in zip(selectors, rows):
@@ -948,6 +1016,8 @@ class Builder:
         return rows
 
     def add(self, feat):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
         if isinstance(status, int) and status >= 500:
             # an internal error of Onshape: keep what was posted for the trace, then try once more
@@ -968,6 +1038,8 @@ class Builder:
         return out["feature"]["featureId"]
 
     def remove(self, fid):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("DELETE", self.base + "/features/featureid/" + fid)
         if status != 200:
             raise RuntimeError("deleting feature %s failed (%s): %s" % (fid, status, str(out)[:300]))
@@ -1016,6 +1088,12 @@ class Builder:
         if handler is None:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
+
+    def app_interpolation_spline_sketch(self, op, params):
+        return self.sketch({"type": "sketch", "plane": params["plane"],
+                            "entities": [{"type": "interpolated_spline",
+                                          "points": params["points"], "closed": params.get("closed", False)}],
+                            "name": self.name(op, "Spline sketch"), "dims": False})
 
     def app_appearance(self, op, params):
         appearance_checks(params)
@@ -1169,6 +1247,12 @@ class Builder:
                 edges.append(pre)
             elif t == "arc":
                 ents.append(arc(pre, *arc_ends(e, frame)))
+                edges.append(pre)
+            elif t == "interpolated_spline":
+                ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
+                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline",
+                                          "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
+                                          "isPeriodic": bool(e.get("closed"))}})
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
@@ -1632,8 +1716,8 @@ class Builder:
         return self.add(feature("sheetMetalHem", self.name(op, "Hem"), parameters))
 
     def sheet_flat_pattern(self, op, app):
-        bodies = self.resolve([("bodies", {})])[0]["ids"]
-        hold = self.resolve([("face", {"contains": [50, 30, 0], "normal": "-Z"})])[0]["ids"]
+        body_row, hold_row = self.resolve([("bodies", {}), ("face", {"contains": [50, 30, 0], "normal": "-Z"})])
+        bodies, hold = body_row["ids"], hold_row["ids"]
         self.add(feature("sheetMetalUnfold", self.name(op, "Unfold"), [
             boolean("unfoldAll", True), qlist("partToUnfold", [ids_query(bodies)]), qlist("holdEntity", [ids_query(hold)])]))
         # Refold accepts active sheet-metal bodies as well as bend definition edges. Resolve again after Unfold.
@@ -1658,17 +1742,16 @@ class Builder:
         return fid
 
     def measure(self):
-        script = ("function(context is Context, queries is map) {\n"
-                  "  const bodies = qAllModifiableSolidBodies();\n"
-                  "  if (size(evaluateQuery(context, bodies)) == 0) return {'volume': 0};\n"
-                  "  const bounds = evBox3d(context, {'topology': bodies, 'tight': true});\n"
-                  "  return {'volume': evVolume(context, {'entities': bodies}) / (millimeter ^ 3),\n"
-                  "          'min': [bounds.minCorner[0] / millimeter, bounds.minCorner[1] / millimeter, bounds.minCorner[2] / millimeter],\n"
-                  "          'max': [bounds.maxCorner[0] / millimeter, bounds.maxCorner[1] / millimeter, bounds.maxCorner[2] / millimeter]};\n"
-                  "}")
         if self.measured is None:
-            result, raw = self.evaluate(script)
-            self.measured = (result, str(raw.get("libraryVersion", "")))
+            box = self.rest("boundingboxes", {"includeHidden": False, "includeWireBodies": False})
+            mass = self.rest("massproperties")
+            bodies = mass.get("bodies", {})
+            values = [bodies["-all-"]] if "-all-" in bodies else bodies.values()
+            result = {"volume": sum(v["volume"][0] for v in values) * 1e9}
+            if all(k in box for k in ("lowX", "lowY", "lowZ", "highX", "highY", "highZ")):
+                result.update(min=[box["low" + c] * 1000 for c in "XYZ"],
+                              max=[box["high" + c] * 1000 for c in "XYZ"])
+            self.measured = (result, "REST")
         return self.measured
 
 
@@ -2157,7 +2240,7 @@ def build_drawing(client, did, wid, design, root, trace, elements=None):
     (root / names[0]).write_bytes(files["PDF"])
     (root / names[1]).write_bytes(files["DXF"])
     (root / names[2]).write_bytes(raw_json)
-    return dict(version="FeatureScript " + library, build=library, measured=measured, element=drawing.deid, files=names)
+    return dict(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=drawing.deid, files=names)
 
 
 ELEMENT_ID = re.compile(r"\w+")
@@ -4059,7 +4142,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 # Part Studios and Assembly elements, each recorded in leftovers.json the moment it exists
                 elements = Elements(leftovers, did, wid, design["id"])
                 eid, library, report, counts = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
-                row.update(version="FeatureScript " + library, build=library, element=eid, placements=report, placement=counts)
+                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, element=eid, placements=report, placement=counts)
                 log("%s placements: %s" % (design["id"], report))
                 elements.release()  # they stay in the document; a later design may reuse the Part Studios
                 if dutchman:
@@ -4093,7 +4176,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                     builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                     builder.run(op)
                 measured, library = builder.measure()
-                row.update(version="FeatureScript " + library, build=library, measured=measured, element=eid)
+                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=eid)
                 check_expect(design.get("expect"), measured)
                 url = "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid)
                 if dutchman:
