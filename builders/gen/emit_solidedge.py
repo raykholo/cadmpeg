@@ -23,7 +23,7 @@ except ImportError:
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
 BUILDER_VERSION = '2026.12.04.1'
-LAST_PUBLISHED='2026.12.02.1'
+LAST_PUBLISHED='2026.12.04.1'
 
 
 def next_version(last_published=None, today=None):
