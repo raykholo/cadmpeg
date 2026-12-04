@@ -9,13 +9,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 412 | 332 | 80 |
-| Inventor | 220 | 212 | 8 |
+| Fusion | 414 | 334 | 80 |
+| Inventor | 222 | 214 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 212 | 190 | 22 |
-| Solid Edge | 253 | 246 | 7 |
-| SolidWorks | 178 | 156 | 22 |
-| FreeCAD | 299 | 0 | 299 |
+| Onshape | 214 | 192 | 22 |
+| Solid Edge | 255 | 246 | 9 |
+| SolidWorks | 180 | 158 | 22 |
+| FreeCAD | 301 | 0 | 301 |
 | Creo | 141 | 0 | 141 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
@@ -354,6 +354,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — |
+| P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
+| P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
