@@ -536,6 +536,24 @@ class Application:
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+            if feat["featureType"] == "pattern" and asm["instances"][
+                    feat["parameters"][1]["queries"][0]["path"][0]]["type"] == "Assembly":
+                params = {p["parameterId"]: p for p in feat["parameters"]}
+                seed = asm["instances"][params["seeds"]["queries"][0]["path"][0]]
+                # The direction query selects the positive normal of a source face.
+                query = params["direction"]["queries"][0]
+                source = asm["instances"][query["path"][0]]
+                for iid in query["path"][1:]:
+                    source = self.assemblies[source["elementId"]]["instances"][iid]
+                studio = self.studios[source["elementId"]]
+                face = studio.id_planes[query["deterministicIds"][0]]
+                axis = max(range(3), key=lambda i: abs(face["normal"][i]))
+                spacing = float(params["distance"]["expression"].split()[0]) / 1000
+                for n in range(1, int(params["instanceCount"]["expression"])):
+                    iid = self.next_id("I")
+                    transform = list(seed["transform"])
+                    transform[4 * axis + 3] += n * spacing
+                    asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             asm["features"][feat["featureId"]] = feat
             return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))

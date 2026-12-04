@@ -718,5 +718,17 @@
   "O09a": {
     "before": 5,
     "after": 5
+  },
+  "A21a": {
+    "before": 3,
+    "after": 3
+  },
+  "A21b": {
+    "before": 3,
+    "after": 3
+  },
+  "A21c": {
+    "before": 3,
+    "after": 3
   }
 }
