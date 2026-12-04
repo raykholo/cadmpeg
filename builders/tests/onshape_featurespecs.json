@@ -1,5 +1,5 @@
 {
- "_source": "Onshape featurespecs response (library version 3132): parameter ids, kinds and enum options of the feature types the builder posts",
+ "_source": "Onshape featurespecs response (library version 3132): parameter ids, kinds and enum options of the feature types the builder posts. Quantity entries also record quantityType, min, max, default and units (when non-empty) from the same response.",
  "assignVariable": {
   "angleValue": {
    "kind": "quantity"
@@ -2271,7 +2271,12 @@
      }
     ],
     "operation": "AND"
-   }
+   },
+   "quantityType": "ANGLE",
+   "min": 0.0,
+   "max": 180.0,
+   "default": 90.0,
+   "units": "degree"
   },
   "angleFromDirectionOppositeAngle": {
    "defaultValue": {
@@ -2356,7 +2361,12 @@
     "inArray": false,
     "parameterId": "angleControlType",
     "value": "BEND_ANGLE"
-   }
+   },
+   "quantityType": "ANGLE",
+   "min": 1.0,
+   "max": 179.0,
+   "default": 90.0,
+   "units": "degree"
   },
   "bendRadius": {
    "defaultValue": {
@@ -2382,7 +2392,12 @@
      }
     ],
     "operation": "NOT"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 1e-05,
+   "max": 500.0,
+   "default": 0.0023,
+   "units": "meter"
   },
   "chainType": {
    "defaultValue": {
@@ -2480,7 +2495,12 @@
     "inArray": false,
     "parameterId": "limitType",
     "value": "BLIND"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 1e-05,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "edges": {
    "defaultValue": {
@@ -2525,7 +2545,12 @@
      }
     ],
     "operation": "AND"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 0.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "firstBoundType": {
    "defaultValue": {
@@ -2684,7 +2709,12 @@
      }
     ],
     "operation": "AND"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 0.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "firstBoundingEntityOppositeOffsetDirection": {
    "defaultValue": {
@@ -2933,7 +2963,12 @@
      }
     ],
     "operation": "NOT"
-   }
+   },
+   "quantityType": "ANGLE",
+   "min": 0.0,
+   "max": 179.0,
+   "default": 45.0,
+   "units": "degree"
   },
   "offset": {
    "defaultValue": {
@@ -2995,7 +3030,12 @@
      }
     ],
     "operation": "AND"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 1e-05,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "oppositeDirection": {
    "defaultValue": {
@@ -3146,7 +3186,12 @@
      }
     ],
     "operation": "AND"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 0.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "secondBoundType": {
    "defaultValue": {
@@ -3341,7 +3386,12 @@
      }
     ],
     "operation": "AND"
-   }
+   },
+   "quantityType": "LENGTH",
+   "min": 0.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "secondBoundingEntityOppositeOffsetDirection": {
    "defaultValue": {
@@ -3441,7 +3491,12 @@
  },
  "sheetMetalHem": {
   "angle": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "ANGLE",
+   "min": 180.0,
+   "max": 359.9,
+   "default": 270.0,
+   "units": "degree"
   },
   "edges": {
    "kind": "query"
@@ -3472,16 +3527,31 @@
    ]
   },
   "innerRadius": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 1e-05,
+   "max": 500.0,
+   "default": 0.0023,
+   "units": "meter"
   },
   "length": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 1e-05,
+   "max": 500.0,
+   "default": 0.0125,
+   "units": "meter"
   },
   "oppositeDirection": {
    "kind": "boolean"
   },
   "tipGap": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 2e-05,
+   "max": 1.0,
+   "default": 2e-05,
+   "units": "meter"
   },
   "useMinimalGapForStraight": {
    "kind": "boolean"
@@ -3515,13 +3585,26 @@
    "kind": "boolean"
   },
   "clearance": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 0.0,
+   "max": 500.0,
+   "default": 0.0,
+   "units": "meter"
   },
   "defaultBendReliefDepthScale": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "REAL",
+   "min": 1.0,
+   "max": 5.0,
+   "default": 2.0
   },
   "defaultBendReliefScale": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "REAL",
+   "min": 0.0625,
+   "max": 2.0,
+   "default": 1.0625
   },
   "defaultBendReliefStyle": {
    "enum": "SMBendStrategyType",
@@ -3533,7 +3616,11 @@
    ]
   },
   "defaultCornerReliefScale": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "REAL",
+   "min": 1.0,
+   "max": 2.0,
+   "default": 1.5
   },
   "defaultCornerStyle": {
    "enum": "SMCornerStrategyType",
@@ -3548,13 +3635,28 @@
    ]
   },
   "defaultRoundReliefDiameter": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 2e-05,
+   "max": 500.0,
+   "default": 0.005,
+   "units": "meter"
   },
   "defaultSquareReliefWidth": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 2e-05,
+   "max": 500.0,
+   "default": 0.005,
+   "units": "meter"
   },
   "depth": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": -500.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "endBound": {
    "enum": "SMExtrudeBoundingType",
@@ -3595,19 +3697,37 @@
    "kind": "query"
   },
   "kFactor": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "REAL",
+   "min": 0.0,
+   "max": 1.0,
+   "default": 0.45
   },
   "kFactorRolled": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "REAL",
+   "min": 0.0,
+   "max": 1.0,
+   "default": 0.5
   },
   "keepInputParts": {
    "kind": "boolean"
   },
   "minimalClearance": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 2e-05,
+   "max": 1.0,
+   "default": 2e-05,
+   "units": "meter"
   },
   "offsetDistance": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": -500.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "offsetOppositeDirection": {
    "kind": "boolean"
@@ -3631,7 +3751,12 @@
    ]
   },
   "radius": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 1e-05,
+   "max": 500.0,
+   "default": 0.0023,
+   "units": "meter"
   },
   "regions": {
    "kind": "query"
@@ -3657,10 +3782,20 @@
    "kind": "query"
   },
   "secondDirectionDepth": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": -500.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "secondDirectionOffsetDistance": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": -500.0,
+   "max": 500.0,
+   "default": 0.025,
+   "units": "meter"
   },
   "secondDirectionOffsetOppositeDirection": {
    "kind": "boolean"
@@ -3678,7 +3813,12 @@
    "kind": "boolean"
   },
   "thickness": {
-   "kind": "quantity"
+   "kind": "quantity",
+   "quantityType": "LENGTH",
+   "min": 2e-05,
+   "max": 500.0,
+   "default": 0.0016,
+   "units": "meter"
   }
  },
  "sheetMetalUnfold": {
