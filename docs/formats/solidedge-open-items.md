@@ -96,8 +96,8 @@
 
 **Question.** What selects the taper side and the slot at 520, how do end pitch and pitch increment define the pitch law, and where are the start angle and start plane stored?
 
-**Known.** After the function name, the double slots at 352, 408, 436, 464 and 492 store the taper angle, end pitch, pitch increment, start radius and end radius. The slot at 520 holds `1`. A plane-limited helix uses extent kind `15`; a finite helix uses `13`. A profile on either side of the axis leaves these option slots unchanged.
+**Known.** End pitch and pitch increment change the scalar objects named at 408 and 436 bytes after the function name, respectively. The scalar object named at 520 stays unchanged in both forms. In a two-plane extent, the slots at 296 and 324 name same-class objects of 1012 bytes. Moving the start limit changes bytes in `[21, 29)` and `[102, 221)` of the first target. Changes in the second target are confined to `[924, 928)` and `[964, 967)`. The target class and the meanings of these changed fields remain unresolved.
 
-**Need.** A helix with each taper side, two end pitches, two pitch increments, a start angle, and a start plane away from the profile. Compare each with a constant-pitch finite helix and with its option cleared.
+**Need.** A helix with each taper side and a start angle, with each option cleared in a second save. Identify the classes and reference fields of the two limiting objects. Compare the first target and its referenced plane for two displaced start limits; hold the second limit fixed. Compare reopened pitch, height, turns and geometry for two end pitches and two pitch increments against the finite control to select the pitch law.
 
 **Note.** The automation interface has no writable taper-angle member on the helical protrusion. A start plane alone is rejected. A pair of limiting planes selects kind `15`.
