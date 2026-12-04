@@ -332,6 +332,7 @@ class Application:
         # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
         self.model = self.design.get("model") or self.design
         self.calls = 0
+        self.featurescript_calls = 0
         self.log = []
         self.ids = 0
         self.holes = [op for op in self.model.get("ops", []) if op.get("type") == "hole"]
@@ -375,6 +376,8 @@ class Application:
 
     def call(self, method, path, query=None, body=None, raw=False):
         self.calls += 1
+        if method == "POST" and path.endswith("/featurescript"):
+            self.featurescript_calls += 1
         self.log.append((method, path))
         answer = self.drawing.call(method, path, query, body, raw)
         if answer is not None:
@@ -436,6 +439,19 @@ class Application:
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
                     self.bodies += 1
             return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
+        if method == "GET" and path.endswith("/boundingboxes"):
+            measured = self.evaluate("evVolume")
+            return 200, {prefix + axis: measured[key][i] / 1000.0
+                         for prefix, key in (("low", "min"), ("high", "max"))
+                         for i, axis in enumerate("XYZ")}
+        if method == "GET" and path.endswith("/massproperties"):
+            volume = self.evaluate("evVolume")["volume"] / 1e9
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+        if method == "GET" and path.endswith("/bodydetails"):
+            # Explicit topology fixtures model curves independently of selector requests.
+            return 200, self.model.get("bodydetails", {"bodies": [
+                {"id": "body%d" % i, "type": "SOLID", "faces": [], "edges": [], "vertices": []}
+                for i in range(self.bodies)]})
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
