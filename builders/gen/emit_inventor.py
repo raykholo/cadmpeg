@@ -905,7 +905,8 @@ class Builder:
                     continue
                 copy = candidate.CopyTo(self.doc, True)
                 copy.DisplayName = title
-                copy.Item("generic_diffuse").Value = self.app.TransientObjects.CreateColor(*COLORS[color])
+                diffuse = typed_object(copy.Item("generic_diffuse"), "ColorAssetValue")
+                diffuse.Value = self.app.TransientObjects.CreateColor(*COLORS[color])
                 return copy
         raise NotScripted("appearance: no library appearance with a generic_diffuse color was found")
 
