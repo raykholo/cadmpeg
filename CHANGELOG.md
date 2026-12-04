@@ -1,7 +1,27 @@
 # Changelog
 
-## v1.84 — 2026-12-02
+## v1.87 — 2026-12-04
 - P19: we cut a concentric circle along a cylinder’s axis up to its opposite end face, retaining a terminal-face end condition. Exact dimensions and analytic geometry checks accompany the recipe.
+
+## v1.85 — 2026-12-02
+- Extend F43 to three linked insertion levels (top → component → subcomponent → part), with rotation and translation on every occurrence and updated analytic placements and bounds. Correct its manual-check text so the portal can load the answer key. The PDF is not rebuilt yet.
+
+## v1.84 — 2026-12-02
+- Add F43: a three-design Fusion .f3z with two nested external references, each rotated and translated, with analytic placement, volume, face count and bounds. Our Fusion builder supplies P01a; cloud insertion and .f3z export remain manual. The PDF is not rebuilt yet; the updated recipe is in the booklet HTML.
+
+## v1.84 — 2026-12-02
+- We add F42: a split top face with a pocket whose sketch uses the left split face. Analytic volume is 7700 mm³, with twelve final faces. Inventor, Fusion, Solid Edge and Onshape script it; SolidWorks reports the missing documented Split Line adapter.
+- The booklet PDF awaits rebuilding.
+- We add F44, a synthetic Fusion sheet-metal Face on a 60 × 40 mm rectangle with 2 mm rule thickness: Side One (a) and Side Two (b). Both have analytic volume 4800 mm³ and six faces; their bounding boxes distinguish the material sides. We record both variants as not yet scripted because we have no verified public Face creation and material-side mapping. The PDF still needs rebuilding.
+
+## v1.84 — 2026-12-02
+- We add F45a/b: one-sided Extrude from the profile plane To Object, ending on another body’s planar face in the same component or a cylinder’s side face in another component. Exact geometry and analytic expectations accompany both. The Fusion builder scripts both with ToEntityExtentDefinition and a component-context face proxy. The PDF still needs rebuilding.
+
+## v1.84 — 2026-12-02
+- We add F48: a full revolve about a sketch line using only one atomic region of two loops sharing an edge segment. The Fusion builder selects by area and centroid, with an explicit uniqueness check. The analytic answer is 12000π mm³, four faces, and bounds (20, −20, 0) to (60, 20, 40). The booklet PDF still needs rebuilding.
+
+## v1.84 — 2026-12-02
+- Add F51a–d: Fusion two-sided All extrudes, independent 5°/5° and 5°/10° tapers, New Body and Join with empty participants. The Fusion builder attempts all four and reports a refused Join with its exact error. Final geometry requires manual verification; no finite endpoint is assumed. The PDF is not rebuilt yet.
 
 ## v1.83 — 2026-11-25
 - D13 to D18 are also marked for Onshape ("Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape only"). The Onshape builder makes them: it builds the part (P03a, P03b, P07a, P08a, P06a, P06b) in a Part Studio, makes the drawing with its four views, section A-A and linear dimensions, sets the title block, and exports the PDF, the DXF and the drawing JSON. The Onshape spec mirror (`builders/spec/recipes/onshape.json`) and the generated files follow. The builder hardening follows (`builders/docs/onshape.md`): a 429 stops the whole run, status polls back off from 1 s to 15 s for at most 180 s, a drawing needs a call reserve of 162 or is not started (a not_scripted row that names the --max-calls it needs), a throttle error names no Onshape id, a failed drawing design deletes its drawing and Part Studio (leftovers of a stopped run are listed in `leftovers.json` and deleted at the next run), a refused request names the fields it sent, and the DRAWING_JSON export is taken once per drawing state. The PDF of this version is rebuilt.

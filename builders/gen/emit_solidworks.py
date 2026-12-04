@@ -515,6 +515,7 @@ import sys
 import time
 import zipfile
 
+COPY_ZIP_TO_DESKTOP = False  # True brings the Desktop copy back.
 MM = 0.001
 TOL = 1e-7  # contract's 1e-4 mm, in SolidWorks' meters
 SUPPORTED = set(SUPPORTED_NAMES)
@@ -1786,6 +1787,9 @@ def desktop_folder():
 def copy_to_desktop(folder, archive):
     """Copy the run's checked zip, and nothing else, to the Desktop. Returns the copy's path, or None (the zip stays where it is; the reason is
     logged without a path). Only a zip that exists, holds something and that no check held back is ever copied. Never raises."""
+    if not COPY_ZIP_TO_DESKTOP:
+        log_line(folder, 'desktop', 'Desktop copy: off by setting; the zip stays in the output folder')
+        return None
     archive = pathlib.Path(archive)
     try:
         if sweep_failed or private_stuck or archive.suffix.lower() != '.zip' or not zip_ready(archive):
@@ -1969,7 +1973,7 @@ def preflight(design):
                         or not isinstance(params.get('value'), (int, float)) or params.get('units', 'mm') != 'mm':
                     raise NotScripted('parameter: needs an identifier name, a numeric value and units mm (a global variable)')
             elif op.get('app') != 'solidworks' or op.get('op') not in ('sketch3d', 'work_plane', 'mirror', 'appearance', 'configuration', 'display_state',
-                                                              'helix_spiral', 'plane_normal_to_curve'):
+                                                              'helix_spiral', 'plane_normal_to_curve', 'world_axis'):
                 raise NotScripted('app_specific ' + op.get('op', 'unknown') + ': native feature/state adapter is not implemented')
             if op['op'] in ('configuration', 'display_state'):
                 state_preflight(op, design['ops'][:position])
@@ -7196,7 +7200,7 @@ class Builder:
             elif kind in ('pattern_rect', 'pattern_circ'):
                 seed = self.reference(op['feature'])
                 directions = [op[k] for k in ('dir1', 'dir2') if k in op] if kind == 'pattern_rect' else [op]
-                axes = [self.world_axis(d['axis']) for d in directions]
+                axes = [self.reference(d['axis_feature']) if 'axis_feature' in d else self.world_axis(d['axis']) for d in directions]
                 doc.ClearSelection2(True)
                 for i, a in enumerate(axes):
                     check(a.Select2(i > 0, i+1), 'pattern axis selection failed')
@@ -7243,6 +7247,8 @@ class Builder:
                     feature = self.configuration(params)
                 elif op['op'] == 'display_state':
                     feature = self.display_state(params)
+                elif op['op'] == 'world_axis':
+                    feature = self.world_axis(params['axis'])
                 elif op['op'] == 'work_plane':
                     feature = self.reference_plane(dict(base=params['plane'], offset=params.get('offset', 0)))
                 elif op['op'] == 'appearance':
@@ -7332,6 +7338,8 @@ class Builder:
         if kind == 'extrude' and op.get('distance_expression'):
             display = check(feature.GetFirstDisplayDimension(), 'the extrude has no depth dimension to drive')
             self.drive(check(display.GetDimension2(0), 'depth dimension unavailable'), op['distance_expression'], 'extrude depth')
+        if op.get('feature_name'):
+            feature.Name = op['feature_name']
         self.last = feature
         self.refs[op.get('name', op.get('id', str(self.index)))] = feature
         self.index += 1
@@ -9264,6 +9272,8 @@ Private Const TEMPLATE_DRAWING As String = ""
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder), a folder without a user name in it
 ' (created if missing). A folder inside a user profile or a OneDrive folder is refused: see PersonalPathReason. No prompts during a run.
 Private Const OUTPUT_FOLDER As String = ""
+' True brings the Desktop copy back.
+Private Const COPY_ZIP_TO_DESKTOP As Boolean = False
 ' Meters: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
 ' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
@@ -9703,6 +9713,10 @@ Private Function PlaceOnDesktop(ByVal folder As String) As String
     ' is the file. The log says "copied to the Desktop" (no path) or why not. Nothing but the zip is ever copied.
     Dim copied As String, why As String
     PlaceOnDesktop = folder & ".zip"
+    If Not COPY_ZIP_TO_DESKTOP Then
+        AppendLog folder, "setup", "desktop", 0, 0, "Desktop copy: off by setting; the zip stays in the output folder"
+        Exit Function
+    End If
     If CopyToDesktop(folder & ".zip", copied, why) Then
         PlaceOnDesktop = copied
         AppendLog folder, "setup", "desktop", 0, 0, "copied to the Desktop"
@@ -20823,7 +20837,10 @@ def _vb_raw(ops, helpers):
         elif kind in ('pattern_rect', 'pattern_circ'):
             directions = [op[k] for k in ('dir1', 'dir2') if k in op] if kind == 'pattern_rect' else [op]
             for i, direction in enumerate(directions):
-                lines.append('    Set axis' + str(i+1) + ' = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](direction['axis']))) + ')')
+                if 'axis_feature' in direction:
+                    lines.append('    Set axis' + str(i+1) + ' = Ref(' + _vb(direction['axis_feature']) + ')')
+                else:
+                    lines.append('    Set axis' + str(i+1) + ' = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](direction['axis']))) + ')')
             lines.append('    doc.ClearSelection2 True')
             for i in range(len(directions)):
                 lines.append('    If Not axis%d.Select2(%s, %d) Then Err.Raise 5, , "Pattern axis selection failed"' % (i+1, _vb(i > 0), i+1))
@@ -20888,6 +20905,8 @@ def _vb_raw(ops, helpers):
         elif kind == 'app_specific' and op['op'] == 'plane_normal_to_curve':
             params = op['params']
             lines.append('    Set feature = PlaneNormalToCurve(Ref(' + _vb(params['curve']) + '), ' + ', '.join(_vb(float(v)*.001) for v in params['start_point']) + ')')
+        elif kind == 'app_specific' and op['op'] == 'world_axis':
+            lines.append('    Set feature = WorldAxis(' + ', '.join(map(_vb, helpers['axis'](op['params']['axis']))) + ')')
         elif kind == 'app_specific':
             params = op['params']
             value = dict(base=params['plane'], offset=params.get('offset',0)) if op['op'] == 'work_plane' else params['plane']
@@ -20948,6 +20967,9 @@ def _vb_raw(ops, helpers):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
         elif kind in ('fillet', 'chamfer'):
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
+        if op.get('feature_name'):
+            lines.append('    Require feature, "Named feature missing"')
+            lines.append('    feature.Name = ' + _vb(op['feature_name']))
         if kind == 'app_specific' and op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
             lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
         else:

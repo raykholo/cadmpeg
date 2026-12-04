@@ -183,7 +183,7 @@ class SolidWorksTests(unittest.TestCase):
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
-                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter', 'configuration', 'display_state', 'helix_spiral', 'plane_normal_to_curve')):
+                    if kind == 'sketch' or (kind == 'app_specific' and op['op'] in ('sketch3d', 'work_plane', 'parameter', 'configuration', 'display_state', 'helix_spiral', 'plane_normal_to_curve', 'world_axis')):
                         continue
                     if kind == 'sheetmetal':
                         if op['action'] == 'flat_pattern':

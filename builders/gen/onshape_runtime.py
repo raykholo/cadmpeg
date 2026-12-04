@@ -63,11 +63,11 @@ def poll_delays():
 POLL_DELAYS = poll_delays()
 MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
-# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 40 calls, with the extra DRAWING_JSON
-# export that reads them; 37 without), each of its 8 polled requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more
-# times, plus the 2 calls that delete the drawing and its Part Studio when it fails at the last step:
-# 40 + 8 * 15 + 2 = 162. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 162
+# D13a to D18a in the mock when the views list does not name the views (D16a: 41 calls, with the extra DRAWING_JSON
+# export that reads them; 38 without the export), each of its 8 polled
+# requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
+# Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 163
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -339,7 +339,7 @@ class Constraints:
         self.add("DIAMETER", [string("localFirst", a), qty("length", mm(value))])
 
 
-def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
+def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None, height=None):
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     names = ["bottom", "right", "top", "left"]
     ents = [line("%s.%s" % (prefix, names[i]), corners[i], corners[(i + 1) % 4]) for i in range(4)]
@@ -351,7 +351,7 @@ def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
         cons.vertical(prefix + "." + n)
     if dims:
         cons.length(prefix + ".bottom", width if width else abs(x1 - x0))
-        cons.length(prefix + ".left", abs(y1 - y0))
+        cons.length(prefix + ".left", height if height else abs(y1 - y0))
     return ents
 
 
@@ -527,15 +527,13 @@ def plain(value):
 
 
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
-SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc"))
+SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc", "interpolated_spline"))
 BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measures a plane offset along
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
     "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
-                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
 NO_SHEET = {}
@@ -544,7 +542,8 @@ NO_SHEET = {}
 # Appearance is metadata, not a feature. The property id is Onshape's built-in Appearance property.
 APPEARANCE_PROPERTY = "57f3fb8efa3416c06701d60c"
 APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
-                     "blue": {"red": 0, "green": 0, "blue": 255}}
+                     "blue": {"red": 0, "green": 0, "blue": 255},
+                     "green": {"red": 0, "green": 255, "blue": 0}}
 
 
 def appearance_checks(params):
@@ -585,7 +584,7 @@ def sketch_checks(op):
 def extrude_checks(op, base):
     """`base` is the base plane of the profile sketch: None for a sketch on a face."""
     extent, direction = op["extent"], op["direction"]
-    if extent not in ("distance", "through_all", "to_face", "between") or direction not in ("+", "-", "sym", "two_sides") or (
+    if extent not in ("distance", "through_all", "to_face", "between", "up_to_next") or direction not in ("+", "-", "sym", "two_sides") or (
             direction == "sym" and extent != "distance") or (direction == "two_sides" and (
                 extent != "distance" or not isinstance(op.get("distance2"), (int, float)))) or (
             extent in ("to_face", "between") and direction not in ("+", "-")):
@@ -678,6 +677,39 @@ def drawing_checks(op):
         raise NotScripted("a drawing is exported as a PDF and a DXF")
 
 
+# Bend relief sizes are posted as ratios to the sheet thickness. Ranges: onshape/std/sheetMetalStart.fs, library 3132
+# (min and max in builders/tests/onshape_featurespecs.json). The runtime does not read that cache.
+BEND_RELIEF_SCALE_RANGES = {"defaultBendReliefDepthScale": (1.0, 5.0), "defaultBendReliefScale": (0.0625, 2.0)}
+
+
+def base_flange_rule(app, following):
+    """The relief rule of a base flange: its own, with the keys the next flange states (its first bends use them)."""
+    rule = dict(app)
+    if following.get("type") == "sheetmetal" and following.get("action") == "flange":
+        for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth"):
+            if key in following["app"]:
+                rule[key] = following["app"][key]
+    return rule
+
+
+def bend_relief_scales(rule, thickness):
+    """The defaultBendReliefDepthScale and defaultBendReliefScale expressions: each stated relief size over the thickness,
+    or Onshape's default when the recipe states no size. Raises NotScripted when a ratio is outside Onshape's range."""
+    out = []
+    for pid, size, default in (("defaultBendReliefDepthScale", rule.get("bend_relief_depth"), "2.0"),
+                               ("defaultBendReliefScale", rule.get("bend_relief_width"), "1.0625")):
+        if not isinstance(size, (int, float)):
+            out.append(default)
+            continue
+        ratio = float(size) / thickness
+        low, high = BEND_RELIEF_SCALE_RANGES[pid]
+        if not low <= ratio <= high:
+            raise NotScripted("Onshape sheetMetalStart %s accepts %r to %r times the sheet thickness (library 3132); the recipe needs %r"
+                              % (pid, low, high, ratio))
+        out.append(repr(ratio))
+    return out
+
+
 def analyse(ops, components=None):
     """Raise NotScripted for the first operation the builder does not script. Mirrors Builder.
     `components` maps a recipe id to its part design (ops, expect); an assembly design is analyzed with them."""
@@ -685,7 +717,7 @@ def analyse(ops, components=None):
         return analyse_assembly(ops, components or {})
     sketches, named, features, variables = [], {}, set(), set()
     sheet = False
-    for op in ops:
+    for index, op in enumerate(ops):
         t = op["type"]
         if op.get("name"):
             features.add(op["name"])
@@ -773,11 +805,14 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "interpolation_spline_sketch":
+                base, offset = parse_plane(params["plane"])
+                sketches.append({"base": base, "plane": params["plane"], "edges": []})
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
+                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -795,21 +830,35 @@ def analyse(ops, components=None):
                     raise NotScripted("sheet metal base flange states a direction or bend relief that is not scripted")
                 if app.get("corner_relief") not in ("round", "square", "none", None):
                     raise NotScripted("sheet metal corner relief %s is not scripted" % app.get("corner_relief"))
+                bend_relief_scales(base_flange_rule(app, ops[index + 1] if index + 1 < len(ops) else {}), app["thickness"])
                 sheet = app
             elif not sheet:
                 raise NotScripted("sheet metal %s without a sheet metal model is not scripted" % action)
             elif action == "flange":
                 if any(key in app and app[key] != sheet.get(key) for key in
-                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width")) and any(
+                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth")) and any(
                         prior.get("action") == "flange" for prior in ops[:ops.index(op)]):
                     raise NotScripted("a later flange needs a local relief override")
+                if app.get("bend_transition"):
+                    raise NotScripted("Onshape cached sheetMetalFlange and sheetMetalStart specs expose no bend-transition parameter; flangeAlignment (INNER, OUTER, MIDDLE, BEND) controls alignment, not Arc/Straight Line transition")
+                if app.get("width_type") and (app["width_type"] not in ("width", "offset") or
+                        len(app["edges"]) != 1 or app["edges"][0]["edge"].get("dir") != "X"):
+                    raise NotScripted("Onshape partial flange currently requires one X-directed edge; sheetMetalFlange firstBoundingEntity/secondBoundingEntity use explicit YZ planes")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "bend_relief_width", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap", "width_type", "width", "offset", "offset1", "offset2", "from_corner"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") not in ("default", "alternative_default_record_option") or app.get("direction") not in ("+Z", "-Z"):
-                    raise NotScripted("sheet metal flange datum, bend position or direction is not scripted")
+                if app.get("height_datum") != "default":
+                    raise NotScripted("Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: "
+                                      "flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; "
+                                      "BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. "
+                                      "None changes only the face from which the same 20 mm height is measured (S02d).")
+                if app.get("bend_position") not in ("default", "alternative_default_record_option"):
+                    raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
+                                      "this recipe bend position has no exact mapping")
+                if app.get("direction") not in ("+Z", "-Z"):
+                    raise NotScripted("sheetMetalFlange oppositeDirection reverses the bend; only +/-Z recipe directions are mapped")
                 if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
@@ -820,7 +869,7 @@ def analyse(ops, components=None):
                     raise NotScripted("flat pattern must be saved folded")
             elif action == "hem":
                 if app.get("hem_type") == "double":
-                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem")
+                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem; recipe leaves both lengths and gaps default and supplies no geometric answer key establishing equivalence of two consecutive hems")
                 if app.get("hem_type") not in ("single", "teardrop", "rolled") or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
                     raise NotScripted("sheet metal hem type or direction is not scripted")
         elif t == "drawing":
@@ -876,21 +925,88 @@ class Builder:
         self.sheet = None  # the sheet metal base flange, once made
         self.measured = None  # the last measurement, valid until a feature is added or removed
         self.features = 0
+        self.evaluations = {}  # valid only until the next Part Studio mutation
 
     @property
     def base(self):
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
     def evaluate(self, script):
+        if script in self.evaluations:
+            # Callers may annotate selector rows; never expose the cached object.
+            return json.loads(json.dumps(self.evaluations[script]))
         status, out = self.client.call("POST", self.base + "/featurescript", body={"script": script, "queries": {}})
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("FeatureScript evaluation failed (%s): %s" % (status, str(out)[:300]))
         if out.get("notices"):
             raise RuntimeError("FeatureScript evaluation notices: " + json.dumps(out["notices"])[:300])
-        return plain(out.get("result")), out
+        result = (plain(out.get("result")), out)
+        self.evaluations[script] = json.loads(json.dumps(result))
+        return result
+
+    def rest(self, endpoint, query=None):
+        key = (endpoint, json.dumps(query, sort_keys=True))
+        if key not in self.evaluations:
+            status, out = self.client.call("GET", self.base + "/" + endpoint, query=query)
+            if status != 200 or not isinstance(out, dict):
+                raise RuntimeError("%s failed (%s): %s" % (endpoint, status, str(out)[:300]))
+            self.evaluations[key] = out
+        return json.loads(json.dumps(self.evaluations[key]))
+
+    def geometry_selector(self, kind, sel):
+        if kind not in ("edge", "vertex", "circle_axis"):
+            return None
+        bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+        entities = [e for b in bodies if b.get("type") == "SOLID"
+                    for e in b.get("vertices" if kind == "vertex" else "edges", [])]
+        # Unknown curves require the kernel's exact point/tangent test.
+        if kind == "edge" and any(e.get("curve", {}).get("type") != "LINE" for e in entities):
+            return None
+        if not entities:
+            return None
+        def vec(v):
+            return [v[c] for c in "xyz"] if isinstance(v, dict) else v
+        ids = []
+        for e in entities:
+            if kind == "vertex":
+                hit = math.dist([v * 1000 for v in vec(e["point"])], sel) <= TOL_MM
+            elif kind == "edge":
+                g = e["geometry"]
+                a, b = ([v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint"))
+                delta = [y - x for x, y in zip(a, b)]
+                length = math.sqrt(dot(delta, delta))
+                if length <= TOL_MM:
+                    continue
+                unit = [v / length for v in delta]
+                offset = [p - x for p, x in zip(sel["through"], a)]
+                t = dot(offset, unit)
+                d = sel.get("dir") or sel.get("tangent")
+                d = axis_vector(d) if isinstance(d, str) else d
+                hit = (-TOL_MM <= t <= length + TOL_MM and
+                       math.dist(offset, [t * v for v in unit]) <= TOL_MM and
+                       abs(dot(unit, d)) > 1 - EPS_PARALLEL)
+            else:
+                c = e.get("curve", {})
+                if c.get("type") != "CIRCLE":
+                    continue
+                origin, direction = sel
+                if not (c.get("normal") or c.get("zAxis")) or not c.get("origin"):
+                    return None
+                normal = vec(c.get("normal") or c.get("zAxis"))
+                offset = [v * 1000 - p for v, p in zip(vec(c["origin"]), origin)]
+                hit = (abs(dot(normal, direction)) > 1 - EPS_PARALLEL and
+                       math.dist(offset, [dot(offset, direction) * v for v in direction]) <= TOL_MM)
+            if hit:
+                ids.append(e["id"])
+        return {"ids": ids}
 
     def resolve(self, selectors):
-        rows, _ = self.evaluate(selector_script(selectors))
+        rows = [self.geometry_selector(kind, sel) for kind, sel in selectors]
+        pending = [s for s, row in zip(selectors, rows) if row is None]
+        if pending:
+            fallback, _ = self.evaluate(selector_script(pending))
+            it = iter(fallback)
+            rows = [next(it) if row is None else row for row in rows]
         if not isinstance(rows, list) or len(rows) != len(selectors):
             raise RuntimeError("selector evaluation returned %r" % (rows,))
         for (kind, sel), row in zip(selectors, rows):
@@ -900,6 +1016,8 @@ class Builder:
         return rows
 
     def add(self, feat):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
         if isinstance(status, int) and status >= 500:
             # an internal error of Onshape: keep what was posted for the trace, then try once more
@@ -920,6 +1038,8 @@ class Builder:
         return out["feature"]["featureId"]
 
     def remove(self, fid):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("DELETE", self.base + "/features/featureid/" + fid)
         if status != 200:
             raise RuntimeError("deleting feature %s failed (%s): %s" % (fid, status, str(out)[:300]))
@@ -969,6 +1089,12 @@ class Builder:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
 
+    def app_interpolation_spline_sketch(self, op, params):
+        return self.sketch({"type": "sketch", "plane": params["plane"],
+                            "entities": [{"type": "interpolated_spline",
+                                          "points": params["points"], "closed": params.get("closed", False)}],
+                            "name": self.name(op, "Spline sketch"), "dims": False})
+
     def app_appearance(self, op, params):
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
@@ -1000,7 +1126,7 @@ class Builder:
         self.variables.add(params["name"])
         return self.add(feature("assignVariable", self.name(op, "Variable"), [
             enum("variableType", "VariableType", "LENGTH"), string("name", params["name"]),
-            qty("lengthValue", mm(params["value"]))]))
+            qty("lengthValue", self.expr(params["value_expression"]) if params.get("value_expression") else mm(params["value"]))]))
 
     def app_mirror(self, op, params):
         ids = [self.feature_ids[n] for n in params["features"]]
@@ -1111,7 +1237,7 @@ class Builder:
                 if any(radii):
                     ents += rounded_rectangle(pre, corners, radii, cons)
                 else:
-                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width)
+                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width, self.expr(op["height_expression"]) if op.get("height_expression") else None)
             elif t == "circle":
                 ents.append(circle(pre, frame.local(e["c"]), e["r"]))
                 if op.get("dims"):
@@ -1121,6 +1247,12 @@ class Builder:
                 edges.append(pre)
             elif t == "arc":
                 ents.append(arc(pre, *arc_ends(e, frame)))
+                edges.append(pre)
+            elif t == "interpolated_spline":
+                ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
+                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline",
+                                          "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
+                                          "isPeriodic": bool(e.get("closed"))}})
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
@@ -1249,7 +1381,7 @@ class Builder:
                       enum("endBound", "BoundingType", "BLIND"), boolean("oppositeDirection", opposite), depth,
                       boolean("symmetric", True)]
             return self.add(feature("extrude", self.name(op, "Extrude"), params))
-        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE"}[extent]
+        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE", "up_to_next": "UP_TO_NEXT"}[extent]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
                   qlist("entities", regions), enum("endBound", "BoundingType", bound), boolean("oppositeDirection", opposite)]
         if depth:
@@ -1301,6 +1433,12 @@ class Builder:
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
 
     def hole(self, op):
+        tapped = any(k in op for k in ("thread_standard", "thread_size", "tapped_depth"))
+        if tapped and (op.get("thread_standard") != "ISO" or op.get("thread_size") != "M6x1"
+                       or op.get("hole_type") != "simple" or op.get("through_all")
+                       or not 0 < op.get("tapped_depth", 0) <= op.get("depth", 0)
+                       or op.get("dia") != 6):
+            raise NotScripted("tapped holes require ISO M6x1, simple blind diameter 6, and 0 < tapped_depth <= depth")
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
         sk = self.sketch({"type": "sketch", "on_face": op["on_face"], "dims": True,
                           "entities": [{"type": "point", "p": p} for p in at]})
@@ -1318,6 +1456,18 @@ class Builder:
              qty("holeDiameter", mm(op["dia"]))]
         if end == "BLIND":
             p.append(qty("holeDepth", mm(op["depth"])))
+        if tapped:
+            # hole.fs V2 simple ISO table: exact labels, including pitch and fit.
+            p = [boolean("isV2", True), enum("holeVersion", "HoleVersion", "LEGACY"),
+                 enum("unitsSystem", "UnitsSystem", "METRIC"),
+                 enum("styleV2", "HoleStyle", "SIMPLE"), enum("endStyleV2", "HoleEndStyleV2", "BLIND"),
+                 enum("threadStandard", "ThreadStandard", "ISO"),
+                 {"btType": "BTMParameterLookupTablePath-1419", "parameterId": "isoHoleTableEx",
+                  "value": {"holeType": "Tapped", "type": "Straight tap", "size": "M6",
+                            "pitch": "1.00 mm (Coarse)", "fit": "None"}},
+                 qty("holeDiameterV2", mm(op["dia"])), qty("tapDrillDiameterV2", "5.0 mm"),
+                 qty("holeDepth", mm(op["depth"])), boolean("showTappedDepth", True),
+                 qty("tappedDepth", mm(op["tapped_depth"]))]
         if style == "C_BORE":
             p += [qty("cBoreDiameter", mm(op["cb_dia"])), qty("cBoreDepth", mm(op["cb_depth"]))]
         if style == "C_SINK":
@@ -1334,7 +1484,7 @@ class Builder:
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(r["ids"]) for r in rows]), enum("filletType", "FilletType", "EDGE"),
             enum("crossSection", "FilletCrossSection", "CIRCULAR"), qty("radius", mm(op["r"])),
-            boolean("tangentPropagation", False)]))
+            boolean("tangentPropagation", op.get("tangent_propagation", False))]))
 
     def fillet_variable(self, op):
         if op.get("intermediate_points"):
@@ -1466,16 +1616,12 @@ class Builder:
         # The initial blank has no bends or corners. Set the rule for its first
         # flange before creating any bends, rather than silently ignoring that
         # flange's corner size and gap. Later flanges need a local override.
-        rule = dict(app)
-        following = self.next_op or {}
-        if following.get("type") == "sheetmetal" and following.get("action") == "flange":
-            for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width"):
-                if key in following["app"]:
-                    rule[key] = following["app"][key]
+        rule = base_flange_rule(app, self.next_op or {})
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
         corner = style.get(rule.get("corner_relief"))
         up = app["direction"] == "+Z"
         thickness = app["thickness"]
+        depth_scale, width_scale = bend_relief_scales(rule, thickness)
         z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
         for opposite in (False, True):
             params = [enum("process", "SMProcessType", "THICKEN"), qlist("regions", [region(sk.fid)]),
@@ -1494,9 +1640,7 @@ class Builder:
                        qty("clearance", mm(0.0)), boolean("bendsIncluded", False), boolean("tangentPropagation", False),
                        enum("defaultBendReliefStyle", "SMBendStrategyType",
                             "RECTANGLE" if rule.get("bend_relief") == "straight" else "OBROUND"),
-                       qty("defaultBendReliefDepthScale", "2.0"),
-                       qty("defaultBendReliefScale", repr(float(rule["bend_relief_width"]) / thickness)
-                           if isinstance(rule.get("bend_relief_width"), (int, float)) else "1.0625")]
+                       qty("defaultBendReliefDepthScale", depth_scale), qty("defaultBendReliefScale", width_scale)]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
             above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
@@ -1511,15 +1655,38 @@ class Builder:
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
+        bounds = []
+        if app.get("width_type"):
+            # Explicit world-coordinate planes avoid BLIND offsets whose origin
+            # depends on the selected edge's topological orientation.
+            box = self.measure()[0]
+            if app["width_type"] == "width":
+                first = app["from_corner"][0] + app["offset"]
+                second = first + app["width"]
+            else:
+                first = box["min"][0] + app["offset1"]
+                second = box["max"][0] - app["offset2"]
+            if not box["min"][0] <= first < second <= box["max"][0]:
+                raise NotScripted("partial flange bounds must lie within the base sheet")
+            bounds = [enum("chainType", "SMPartialFlangeChainType", "PER_EDGE"),
+                      boolean("hasSecondBound", True), boolean("flipFlangeBounds", False)]
+            for prefix, x in (("first", first), ("second", second)):
+                _, ids, _ = self.construction_plane("YZ", x)
+                bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
+                           qlist(prefix + "BoundingEntity", [ids_query(ids)])]
+        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
+        # bend position, never the height measurement datum requested by S02d.
+        # oppositeDirection is relative to the selected edge, so measure and
+        # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
-                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", False)]))
+                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
             box = self.measure()[0]
             went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
             went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM
@@ -1549,8 +1716,8 @@ class Builder:
         return self.add(feature("sheetMetalHem", self.name(op, "Hem"), parameters))
 
     def sheet_flat_pattern(self, op, app):
-        bodies = self.resolve([("bodies", {})])[0]["ids"]
-        hold = self.resolve([("face", {"contains": [50, 30, 0], "normal": "-Z"})])[0]["ids"]
+        body_row, hold_row = self.resolve([("bodies", {}), ("face", {"contains": [50, 30, 0], "normal": "-Z"})])
+        bodies, hold = body_row["ids"], hold_row["ids"]
         self.add(feature("sheetMetalUnfold", self.name(op, "Unfold"), [
             boolean("unfoldAll", True), qlist("partToUnfold", [ids_query(bodies)]), qlist("holdEntity", [ids_query(hold)])]))
         # Refold accepts active sheet-metal bodies as well as bend definition edges. Resolve again after Unfold.
@@ -2074,7 +2241,7 @@ def build_drawing(client, did, wid, design, root, trace, elements=None):
     (root / names[0]).write_bytes(files["PDF"])
     (root / names[1]).write_bytes(files["DXF"])
     (root / names[2]).write_bytes(raw_json)
-    return dict(version="FeatureScript " + library, build=library, measured=measured, element=drawing.deid, files=names)
+    return dict(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=drawing.deid, files=names)
 
 
 ELEMENT_ID = re.compile(r"\w+")
@@ -3154,7 +3321,7 @@ TOL_ROT = 1e-4  # entries of a rotation matrix: the answer key rounds them to si
 EPS_ENTRY = 1e-9  # a matrix entry that is zero
 MATE_TYPES = {"rigid": "FASTENED", "revolute": "REVOLUTE", "slider": "SLIDER", "cylindrical": "CYLINDRICAL", "planar": "PLANAR",
               "ball": "BALL"}  # BTMMate-64 mateType (Onshape also has PARALLEL, PIN_SLOT and TANGENT mates; this builder posts none of them)
-CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False)}  # (mate type, flip one connector)
+CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False), "tangent": ("TANGENT", False)}  # (mate type, flip one connector)
 INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
 CONNECTOR_ORIGIN = "ON_ENTITY"  # sitting: the originType value of a connector put on an entity
 # sitting: limit parameters of a mate, by joint kind and answer-key limit: (lowest value id, highest value id, unit)
@@ -3167,8 +3334,8 @@ LIMIT_PARAMS = {
     "ball": {"cone_half_angle_deg": (None, "maximumConeAngle", "deg")},
 }
 NO_ASM_OP = {
-    "pattern": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and "
-               "spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern",
+    "pattern": "an assembly Pattern feature (builders/tests/onshape_assembly_featurespecs.json: patternType, seeds, direction, "
+               "distance, instanceCount) is scripted for one linear X direction; other pattern forms are not scripted yet",
     "mirror": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is "
               "outside the instance, transform and mate vocabulary this builder drives",
     "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
@@ -3178,29 +3345,35 @@ NO_ASM_OP = {
                     "and breaking that link is not a step it posts",
     "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
                    "scripts no step that updates references after the source is edited",
-    "part_configuration": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) "
-                          "with an instance that names the configuration, outside the vocabulary this builder drives",
+    "part_configuration": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 "
+                          "describes extrude.depth as a quantity but contains no assembly instance configuration field "
+                          "or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression "
+                          "alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} "
+                          "on an assembly containing the Tall Part Studio configuration to establish the instance "
+                          "configuration field and encoded value",
 }
 NO_ASM_APP = {
-    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
-                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
-    "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
-                           "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
-    "appearance": NO_APP_OP["appearance"],
+    "model_state": "model states require configured suppression of assembly instances (ring in second); "
+                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
+                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
+                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
+                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
+    "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
+                           "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
+                           "REST write availability is unverified; this is not evidence that Onshape lacks it",
 }
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
                 "it scripts no linked-file state",
-    "config": "an instance of a named part configuration needs the configuration table of the Part Studio, which this builder does not drive",
+    "config": NO_ASM_OP["part_configuration"],
 }
 NO_ASM_CONSTRAINT = {
-    "angle": "an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, "
-             "cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and "
-             "a Revolute mate can only limit an angle, not hold one on a free part",
-    "tangent": "a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types "
-               "this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this "
-               "builder does not post, and the solution cannot be read back",
+    "angle": "Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json "
+             "mate offers PLANAR (three freedoms) or FASTENED (zero) with rotationType ABOUT_X/Y/Z and rotation, "
+             "but neither preserves the angle-only constraint freedoms; geometryMate only provides tangent contact",
+
 }
+
 NO_AXIS = ("the %s joint runs along the %s axis: this builder puts a connector on a part origin, whose frame has its Z along the "
            "part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented "
            "primary axis, and this builder does not choose that connector frame")
@@ -3312,10 +3485,63 @@ def solve_joint(j, fixed, moving):
             "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
 
 
+def model_state_configuration(ops):
+    """Configuration input plus suppression intent; intent is not an API suppression payload.
+
+    Keep recipes refused until the configured instance suppression wire format is grounded.
+    An enum table alone must never make a model-state recipe count as scripted.
+    """
+    states = {"master": []}
+    active = "master"
+    for op in ops:
+        if op.get("op") != "model_state":
+            continue
+        params = op["params"]
+        name = params["name"]
+        if name in states:
+            raise ValueError("duplicate model state %s" % name)
+        states[name] = list(params.get("suppress") or [])
+        active = params.get("active", "master")
+    if active not in states:
+        raise ValueError("unknown active model state %s" % active)
+    return {"payload": {"configurationParameters": [{
+        "btType": "BTMConfigurationParameterEnum-105", "parameterId": "model_state",
+        "parameterName": "Model state", "options": [
+            {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+            for name in states], "defaultValue": active}]}, "suppressed_by_state": states}
+
+
+def part_configuration(ops):
+    """Offline Part Studio configuration proposal; not an assembly insertion payload.
+
+    The existing enum table helper supplies the input. The depth quantity reads it
+    through a FeatureScript expression. Keep assembly execution refused until the
+    instance configuration field and encoding are established by a live read.
+    """
+    config, = [op["part_configuration"] for op in ops if "part_configuration" in op]
+    if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
+        raise ValueError("unsupported part configuration")
+    return {"recipe": config["recipe"], "values_mm": {"Default": 10, "Tall": 12},
+            "payload": {"configurationParameters": [{
+                "btType": "BTMConfigurationParameterEnum-105", "parameterId": "ConfigInput",
+                "parameterName": "Block height", "options": [
+                    {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+                    for name in ("Default", "Tall")], "defaultValue": config["active"]}]},
+            "depth_parameter": qty("depth", '#ConfigInput == "Tall" ? 12 mm : 10 mm')}
+
+
+def post_configuration(client, did, wid, eid, payload):
+    """Set a Part Studio or Assembly configuration table, without claiming suppression."""
+    status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
+    if status != 200:
+        raise RuntimeError("setting configuration table failed (%s)" % status)
+    return response
+
+
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "appearances": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3325,6 +3551,15 @@ def parse_assembly(ops, built=()):
 
     for op in ops:
         kind = op.get("type")
+        if kind == "app_specific" and op.get("op") == "appearance":
+            params = op.get("params") or {}
+            target = params.get("target") or {}
+            comp = known(target.get("component") if isinstance(target, dict) else None)
+            appearance_checks({"target": "part", "color": params.get("color")})
+            if comp["kind"] != "part" or sum(i["ref"] == comp["ref"] for i in plan["inserts"]) != 1:
+                raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
+            plan["appearances"].append({"recipe": comp["ref"], "color": params["color"]})
+            continue
         if kind == "app_specific":
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
@@ -3363,8 +3598,14 @@ def parse_assembly(ops, built=()):
             mate_type, flip = CONSTRAINT_MATES[c["type"]]
             name = c.get("name") or "%s %d" % (c["type"], len(plan["mates"]) + 1)
             mates[name] = {"name": name, "mate_type": mate_type, "flip": flip, "a": c["a"], "b": c["b"], "kind": want,
-                           "offset": float(c.get("offset") or 0.0), "suppressed": False}
+                           "offset": float(c.get("offset") or 0.0), "suppressed": False, "solution": c.get("solution")}
             plan["mates"].append(mates[name])
+        elif "pattern" in op:
+            pattern = op["pattern"]
+            if not pattern.get("dir1") or pattern["dir1"].get("axis") != "X" or pattern.get("dir2", {}).get("count", 1) != 1:
+                raise NotScripted("assembly Pattern feature: only a single X direction is scripted")
+            known(pattern.get("component"))
+            plan["patterns"].append(pattern)
         elif "joint" in op:
             j = op["joint"]
             fixed, moving = known(j.get("fixed")), known(j.get("moving"))
@@ -3391,6 +3632,9 @@ def parse_assembly(ops, built=()):
         else:
             key = sorted(set(op) - {"type"})[0] if set(op) - {"type"} else "operation"
             raise NotScripted("assembly %s: %s" % (key, NO_ASM_OP.get(key, "not scripted for Onshape yet")))
+    for app in plan["appearances"]:
+        if sum(i["ref"] == app["recipe"] for i in plan["inserts"]) != 1:
+            raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
     return plan
 
 
@@ -3487,6 +3731,12 @@ def placement_problems(key, paths, occurrences, instances):
         if item.get("hidden") and not occ.get("hidden"):
             problems.append("%s: should be hidden%s" % (item["path"], note))
     return problems
+
+
+def occurrence_parameter(pid, path, ids):
+    return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-643", "path": list(path),
+                         "deterministicIds": list(ids)}]}
 
 
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip):
@@ -3609,6 +3859,11 @@ class AssemblyRun:
     def build_assembly(self, plan, label, subs):
         for file, sub_plan in plan["subs"]:
             subs[file] = self.build_assembly(sub_plan, file, subs)
+        # Appearance recipes own their source studios: never recolor another assembly's source.
+        if plan["appearances"]:
+            self.studios = {}
+            for app in plan["appearances"]:
+                self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
         info = AsmInfo(self.new_element("Assembly", label), label)
         for ins in plan["inserts"]:
             if ins["kind"] == "part":
@@ -3635,7 +3890,34 @@ class AssemblyRun:
         self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
         self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
         self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
+        for pattern in plan["patterns"]:
+            comp = pattern["component"]
+            direction_comp = plan["inserts"][0]["name"]
+            builder = self.studios[info.recipes[direction_comp]][0]
+            # Resolve the +X face at the centre of the block's right side.
+            # Face selectors need a point as well as a normal; the ring's
+            # cylindrical surface cannot supply this planar direction.
+            lo, hi = self.components[info.recipes[direction_comp]]["expect"]["bbox"]
+            point = [hi[0], (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
+            row = builder.resolve([("face", {"contains": point, "normal": "+X"})])[0]
+            direction = occurrence_parameter("direction", [info.ids[direction_comp]], row["ids"])
+            seed = occurrence_parameter("seeds", [info.ids[comp]], [])
+            d = pattern["dir1"]
+            self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
+                               "parameters": [enum("patternType", "Pattern type", "LINEAR"), seed, direction,
+                                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
+                                              boolean("equalSpacing", False), boolean("flipPrimary", False)]})
         for m in plan["mates"]:
+            if m["mate_type"] == "TANGENT":
+                queries = []
+                for side, pid in (("a", "firstEntityQuery"), ("b", "secondEntityQuery")):
+                    comp = m[side]["component"]
+                    row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
+                    queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
+                self.feature(info, {"btType": "BTMFeature-134", "featureType": "geometryMate", "name": m["name"],
+                                    "parameters": queries + [boolean("autoExtend", True),
+                                                            boolean("flipAlignment", m["solution"] == "inside")]})
+                continue
             ends = []
             for side in ("a", "b"):
                 comp = m[side]["component"]
@@ -3847,6 +4129,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         state["stopped"] = stopped
     shared = {"first": first}  # the document's own Part Studio, until a part design takes it; the Part Studios built for assemblies
     for index, design in enumerate(designs):
+        if hasattr(client, "begin_recipe") and client.begin_recipe(design["id"]):
+            log("%s deferred: rate limit bucket spent" % design["id"])
+            continue
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
@@ -3858,7 +4143,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 # Part Studios and Assembly elements, each recorded in leftovers.json the moment it exists
                 elements = Elements(leftovers, did, wid, design["id"])
                 eid, library, report, counts = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
-                row.update(version="FeatureScript " + library, build=library, element=eid, placements=report, placement=counts)
+                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, element=eid, placements=report, placement=counts)
                 log("%s placements: %s" % (design["id"], report))
                 elements.release()  # they stay in the document; a later design may reuse the Part Studios
                 if dutchman:
@@ -3892,7 +4177,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                     builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                     builder.run(op)
                 measured, library = builder.measure()
-                row.update(version="FeatureScript " + library, build=library, measured=measured, element=eid)
+                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=eid)
                 check_expect(design.get("expect"), measured)
                 url = "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid)
                 if dutchman:
@@ -3910,7 +4195,8 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         except (BudgetExceeded, Throttled) as exc:
             # stop the whole run: no later design and no cleanup call; what the design made stays in leftovers.json
             row.update(status="failed", error=str(exc))
-            stopped = str(exc)
+            if not getattr(exc, "bucket_local", False):
+                stopped = str(exc)
             if elements is not None and elements.made:
                 log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
         except Exception as exc:
