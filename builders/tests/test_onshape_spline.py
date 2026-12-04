@@ -15,7 +15,7 @@ class SplineTest(unittest.TestCase):
             'btType': 'BTMSketch-151', 'featureType': 'newSketch', 'name': 'Spline sketch 1',
             'parameters': [runtime.qlist('sketchPlane', [runtime.ids_query(runtime.PLANE_IDS['XY'])])],
             'entities': [{'btType': 'BTMSketchCurve-4', 'entityId': 'e1', 'geometry': {
-                'btType': 'BTCurveGeometryInterpolatedSpline',
+                'btType': 'BTCurveGeometryInterpolatedSpline-116',
                 'interpolationPoints': [-.02, 0., 0., -.01, .02, 0., 0., .01], 'isPeriodic': True}}],
             'constraints': []})
         builder.extrude(row['ops'][1])
