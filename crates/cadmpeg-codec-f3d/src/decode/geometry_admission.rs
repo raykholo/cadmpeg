@@ -157,7 +157,10 @@ pub(crate) fn admit_noted(
 #[cfg(test)]
 mod tests;
 
-fn project_line_endpoints(ir: &mut CadIr, notes: &mut Vec<Note>) -> Result<usize, CodecError> {
+pub(crate) fn project_line_endpoints(
+    ir: &mut CadIr,
+    notes: &mut Vec<Note>,
+) -> Result<usize, CodecError> {
     use cadmpeg_ir::geometry::{CurveGeometry, SolvedCurveGeometry};
     use cadmpeg_ir::math::Point3;
     use cadmpeg_ir::scalar::PositiveLength;
