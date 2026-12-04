@@ -57292,9 +57292,11 @@ name = "guid_to_reference_count"
 type = "bytes[79]"
 source = "spec"
 note = "LP-UTF16 GUID and the bytes before the reference count."
+anchor = "The ordinary result-body form also has an inline-typed spelling"
 
 [[record.field]]
 name = "reference_count_to_kind"
 type = "bytes[63]"
 source = "spec"
 note = "Reference count, one typed reference, and eight bytes."
+anchor = "The ordinary result-body form also has an inline-typed spelling"
