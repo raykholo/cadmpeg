@@ -9114,9 +9114,8 @@
       "title": "A linear pattern of a subassembly.",
       "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
       "expect": {},
-      "scripted": false,
-      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+      "scripted": true,
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
     },
     {
       "base": null,
@@ -9214,7 +9213,7 @@
       "expect": {},
       "scripted": false,
       "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+      "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
     },
     {
       "base": null,
@@ -9265,7 +9264,7 @@
             }
           ],
           "scripted": false,
-          "why_not": "Onshape has no detach-to-local-copy endpoint for a virtual component."
+          "why_not": "this builder scripts no virtual component: no endpoint it drives turns a linked instance into a local copy of its source"
         },
         "c": {
           "from": "a",
@@ -10848,46 +10847,39 @@
                     -10,
                     0
                   ]
+                },
+                {
+                  "type": "interpolated_spline",
+                  "points": [
+                    [
+                      -25,
+                      5,
+                      0
+                    ],
+                    [
+                      -15,
+                      15,
+                      0
+                    ],
+                    [
+                      -5,
+                      5,
+                      0
+                    ],
+                    [
+                      5,
+                      15,
+                      0
+                    ]
+                  ],
+                  "closed": false
                 }
               ],
               "dims": true
-            },
-            {
-              "type": "app_specific",
-              "app": "onshape",
-              "op": "interpolation_spline_sketch",
-              "params": {
-                "plane": "XY",
-                "points": [
-                  [
-                    -25,
-                    5,
-                    0
-                  ],
-                  [
-                    -15,
-                    15,
-                    0
-                  ],
-                  [
-                    -5,
-                    5,
-                    0
-                  ],
-                  [
-                    5,
-                    15,
-                    0
-                  ]
-                ],
-                "closed": false,
-                "dims": true
-              }
             }
           ],
           "source_text": "Onshape onlyOne sketch on Top and no features after it: a 60 × 40 rectangle centered on the origin, a Ø10 circle at (15, 10), a 3-point arc from (−20, −10) to (−10, −10) through (−15, −5), and a spline through (−25, 5), (−15, 15), (−5, 5), and (5, 15).How: Sketch on Top. Center point rectangle from the origin, Dimension 60 along X and 40 along Y; keep its horizontal and vertical constraints. Circle, center dimensioned 15 and 10 from the origin, Dimension the diameter 10. 3 point arc: its two ends at (−20, −10) and (−10, −10), then the point it passes through at (−15, −5), each dimensioned from the origin. Spline through the four points in order, each point dimensioned from the origin. Close the sketch and add nothing else.",
-          "scripted": false,
-          "why_not": "The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its four interpolation points; an offline-supported payload for this sketch is unavailable."
+          "scripted": true
         }
       },
       "id": "O01",
@@ -10896,9 +10888,8 @@
       "title": "One sketch on Top and no features after it: a 60 × 40 rectangle centered on the origin, a Ø10 circle at (15, 10), a 3-point arc from (−20, −10) to (−10, −10) through (−15, −5), and a spline through (−25, 5), (−15, 15), (−5, 5), and (5, 15).How: Sketch on Top. Center point rectangle from the origin, Dimension 60 along X and 40 along Y; keep its horizontal and vertical constraints. Circle, center dimensioned 15 and 10 from the origin, Dimension the diameter 10. 3 point arc: its two ends at (−20, −10) and (−10, −10), then the point it passes through at (−15, −5), each dimensioned from the origin. Spline through the four points in order, each point dimensioned from the origin. Close the sketch and add nothing else.",
       "source_text": "Onshape onlyOne sketch on Top and no features after it: a 60 × 40 rectangle centered on the origin, a Ø10 circle at (15, 10), a 3-point arc from (−20, −10) to (−10, −10) through (−15, −5), and a spline through (−25, 5), (−15, 15), (−5, 5), and (5, 15).How: Sketch on Top. Center point rectangle from the origin, Dimension 60 along X and 40 along Y; keep its horizontal and vertical constraints. Circle, center dimensioned 15 and 10 from the origin, Dimension the diameter 10. 3 point arc: its two ends at (−20, −10) and (−10, −10), then the point it passes through at (−15, −5), each dimensioned from the origin. Spline through the four points in order, each point dimensioned from the origin. Close the sketch and add nothing else.",
       "expect": {},
-      "scripted": false,
-      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its four interpolation points; an offline-supported payload for this sketch is unavailable."
+      "scripted": true,
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
     },
     {
       "base": null,

@@ -50,6 +50,19 @@ class SolidEdgeHostTests(unittest.TestCase):
         self.assertIn('serializer.Serialize(groups(part - 1).ToArray())',HOST)
         self.assertEqual(m.PART_SIZE,int(re.search(r'Public PartSize As Integer = (\d+)',HOST).group(1)))
 
+    def test_a_sheet_dxf_zip_is_rewritten_from_the_scrubbed_sheets(self):
+        # Live on z87 (2026-12-04, D07a, 2 sheets): the zip made while the recipe ran could not be checked and was removed.
+        sweep=HOST[HOST.index('Public Sub PrivacySweep('):HOST.index('    End Sub',HOST.index('For Each full As String In sheetZips'))]
+        order=['If ext = ".zip" AndAlso Directory.Exists(SheetFolderOf(full)) Then','sheetZips.Add(full)','Continue For',
+               'SolidEdgeFixtureBuilder.PrivateInBytes(','For Each full As String In sheetZips','If Dropped.ContainsKey(sheet) Then Throw',
+               'System.IO.File.Delete(full)','ZipFileExtensions.CreateEntryFromFile(archive, sheet, Path.GetFileName(sheet)']
+        self.assertEqual([sweep.index(t) for t in order],sorted(sweep.index(t) for t in order))
+        self.assertIn('RemovePrivateFile(full)',sweep[sweep.index('For Each full As String In sheetZips'):])     # a removed sheet removes the zip
+        self.assertIn('Path.GetFileNameWithoutExtension(zip) & "-dxf"',HOST)
+        draft=(ROOT/'builders/gen/solidedge_draft.vb').read_text(encoding='utf-8')
+        self.assertIn('Path.Combine(RunFolder, id & "-dxf")',draft)                  # the folder the draft writes is the one the sweep finds
+        self.assertIn('Path.Combine(RunFolder, id & ".zip")',draft)
+
     # ---- templates
     def test_template_chain_order(self):
         refuse_default=lambda t:t!=''

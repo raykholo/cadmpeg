@@ -31,14 +31,14 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
                 'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
-                'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror', 'A21a': 'Pattern', 'A21b': 'Pattern', 'A21c': 'Pattern',
+                'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23b': 'virtual',
                 'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
 
@@ -200,6 +200,55 @@ class SpecTest(unittest.TestCase):
                 self.assertEqual(p['patternType']['value'], 'LINEAR')
                 self.assertEqual(p['instanceCount']['expression'], '3' if rid == 'A07a' else '4')
                 self.assertEqual(p['distance']['expression'], '70.0 mm')
+
+    def test_subassembly_pattern_payloads(self):
+        for rid, count, distance, axis in (
+                ('A21a', '3', '40.0 mm', 'X'),
+                ('A21b', '2', '25.0 mm', 'X'),
+                ('A21c', '3', '40.0 mm', 'Y')):
+            with self.subTest(recipe=rid):
+                with mock.patch.object(runtime, 'selector_script', wraps=runtime.selector_script) as selectors:
+                    row, client, _ = build(rid)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                feature = next(f for f in client.features if f['featureType'] == 'pattern')
+                pinned = json.loads(json.dumps(feature))
+                seed_query = params(feature)['seeds']['queries'][0]
+                direction_query = params(feature)['direction']['queries'][0]
+                self.assertEqual(len(seed_query['path']), 1)
+                self.assertEqual(len(direction_query['path']), 2)
+                self.assertEqual(direction_query['path'][0], seed_query['path'][0])
+                self.assertEqual(seed_query['deterministicIds'], [])
+                self.assertTrue(direction_query['deterministicIds'])
+                for parameter in pinned['parameters']:
+                    for query in parameter.get('queries', []):
+                        query['path'] = ['seed'] if parameter['parameterId'] == 'seeds' else ['seed', 'block']
+                        if query['deterministicIds']:
+                            query['deterministicIds'] = ['face']
+                def occurrence(pid, path, ids):
+                    return {'btType': 'BTMParameterQueryWithOccurrenceList-67', 'parameterId': pid,
+                            'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-643',
+                                         'path': path, 'deterministicIds': ids}]}
+                self.assertEqual(pinned, {
+                    'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
+                    'parameters': [runtime.enum('patternType', 'Pattern type', 'LINEAR'),
+                        occurrence('seeds', ['seed'], []),
+                        occurrence('direction', ['seed', 'block'], ['face']),
+                        runtime.qty('distance', distance), runtime.qty('instanceCount', count),
+                        runtime.boolean('equalSpacing', False), runtime.boolean('flipPrimary', False)]})
+                # A21 uses P01a: its centered 20 x 30 block has its +Y face at y=15.
+                point = [10, 0, 5] if axis == 'X' else [0, 15, 5]
+                self.assertIn(mock.call([('face', {'contains': point, 'normal': '+' + axis})]),
+                              selectors.call_args_list)
+
+    def test_circular_origin_axis_spec_evidence(self):
+        cache = json.loads((ROOT / 'tests/onshape_assembly_featurespecs.json').read_text())
+        pattern = next(f for f in cache['featureSpecs'] if f['featureType'] == 'pattern')
+        fields = {p['parameterId']: p for p in pattern['parameters']}
+        self.assertIn('CIRCULAR', fields['patternType']['options'])
+        self.assertIn('equalSpacing', fields)
+        self.assertNotIn('assemblyOrigin', json.dumps(fields['axis']['filter']))
+        for rid in ('A22a', 'A22b'):
+            self.assertIn('world-origin axis query payload', ROWS[rid]['not_scripted'])
 
     def test_a_row_that_is_not_scripted_builds_nothing_and_says_why(self):
         for design_id, phrase in NOT_SCRIPTED.items():

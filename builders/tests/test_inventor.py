@@ -117,6 +117,76 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_diffuse_asset_is_cast_before_value_access(self):
+        module = generated(SAMPLE)
+        for did in ('P15a', 'P15b'):
+            with self.subTest(recipe=did):
+                generic = object()
+                concrete = types.SimpleNamespace()
+                asset = types.SimpleNamespace(Item=lambda name: generic)
+                candidate = types.SimpleNamespace(Item=lambda name: generic,
+                                                  CopyTo=lambda doc, replace: asset)
+                collection = types.SimpleNamespace(Count=1, Item=lambda index: candidate)
+                libraries = types.SimpleNamespace(Count=1, Item=lambda index:
+                                                 types.SimpleNamespace(AppearanceAssets=collection))
+                app = types.SimpleNamespace(AssetLibraries=libraries, TransientGeometry=None,
+                    TransientObjects=types.SimpleNamespace(CreateColor=lambda *rgb: rgb))
+                doc = types.SimpleNamespace(ComponentDefinition=None,
+                    AppearanceAssets=types.SimpleNamespace(Count=0))
+                casts = []
+                def cast(value, interface):
+                    self.assertIs(value, generic)
+                    self.assertEqual(interface, 'ColorAssetValue')
+                    casts.append(interface)
+                    return concrete
+                module.typed_object = cast
+                builder = module.Builder(app, doc)
+                self.assertIs(builder.appearance_asset('red'), asset)
+                self.assertEqual(concrete.Value, module.COLORS['red'])
+                self.assertEqual(casts, ['ColorAssetValue'])
+
+    def test_sheetmetal_reacquires_and_casts_definition_after_subtype_switch(self):
+        module = generated(SAMPLE)
+        events = []
+        raw, cast = object(), object()
+
+        class Part:
+            @property
+            def ComponentDefinition(self):
+                events.append('definition')
+                return raw
+
+            def __setattr__(self, name, value):
+                events.append((name, value))
+
+        def typed(obj, interface):
+            self.assertIs(obj, raw)
+            self.assertEqual(interface, 'SheetMetalComponentDefinition')
+            events.append('cast')
+            return cast
+
+        module.typed_object = typed
+        builder = module.Builder(types.SimpleNamespace(TransientGeometry=None), Part(), sheetmetal=True)
+        self.assertIs(builder.cd, cast)
+        self.assertEqual(events, [('SubType', '{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}'), 'definition', 'cast'])
+        script = next(text for path, text in emitter.emit(SAMPLE).items() if path.endswith('.py'))
+        self.assertIn('sheetmetal=any(op["type"] == "sheetmetal"', script)
+        self.assertLess(script.index('self.cd = sheet_metal_definition(doc)'), script.index('self.cd.ActiveSheetMetalStyle'))
+
+    def test_sheetmetal_initialization_errors_name_the_failed_step(self):
+        module = generated(SAMPLE)
+        def fail(*args):
+            raise ValueError('COM failure')
+        module.typed_object = fail
+        with self.assertRaisesRegex(RuntimeError, 'casting to SheetMetalComponentDefinition failed') as caught:
+            module.sheet_metal_definition(types.SimpleNamespace(ComponentDefinition=object()))
+        self.assertIsInstance(caught.exception.__cause__, ValueError)
+
+        class Part:
+            __setattr__ = fail
+        with self.assertRaisesRegex(RuntimeError, 'setting PartDocument.SubType failed'):
+            module.sheet_metal_definition(Part())
+
     def execute(self, module, design, major=22, configure=None, status='ok'):
         app = mock.Application(design, major=major)
         if configure:
