@@ -136,7 +136,7 @@ fn a_part_member_projects_its_stored_timeline_states() {
     use cadmpeg_core::decode::{DecodeArena, DecodeContext, DecodePolicy};
 
     let part = crate::test_support::zip_fixture::f3d_with_smbh_and_protein(
-        &crate::test_support::smbh_geometry_fixture::synthetic_geometry_with_history_smbh(),
+        &crate::test_support::smbh_geometry_fixture::synthetic_geometry_with_insert_history_smbh(),
     );
     let root = f3d_without_brep("assembly-design", "root.f3d", &[("part.f3d", XREF_ROLE)]);
     let archive = f3z_archive("root.f3d", &[("root.f3d", &root), ("part.f3d", &part)]);
@@ -154,7 +154,7 @@ fn a_part_member_projects_its_stored_timeline_states() {
         .find(|member| member.id() == "part.f3d")
         .unwrap();
     let decoded = part.decoded.as_mut().unwrap().as_mut().unwrap();
-    let scopes = [2, 3].map(|state| {
+    let scopes = [1, 2].map(|state| {
         let record = 100 + u32::try_from(state).expect("state index fits u32");
         let mut scope = DesignParameterScope::empty(
             &format!("{STREAM}:design-parameter-scope#{record}"),
@@ -178,10 +178,14 @@ fn a_part_member_projects_its_stored_timeline_states() {
         .set_arena(&ctx, "design_parameter_scopes", &scopes)
         .unwrap();
     namespace
-        .set_arena(&ctx, "design_feature_timelines", &[timeline(&[102, 103])])
+        .set_arena(&ctx, "design_feature_timelines", &[timeline(&[101, 102])])
         .unwrap();
     let composed = session.compose(members, &Default::default()).unwrap();
-    assert!(!composed.ir().design.evaluations.is_empty());
+    assert_eq!(composed.ir().design.evaluations.len(), 1);
+    assert!(composed.ir().design.evaluations[0]
+        .id
+        .as_str()
+        .ends_with(":evaluation#after-101"));
     assert!(composed
         .ir()
         .design
