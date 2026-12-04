@@ -92,7 +92,6 @@ impl SpaceMap {
     }
 
     /// The items in stored order.
-    #[cfg(test)]
     pub(crate) fn items(&self) -> &[SpaceItem] {
         &self.items
     }
