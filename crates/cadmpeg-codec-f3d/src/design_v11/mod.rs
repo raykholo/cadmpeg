@@ -357,7 +357,7 @@ pub(crate) fn project_with_states(
     }
     let incidence =
         sketch::Incidence::from_records(&records.sketch_curve_identities, &records.sketch_points);
-    let mut spans = span(&ir.model.product_definitions, &placers, &scopes);
+    let mut spans = span(ir, &scopes);
     let sketch_records = sketch::Records::new(sketches, stated);
     let mut sketches = sketch::Sketches::default();
     let placed = stored
@@ -1116,34 +1116,58 @@ struct Span {
     bodies: BTreeSet<BodyId>,
 }
 
-/// What each scope spans, keyed by document prefix: its own definition and
-/// every `Embedded` definition without a scope that its document stores, or
-/// the nearest scope that holds the records of that document (§5.1). A
-/// definition stored as a file of its own, or held outside the document, is
-/// spanned by no scope here.
+/// The definitions and owned bodies reached by each scope's occurrence walk.
 fn span<T>(
-    definitions: &[ProductDefinition],
-    placers: &Placers,
+    ir: &mut CadIr,
     scopes: &BTreeMap<String, (ProductDefinitionId, T)>,
 ) -> BTreeMap<String, Span> {
-    let mut out = BTreeMap::<String, Span>::new();
-    for definition in definitions {
-        let own = scopes
-            .iter()
-            .find(|(_, (scoped, _))| scoped == &definition.id)
-            .map(|(prefix, _)| prefix.clone());
-        let prefix = match &definition.storage {
-            _ if own.is_some() => own,
-            Storage::Embedded => {
-                placers.nearest(crate::ids::document_prefix(definition.id.as_str()), scopes)
-            }
-            Storage::File { .. } | Storage::External(_) => None,
-        };
-        if let Some(prefix) = prefix {
-            let span = out.entry(prefix).or_default();
-            span.definitions.insert(definition.id.clone());
-            span.bodies.extend(definition.bodies.iter().cloned());
-        }
+    let first_scope = ir.design.scopes.len();
+    for (definition, _) in scopes.values() {
+        ir.design.scopes.push(DesignScope {
+            definition: definition.clone(),
+            roots: Vec::new(),
+            active_configuration: None,
+            active_arrangements: BTreeSet::new(),
+            occurrences: BTreeMap::new(),
+            current: Vec::new(),
+            unproduced: BTreeSet::new(),
+            unstated: None,
+        });
     }
-    out
+    let mut spans = ir.spanned_definitions_of_scopes();
+    ir.design.scopes.truncate(first_scope);
+    scopes
+        .iter()
+        .map(|(prefix, (definition, _))| {
+            let definitions = spans.remove(definition.as_str()).unwrap_or_default();
+            let bodies = ir
+                .model
+                .product_definitions
+                .iter()
+                .filter(|definition| definitions.contains(definition.id.as_str()))
+                .flat_map(|definition| {
+                    definition.bodies.iter().chain(
+                        definition
+                            .instance_bodies
+                            .iter()
+                            .flat_map(|entry| &entry.bodies),
+                    )
+                })
+                .cloned()
+                .collect();
+            (
+                prefix.clone(),
+                Span {
+                    definitions: ir
+                        .model
+                        .product_definitions
+                        .iter()
+                        .filter(|definition| definitions.contains(definition.id.as_str()))
+                        .map(|definition| definition.id.clone())
+                        .collect(),
+                    bodies,
+                },
+            )
+        })
+        .collect()
 }
