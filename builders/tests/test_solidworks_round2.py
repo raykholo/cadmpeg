@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Regression checks for native 2018 feature dispatch and assembly lifecycle."""
 import copy
 import math
@@ -41,7 +42,7 @@ class NativeRound2Tests(GeneratedSolidWorksTests):
 
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
-        self.assertEqual(len(designs), 178)
+        self.assertEqual(len(designs), 179)
         self.assertEqual(sum(d['scripted'] for d in designs), 164)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):

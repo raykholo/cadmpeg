@@ -1007,6 +1007,10 @@
   "scripted": true,
   "why_not": ""
  },
+ "F42a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "F43a": {
   "scripted": false,
   "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
