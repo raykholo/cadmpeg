@@ -1814,7 +1814,7 @@ fn validator_spans(
                 None,
             ));
     }
-    for (definition, _) in scopes.values() {
+    for (definition, ()) in scopes.values() {
         let (document, _, _) = component_document(definition.as_str(), Vec::new(), &[]);
         let mut scope = document.design.scopes.into_iter().next().unwrap();
         scope.roots.clear();
@@ -1822,7 +1822,7 @@ fn validator_spans(
     }
     let expected = ir.spanned_definitions_of_scopes();
     let spans = super::span(&ir.model.product_definitions, &expected, scopes);
-    for (prefix, (definition, _)) in scopes {
+    for (prefix, (definition, ())) in scopes {
         assert_eq!(
             spans[prefix]
                 .definitions
