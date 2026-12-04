@@ -357,7 +357,6 @@ pub(crate) fn project_with_states(
     }
     let incidence =
         sketch::Incidence::from_records(&records.sketch_curve_identities, &records.sketch_points);
-    let mut spans = span(ir, &scopes);
     let sketch_records = sketch::Records::new(sketches, stated);
     let mut sketches = sketch::Sketches::default();
     let placed = stored
@@ -377,6 +376,7 @@ pub(crate) fn project_with_states(
         &ir.model.product_definitions,
     );
     settle_projected_components(ir, &mut scopes, &owners, &unstated, losses);
+    let mut spans = span(ir, &scopes);
     let joints = joint_inputs(records, &ir.model, scope_joints);
     let component_places = joint::Places::new(
         &ir.model.product_definitions,
@@ -1117,15 +1117,23 @@ struct Span {
 }
 
 /// The definitions and owned bodies reached by each scope's occurrence walk.
-fn span<T>(
+fn span(
     ir: &mut CadIr,
-    scopes: &BTreeMap<String, (ProductDefinitionId, T)>,
+    scopes: &BTreeMap<String, (ProductDefinitionId, timeline::Projected)>,
 ) -> BTreeMap<String, Span> {
     let first_scope = ir.design.scopes.len();
-    for (definition, _) in scopes.values() {
+    let first_feature = ir.design.features.len();
+    let first_container = ir.design.containers.len();
+    for (definition, projected) in scopes.values() {
+        ir.design
+            .features
+            .extend(projected.features.iter().cloned());
+        ir.design
+            .containers
+            .extend(projected.containers.iter().cloned());
         ir.design.scopes.push(DesignScope {
             definition: definition.clone(),
-            roots: Vec::new(),
+            roots: projected.roots(),
             active_configuration: None,
             active_arrangements: BTreeSet::new(),
             occurrences: BTreeMap::new(),
@@ -1136,6 +1144,8 @@ fn span<T>(
     }
     let mut spans = ir.spanned_definitions_of_scopes();
     ir.design.scopes.truncate(first_scope);
+    ir.design.features.truncate(first_feature);
+    ir.design.containers.truncate(first_container);
     scopes
         .iter()
         .map(|(prefix, (definition, _))| {
