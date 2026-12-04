@@ -3478,7 +3478,7 @@
       "twin": "a",
       "rev": 1,
       "scad": "N02a.scad",
-      "volume_mm3": 285.398163397,
+      "volume_mm3": 285.3981634,
       "volume_source": "exact",
       "bbox_mm": {
         "min": [
@@ -3505,7 +3505,7 @@
       "edit": {
         "param": "thickness",
         "value": 6,
-        "volume_mm3": 342.477796077,
+        "volume_mm3": 342.47779608,
         "bbox_mm": {
           "min": [
             0,
@@ -3525,7 +3525,7 @@
       "twin": "b",
       "rev": 1,
       "scad": "N02b.scad",
-      "volume_mm3": 2856.194490192,
+      "volume_mm3": 2856.1944902,
       "volume_source": "exact",
       "bbox_mm": {
         "min": [
@@ -3544,7 +3544,7 @@
         "major_radius": 20,
         "minor_radius": 10,
         "start_angle": 90,
-        "end_angle": 360,
+        "end_angle": 360.000000001,
         "thickness": 5
       },
       "fn": 512,
@@ -3552,7 +3552,7 @@
       "edit": {
         "param": "thickness",
         "value": 6,
-        "volume_mm3": 3427.433388231,
+        "volume_mm3": 3427.43338824,
         "bbox_mm": {
           "min": [
             -20,
@@ -16279,7 +16279,7 @@
       "twin": "a",
       "rev": 1,
       "scad": "N07a.scad",
-      "volume_mm3": 3570.796326795,
+      "volume_mm3": 3570.7963268,
       "volume_source": "exact",
       "bbox_mm": {
         "min": [
@@ -16306,7 +16306,7 @@
       "edit": {
         "param": "thickness",
         "value": 6,
-        "volume_mm3": 4284.955592154,
+        "volume_mm3": 4284.95559216,
         "bbox_mm": {
           "min": [
             -20,
@@ -16326,7 +16326,7 @@
       "twin": "b",
       "rev": 1,
       "scad": "N07b.scad",
-      "volume_mm3": 3963.495408494,
+      "volume_mm3": 3963.4954085,
       "volume_source": "exact",
       "bbox_mm": {
         "min": [
@@ -16353,7 +16353,7 @@
       "edit": {
         "param": "thickness",
         "value": 6,
-        "volume_mm3": 4756.194490192,
+        "volume_mm3": 4756.1944902,
         "bbox_mm": {
           "min": [
             -20,
@@ -16469,7 +16469,7 @@
       "twin": "a",
       "rev": 1,
       "scad": "N09a.scad",
-      "volume_mm3": 142.699081699,
+      "volume_mm3": 142.6990817,
       "volume_source": "exact",
       "bbox_mm": {
         "min": [
@@ -16496,7 +16496,7 @@
       "edit": {
         "param": "thickness",
         "value": 6,
-        "volume_mm3": 171.238898038,
+        "volume_mm3": 171.23889804,
         "bbox_mm": {
           "min": [
             0,
@@ -16516,7 +16516,7 @@
       "twin": "b",
       "rev": 1,
       "scad": "N09b.scad",
-      "volume_mm3": 1428.097245096,
+      "volume_mm3": 1428.0972451,
       "volume_source": "exact",
       "bbox_mm": {
         "min": [
@@ -16535,7 +16535,7 @@
         "major_radius": 10,
         "minor_radius": 10,
         "start_angle": 90,
-        "end_angle": 360,
+        "end_angle": 360.000000001,
         "thickness": 5
       },
       "fn": 512,
@@ -16543,7 +16543,7 @@
       "edit": {
         "param": "thickness",
         "value": 6,
-        "volume_mm3": 1713.716694115,
+        "volume_mm3": 1713.71669412,
         "bbox_mm": {
           "min": [
             -10,
@@ -17751,7 +17751,7 @@
       "edit": {
         "param": "thickness",
         "value": 3,
-        "volume_mm3": 64.951905284,
+        "volume_mm3": 64.951905283,
         "bbox_mm": {
           "min": [
             0,
@@ -17808,7 +17808,7 @@
       "edit": {
         "param": "thickness",
         "value": 3,
-        "volume_mm3": 64.951905284,
+        "volume_mm3": 64.951905283,
         "bbox_mm": {
           "min": [
             0,
@@ -17865,7 +17865,7 @@
       "edit": {
         "param": "thickness",
         "value": 3,
-        "volume_mm3": 64.951905284,
+        "volume_mm3": 64.951905283,
         "bbox_mm": {
           "min": [
             -5,

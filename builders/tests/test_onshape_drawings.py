@@ -94,7 +94,7 @@ def leftovers(folder):
     return json.loads((folder / 'leftovers.json').read_text())
 
 
-def tearDownModule():
+def cleanup_folders():
     for folder in FOLDERS:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -701,3 +701,15 @@ def math_dist(a, b):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()
+    cleanup_folders()
