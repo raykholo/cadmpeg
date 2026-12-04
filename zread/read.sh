@@ -24,14 +24,18 @@ def offset(record, field):
 
 # Each table stops before the private-job return limit.
 tables = {}
+truncated = set()
 def row(table, *cells):
     line = '\t'.join(str(c).replace('\t', ' ').replace('\n', ' ') for c in cells) + '\n'
     handle, size = tables.get(table, (None, 0))
     if handle is None:
         handle = (out / (table + '.counts.tsv')).open('w')
     size += len(line.encode())
-    if size > 1000000:
-        raise RuntimeError('table limit')
+    if size > 950000:
+        # A full table stops growing; the run continues and status records it.
+        if table != 'truncated':
+            truncated.add(table)
+        return
     handle.write(line)
     handle.flush()
     tables[table] = handle, size
@@ -63,28 +67,26 @@ def memory(data):
     return fd, '/proc/self/fd/' + str(fd)
 
 def forms(variant, member, data):
-    fd, path = memory(data)
+    import struct
+    def u16(at):
+        return struct.unpack_from('<H', data, at)[0]
     try:
-        status, text = run(variant, member, 'read_forms',
-                           ['inspect', 'read', path, '--type', 'u16', '--count', len(data)//2], (fd,))
-    finally:
-        os.close(fd)
-    if status:
+        count = u16(offset('space_map_header', 'item_count'))
+        free = u16(offset('space_map_header', 'free_count'))
+        cursor = records['space_map_header']['size'] + 2 * free
+        counts = collections.Counter()
+        for _ in range(count):
+            length = u16(cursor + offset('space_map_item', 'length'))
+            if length < 16 or cursor + 2 + length > len(data):
+                raise ValueError('space map bounds')
+            counts[u16(cursor + offset('space_map_item', 'form_word')) >> 6] += 1
+            cursor += 2 + length
+        if cursor != len(data):
+            raise ValueError('space map end')
+    except (ValueError, struct.error, KeyError, StopIteration):
+        row('status', variant, member, 'read_forms', 3)
         return
-    words = {int(m[1], 16): int(m[2]) for m in
-             re.finditer(rb'^0x([0-9a-f]+)\s+u16\s+(\d+)\s', text, re.M)}
-    count = words[offset('space_map_header', 'item_count')]
-    free = words[offset('space_map_header', 'free_count')]
-    cursor = records['space_map_header']['size'] + 2 * free
-    counts = collections.Counter()
-    for _ in range(count):
-        length = words[cursor + offset('space_map_item', 'length')]
-        if length < 16 or cursor + 2 + length > len(data):
-            raise RuntimeError('space map bounds')
-        counts[words[cursor + offset('space_map_item', 'form_word')] >> 6] += 1
-        cursor += 2 + length
-    if cursor != len(data):
-        raise RuntimeError('space map end')
+    row('status', variant, member, 'read_forms', 0)
     for form, total in sorted(counts.items()):
         row('types', variant, member, form, total)
 
@@ -161,13 +163,15 @@ try:
                 continue
             runs = re.findall(rb'^  0x([0-9a-f]+)\.\.0x[0-9a-f]+\s+(\d+) bytes$', text, re.M)
             row('comparisons', variant, member, len(base_members[member]), len(data), len(runs))
-            for start, length in runs:
+            for start, length in runs[:8]:
                 row('runs', variant, member, int(start, 16), int(length))
             common = min(len(base_members[member]), len(data))
             tail = abs(len(base_members[member]) - len(data))
             if tail:
                 row('runs', variant, member, common, tail)
     row('saves', 'all', len(files))
+    for table in sorted(truncated):
+        row('status', 'all', table, 'truncated', 1)
     row('status', 'all', '-', 'complete', 0 if files else 2)
 except Exception:
     row('status', 'all', '-', 'script', 1)
