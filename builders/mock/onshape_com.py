@@ -391,13 +391,57 @@ class Application:
             # a made-up account: the builder must keep its name and e-mail out of every kept file
             return 200, {"id": "u" * 24, "name": "Alex Example", "firstName": "Alex", "lastName": "Example",
                          "email": "alex.example@example.com"}
+        if method == "POST" and path.endswith("/versions"):
+            self.asm_log.append(("version", body))
+            failed = self.trip("version")
+            if failed:
+                return failed
+            import copy
+            vid = self.next_id("V")
+            if not hasattr(self, "versions"):
+                self.versions = {}
+            self.versions[vid] = copy.deepcopy(self.studios)
+            return 200, {"id": vid}
+        if method == "DELETE" and path.startswith("/documents/"):
+            for eid in list(self.studios):
+                if getattr(self, "studio_documents", {}).get(eid) == path.rsplit("/", 1)[1]:
+                    del self.studios[eid]
+                    self.deleted.append(eid)
+            return 200, {}
+        if method == "POST" and (path.endswith("/updatereferences") or path.endswith("/latestdocumentreferences")):
+            self.asm_log.append(("update_references", body))
+            failed = self.trip("update_references")
+            if failed:
+                return failed
+            eid = path.split("/e/")[1].split("/")[0]
+            if path.endswith("/latestdocumentreferences"):
+                latest = next(reversed(self.versions))
+                for instance in self.assemblies[eid]["instances"].values():
+                    if instance.get("versionId"):
+                        instance["versionId"] = latest
+            for update in body.get("referenceUpdates", []):
+                for iid in update["idsToUpdate"]:
+                    self.assemblies[eid]["instances"][iid].update(update["toReference"])
+            return 200, {}
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
-            return 200, {"id": "d" * 24, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
+            self.document_count = getattr(self, "document_count", 0) + 1
+            did = "d" * 24 if self.document_count == 1 else self.next_id("D")
+            return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
+        snapshot = re.match(r"/partstudios/d/\w+/v/(\w+)/e/(\w+)/", path)
+        if snapshot:
+            return self.versions[snapshot[1]][snapshot[2]].call(method, path.replace("/v/" + snapshot[1], "/w/" + "w" * 24), query, body)
         studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
         if studio and studio[1] in self.studios:
-            return self.studios[studio[1]].call(method, path, query, body)
+            child = self.studios[studio[1]]
+            if method == "POST" and path.endswith("/features") and body["feature"].get("featureType") == "extrude":
+                for component in (self.design.get("components") or {}).values():
+                    depth = next((op.get("distance") for op in component["ops"] if op.get("type") == "extrude"), None)
+                    expressions = [p.get("expression") for p in body["feature"].get("parameters", [])]
+                    if depth is not None and repr(round(float(depth), 9)) + " mm" in expressions:
+                        child.model = component
+            return child.call(method, path, query, body)
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
             failed = self.trip("create_part_studio")
             if failed:
@@ -406,6 +450,9 @@ class Application:
             component = (self.design.get("components") or {}).get(body.get("name"))
             if component:
                 self.studios[eid] = Application(dict(component, id=body["name"]))
+                if not hasattr(self, "studio_documents"):
+                    self.studio_documents = {}
+                self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
                 self.made.append(eid)
             return 200, {"id": eid}
         configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
@@ -445,8 +492,12 @@ class Application:
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
-            volume = self.evaluate("evVolume")["volume"] / 1e9
-            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+            measured = self.evaluate("evVolume")
+            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9
+            centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
+            if self.thicken and "sheetMetalFlange" not in self.feature_types.values():
+                centroid[2] = (-1 if self.thicken["down"] else 1) * self.thicken["t"] / 2000
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
             return 200, self.model.get("bodydetails", {"bodies": [
@@ -502,7 +553,8 @@ class Application:
                 return 404, {"message": "no element %s to insert" % source}
             iid = self.next_id("I")
             asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
-                                     "fixed": False, "hidden": False, "transform": IDENTITY_16}
+                                     "fixed": False, "hidden": False, "transform": IDENTITY_16,
+                                     "documentId": body["documentId"], "versionId": body.get("versionId")}
             return 200, ""
         if suffix in ("/occurrencetransforms", "/occurrences"):
             name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
@@ -536,6 +588,27 @@ class Application:
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+            if feat["featureType"] == "assemblyMirror":
+                params = {p["parameterId"]: p for p in feat["parameters"]}
+                strategy = {p["parameterId"]: p for p in params["actionTypeArray"]["items"][0]["parameters"]}
+                if strategy["actionType"]["value"] != "COPY_AND_TRANSFORM":
+                    return 400, {"message": "mock supports instance mirrors only"}
+                seed = asm["instances"][params["seedInstances"]["queries"][0]["path"][0]]
+                query = params["mirrorPlane"]["queries"][0]["queryString"]
+                connector = next(f for fid, f in asm["features"].items() if 'makeId("%s")' % fid in query)
+                cp = {p["parameterId"]: p for p in connector["parameters"]}
+                face_id = cp["originQuery"]["queries"][0]["deterministicIds"][0]
+                face = self.studios[seed["elementId"]].id_planes[face_id]
+                axis = max(range(3), key=lambda i: abs(face["normal"][i]))
+                # Assume COPY_AND_TRANSFORM exposes an improper occurrence transform.
+                # The connector's local Z follows the selected positive face normal.
+                offset = face["origin"][axis] + float(cp.get("translationZ", {"expression": "0 mm"})["expression"].split()[0])
+                transform = list(seed["transform"])
+                for j in range(4):
+                    transform[4 * axis + j] *= -1
+                transform[4 * axis + 3] += 2 * offset / 1000
+                iid = self.next_id("I")
+                asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             if feat["featureType"] == "pattern" and asm["instances"][
                     feat["parameters"][1]["queries"][0]["path"][0]]["type"] == "Assembly":
                 params = {p["parameterId"]: p for p in feat["parameters"]}

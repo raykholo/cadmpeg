@@ -67,7 +67,7 @@ MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # export that reads them; 38 without the export), each of its 8 polled
 # requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
 # Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 163
+DRAWING_CALL_RESERVE = 167
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -929,6 +929,8 @@ class Builder:
 
     @property
     def base(self):
+        if getattr(self, "version_id", None):
+            return "/partstudios/d/%s/v/%s/e/%s" % (self.did, self.version_id, self.eid)
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
     def evaluate(self, script):
@@ -954,6 +956,56 @@ class Builder:
         return json.loads(json.dumps(self.evaluations[key]))
 
     def geometry_selector(self, kind, sel):
+        if kind == "bodies":
+            return {"ids": [b["id"] for b in self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+                            if b.get("type") == "SOLID"]}
+        if kind == "face":
+            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+            faces = [(f, b) for b in bodies if b.get("type") == "SOLID" for f in b.get("faces", [])]
+            def vec(v):
+                return [v[c] for c in "xyz"] if isinstance(v, dict) else v
+            ids, plane = [], None
+            for face, body in faces:
+                surface = face.get("surface", {})
+                # A nonplanar surface may also contain the requested point.
+                if surface.get("type") != "PLANE":
+                    return None
+                normal = surface.get("directionOrientedWithFace")
+                origin = surface.get("origin")
+                if normal is None or origin is None or not face.get("loops"):
+                    return None
+                normal, origin = vec(normal), [v * 1000 for v in vec(origin)]
+                want = axis_vector(sel["normal"]) if isinstance(sel["normal"], str) else sel["normal"]
+                point = sel["contains"]
+                if dot(normal, want) <= 1 - EPS_PARALLEL or abs(dot(normal, [a-b for a,b in zip(point, origin)])) > TOL_MM:
+                    continue
+                axes = sorted(range(3), key=lambda i: abs(normal[i]))[:2]
+                x, y = [point[i] for i in axes]
+                inside, boundary = False, False
+                edges = {e["id"]: e for e in body.get("edges", [])}
+                for loop in face["loops"]:
+                    for coedge in loop.get("coedges", []):
+                        edge = edges.get(coedge["edgeId"], {})
+                        if edge.get("curve", {}).get("type") != "LINE":
+                            return None
+                        g = edge.get("geometry", {})
+                        if not all(k in g for k in ("startPoint", "endPoint")):
+                            return None
+                        a, b = [[v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint")]
+                        ax, ay = [a[i] for i in axes]
+                        bx, by = [b[i] for i in axes]
+                        dx, dy = bx-ax, by-ay
+                        length2 = dx*dx + dy*dy
+                        t = max(0, min(1, ((x-ax)*dx+(y-ay)*dy)/length2)) if length2 else 0
+                        boundary |= math.hypot(x-ax-t*dx, y-ay-t*dy) <= TOL_MM
+                        if (ay > y) != (by > y) and x < ax + (y-ay)*dx/dy:
+                            inside = not inside
+                if inside or boundary:
+                    ids.append(face["id"])
+                    xaxis = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+                    length = math.sqrt(dot(xaxis, xaxis))
+                    plane = {"origin": origin, "normal": normal, "x": [v / length for v in xaxis]}
+            return {"ids": ids, "plane": plane} if faces else None
         if kind not in ("edge", "vertex", "circle_axis"):
             return None
         bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
@@ -1643,8 +1695,8 @@ class Builder:
                        qty("defaultBendReliefDepthScale", depth_scale), qty("defaultBendReliefScale", width_scale)]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
-            above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
-            below = (box.get("max") or [0, 0, 0])[2] < z0 + TOL_MM
+            above = box["centroid"][2] > z0 + TOL_MM
+            below = box["centroid"][2] < z0 - TOL_MM
             if (up and above) or (not up and below):
                 self.sheet = app
                 return fid
@@ -1688,8 +1740,8 @@ class Builder:
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
                 boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
             box = self.measure()[0]
-            went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
-            went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM
+            went_up = box["centroid"][2] > thickness + TOL_MM
+            went_down = box["centroid"][2] < -TOL_MM
             if (up and went_up) or (not up and went_down):
                 return fid
             self.remove(fid)
@@ -1742,17 +1794,27 @@ class Builder:
         return fid
 
     def measure(self):
-        script = ("function(context is Context, queries is map) {\n"
-                  "  const bodies = qAllModifiableSolidBodies();\n"
-                  "  if (size(evaluateQuery(context, bodies)) == 0) return {'volume': 0};\n"
-                  "  const bounds = evBox3d(context, {'topology': bodies, 'tight': true});\n"
-                  "  return {'volume': evVolume(context, {'entities': bodies}) / (millimeter ^ 3),\n"
-                  "          'min': [bounds.minCorner[0] / millimeter, bounds.minCorner[1] / millimeter, bounds.minCorner[2] / millimeter],\n"
-                  "          'max': [bounds.maxCorner[0] / millimeter, bounds.maxCorner[1] / millimeter, bounds.maxCorner[2] / millimeter]};\n"
-                  "}")
         if self.measured is None:
-            result, raw = self.evaluate(script)
-            self.measured = (result, str(raw.get("libraryVersion", "")))
+            mass = self.rest("massproperties", {"massAsGroup": True})["bodies"]
+            volume = sum(v["volume"][0] for v in mass.values())
+            centroid = [sum(v["volume"][0] * v["centroid"][i] for v in mass.values()) / volume * 1000
+                        if volume else 0.0 for i in range(3)]
+            box = self.rest("boundingboxes")
+            result = {"volume": volume * 1e9, "centroid": centroid,
+                      "min": [box["low" + c] * 1000 for c in "XYZ"],
+                      "max": [box["high" + c] * 1000 for c in "XYZ"]}
+            # Linear boundary edges give exact extrema for polyhedral solids.
+            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+            edges = [e for body in bodies if body.get("type") == "SOLID" for e in body.get("edges", [])]
+            if edges and all(f.get("surface", {}).get("type") == "PLANE" for b in bodies for f in b.get("faces", [])) and all(e.get("curve", {}).get("type") == "LINE" and
+                             all(k in e.get("geometry", {}) for k in ("startPoint", "endPoint")) for e in edges):
+                points = [e["geometry"][k] for e in edges for k in ("startPoint", "endPoint")]
+                result["min"] = [min(p[c] if isinstance(p, dict) else p[i] for p in points) * 1000 for i, c in enumerate("xyz")]
+                result["max"] = [max(p[c] if isinstance(p, dict) else p[i] for p in points) * 1000 for i, c in enumerate("xyz")]
+                result["tight"] = True
+            else:
+                result["tight"] = False
+            self.measured = (result, "REST")
         return self.measured
 
 
@@ -2309,7 +2371,12 @@ class Elements:
         newest = list(reversed(self.made))
         for eid, kind in sorted(newest, key=lambda m: m[1] == "Part Studio"):  # a stable sort: newest first inside each group
             try:
-                delete_element(client, self.did, self.wid, eid)
+                if kind == "Document":
+                    status, _ = client.call("DELETE", "/documents/" + eid)
+                    if status not in (200, 204, 404):
+                        raise RuntimeError("deleting source document failed")
+                else:
+                    delete_element(client, self.did, self.wid, eid)
             except (Throttled, BudgetExceeded) as exc:
                 return errors + [str(exc)], True
             except Exception as exc:
@@ -2334,7 +2401,12 @@ def sweep_leftovers(client, path, document, log):
             log("leftover entry skipped, not an element: %s" % json.dumps(row)[:200])
             continue
         try:
-            delete_element(client, *ids)
+            if row.get("kind") == "Document":
+                status, _ = client.call("DELETE", "/documents/" + ids[2])
+                if status not in (200, 204, 404):
+                    raise RuntimeError("deleting source document failed")
+            else:
+                delete_element(client, *ids)
         except (Throttled, BudgetExceeded):
             raise
         except Exception as exc:
@@ -3548,7 +3620,7 @@ def post_configuration(client, did, wid, eid, payload):
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "appearances": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "mirrors": [], "appearances": [], "source_edits": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3573,7 +3645,7 @@ def parse_assembly(ops, built=()):
             raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
         if "insert" in op:
             ins = op["insert"]
-            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded"})
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external"})
             if extra:
                 raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
             if ("recipe" in ins) == ("assembly" in ins):
@@ -3586,12 +3658,14 @@ def parse_assembly(ops, built=()):
                 raise NotScripted("two components are named %s" % name)
             names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
                            "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
-                           "hidden": False, "suppressed": False}
+                           "hidden": False, "suppressed": False, "external": ins.get("external", False)}
             plan["inserts"].append(names[name])
         elif "subassembly" in op:
             sa = op["subassembly"]
             plan["subs"].append((sa["file"], parse_assembly(sa["ops"], files)))
             files.add(sa["file"])
+        elif "source_edit" in op and op.get("update_references"):
+            plan["source_edits"].append(op["source_edit"])
         elif "constraint" in op:
             c = op["constraint"]
             if c.get("type") not in CONSTRAINT_MATES:
@@ -3607,6 +3681,18 @@ def parse_assembly(ops, built=()):
             mates[name] = {"name": name, "mate_type": mate_type, "flip": flip, "a": c["a"], "b": c["b"], "kind": want,
                            "offset": float(c.get("offset") or 0.0), "suppressed": False, "solution": c.get("solution")}
             plan["mates"].append(mates[name])
+        elif "mirror" in op:
+            mirror = op["mirror"]
+            seed = known(mirror.get("component"))
+            if mirror.get("mode") != "instance":
+                raise NotScripted("assembly Mirror: this builder does not create and reference a new mirrored Part Studio")
+            if seed["kind"] != "part" or seed["R"] != IDENTITY or any(seed["t"]):
+                raise NotScripted("assembly Mirror: this builder requires a part seed at the assembly origin")
+            if mirror.get("plane", {}).get("normal") not in ("X", "Y", "Z"):
+                raise NotScripted("assembly Mirror: this builder requires an axis-normal plane")
+            if mirror["name"] in names:
+                raise NotScripted("assembly Mirror: duplicate component name")
+            plan["mirrors"].append(mirror)
         elif "pattern" in op:
             pattern = op["pattern"]
             if not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
@@ -3696,6 +3782,15 @@ def derive_key(plan):
             items.append(item)
 
     walk(plan, "", IDENTITY, [0.0, 0.0, 0.0])
+    for mirror in plan.get("mirrors", []):
+        # A mirrored instance is the seed reflected across the plane normal to the stated axis at the stated offset.
+        seed = next(item for item in items if item["path"] == mirror["component"])
+        axis = "XYZ".index(mirror["plane"]["normal"])
+        flip = [[(-1.0 if i == axis else 1.0) if i == k else 0.0 for k in range(3)] for i in range(3)]
+        at = list(seed["t"])
+        at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
+        items.append({"path": mirror["name"], "part": seed["part"], "t": at, "R": mat_mul(flip, seed["R"]), "suppressed": False,
+                      "hidden": False, "t_scored": True, "R_scored": True, "grounded": False})
     return {"instances": items}
 
 
@@ -3800,6 +3895,11 @@ class AsmInfo:
         self.ids, self.recipes, self.leaves = {}, {}, {}
 
 
+class SourceElements:
+    def add(self, eid, kind):
+        pass  # The owning source document is already recorded.
+
+
 class AssemblyRun:
     """Builds one assembly design in the document. Every element it makes is recorded in `elements` (and leftovers.json) the
     moment it exists, so a failure can delete them and a stopped run leaves their ids for the next run's sweep."""
@@ -3884,11 +3984,28 @@ class AssemblyRun:
             self.studios = {}
             for app in plan["appearances"]:
                 self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
+        source = None
+        if any(i.get("external") for i in plan["inserts"]):
+            status, doc = self.call("POST", "/documents", {"name": label + " source"})
+            if status != 200 or not doc.get("id"):
+                raise RuntimeError("creating source document failed")
+            did, wid = doc["id"], doc["defaultWorkspace"]["id"]
+            self.elements.add(did, "Document")
+            source = AssemblyRun(self.client, did, wid, self.design, {}, self.log,
+                                 Elements(self.elements.path, did, wid, self.design["id"]))
+            # The document owns its studios; deleting it also cleans up interrupted source builds.
+            source.elements = SourceElements()
+            for ins in plan["inserts"]:
+                source.part_studio(ins["ref"])
+            version = source.version("initial")
         info = AsmInfo(self.new_element("Assembly", label), label)
         for ins in plan["inserts"]:
             if ins["kind"] == "part":
-                self.part_studio(ins["ref"])
-                body = {"documentId": self.did, "elementId": self.studios[ins["ref"]][0].eid, "isWholePartStudio": True}
+                owner = source if ins.get("external") else self
+                builder = owner.part_studio(ins["ref"])
+                body = {"documentId": owner.did, "elementId": builder.eid, "isWholePartStudio": True}
+                if ins.get("external"):
+                    body["versionId"] = version
             else:
                 body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
             before = {i["id"] for i in self.definition(info).get("instances") or []}
@@ -3906,10 +4023,82 @@ class AssemblyRun:
             else:
                 for rel, ids in subs[ins["ref"]].leaves.items():
                     info.leaves[ins["name"] + "/" + rel] = [iid] + ids
+        for edit in plan["source_edits"]:
+            builder = source.part_studio(edit["recipe"])
+            features = [entry["response"] for entry in builder.log if entry.get("element") == builder.eid
+                        and isinstance(entry.get("response"), dict) and entry["response"].get("featureId")]
+            for feature in reversed(features):
+                builder.remove(feature["featureId"])
+            for op in self.components[edit["becomes"]]["ops"]:
+                builder.run(op)
+            measured, _ = builder.measure()
+            check_expect(self.components[edit["becomes"]].get("expect"), measured)
+            updated = source.version("updated")
+            ref = {"documentId": source.did, "elementId": builder.eid}
+            ids = [info.ids[i["name"]] for i in plan["inserts"] if i["ref"] == edit["recipe"]]
+            status, _ = self.call("POST", "/elements/d/%s/w/%s/e/%s/updatereferences" % (self.did, self.wid, info.eid),
+                                  {"referenceUpdates": [{"fromReference": dict(ref, versionId=version),
+                                                         "toReference": dict(ref, versionId=updated), "idsToUpdate": ids}]})
+            if status != 200:
+                status, _ = self.call("POST", "/documents/d/%s/w/%s/e/%s/latestdocumentreferences" % (self.did, self.wid, info.eid), {"elements": [info.eid]})
+            if status != 200:
+                raise RuntimeError("updating references failed")
+            instances = self.definition(info).get("instances", [])
+            if any(not any(i["id"] == iid and i.get("versionId") == updated and i.get("documentId") == source.did
+                           for i in instances) for iid in ids):
+                raise RuntimeError("reference version read-back failed")
+            linked = Builder(self.client, source.did, source.wid, builder.eid, self.log)
+            linked.version_id = updated
+            measured, _ = linked.measure()
+            check_expect(self.components[edit["becomes"]].get("expect"), measured)
         self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
         self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
         self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
         self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
+        for mirror in plan["mirrors"]:
+            comp = mirror["component"]
+            axis = "XYZ".index(mirror["plane"]["normal"])
+            offset = float(mirror["plane"]["offset"])
+            recipe = info.recipes[comp]
+            lo, hi = self.components[recipe]["expect"]["bbox"]
+            point = [(a + b) / 2 for a, b in zip(lo, hi)]
+            point[axis] = hi[axis]
+            row = self.studios[recipe][0].resolve([
+                ("face", {"contains": point, "normal": "+" + "XYZ"[axis]})])[0]
+            # A connector's XY plane is normal to the selected planar face.
+            connector = self.feature(info, connector_feature(
+                "Mirror plane", "face", [info.ids[comp]], row["ids"],
+                [0, 0, offset - hi[axis]], 0, False))
+            plane = occurrence_parameter("mirrorPlane", [], [])
+            plane["queries"][0]["queryString"] = 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector
+            seed = occurrence_parameter("seedInstances", [info.ids[comp]], [])
+            strategy = {"btType": "BTMParameterArray-2025", "parameterId": "actionTypeArray", "items": [
+                {"btType": "BTMArrayParameterItem-1843", "parameters": [
+                    {"btType": "BTMParameterString-149", "parameterId": "seedInstanceKey", "value": info.ids[comp]},
+                    enum("actionType", "Mirror action type", "COPY_AND_TRANSFORM"),
+                    enum("placementType", "Mirror placement type", "ORIGIN_" + ("YZ", "ZX", "XY")[axis]),
+                    {"btType": "BTMParameterReferencePartStudio-3302", "parameterId": "elementReference",
+                     "configuration": []}]}]}
+            before = {i["id"] for i in self.definition(info).get("instances") or []}
+            self.feature(info, {"btType": "BTMFeature-134", "featureType": "assemblyMirror",
+                               "name": "Component mirror", "parameters": [seed, plane, strategy]})
+            root = self.definition(info)
+            added = {i["id"] for i in root.get("instances") or []} - before
+            if len(added) != 1:
+                raise RuntimeError("assembly Mirror: expected one new instance, found %d" % len(added))
+            iid = added.pop()
+            info.ids[mirror["name"]] = iid
+            info.recipes[mirror["name"]] = recipe
+            info.leaves[mirror["name"]] = [iid]
+            rotation = [list(r) for r in IDENTITY]
+            rotation[axis][axis] = -1
+            translation = [0.0] * 3
+            translation[axis] = 2 * offset
+            problems = placement_problems({"instances": [{"path": mirror["name"], "R": rotation, "t": translation}]},
+                info.leaves, {tuple(o["path"]): o for o in root.get("occurrences") or []},
+                {i["id"]: i for i in root.get("instances") or []})
+            if problems:
+                raise RuntimeError("assembly Mirror: " + "; ".join(problems))
         for pattern in plan["patterns"]:
             comp = pattern["component"]
             # A subassembly seed remains a single root occurrence. Resolve direction
@@ -3984,6 +4173,13 @@ class AssemblyRun:
                 self.move(info, {j["moving"]: j["posed"]}, force=True)
         self.state(info, "suppressed", True, [i["name"] for i in plan["inserts"] if i["suppressed"]])
         return info
+
+    def version(self, name):
+        status, out = self.call("POST", "/documents/d/%s/versions" % self.did,
+                                {"documentId": self.did, "workspaceId": self.wid, "name": name, "description": "Assembly source"})
+        if status != 200 or not isinstance(out, dict) or not out.get("id"):
+            raise RuntimeError("creating source version failed")
+        return out["id"]
 
     def definition(self, info):
         status, out = self.call("GET", ASM_BASE % (self.did, self.wid, info.eid))
