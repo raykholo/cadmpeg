@@ -129,7 +129,7 @@ class InventorContractTests(unittest.TestCase):
                 collection = types.SimpleNamespace(Count=1, Item=lambda index: candidate)
                 libraries = types.SimpleNamespace(Count=1, Item=lambda index:
                                                  types.SimpleNamespace(AppearanceAssets=collection))
-                app = types.SimpleNamespace(AssetLibraries=libraries,
+                app = types.SimpleNamespace(AssetLibraries=libraries, TransientGeometry=None,
                     TransientObjects=types.SimpleNamespace(CreateColor=lambda *rgb: rgb))
                 doc = types.SimpleNamespace(ComponentDefinition=None,
                     AppearanceAssets=types.SimpleNamespace(Count=0))
