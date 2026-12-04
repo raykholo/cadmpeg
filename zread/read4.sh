@@ -62,7 +62,7 @@ with (out / 'records.counts.tsv').open('w', encoding='ascii') as records, \
         if rc == 0:
             try:
                 summary = json.loads(payload)
-                for note in summary['notes']:
+                for note in summary['summary']['notes']:
                     match = re.fullmatch(r'structure (partition|object) (\S+) (\d+) (\d+) (\d+)', note)
                     if match and match[2] in members:
                         member = match[2]
