@@ -92,9 +92,9 @@ class RevolveTest(unittest.TestCase):
         self.assertTrue(p['fullRevolve']['value'])
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
-        # sketch, axis evaluation, revolve, and the REST measurement (bounding boxes and mass properties);
+        # sketch, axis evaluation, revolve, and measurement;
         # the first Part Studio comes with the document.
-        self.assertEqual(row['build_calls'], 5)
+        self.assertEqual(row['build_calls'], 4)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
         row, client = build('P02b')
