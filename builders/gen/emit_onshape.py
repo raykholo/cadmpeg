@@ -70,6 +70,9 @@ def component_ids(ops):
 
     def walk(value):
         if isinstance(value, dict):
+            edit = value.get('source_edit')
+            if isinstance(edit, dict) and edit.get('becomes') not in found:
+                found.append(edit['becomes'])
             insert = value.get('insert')
             if isinstance(insert, dict) and insert.get('recipe') and insert['recipe'] not in found:
                 found.append(insert['recipe'])

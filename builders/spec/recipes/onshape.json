@@ -9248,7 +9248,8 @@
               }
             }
           ],
-          "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break"
+          "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
+          "scripted": true
         },
         "b": {
           "from": "a",
@@ -9262,7 +9263,7 @@
             }
           ],
           "scripted": false,
-          "why_not": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking that link is not a step it posts"
+          "why_not": "this builder scripts no virtual component: no endpoint it drives turns a linked instance into a local copy of its source"
         },
         "c": {
           "from": "a",
@@ -9278,8 +9279,7 @@
               "update_references": true
             }
           ],
-          "scripted": false,
-          "why_not": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scripts no step that updates references after the source is edited"
+          "scripted": true
         }
       },
       "id": "A23",
@@ -9288,9 +9288,8 @@
       "title": "A linked (external) part.",
       "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
       "expect": {},
-      "scripted": false,
-      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so it scripts no linked-file state"
+      "scripted": true,
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
     },
     {
       "base": null,

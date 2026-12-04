@@ -929,6 +929,8 @@ class Builder:
 
     @property
     def base(self):
+        if getattr(self, "version_id", None):
+            return "/partstudios/d/%s/v/%s/e/%s" % (self.did, self.version_id, self.eid)
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
     def evaluate(self, script):
@@ -2309,7 +2311,12 @@ class Elements:
         newest = list(reversed(self.made))
         for eid, kind in sorted(newest, key=lambda m: m[1] == "Part Studio"):  # a stable sort: newest first inside each group
             try:
-                delete_element(client, self.did, self.wid, eid)
+                if kind == "Document":
+                    status, _ = client.call("DELETE", "/documents/" + eid)
+                    if status not in (200, 204, 404):
+                        raise RuntimeError("deleting source document failed")
+                else:
+                    delete_element(client, self.did, self.wid, eid)
             except (Throttled, BudgetExceeded) as exc:
                 return errors + [str(exc)], True
             except Exception as exc:
@@ -2334,7 +2341,12 @@ def sweep_leftovers(client, path, document, log):
             log("leftover entry skipped, not an element: %s" % json.dumps(row)[:200])
             continue
         try:
-            delete_element(client, *ids)
+            if row.get("kind") == "Document":
+                status, _ = client.call("DELETE", "/documents/" + ids[2])
+                if status not in (200, 204, 404):
+                    raise RuntimeError("deleting source document failed")
+            else:
+                delete_element(client, *ids)
         except (Throttled, BudgetExceeded):
             raise
         except Exception as exc:
@@ -3541,7 +3553,7 @@ def post_configuration(client, did, wid, eid, payload):
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "mirrors": [], "appearances": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "mirrors": [], "appearances": [], "source_edits": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3566,7 +3578,7 @@ def parse_assembly(ops, built=()):
             raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
         if "insert" in op:
             ins = op["insert"]
-            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded"})
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external"})
             if extra:
                 raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
             if ("recipe" in ins) == ("assembly" in ins):
@@ -3579,12 +3591,14 @@ def parse_assembly(ops, built=()):
                 raise NotScripted("two components are named %s" % name)
             names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
                            "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
-                           "hidden": False, "suppressed": False}
+                           "hidden": False, "suppressed": False, "external": ins.get("external", False)}
             plan["inserts"].append(names[name])
         elif "subassembly" in op:
             sa = op["subassembly"]
             plan["subs"].append((sa["file"], parse_assembly(sa["ops"], files)))
             files.add(sa["file"])
+        elif "source_edit" in op and op.get("update_references"):
+            plan["source_edits"].append(op["source_edit"])
         elif "constraint" in op:
             c = op["constraint"]
             if c.get("type") not in CONSTRAINT_MATES:
@@ -3800,6 +3814,11 @@ class AsmInfo:
         self.ids, self.recipes, self.leaves = {}, {}, {}
 
 
+class SourceElements:
+    def add(self, eid, kind):
+        pass  # The owning source document is already recorded.
+
+
 class AssemblyRun:
     """Builds one assembly design in the document. Every element it makes is recorded in `elements` (and leftovers.json) the
     moment it exists, so a failure can delete them and a stopped run leaves their ids for the next run's sweep."""
@@ -3884,11 +3903,28 @@ class AssemblyRun:
             self.studios = {}
             for app in plan["appearances"]:
                 self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
+        source = None
+        if any(i.get("external") for i in plan["inserts"]):
+            status, doc = self.call("POST", "/documents", {"name": label + " source"})
+            if status != 200 or not doc.get("id"):
+                raise RuntimeError("creating source document failed")
+            did, wid = doc["id"], doc["defaultWorkspace"]["id"]
+            self.elements.add(did, "Document")
+            source = AssemblyRun(self.client, did, wid, self.design, {}, self.log,
+                                 Elements(self.elements.path, did, wid, self.design["id"]))
+            # The document owns its studios; deleting it also cleans up interrupted source builds.
+            source.elements = SourceElements()
+            for ins in plan["inserts"]:
+                source.part_studio(ins["ref"])
+            version = source.version("initial")
         info = AsmInfo(self.new_element("Assembly", label), label)
         for ins in plan["inserts"]:
             if ins["kind"] == "part":
-                self.part_studio(ins["ref"])
-                body = {"documentId": self.did, "elementId": self.studios[ins["ref"]][0].eid, "isWholePartStudio": True}
+                owner = source if ins.get("external") else self
+                builder = owner.part_studio(ins["ref"])
+                body = {"documentId": owner.did, "elementId": builder.eid, "isWholePartStudio": True}
+                if ins.get("external"):
+                    body["versionId"] = version
             else:
                 body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
             before = {i["id"] for i in self.definition(info).get("instances") or []}
@@ -3906,6 +3942,34 @@ class AssemblyRun:
             else:
                 for rel, ids in subs[ins["ref"]].leaves.items():
                     info.leaves[ins["name"] + "/" + rel] = [iid] + ids
+        for edit in plan["source_edits"]:
+            builder = source.part_studio(edit["recipe"])
+            features = [entry["response"] for entry in builder.log if entry.get("element") == builder.eid
+                        and isinstance(entry.get("response"), dict) and entry["response"].get("featureId")]
+            for feature in reversed(features):
+                builder.remove(feature["featureId"])
+            for op in self.components[edit["becomes"]]["ops"]:
+                builder.run(op)
+            measured, _ = builder.measure()
+            check_expect(self.components[edit["becomes"]].get("expect"), measured)
+            updated = source.version("updated")
+            ref = {"documentId": source.did, "elementId": builder.eid}
+            ids = [info.ids[i["name"]] for i in plan["inserts"] if i["ref"] == edit["recipe"]]
+            status, _ = self.call("POST", "/elements/d/%s/w/%s/e/%s/updatereferences" % (self.did, self.wid, info.eid),
+                                  {"referenceUpdates": [{"fromReference": dict(ref, versionId=version),
+                                                         "toReference": dict(ref, versionId=updated), "idsToUpdate": ids}]})
+            if status != 200:
+                status, _ = self.call("POST", "/documents/d/%s/w/%s/e/%s/latestdocumentreferences" % (self.did, self.wid, info.eid), {"elements": [info.eid]})
+            if status != 200:
+                raise RuntimeError("updating references failed")
+            instances = self.definition(info).get("instances", [])
+            if any(not any(i["id"] == iid and i.get("versionId") == updated and i.get("documentId") == source.did
+                           for i in instances) for iid in ids):
+                raise RuntimeError("reference version read-back failed")
+            linked = Builder(self.client, source.did, source.wid, builder.eid, self.log)
+            linked.version_id = updated
+            measured, _ = linked.measure()
+            check_expect(self.components[edit["becomes"]].get("expect"), measured)
         self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
         self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
         self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
@@ -4028,6 +4092,13 @@ class AssemblyRun:
                 self.move(info, {j["moving"]: j["posed"]}, force=True)
         self.state(info, "suppressed", True, [i["name"] for i in plan["inserts"] if i["suppressed"]])
         return info
+
+    def version(self, name):
+        status, out = self.call("POST", "/documents/d/%s/versions" % self.did,
+                                {"documentId": self.did, "workspaceId": self.wid, "name": name, "description": "Assembly source"})
+        if status != 200 or not isinstance(out, dict) or not out.get("id"):
+            raise RuntimeError("creating source version failed")
+        return out["id"]
 
     def definition(self, info):
         status, out = self.call("GET", ASM_BASE % (self.did, self.wid, info.eid))
