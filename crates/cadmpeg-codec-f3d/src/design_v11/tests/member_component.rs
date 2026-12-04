@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it() {
     const OUTER: &str = "outer.f3d@";
-    let definitions = [
+    let mut definitions = [
         definition(
             "f3d:xref:product-definition#outer.f3d",
             Storage::Embedded,
@@ -26,6 +26,18 @@ fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it(
             &["f3d:deep.f3d@brep:entity#1"],
         ),
     ];
+    let mut occurrences = Vec::new();
+    for index in 0..definitions.len() - 1 {
+        let id =
+            cadmpeg_ir::ids::OccurrenceId::mint(format!("f3d:model:occurrence#member-{index}"))
+                .unwrap();
+        definitions[index].occurrences.push(id.clone());
+        occurrences.push(cadmpeg_ir::products::Occurrence::new(
+            id,
+            definitions[index + 1].id.clone(),
+            None,
+        ));
+    }
     let placers = crate::design_v11::Placers::new(&definitions);
     let scopes = BTreeMap::from([(String::new(), 0_u8), (OUTER.to_owned(), 0)]);
     assert_eq!(crate::design_v11::host(&scopes, &placers, OUTER), OUTER);
@@ -61,6 +73,7 @@ fn a_member_design_without_a_scope_is_held_by_the_nearest_member_that_places_it(
     ]);
     let mut ir = cadmpeg_ir::CadIr::empty();
     ir.model.product_definitions.extend(definitions);
+    ir.model.occurrences.extend(occurrences);
     let spans = crate::design_v11::span(&mut ir, &scopes);
     assert!(spans[OUTER]
         .bodies

@@ -3626,6 +3626,7 @@ mod tests {
                 "geometry.procedural-curve-undecoded",
                 "geometry.vertex-tolerance-widened",
                 "geometry.spring-support-pcurve-unresolved",
+                "geometry.line-endpoint-off-carrier",
                 "geometry.procedural-support-chart-unresolved",
                 "geometry.pcurve-undecoded",
                 "geometry.blend-support-partial",

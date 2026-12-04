@@ -123,9 +123,32 @@ impl Fixture {
         }
         bytes.extend_from_slice(&17_u32.to_le_bytes());
         lp_utf16(&mut bytes, "Coque");
-        let mut tail = [0; 78];
+        let mut tail = vec![
+            0;
+            if self.typed {
+                crate::layout::typed_reference_parameter_scope_tail::LEN
+            } else {
+                78
+            }
+        ];
         tail[0..4].copy_from_slice(&2_u32.to_le_bytes());
-        tail[31..35].copy_from_slice(&16_u32.to_le_bytes());
+        if self.typed {
+            use crate::layout::typed_reference_parameter_scope_tail as layout;
+            for at in [
+                layout::FIRST_REFERENCE,
+                layout::SECOND_REFERENCE,
+                layout::THIRD_REFERENCE,
+            ] {
+                tail[at] = 1;
+                tail[at + 1..at + 9].copy_from_slice(&91_u64.to_le_bytes());
+                tail[at + 9..at + 13].copy_from_slice(&36_u32.to_le_bytes());
+                tail[at + 13..at + 49].copy_from_slice(SHELL_TYPE_GUID.as_bytes());
+            }
+            tail[layout::PREVIOUS_HISTORY_STATE_ID..layout::PREVIOUS_HISTORY_STATE_ID + 4]
+                .copy_from_slice(&16_u32.to_le_bytes());
+        } else {
+            tail[31..35].copy_from_slice(&16_u32.to_le_bytes());
+        }
         bytes.extend_from_slice(&tail);
         indexed_header(&mut bytes, *b"259", 90);
         for (record, value) in &self.scalars {

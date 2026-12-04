@@ -154,7 +154,7 @@ fn a_part_member_projects_its_stored_timeline_states() {
         .find(|member| member.id() == "part.f3d")
         .unwrap();
     let decoded = part.decoded.as_mut().unwrap().as_mut().unwrap();
-    let scopes = [1, 2].map(|state| {
+    let scopes = [2, 3].map(|state| {
         let record = 100 + u32::try_from(state).expect("state index fits u32");
         let mut scope = DesignParameterScope::empty(
             &format!("{STREAM}:design-parameter-scope#{record}"),
@@ -178,7 +178,7 @@ fn a_part_member_projects_its_stored_timeline_states() {
         .set_arena(&ctx, "design_parameter_scopes", &scopes)
         .unwrap();
     namespace
-        .set_arena(&ctx, "design_feature_timelines", &[timeline(&[101, 102])])
+        .set_arena(&ctx, "design_feature_timelines", &[timeline(&[102, 103])])
         .unwrap();
     let composed = session.compose(members, &Default::default()).unwrap();
     assert!(!composed.ir().design.evaluations.is_empty());
