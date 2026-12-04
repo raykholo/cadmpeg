@@ -12,7 +12,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Fusion | 412 | 332 | 80 |
 | Inventor | 220 | 212 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 212 | 182 | 30 |
+| Onshape | 212 | 183 | 29 |
 | Solid Edge | 253 | 246 | 7 |
 | SolidWorks | 178 | 156 | 22 |
 | FreeCAD | 299 | 0 | 299 |
@@ -432,7 +432,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | D16a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | D17a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | D18a | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | scripted | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| O01a | — | — | — | — | not yet: The cached newSketch feature spec does not define interpolation spline entity serialization or constraints for its fo… | — | — | — | — |
+| O01a | — | — | — | — | scripted | — | — | — | — |
 | O02a | — | — | — | — | scripted | — | — | — | — |
 | O03a | — | — | — | — | scripted | — | — | — | — |
 | O04a | — | — | — | — | scripted | — | — | — | — |
