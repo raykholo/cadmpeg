@@ -962,7 +962,7 @@ fn host<T>(scopes: &BTreeMap<String, T>, placers: &Placers, prefix: &str) -> Str
 fn owning_definition(
     definitions: &[ProductDefinition],
     features: &[cadmpeg_ir::features::Feature],
-    scope: &DesignParameterScope,
+    scope: &crate::records::feature::scope::DesignParameterScope,
 ) -> Option<ProductDefinitionId> {
     if let Some(feature) = features
         .iter()
