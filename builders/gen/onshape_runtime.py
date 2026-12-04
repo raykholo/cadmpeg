@@ -527,15 +527,13 @@ def plain(value):
 
 
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
-SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc"))
+SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc", "interpolated_spline"))
 BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measures a plane offset along
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
     "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
-                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
 NO_SHEET = {}
@@ -807,11 +805,14 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "interpolation_spline_sketch":
+                base, offset = parse_plane(params["plane"])
+                sketches.append({"base": base, "plane": params["plane"], "edges": []})
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
+                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1088,6 +1089,12 @@ class Builder:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
 
+    def app_interpolation_spline_sketch(self, op, params):
+        return self.sketch({"type": "sketch", "plane": params["plane"],
+                            "entities": [{"type": "interpolated_spline",
+                                          "points": params["points"], "closed": params.get("closed", False)}],
+                            "name": self.name(op, "Spline sketch"), "dims": False})
+
     def app_appearance(self, op, params):
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
@@ -1240,6 +1247,12 @@ class Builder:
                 edges.append(pre)
             elif t == "arc":
                 ents.append(arc(pre, *arc_ends(e, frame)))
+                edges.append(pre)
+            elif t == "interpolated_spline":
+                ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
+                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline",
+                                          "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
+                                          "isPeriodic": bool(e.get("closed"))}})
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
