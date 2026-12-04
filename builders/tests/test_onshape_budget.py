@@ -29,6 +29,26 @@ class FeatureScriptBudgetTest(unittest.TestCase):
                 self.assertEqual(row['status'], 'ok', row['error'])
                 self.assertEqual(client.features, expected)
 
+    def test_sheet_metal_measurement_uses_tight_solid_featurescript(self):
+        class TightMeasurementOnly(Application):
+            def call(self, method, path, query=None, body=None, raw=False):
+                if path.endswith(('/boundingboxes', '/massproperties')):
+                    raise AssertionError('measurement must exclude sheet-metal definition bodies')
+                if path.endswith('/featurescript') and 'evVolume' in body.get('script', ''):
+                    script = body['script']
+                    self_test.assertIn('qAllModifiableSolidBodies()', script)
+                    self_test.assertIn("'tight': true", script)
+                return super().call(method, path, query, body, raw)
+
+        self_test = self
+        d = design('S04f')
+        client = TightMeasurementOnly(d)
+        from test_onshape import output_scratch
+        with output_scratch() as out:
+            [row] = runtime.run(client, out, designs=[d])
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertGreater(client.featurescript_calls, 0)
+
     def test_cached_results_are_isolated_and_invalidated_by_mutations(self):
         client = Application(design('P01a'))
         builder = runtime.Builder(client, 'd', 'w', 'e', [])

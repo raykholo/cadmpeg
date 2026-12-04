@@ -159,7 +159,7 @@ class FusionTests(unittest.TestCase):
             F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
             F20a F20b F20c F20d F22a F22c F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
             F28a F28b F28c F29a F29b F29c F29d F32a F32b F33a F33b
-            F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F45a F45b F48a
+            F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F42a F45a F45b F48a
             M01a M01b M01c M01d M01e M01f M02a M02b M03a M03b M04a M04b M05a M05b M06a M06b
             M07a M07b M08a M08b M09a M09b M10a M11a M11b""".split())
         # F51 records supported All extents and empty participants; mock success
@@ -187,6 +187,8 @@ class FusionTests(unittest.TestCase):
             for feature in features:
                 if feature['type'] == 'Component':
                     result.extend(native_sequence(feature['recipe']['features']))
+                elif feature['type'] == 'Split':
+                    result.append('splitBody' if feature['method'] in ('solid', 'trim') else 'splitFace')
                 elif feature['type'] in api_names:
                     result.append(api_names[feature['type']])
             return result

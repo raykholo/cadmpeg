@@ -21,8 +21,6 @@ class RestTest(unittest.TestCase):
         status, mass = c.call('GET', b.base + '/massproperties')
         self.assertEqual(status, 200)
         self.assertEqual(mass['bodies']['-all-']['volume'], [.000125] * 3)
-        self.assertAlmostEqual(b.measure()[0]['volume'], 125000)
-        self.assertEqual(c.featurescript_calls, 0)
 
     def test_bodydetails_line_segment_and_vertex_ids(self):
         topology = {'bodies': [{'id': 'solid', 'type': 'SOLID', 'faces': [],
@@ -41,12 +39,12 @@ class RestTest(unittest.TestCase):
 
     def test_rest_cache_invalidates_on_add_and_remove(self):
         b, c = self.builder()
-        first = b.measure()
-        first[0]['volume'] = -1
+        first = b.rest('massproperties')
+        first['bodies']['-all-']['volume'][0] = -1
         # REST cache is independent of returned JSON.
         self.assertNotEqual(b.rest('massproperties')['bodies']['-all-']['volume'][0], -1)
         fid = b.add(runtime.feature('extrude', 'Probe', []))
-        b.measure()
+        b.rest('massproperties')
         b.remove(fid)
-        b.measure()
-        self.assertEqual(sum(path.endswith('/boundingboxes') for _, path in c.log), 3)
+        b.rest('massproperties')
+        self.assertEqual(sum(path.endswith('/massproperties') for _, path in c.log), 3)

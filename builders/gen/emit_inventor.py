@@ -9,6 +9,11 @@ import json
 try:
     from . import version_guard
 except ImportError:
+    # Tests also load this emitter directly by path.
+    import sys
+    from pathlib import Path
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
     import version_guard
 
 # The builder version is <date>.<n> (Ray, 2026-11-21); the rule lives in version_guard.py. The date is
