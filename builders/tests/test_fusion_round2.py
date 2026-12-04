@@ -130,10 +130,10 @@ class FusionRoundTwoTests(unittest.TestCase):
         # geometry remains manual and Join refusal is tested separately.
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        # F42a adds one more.
-        self.assertEqual(len(queue),191)
+        # F42a adds one more; F44a/b add two not-yet-scripted designs (sheet-metal Face material side).
+        self.assertEqual(len(queue),193)
         self.assertEqual(sum(r['status']=='ok' for r in queue),148)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),45)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,

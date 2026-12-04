@@ -19,6 +19,52 @@
      "faces": 12,
      "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
   },
+  "F44a": {
+   "volume": 4800,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     2
+    ]
+   ],
+   "size": [
+    60,
+    40,
+    2
+   ],
+   "solids": 1,
+   "faces": 6,
+   "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side One."
+  },
+  "F44b": {
+   "volume": 4800,
+   "bbox": [
+    [
+     0,
+     0,
+     -2
+    ],
+    [
+     60,
+     40,
+     0
+    ]
+   ],
+   "size": [
+    60,
+    40,
+    2
+   ],
+   "solids": 1,
+   "faces": 6,
+   "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
+  },
   "F45a": {
    "volume": 2560,
    "bbox": [
