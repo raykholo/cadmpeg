@@ -79,6 +79,7 @@ def exclusion(rid,twin,text):
         'X09':'interpolating spline degree, knots and closure tangents are app-defined; four points do not specify an exact OpenSCAD curve.',
         'F16':'the distinguishing construction plane object/type cannot be stored in OpenSCAD.',
         'F18':'native Joint Origins and their saved types/offsets cannot be stored in OpenSCAD.',
+        'F42':'the required native split-face topology and face-supported pocket cannot be preserved in OpenSCAD CSG.',
         'F17':'native ISO thread-library designation/class and cosmetic or modeled thread state cannot be reproduced from the supplied dimensions alone.',
         'F21':'Emboss text uses an unspecified native font and kerning; no exact outline or analytic expectation is supplied.',
         'N36':'the twin distinguishes native Lock from Block constraints; OpenSCAD has neither solver constraint object.',
