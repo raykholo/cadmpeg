@@ -38,6 +38,7 @@ class Application:
         self.calls = 0
         self.log = []
         self.ids = 0
+        self.assembly_definitions = {}
         self.holes = [op for op in self.design.get("ops", []) if op.get("type") == "hole"]
 
     def next_id(self, prefix):
@@ -47,6 +48,12 @@ class Application:
     def call(self, method, path, query=None, body=None):
         self.calls += 1
         self.log.append((method, path))
+        if method == "GET" and path.startswith("/assemblies/"):
+            eid = path.split("/e/")[1].split("/")[0]
+            definition = self.assembly_definitions[eid]
+            if path.endswith("/features"):
+                return 200, {"features": definition["rootAssembly"].get("features", [])}
+            return 200, definition
         if method == "POST" and path.endswith("/versions"):
             return 200, {"id": self.next_id("V")}
         if path.startswith("/documents/") and method == "DELETE":
