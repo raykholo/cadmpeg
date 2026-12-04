@@ -1277,12 +1277,12 @@ fn a_point_only_patch_writes_dependent_line_parameters() {
                     assert_eq!(round_trip.ir().geometry.points, expected.geometry.points);
                     assert_eq!(round_trip.ir().geometry.edges, expected.geometry.edges);
                     assert_eq!(
-                        round_trip
-                            .report()
-                            .coverage
-                            .get("geometry.line-edge-endpoints-projected")
-                            .copied()
-                            .unwrap_or(0),
+                        cadmpeg_test_support::wire::field_or_default::<
+                            std::collections::BTreeMap<String, usize>,
+                        >(round_trip.report(), "coverage")
+                        .get("geometry.line-edge-endpoints-projected")
+                        .copied()
+                        .unwrap_or(0),
                         0
                     );
                 }
