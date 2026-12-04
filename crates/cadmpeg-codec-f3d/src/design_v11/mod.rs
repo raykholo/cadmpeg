@@ -310,6 +310,7 @@ pub(crate) fn project(
         scope_records,
         &records.design_body_bindings,
         &ir.model.product_definitions,
+        &ir.model.features,
     );
     settle_projected_components(ir, &mut scopes, &owners, &unstated, losses);
     let joints = (!ir.model.assembly_joints.is_empty())
@@ -708,6 +709,7 @@ fn unstated_components<'a>(
     scopes: &'a [crate::records::feature::scope::DesignParameterScope],
     bindings: &[crate::records::bodies::DesignBodyBinding],
     definitions: &[ProductDefinition],
+    features: &[cadmpeg_ir::features::Feature],
 ) -> BTreeSet<&'a str> {
     scopes
         .iter()
@@ -718,7 +720,7 @@ fn unstated_components<'a>(
             )
         })
         .filter(|scope| {
-            !owning_definition(definitions, scope).is_some_and(|owner| {
+            !owning_definition(definitions, features, scope).is_some_and(|owner| {
                 bound_base_bodies(scope, bindings)
                     .is_some_and(|bodies| held_by(&bodies, &owner, definitions))
             })
@@ -955,6 +957,21 @@ impl Placers {
 /// else the root scope.
 fn host<T>(scopes: &BTreeMap<String, T>, placers: &Placers, prefix: &str) -> String {
     placers.nearest(prefix, scopes).unwrap_or_default()
+}
+
+fn owning_definition(
+    definitions: &[ProductDefinition],
+    features: &[cadmpeg_ir::features::Feature],
+    scope: &DesignParameterScope,
+) -> Option<ProductDefinitionId> {
+    if let Some(feature) = features
+        .iter()
+        .find(|feature| feature.native_ref.as_deref() == Some(scope.id.as_str()))
+    {
+        return feature.product_definition.clone();
+    }
+    let prefix = timeline::document_prefix(crate::ids::native_stream(&scope.id)?);
+    scope_definition(definitions, prefix)
 }
 
 /// The definition whose design the document at `prefix` holds: the root

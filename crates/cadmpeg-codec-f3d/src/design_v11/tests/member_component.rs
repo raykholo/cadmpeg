@@ -270,9 +270,6 @@ fn a_base_feature_binding_only_bodies_of_its_owner_names_the_owner() {
             DesignFeatureKind::try_from(kind.to_owned()).unwrap(),
             100 + u32::try_from(index).unwrap(),
         );
-        record.product_owner = Some(crate::records::feature::owner::DesignScopeOwner::Component(
-            ProductDefinitionId::mint(owner).unwrap(),
-        ));
         if let crate::records::feature::scope::DesignScopePayloadMut::BaseFeature(slot) =
             record.payload_mut()
         {
@@ -293,8 +290,24 @@ fn a_base_feature_binding_only_bodies_of_its_owner_names_the_owner() {
         record
     })
     .collect::<Vec<_>>();
-    let unstated =
-        super::super::unstated_components(&records, &bindings, &ir.model.product_definitions);
+    let features = records
+        .iter()
+        .map(|record| {
+            let mut feature = crate::test_support::configuration_table::neutral_feature(
+                record,
+                "f3d:design:feature#held",
+            );
+            feature.native_ref = Some(record.id.clone());
+            feature.product_definition = Some(ProductDefinitionId::mint(owner).unwrap());
+            feature
+        })
+        .collect::<Vec<_>>();
+    let unstated = super::super::unstated_components(
+        &records,
+        &bindings,
+        &ir.model.product_definitions,
+        &features,
+    );
     let mut losses = Vec::new();
     super::super::settle_components(
         &mut ir,
@@ -317,4 +330,57 @@ fn a_base_feature_binding_only_bodies_of_its_owner_names_the_owner() {
     for key in ["foreign", "bodiless", "insert"] {
         assert!(loss.message.contains(&format!("f3d:design:feature#{key}")));
     }
+}
+
+#[test]
+fn scope_ownership_uses_the_model_feature_before_the_document_definition() {
+    use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
+    let root = ProductDefinition::root(
+        ProductDefinitionId::mint("f3d:model:component#root").unwrap(),
+        ExternalDocument::path("part.f3d"),
+    );
+    let member = file_definition("f3d:xref:product-definition#part.f3d");
+    let owner = definition("f3d:model:component#child", Storage::Embedded, &[]);
+    let definitions = vec![root.clone(), member.clone(), owner.clone()];
+    let root_scope = DesignParameterScope::empty(
+        "f3d:Design/BulkStream.dat:design-parameter-scope#1",
+        DesignFeatureKind::BaseFeature,
+        1,
+    );
+    let member_scope = DesignParameterScope::empty(
+        "f3d:part.f3d@Design/BulkStream.dat:design-parameter-scope#1",
+        DesignFeatureKind::BaseFeature,
+        1,
+    );
+    assert_eq!(
+        super::super::owning_definition(&definitions, &[], &root_scope),
+        Some(root.id.clone())
+    );
+    assert_eq!(
+        super::super::owning_definition(&definitions, &[], &member_scope),
+        Some(member.id)
+    );
+    let mut feature = crate::test_support::configuration_table::neutral_feature(
+        &member_scope,
+        "f3d:design:feature#held",
+    );
+    feature.native_ref = Some(member_scope.id.clone());
+    feature.product_definition = Some(owner.id.clone());
+    assert_eq!(
+        super::super::owning_definition(
+            &definitions,
+            std::slice::from_ref(&feature),
+            &member_scope
+        ),
+        Some(owner.id)
+    );
+    assert_eq!(
+        super::super::owning_definition(&definitions, std::slice::from_ref(&feature), &root_scope),
+        Some(root.id)
+    );
+    feature.product_definition = None;
+    assert_eq!(
+        super::super::owning_definition(&definitions, &[feature], &member_scope),
+        None
+    );
 }
