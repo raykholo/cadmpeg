@@ -115,9 +115,11 @@ class BundleTest(unittest.TestCase):
             manifest = json.loads(members["manifest.json"])
             manifest.pop("fetched_at")
             members["manifest.json"] = json.dumps(manifest, sort_keys=True)
-            # Legacy writer's complete member bytes, excluding only the fetch timestamp.
+            # Legacy writer's complete member bytes, excluding only the fetch timestamp and the dropped
+            # featurescript-final member (with its source entry and one fewer call).
+            self.assertNotIn("partstudios/E/featurescript-final.json", members)
             self.assertEqual(hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest(),
-                             "9f6fbee04d3fc922616e685826f0848c168770a4b655b935d128920d327653b2")
+                             "1428e8c7f99d38c472c495ec59df332ba0138266221f465548efc71ba1368b12")
 
     def test_assembly_bundle_deduplicates_studios_and_records_external_references(self):
         page = FakePage(p01a())

@@ -296,23 +296,6 @@ def snapshot_indices(features):
     return sorted(wanted)
 
 
-FINAL_SCRIPT = """function(context is Context, queries is map) {
-  var out = {"bodies": [], "created": {}};
-  for (var b in evaluateQuery(context, qAllModifiableSolidBodies())) {
-    var faces = [];
-    for (var f in evaluateQuery(context, qOwnedByBody(b, EntityType.FACE)))
-      faces = append(faces, {"id": transientQueriesToStrings(f), "s": toString(try silent(evSurfaceDefinition(context, {"face": f})))});
-    var edges = [];
-    for (var e in evaluateQuery(context, qOwnedByBody(b, EntityType.EDGE)))
-      edges = append(edges, {"id": transientQueriesToStrings(e), "c": toString(try silent(evCurveDefinition(context, {"edge": e}))),
-                             "ends": toString(try silent(evEdgeTangentLines(context, {"edge": e, "parameters": [0, 1]})))});
-    out.bodies = append(out.bodies, {"id": transientQueriesToStrings(b), "faces": faces, "edges": edges});
-  }
-  for (var fid in [%s]) out.created[fid] = transientQueriesToStrings(evaluateQuery(context, qCreatedBy(makeId(fid))));
-  return out;
-}"""
-
-
 def wait_translation(client, job):
     """Poll a translation while it is ACTIVE. A large export takes minutes: back off 2, 4, 8, then 15 s between polls,
     for at most STEP_EXPORT_WAIT_S, so a slow export costs a few requests instead of ending ACTIVE after 20 quick ones."""
@@ -438,9 +421,6 @@ def fetch_partstudio(client, did, wid, eid, mid, out, add):
         paths["step"] = prefix + "/export.step"
     add(prefix + "/sketches.json", ok(client, "GET", base + "/sketches"), "m")
     paths["sketches"] = prefix + "/sketches.json"
-    fids = ", ".join(json.dumps(f["featureId"]) for f in flist)
-    add(prefix + "/featurescript-final.json",
-        ok(client, "POST", base + "/featurescript", body={"script": FINAL_SCRIPT % fids, "queries": {}}), "m")
     return paths
 
 
