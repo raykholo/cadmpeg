@@ -605,7 +605,7 @@ class JointTest(unittest.TestCase):
     def test_origin_connectors_use_the_part_studio_origin_found_once_per_studio(self):
         _, client, _ = build('A15a')
         evaluations = [m for m, p in client.log if p.endswith('/featurescript')]
-        self.assertGreaterEqual(len(evaluations), 4)  # two parts measured, two origins resolved
+        self.assertGreaterEqual(len(evaluations), 2)  # two origins resolved; measurements use REST
         a, b = connectors(client)
         self.assertEqual([len(params(c)['originQuery']['queries'][0]['deterministicIds']) for c in (a, b)], [1, 1])
 

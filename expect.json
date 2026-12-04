@@ -50,6 +50,52 @@
    ],
    "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic 1/4-20 UNC: 3 faces; check standard-table diameter adjustment and live thread Length expression thread_len, standalone user parameter 8 mm, offset 0 from z=20. Changing thread_len to 6 mm must change length; restore 8 mm."
   },
+  "F44a": {
+   "volume": 4800,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     2
+    ]
+   ],
+   "size": [
+    60,
+    40,
+    2
+   ],
+   "solids": 1,
+   "faces": 6,
+   "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side One."
+  },
+  "F44b": {
+   "volume": 4800,
+   "bbox": [
+    [
+     0,
+     0,
+     -2
+    ],
+    [
+     60,
+     40,
+     0
+    ]
+   ],
+   "size": [
+    60,
+    40,
+    2
+   ],
+   "solids": 1,
+   "faces": 6,
+   "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
+  },
   "F45a": {
    "volume": 2560,
    "bbox": [

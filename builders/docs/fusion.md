@@ -73,6 +73,10 @@ parameter updates the thread. The native API is documented under
 [ThreadFeatureInput.threadLength](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ThreadFeatureInput_threadLength.htm)
 and [UserParameters.add](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/UserParameters_add.htm).
 
+## F44: sheet-metal Face
+
+We keep F44a and F44b as `not_scripted`: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path. We do not substitute an Extrude or a Flange for the requested Face. This is a mapping limitation, not a claim that every Fusion release lacks the UI command. We need public documentation for Face creation, rule selection and material-side control before enabling either variant.
+
 ## F43: nested external archive
 
 Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43.

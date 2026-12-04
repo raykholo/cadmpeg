@@ -7058,6 +7058,122 @@
       "scripted": true
     },
     {
+      "id": "F44",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Sheet-metal Face: material side",
+      "base": null,
+      "source_text": "Fusion onlyA sheet-metal Face from a 60 × 40 rectangle on XY, x 0…60, y 0…40, z = 0. Use the sheet metal rule: thickness 2 mm, bend radius 1 mm, gap 0.5 mm. Material on Side One (+Z). The result is one solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, 0)…(60, 40, 2) mm.How: New design, units mm, with design history enabled. Sheet Metal → Sheet Metal Rules: make and activate a rule with these values. Create Sketch on XY, rectangle with opposite corners at the origin and (60, 40), fully constrained with horizontal and vertical edges and dimensions 60 and 40. Finish Sketch. Sheet Metal → Create → Face, select the closed rectangle, thickness from the rule, Side One. Keep the Face in the timeline. If this release has no Face command or no side choice, skip F44 and tell us which option is missing.",
+      "expect": {
+        "a": {
+          "volume": 4800,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              60,
+              40,
+              2
+            ]
+          ],
+          "size": [
+            60,
+            40,
+            2
+          ],
+          "solids": 1,
+          "faces": 6,
+          "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side One."
+        },
+        "b": {
+          "volume": 4800,
+          "bbox": [
+            [
+              0,
+              0,
+              -2
+            ],
+            [
+              60,
+              40,
+              0
+            ]
+          ],
+          "size": [
+            60,
+            40,
+            2
+          ],
+          "solids": 1,
+          "faces": 6,
+          "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
+        }
+      },
+      "scripted": false,
+      "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    60,
+                    40,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "face",
+              "app": {
+                "profile": "last",
+                "thickness": 2,
+                "bend_radius": 1,
+                "gap": 0.5,
+                "thickness_source": "rule",
+                "material_side": "side_one"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyA sheet-metal Face from a 60 × 40 rectangle on XY, x 0…60, y 0…40, z = 0. Use the sheet metal rule: thickness 2 mm, bend radius 1 mm, gap 0.5 mm. Material on Side One (+Z). The result is one solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, 0)…(60, 40, 2) mm.How: New design, units mm, with design history enabled. Sheet Metal → Sheet Metal Rules: make and activate a rule with these values. Create Sketch on XY, rectangle with opposite corners at the origin and (60, 40), fully constrained with horizontal and vertical edges and dimensions 60 and 40. Finish Sketch. Sheet Metal → Create → Face, select the closed rectangle, thickness from the rule, Side One. Keep the Face in the timeline. If this release has no Face command or no side choice, skip F44 and tell us which option is missing."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "app": {
+                  "profile": "last",
+                  "thickness": 2,
+                  "bend_radius": 1,
+                  "gap": 0.5,
+                  "thickness_source": "rule",
+                  "material_side": "side_two"
+                }
+              }
+            }
+          ],
+          "source_text": "from a: Save As F44b; edit only the Face material side to Side Two (−Z), keeping the sketch and rule. One solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, −2)…(60, 40, 0) mm"
+        }
+      }
+    },
+    {
       "id": "F43",
       "rev": 2,
       "app": "fusion",
