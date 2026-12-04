@@ -304,7 +304,11 @@ class EnvironmentReads(unittest.TestCase):
 
 class Versions(unittest.TestCase):
     def test_the_builders_carry_a_new_version(self):
-        self.assertIn('2026.12.02.1', (DIST / 'inventor/build_inventor.py').read_text())
+        import emit_inventor
+        import version_guard
+        version = emit_inventor.BUILDER_VERSION
+        self.assertGreater(version_guard.parse_version(version), version_guard.parse_version(emit_inventor.LAST_PUBLISHED))
+        self.assertIn(version, (DIST / 'inventor/build_inventor.py').read_text())
 
 
 if __name__ == '__main__':

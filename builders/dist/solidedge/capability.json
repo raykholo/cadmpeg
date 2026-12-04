@@ -665,6 +665,30 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""

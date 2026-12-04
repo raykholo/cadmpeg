@@ -15,7 +15,7 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.03.22'
+BUILDER_VERSION = '2026.12.04.2'
 LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
@@ -150,8 +150,9 @@ def _designs(specs):
             continue
         for design in core.iter_recipes(spec):
             if design['id'][0] in FAMILIES and design['id'] not in seen:
-                if app == 'fusion':
-                    # The Fusion spec's scripted flag and reason describe Fusion's API, not FreeCAD's.
+                if app in ('inventor', 'fusion'):
+                    # The Inventor and Fusion specs' scripted flags and reasons describe their own APIs, not
+                    # FreeCAD's: FreeCAD's verdict comes from the operations (see _design_why).
                     design['scripted'], design['why_not'] = True, ''
                 seen[design['id']] = design
     for path in (N_SPEC, ASM_SPEC):
