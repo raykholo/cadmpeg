@@ -3335,7 +3335,7 @@ LIMIT_PARAMS = {
 }
 NO_ASM_OP = {
     "pattern": "an assembly Pattern feature (builders/tests/onshape_assembly_featurespecs.json: patternType, seeds, direction, "
-               "distance, instanceCount) is scripted for one linear X direction; other pattern forms are not scripted yet",
+               "distance, instanceCount) is scripted for a single linear X, Y or Z direction, including subassembly seeds",
     "mirror": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is "
               "outside the instance, transform and mate vocabulary this builder drives",
     "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
@@ -3602,8 +3602,8 @@ def parse_assembly(ops, built=()):
             plan["mates"].append(mates[name])
         elif "pattern" in op:
             pattern = op["pattern"]
-            if not pattern.get("dir1") or pattern["dir1"].get("axis") != "X" or pattern.get("dir2", {}).get("count", 1) != 1:
-                raise NotScripted("assembly Pattern feature: only a single X direction is scripted")
+            if not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
+                raise NotScripted("assembly Pattern feature: a single linear X, Y or Z direction is required")
             known(pattern.get("component"))
             plan["patterns"].append(pattern)
         elif "joint" in op:
@@ -3671,7 +3671,15 @@ def derive_key(plan):
             r = mat_mul(rot, ins["R"])
             at = [a + b for a, b in zip(mat_vec(rot, ins["t"]), t)]
             if ins["kind"] == "sub":
-                walk(subs[ins["ref"]], prefix + ins["name"] + "/", r, at)
+                pattern = next((v for v in p["patterns"] if v["component"] == ins["name"]), None)
+                count = pattern["dir1"]["count"] if pattern else 1
+                for n in range(count):
+                    offset = [0.0, 0.0, 0.0]
+                    if pattern:
+                        offset["XYZ".index(pattern["dir1"]["axis"])] = n * pattern["dir1"]["spacing"]
+                    copy_at = [a + b for a, b in zip(at, mat_vec(rot, offset))]
+                    name = ins["name"] + ("#%d" % (n + 1) if pattern else "")
+                    walk(subs[ins["ref"]], prefix + name + "/", r, copy_at)
                 continue
             free = not prefix and ins["name"] in moved and not ins["grounded"]
             item = {"path": prefix + ins["name"], "part": ins["ref"], "t": at, "R": r, "suppressed": ins["suppressed"],
@@ -3892,21 +3900,48 @@ class AssemblyRun:
         self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
         for pattern in plan["patterns"]:
             comp = pattern["component"]
+            # A subassembly seed remains a single root occurrence. Resolve direction
+            # geometry on its first leaf, retaining the complete occurrence path.
             direction_comp = plan["inserts"][0]["name"]
-            builder = self.studios[info.recipes[direction_comp]][0]
-            # Resolve the +X face at the centre of the block's right side.
-            # Face selectors need a point as well as a normal; the ring's
-            # cylindrical surface cannot supply this planar direction.
-            lo, hi = self.components[info.recipes[direction_comp]]["expect"]["bbox"]
-            point = [hi[0], (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2]
-            row = builder.resolve([("face", {"contains": point, "normal": "+X"})])[0]
-            direction = occurrence_parameter("direction", [info.ids[direction_comp]], row["ids"])
+            leaf = next(k for k in info.leaves if k == direction_comp or k.startswith(direction_comp + "/"))
+            path = info.leaves[leaf]
+            recipe = info.recipes[direction_comp]
+            if recipe is None:
+                sub_plan = next(p for f, p in plan["subs"] if f == next(
+                    i["ref"] for i in plan["inserts"] if i["name"] == direction_comp))
+                recipe = sub_plan["inserts"][0]["ref"]
+            builder = self.studios[recipe][0]
+            lo, hi = self.components[recipe]["expect"]["bbox"]
+            axis = pattern["dir1"]["axis"]
+            point = [(a + b) / 2 for a, b in zip(lo, hi)]
+            point["XYZ".index(axis)] = hi["XYZ".index(axis)]
+            row = builder.resolve([("face", {"contains": point, "normal": "+" + axis})])[0]
+            direction = occurrence_parameter("direction", path, row["ids"])
             seed = occurrence_parameter("seeds", [info.ids[comp]], [])
             d = pattern["dir1"]
+            before = {i["id"] for i in self.definition(info).get("instances") or []}
             self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
                                "parameters": [enum("patternType", "Pattern type", "LINEAR"), seed, direction,
                                               qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
                                               boolean("equalSpacing", False), boolean("flipPrimary", False)]})
+            if info.recipes[comp] is not None:
+                # Part patterns retain the existing unnumbered seed placement check.
+                continue
+            # Pattern occurrences are created by the feature, not /instances.
+            # The answer key numbers the seed as #1 and preserves child paths.
+            root = self.definition(info)
+            added = {i["id"] for i in root.get("instances") or []} - before
+            if len(added) != d["count"] - 1:
+                raise RuntimeError("pattern %s: expected %d new instances, found %d" %
+                                   (comp, d["count"] - 1, len(added)))
+            poses = {o["path"][0]: o["transform"] for o in root.get("occurrences") or [] if len(o["path"]) == 1}
+            axis_index = "XYZ".index(axis)
+            copies = sorted(added, key=lambda iid: poses[iid][4 * axis_index + 3])
+            leaves = [(name[len(comp):], ids[1:]) for name, ids in info.leaves.items()
+                      if name == comp or name.startswith(comp + "/")]
+            for n, iid in enumerate([info.ids[comp]] + copies, 1):
+                for suffix, child_ids in leaves:
+                    info.leaves["%s#%d%s" % (comp, n, suffix)] = [iid] + child_ids
         for m in plan["mates"]:
             if m["mate_type"] == "TANGENT":
                 queries = []

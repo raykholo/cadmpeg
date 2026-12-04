@@ -33,8 +33,8 @@ C. Round 2: the CAM build (about 90 minutes, all by the macro)
     First it runs a short self-test (about 10 seconds): one plate appears, gets CAM data and closes unsaved.
     That is expected; the real parts follow.
  2. At the end a message says how many recipes succeeded and which zip to send
-    (FixtureBuilder-SolidWorksCAM-<version>.zip on your Desktop; if the Desktop cannot be written, in
-    C:\Users\Public\Documents\FixtureBuilder). The macro writes the zip itself. Send back that zip.
+    (FixtureBuilder-SolidWorksCAM-<version>.zip in C:\Users\Public\Documents\FixtureBuilder; nothing is
+    put on your Desktop). The macro writes the zip itself. Send back that zip.
     If some recipes fail, still send the zip: its FixtureBuilder-CAM.log says which CAM step failed and why,
     and that is what we fix next.
 

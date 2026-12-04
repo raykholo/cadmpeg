@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.04.5'
+BUILDER_VERSION = '2026.12.02.99'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -905,7 +905,8 @@ class Builder:
                     continue
                 copy = candidate.CopyTo(self.doc, True)
                 copy.DisplayName = title
-                copy.Item("generic_diffuse").Value = self.app.TransientObjects.CreateColor(*COLORS[color])
+                diffuse = typed_object(copy.Item("generic_diffuse"), "ColorAssetValue")
+                diffuse.Value = self.app.TransientObjects.CreateColor(*COLORS[color])
                 return copy
         raise NotScripted("appearance: no library appearance with a generic_diffuse color was found")
 
