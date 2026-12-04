@@ -92,9 +92,9 @@ class RevolveTest(unittest.TestCase):
         self.assertTrue(p['fullRevolve']['value'])
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
-        # sketch, axis evaluation, revolve, and the REST measurement (bounding boxes and mass properties);
+        # sketch, axis evaluation, revolve, and measurement;
         # the first Part Studio comes with the document.
-        self.assertEqual(row['build_calls'], 5)
+        self.assertEqual(row['build_calls'], 4)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
         row, client = build('P02b')
@@ -215,7 +215,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
+        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
                                 ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
@@ -338,7 +338,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
         # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
-        self.assertEqual(len(evaluations), 1)
+        self.assertEqual(len(evaluations), 4)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')

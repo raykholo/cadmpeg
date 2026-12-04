@@ -51,6 +51,7 @@ const USAGE: &str = "usage: fixture-portal <command>
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; a redo named
                           S03a-v2.ipt counts as S03a (the highest -vN wins); --keep-note keeps
                           the ones that don't match, with that note
+  move-batch BATCH HANDLE [--apply]   (move a batch to another member; preview unless applied)
   rerecord-batch BATCH   (record the recipes a batch built but stored no upload for, from its kept files)
   refile-as-fixtures PAIR... [--flow solidworks-2026] [--builder VER] [--app-version VER]
                      [--results results.json] [--log FixtureBuilder.log] [--booklet VER] [--dry-run]
@@ -742,6 +743,15 @@ async fn run() -> Result<(), String> {
             {
                 println!("{line}");
             }
+            Ok(())
+        }
+        "move-batch" => {
+            let batch = args.get(1).and_then(|b| b.parse().ok()).ok_or("give a batch number")?;
+            let handle = args.get(2).ok_or("give a destination handle")?;
+            if args.len() > 4 || (args.len() == 4 && args[3] != "--apply") { return Err("use move-batch BATCH HANDLE [--apply]".into()); }
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data, admin)?;
+            for line in web::move_batch(&st, batch, handle, args.len() == 4)? { println!("{line}"); }
             Ok(())
         }
         "rerecord-batch" => {

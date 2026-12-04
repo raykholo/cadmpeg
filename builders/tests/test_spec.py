@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Booklet coverage, provenance, geometry and shared generation contract."""
 import copy
 from html.parser import HTMLParser
@@ -85,7 +86,7 @@ def booklet_rows(app):
         # The SolidWorks spec also carries F04 (from the Fusion rows; Extents To has no SolidWorks route, so its variant d is left out), D06 (the
         # Inventor row) and the drawing companions D10 and D12 of those two parts; the booklet marks them for other programs.
         extra = app == 'solidworks' and (section, rid) in SOLIDWORKS_EXTRA
-        include = include or extra
+        include = include or extra or (rid == "F42" and app in ("inventor", "onshape", "solidworks"))
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
             if extra and rid == 'F04':
@@ -226,6 +227,13 @@ class SpecTests(unittest.TestCase):
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
                 self.assertEqual((core.BUILDERS/'dist'/app/'README.md').read_bytes(),
                                  (core.BUILDERS/'docs'/(app+'.md')).read_bytes())
+            kit = Path(folder)/'solidworks-cam'
+            for name in ('FixtureBuilder-CAM.bas', 'CamApiProbe.bas', 'RUN-ME-FIRST.txt',
+                         'controlled-pairs.json', 'SPEC.md', 'API-COVERAGE.md'):
+                self.assertEqual((kit/name).read_bytes(),
+                                 (core.BUILDERS/'drafts'/'solidworks-cam'/name).read_bytes())
+            self.assertEqual((kit/'README.md').read_bytes(),
+                             (core.BUILDERS/'docs'/'solidworks-cam.md').read_bytes())
             totals = json.loads((Path(folder)/'coverage.json').read_text())
             self.assertEqual(set(totals), set(core.APPS) | {'freecad', 'creo'})
             self.assertEqual((core.BUILDERS/'dist/coverage.json').read_bytes(),
@@ -242,7 +250,7 @@ class SpecTests(unittest.TestCase):
                     expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
                             else len(list(core.iter_recipes(self.specs[app]))))
                 # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (101).
-                expected += 111 if app == 'solidedge' else 0
+                expected += 112 if app == 'solidedge' else 0
                 self.assertEqual(counts['designs'], expected)
                 self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
                 self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)
@@ -267,7 +275,7 @@ class SpecTests(unittest.TestCase):
                     relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
                     if relative == 'inventor/Inventor-builder-latest.zip':
                         continue  # assembled at deploy time by builders/package/inventor_bundle.py, never stored in git
-                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|alibre|nx|freecad|creo)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs)\Z')
+                    self.assertRegex(relative, r'\A(?:inventor|solidworks|solidworks-cam|fusion|solidedge|onshape|alibre|nx|freecad|creo)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs)\Z')
                     self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
 
     def test_unsafe_output_paths_rejected(self):

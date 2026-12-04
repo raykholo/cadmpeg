@@ -63,11 +63,11 @@ def poll_delays():
 POLL_DELAYS = poll_delays()
 MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
-# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 42 calls, with the extra DRAWING_JSON
-# export that reads them and the REST bounding-box and mass-property reads; 39 without the export), each of its 8 polled
+# D13a to D18a in the mock when the views list does not name the views (D16a: 41 calls, with the extra DRAWING_JSON
+# export that reads them; 38 without the export), each of its 8 polled
 # requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
-# Part Studio when it fails at the last step: 42 + 8 * 15 + 2 = 164. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 164
+# Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 163
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -527,15 +527,13 @@ def plain(value):
 
 
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
-SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc"))
+SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc", "interpolated_spline"))
 BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measures a plane offset along
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
     "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
-                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
 NO_SHEET = {}
@@ -807,11 +805,14 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "interpolation_spline_sketch":
+                base, offset = parse_plane(params["plane"])
+                sketches.append({"base": base, "plane": params["plane"], "edges": []})
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
+                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1088,6 +1089,12 @@ class Builder:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
 
+    def app_interpolation_spline_sketch(self, op, params):
+        return self.sketch({"type": "sketch", "plane": params["plane"],
+                            "entities": [{"type": "interpolated_spline",
+                                          "points": params["points"], "closed": params.get("closed", False)}],
+                            "name": self.name(op, "Spline sketch"), "dims": False})
+
     def app_appearance(self, op, params):
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
@@ -1240,6 +1247,12 @@ class Builder:
                 edges.append(pre)
             elif t == "arc":
                 ents.append(arc(pre, *arc_ends(e, frame)))
+                edges.append(pre)
+            elif t == "interpolated_spline":
+                ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
+                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline",
+                                          "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
+                                          "isPeriodic": bool(e.get("closed"))}})
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
@@ -1729,16 +1742,17 @@ class Builder:
         return fid
 
     def measure(self):
+        script = ("function(context is Context, queries is map) {\n"
+                  "  const bodies = qAllModifiableSolidBodies();\n"
+                  "  if (size(evaluateQuery(context, bodies)) == 0) return {'volume': 0};\n"
+                  "  const bounds = evBox3d(context, {'topology': bodies, 'tight': true});\n"
+                  "  return {'volume': evVolume(context, {'entities': bodies}) / (millimeter ^ 3),\n"
+                  "          'min': [bounds.minCorner[0] / millimeter, bounds.minCorner[1] / millimeter, bounds.minCorner[2] / millimeter],\n"
+                  "          'max': [bounds.maxCorner[0] / millimeter, bounds.maxCorner[1] / millimeter, bounds.maxCorner[2] / millimeter]};\n"
+                  "}")
         if self.measured is None:
-            box = self.rest("boundingboxes", {"includeHidden": False, "includeWireBodies": False})
-            mass = self.rest("massproperties")
-            bodies = mass.get("bodies", {})
-            values = [bodies["-all-"]] if "-all-" in bodies else bodies.values()
-            result = {"volume": sum(v["volume"][0] for v in values) * 1e9}
-            if all(k in box for k in ("lowX", "lowY", "lowZ", "highX", "highY", "highZ")):
-                result.update(min=[box["low" + c] * 1000 for c in "XYZ"],
-                              max=[box["high" + c] * 1000 for c in "XYZ"])
-            self.measured = (result, "REST")
+            result, raw = self.evaluate(script)
+            self.measured = (result, str(raw.get("libraryVersion", "")))
         return self.measured
 
 

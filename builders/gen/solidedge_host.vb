@@ -155,10 +155,22 @@ Public Module SolidEdgeFixtureHost
     ' Every file in the run folder, listed by a recipe or not. STEP headers are rewritten. Text (.log, .json, .txt, .dxf) is
     ' scrubbed in its own encoding and checked again; every file is byte-scanned. A file that still holds something private, or
     ' that cannot be read, rewritten or scanned, is removed.
+    ' A drawing of several sheets exports one DXF per sheet into <id>-dxf and zips them as <id>.zip while the recipe runs,
+    ' before the sheets are scrubbed. Live on z87 (2026-12-04, D07a, 2 sheets) the sweep could not check that compressed copy
+    ' and removed it, failing D07a. So the sweep skips such a zip, scrubs the sheet DXFs with every other file, and then
+    ' writes the zip again from the scrubbed sheets.
+    Private Function SheetFolderOf(ByVal zip As String) As String
+        Return Path.Combine(Path.GetDirectoryName(zip), Path.GetFileNameWithoutExtension(zip) & "-dxf")
+    End Function
     Public Sub PrivacySweep(ByVal run As String)
         Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+        Dim sheetZips As New List(Of String)()
         For Each full As String In Directory.GetFiles(run, "*", SearchOption.AllDirectories)
             Dim ext As String = Path.GetExtension(full).ToLowerInvariant()
+            If ext = ".zip" AndAlso Directory.Exists(SheetFolderOf(full)) Then
+                sheetZips.Add(full)
+                Continue For
+            End If
             Try
                 If ext = ".step" OrElse ext = ".stp" Then UpdateStepHeader(full)
                 Dim bytes As Byte() = System.IO.File.ReadAllBytes(full)
@@ -199,6 +211,24 @@ Public Module SolidEdgeFixtureHost
                     hit = SolidEdgeFixtureBuilder.PrivateInBytes(bytes, NamePattern())
                 End If
                 If hit <> "" Then Throw New Exception("it holds " & hit)
+            Catch ex As Exception
+                RemovePrivateFile(full)
+                Notes.Add("privacy: removed " & HidePrivatePath(Relative(run, full), False) & ": " & HidePrivatePath(ex.Message, False))
+            End Try
+        Next
+        For Each full As String In sheetZips
+            Try
+                Dim sheets As String() = Directory.GetFiles(SheetFolderOf(full))
+                Array.Sort(sheets, StringComparer.OrdinalIgnoreCase)
+                For Each sheet As String In sheets
+                    If Dropped.ContainsKey(sheet) Then Throw New Exception("the sweep removed " & Path.GetFileName(sheet))
+                Next
+                System.IO.File.Delete(full)
+                Using archive As System.IO.Compression.ZipArchive = System.IO.Compression.ZipFile.Open(full, System.IO.Compression.ZipArchiveMode.Create)
+                    For Each sheet As String In sheets
+                        System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(archive, sheet, Path.GetFileName(sheet), System.IO.Compression.CompressionLevel.Optimal)
+                    Next
+                End Using
             Catch ex As Exception
                 RemovePrivateFile(full)
                 Notes.Add("privacy: removed " & HidePrivatePath(Relative(run, full), False) & ": " & HidePrivatePath(ex.Message, False))

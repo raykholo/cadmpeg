@@ -46,7 +46,7 @@ class ScopeTests(Round4Base):
         self.scope['preflight'](by_id['D05a'])
         # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); round 19b scripts the other 15 (A20 to A24, A26): 148.
         self.assertEqual(sum(d['scripted'] for d in self.designs), 163)
-        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + COMPANIONS))
+        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + COMPANIONS + ('F42a',)))
         for design_id in COMPANIONS:
             with self.subTest(design=design_id), self.assertRaises(self.scope['NotScripted']):
                 self.scope['preflight'](by_id[design_id])

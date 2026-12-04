@@ -534,6 +534,37 @@
             "type",
             "p"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "interpolated_spline"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "minItems": 2
+            },
+            "closed": {
+              "type": "boolean"
+            },
+            "construction": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "points",
+            "closed"
+          ]
         }
       ]
     },
