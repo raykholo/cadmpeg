@@ -236,7 +236,7 @@ fn project_without_blobs(design: &mut Design, tails: &Tails<'_>) -> Vec<LossNote
         fidelity: &fidelity,
     };
     let mut losses = Vec::new();
-    let carried = project(
+    let (carried, _) = project(
         &ctx,
         &mut design.ir,
         &sources,
@@ -482,6 +482,7 @@ fn want(state: i64, consumed: &[u64]) -> Want {
 
 fn records(records: Topology) -> StateRecords {
     StateRecords {
+        projected_ends: 0,
         records,
         unknowns: Vec::new(),
         notes: Vec::new(),
@@ -578,6 +579,7 @@ fn run_under(
     let mut stops = Vec::new();
     let mut marks = Marks::new();
     let mut reader = Reader {
+        projected_ends: 0,
         ctx: &ctx,
         ir: &design.ir,
         fidelity,
@@ -1358,6 +1360,7 @@ fn surface_state(bytes: Vec<u8>) -> (Design, Vec<Result<Read, String>>, UnknownR
         vec![(
             want(1, &[]),
             Ok(StateRecords {
+                projected_ends: 0,
                 records: Topology {
                     surfaces: vec![surface],
                     ..Topology::default()
@@ -1751,6 +1754,7 @@ fn an_admission_note_of_a_record_that_a_state_states_charges_a_loss_keyed_by_its
         curve: point(name, 0.0).id.as_str().to_owned(),
     };
     let state = StateRecords {
+        projected_ends: 0,
         notes: vec![note("own"), note("held")],
         ..records(points(vec![point("own", 1.0), point("held", 2.0)]))
     };

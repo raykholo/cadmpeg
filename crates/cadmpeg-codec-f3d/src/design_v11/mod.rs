@@ -118,6 +118,7 @@ pub(crate) struct Sources<'a> {
 /// What the projection states beside the design.
 #[derive(Default)]
 pub(crate) struct Projected {
+    pub(crate) projected_ends: usize,
     /// The native records that the evaluations reference and the document does
     /// not hold.
     pub(crate) carried: Vec<UnknownRecord>,
@@ -619,9 +620,10 @@ pub(crate) fn project_with_states(
         );
     }
     let mut carried = Vec::new();
+    let mut projected_ends = 0;
     match (root, state_sources) {
         (Some(root), Some(sources)) => {
-            carried = states::project(ctx, ir, sources, &root, &tails, losses)?;
+            (carried, projected_ends) = states::project(ctx, ir, sources, &root, &tails, losses)?;
         }
         (Some(root), None) if records.stored_histories => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
@@ -632,6 +634,7 @@ pub(crate) fn project_with_states(
         _ => {}
     }
     Ok(Projected {
+        projected_ends,
         carried,
         marks,
         member_scopes,

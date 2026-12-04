@@ -125,7 +125,8 @@ pub(crate) type Tails<'a> = HashMap<(&'a str, u64), Tail<'a>>;
 
 /// Pushes to `ir` the evaluations of the stored states of `scope`, and to
 /// `losses` a note for each state it does not state. Returns the native
-/// records that the evaluations reference and the document does not hold.
+/// records that the evaluations reference and the document does not hold,
+/// and the number of line endpoints projected in their stored snapshots.
 /// The walk runs as a task of `ctx`: where it fails, or its charges reach a
 /// limit of the decode, `ir` and `ctx` are unchanged and one loss names the
 /// scope.
@@ -136,13 +137,14 @@ pub(crate) fn project(
     scope: &Scope,
     tails: &Tails<'_>,
     losses: &mut Vec<LossNote>,
-) -> Result<Vec<UnknownRecord>, CodecError> {
+) -> Result<(Vec<UnknownRecord>, usize), CodecError> {
     let arena = DecodeArena::new();
     let local = ctx.checkpoint().resume(&arena);
     let mut evaluations = Vec::new();
     let mut carried = Vec::new();
     let mut found = Vec::new();
-    let read = Reader {
+    let mut reader = Reader {
+        projected_ends: 0,
         ctx: &local,
         ir,
         fidelity: sources.fidelity,
@@ -152,8 +154,10 @@ pub(crate) fn project(
         bindings: &sources.records.design_body_bindings,
         body_states: &sources.records.body_states,
         losses: &mut found,
-    }
-    .read(sources.scan, &mut evaluations, &mut carried);
+    };
+    let read = reader.read(sources.scan, &mut evaluations, &mut carried);
+    let projected_ends = reader.projected_ends;
+    drop(reader);
     let unfit = || "the walk does not fit the decode's resource limits left".to_owned();
     let outcome = match read {
         _ if local.resource_refusal().is_some() => Err(unfit()),
@@ -167,14 +171,14 @@ pub(crate) fn project(
         Ok(()) => {
             losses.extend(found);
             ir.design.evaluations.extend(evaluations);
-            Ok(carried)
+            Ok((carried, projected_ends))
         }
         Err(reason) => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
                 "scope {}: the states after its timeline items are not stated: {reason}.",
                 scope.definition
             )));
-            Ok(Vec::new())
+            Ok((Vec::new(), 0))
         }
     }
 }
@@ -1171,6 +1175,7 @@ impl Chain<'_, '_> {
 
 /// What reads the stored states of one scope.
 struct Reader<'r, 'c> {
+    projected_ends: usize,
     ctx: &'r DecodeContext<'c>,
     ir: &'r CadIr,
     fidelity: &'r SourceFidelity,
@@ -1845,6 +1850,10 @@ impl<'r> Reader<'r, '_> {
             }
             self.notes(&delta.records, current.records(), &sources, &id);
             sort(&mut delta.records);
+            self.projected_ends += sources
+                .iter()
+                .map(|source| source.projected_ends)
+                .sum::<usize>();
             out.push(Evaluation {
                 id: id.clone(),
                 scope: scope.definition.clone(),
@@ -1895,7 +1904,8 @@ impl<'r> Reader<'r, '_> {
         }
         let stated = stated(records, current, &noted);
         for note in sources.iter().flat_map(|source| &source.notes) {
-            if stated.contains(note.record()) {
+            if stated.contains(note.record()) || matches!(note, Note::LineEndpointOffCarrier { .. })
+            {
                 self.losses
                     .push(note.loss(&format!("{evaluation} {}", note.record())));
             }

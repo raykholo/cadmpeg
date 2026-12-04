@@ -100,6 +100,7 @@ pub(crate) struct Want {
 /// The records of one stored state.
 pub(crate) struct StateRecords {
     pub(crate) records: Topology,
+    pub(crate) projected_ends: usize,
     /// The native records of the state that its records leave undecoded.
     pub(crate) unknowns: Vec<UnknownRecord>,
     /// What the admission of its records leaves unstated.
@@ -441,10 +442,11 @@ impl StateDecoder<'_> {
         let mut notes = Vec::new();
         let admitted = remainder.and_then(|remainder| {
             geometry_admission::admit_noted(ctx, &mut scratch, &mut notes)
-                .map(|()| remainder.unknowns)
+                .map(|projected| (remainder.unknowns, projected))
         });
         match admitted {
-            Ok(unknowns) => Ok(Ok(StateRecords {
+            Ok((unknowns, projected_ends)) => Ok(Ok(StateRecords {
+                projected_ends,
                 records: scratch.geometry,
                 unknowns,
                 notes,

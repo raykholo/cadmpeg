@@ -1574,7 +1574,8 @@ impl<'a> F3dDecodeSession<'a> {
             &mut ir.up_axis,
             &mut report.losses,
         );
-        geometry_admission::admit(ctx, &mut ir, &mut report.losses)?;
+        let projected_ends = geometry_admission::admit(ctx, &mut ir, &mut report.losses)?;
+        geometry_admission::record_projected(&mut report.coverage, projected_ends);
         // ASM transfer already charged its delta; keep the running counter in
         // sync so a later admit_entities call cannot double-count those bodies.
         let mut admitted_entities = u64_from_index(ir.entity_count());
@@ -2672,6 +2673,10 @@ pub(crate) fn decode_scanned(
                     Ok(())
                 },
             )?;
+            geometry_admission::record_projected(
+                &mut decoded.body.coverage,
+                projected.projected_ends,
+            );
             refresh_parameter_unit_loss(ctx, &decoded.ir, &mut decoded.body.losses)?;
             decoded.source_fidelity.attach_native_unknown_records(
                 &mut decoded.ir,

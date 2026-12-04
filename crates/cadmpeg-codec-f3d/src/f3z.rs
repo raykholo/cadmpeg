@@ -399,7 +399,10 @@ fn finalize_result(
                         )
                     });
                 match result {
-                    Ok(carried) => projected.carried.extend(carried),
+                    Ok((carried, projected_ends)) => {
+                        projected.carried.extend(carried);
+                        projected.projected_ends += projected_ends;
+                    }
                     Err(error) => body
                         .losses
                         .push(F3dLossCode::HistoryStatesUnread.note(format!(
@@ -410,6 +413,10 @@ fn finalize_result(
             }
         }
     }
+    crate::decode::geometry_admission::record_projected(
+        &mut body.coverage,
+        projected.projected_ends,
+    );
     source_fidelity.attach_native_unknown_records(&mut ir, "f3d", projected.carried, ctx)?;
     crate::design_v11::exactness::annotate(&ir, &mut source_fidelity.annotations, projected.marks)?;
     ir.finalize();

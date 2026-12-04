@@ -996,6 +996,7 @@ pub(crate) enum F3dLossCode {
     VertexToleranceWidened,
     /// A cache-first spring support pcurve has no admitted endpoint relation.
     SpringSupportPcurveUnresolved,
+    LineEndpointOffCarrier,
     /// A native support pcurve has no surface in its construction chart.
     ProceduralSupportChartUnresolved,
     /// Coedges carry a UV pcurve reference with no decodable 2D carrier.
@@ -1845,6 +1846,7 @@ impl F3dLossCode {
                 "geometry.procedural-support-chart-unresolved"
             }
             Self::SpringSupportPcurveUnresolved => "geometry.spring-support-pcurve-unresolved",
+            Self::LineEndpointOffCarrier => "geometry.line-endpoint-off-carrier",
             Self::PcurveUndecoded => "geometry.pcurve-undecoded",
             Self::BlendSupportPartial => "geometry.blend-support-partial",
             Self::SolvedRecordUntyped => "geometry.solved-record-untyped",
@@ -2432,6 +2434,7 @@ impl F3dLossCode {
             | Self::SurfaceShapeNotDecoded
             | Self::ProceduralCurveUndecoded
             | Self::ProceduralSupportChartUnresolved
+            | Self::LineEndpointOffCarrier
             | Self::SpringSupportPcurveUnresolved
             | Self::PcurveUndecoded
             | Self::BlendSupportPartial
@@ -3015,6 +3018,7 @@ impl F3dLossCode {
             | Self::SketchCurveUnprofiledSelected => LossTaxonomy::DecodeDiagnostic,
             Self::ProceduralCurveUndecoded
             | Self::ProceduralSupportChartUnresolved
+            | Self::LineEndpointOffCarrier
             | Self::SpringSupportPcurveUnresolved
             | Self::BlendSupportPartial => LossTaxonomy::ProceduralReduced,
             Self::MaterialNotTransferred => LossTaxonomy::MaterialNotTransferred,
