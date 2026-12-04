@@ -73,22 +73,3 @@ Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharin
 **API members to verify.** These calls were written from Inventor's documentation and were not measured on an install (the builder treats a failure of any of them as "cannot tell" and carries on): `Application.InstallPath`, `ApplicationAddIn.Activated` and `Activate`, `ApplicationAddIns.ItemById` for the STEP and PDF translator class ids, `DesignProject.TemplatesPath`, `FileManager.GetTemplateFile` with the metric system of measure, `Documents.Add` with an empty template name for a blank document. The iLogic rule loads `System.Windows.Forms.OpenFileDialog` by name for the template picker.
 
 **Privacy.** No user or computer name is written to any file, log or zip. The only real path a person sees is the Desktop path in their own end box.
-
-### Inventor 2026 unresolved API failures
-
-We have not yet resolved these failures from the reported runs. The error codes
-alone do not identify the failing statement; we need the failing statement and
-the vendor signature before changing arguments. Earlier releases retain their
-existing behavior.
-
-| Recipes | Not yet reason and required evidence |
-| --- | --- |
-| X04a, X04b | The projected-edge sketch calls AddByProjectingEntity, AddTwoPointDistance and AddGround before extrusion. E_INVALIDARG does not distinguish a rejected dimension from projection or profile creation. We need the failing statement and the documented argument constraints; suppressing the exception could export an open profile. |
-| X06a, X06b, X06c | Three-point arcs and their radius/ground constraints precede extrusion. We need the failing statement and SketchArcs.AddByThreePoints / DimensionConstraints.AddRadius signatures before changing the point order or constraint placement. |
-| X11a, X11b | The D-shaped source sketch shares the X06 arc calls; the later extrusion uses SetToExtent. We need the failing statement to distinguish sketch construction from the extent call and its optional arguments. |
-| A05a, A05b | Insert selects circular edges at the pin bottom and hole top. We need the matching edges' geometry, centers and adjacent face normals to distinguish duplicate seam edges from a misplaced occurrence. Selecting the first match would lose the geometric intent. |
-| A06a, A06b | The cylindrical face selection calls Evaluator.GetNormalAtPoint with a Python list before AddTangentConstraint. We need the failing statement and the documented SAFEARRAY input/output signature to distinguish evaluator marshalling from constraint entity typing. |
-
-P15 diffuse color assignment now casts the generic AssetValue to ColorAssetValue
-before accessing Value. The named generic_diffuse property is a color; unrelated
-asset property types are not read or modified.
