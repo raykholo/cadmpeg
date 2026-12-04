@@ -3857,9 +3857,9 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    "deterministicIds": list(ids)}]},
               boolean("flipPrimary", bool(flip))]
-    for axis, value in zip("XYZ", offset):
+    for name_axis, value in zip("XYZ", offset):
         if abs(value) > TOL_MM:
-            params.append(qty("translation" + axis, mm(value)))
+            params.append(qty("translation" + name_axis, mm(value)))
     if axis != "Z":
         # Cached mateConnector spec: transform rotates the primary Z about X or Y.
         params.extend([boolean("transform", True),
