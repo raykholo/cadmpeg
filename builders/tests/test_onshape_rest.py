@@ -83,9 +83,9 @@ class RestTest(unittest.TestCase):
                      ('created', ('sweep1', 'EDGE'))]
         rows = b.resolve(selectors)
         queries = [runtime.ids_query(r['ids'])['queryString'] for r in rows]
-        self.assertEqual(queries[0], 'sketchEntityQuery(makeId("sk1"), EntityType.EDGE, "e2")')
-        self.assertEqual(queries[1], 'qContainsPoint(qSketchRegion(makeId("sk1")), vector(1.0, 2.0, 3.0) * millimeter)')
-        self.assertEqual(queries[2], 'qCreatedBy(makeId("sweep1"), EntityType.EDGE)')
+        self.assertEqual(queries[0], 'query=sketchEntityQuery(makeId("sk1"), EntityType.EDGE, "e2");')
+        self.assertEqual(queries[1], 'query=qContainsPoint(qSketchRegion(makeId("sk1")), vector(1.0, 2.0, 3.0) * millimeter);')
+        self.assertEqual(queries[2], 'query=qCreatedBy(makeId("sweep1"), EntityType.EDGE);')
         self.assertEqual(c.featurescript_calls, 0)
 
     def test_bounds_select_only_solid_parts(self):

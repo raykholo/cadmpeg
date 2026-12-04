@@ -207,14 +207,21 @@ def qlist(pid, queries):
 
 
 def query_string(expression):
-    return {"btType": "BTMIndividualQuery-138", "queryString": expression}
+    # Onshape stores a feature's query as the statement "query=<expression>;".
+    return {"btType": "BTMIndividualQuery-138", "queryString": "query=%s;" % expression}
+
+
+def query_expression(query):
+    """The expression of a query_string() query."""
+    text = query["queryString"]
+    return text[len("query="):-1] if text.startswith("query=") and text.endswith(";") else text
 
 
 def ids_query(ids):
     if ids and all(isinstance(i, dict) and "queryString" in i for i in ids):
         if len(ids) == 1:
             return dict(ids[0])
-        return query_string("qUnion([" + ", ".join(i["queryString"] for i in ids) + "])")
+        return query_string("qUnion([" + ", ".join(query_expression(i) for i in ids) + "])")
     return {"btType": "BTMIndividualQuery-138", "deterministicIds": list(ids)}
 
 

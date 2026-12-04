@@ -1860,7 +1860,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "queryString": "sketchEntityQuery(makeId(\"F1\"), EntityType.EDGE, \"axis\")"
+              "queryString": "query=sketchEntityQuery(makeId(\"F1\"), EntityType.EDGE, \"axis\");"
             }
           ]
         },
