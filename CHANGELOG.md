@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.86 — 2026-12-04
+- Program chips: Inventor and SolidWorks accept any year the portal lists, like the other programs (Inventor 2025+ stays ideal). The Fixture Builders section adds Solid Edge and its guide. Send them: large files wait in a queue, and a format we cannot read yet is kept and marked "not checkable yet".
+
 ## v1.85 — 2026-12-02
 - Extend F43 to three linked insertion levels (top → component → subcomponent → part), with rotation and translation on every occurrence and updated analytic placements and bounds. Correct its manual-check text so the portal can load the answer key. The PDF is not rebuilt yet.
 
