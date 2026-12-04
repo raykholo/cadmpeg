@@ -9,7 +9,7 @@
 ## v1.84 — 2026-12-02
 - Add P18: a three-instance linear feature pattern of a plate cut made after a separate new-body block exists. We specify both solids, the history order and analytic geometry.
 - Script P18 for Inventor, SolidWorks, Fusion, Onshape and FreeCAD; Solid Edge reports the missing earlier-body target mapping, and Alibre and NX retain their precise unsupported-operation reasons.
-
+- We add F44, a synthetic Fusion sheet-metal Face on a 60 × 40 mm rectangle with 2 mm rule thickness: Side One (a) and Side Two (b). Both have analytic volume 4800 mm³ and six faces; their bounding boxes distinguish the material sides. We record both variants as not yet scripted because we have no verified public Face creation and material-side mapping. The PDF still needs rebuilding.
 
 ## v1.84 — 2026-12-02
 - We add F45a/b: one-sided Extrude from the profile plane To Object, ending on another body’s planar face in the same component or a cylinder’s side face in another component. Exact geometry and analytic expectations accompany both. The Fusion builder scripts both with ToEntityExtentDefinition and a component-context face proxy. The PDF still needs rebuilding.

@@ -1011,6 +1011,14 @@
   "scripted": false,
   "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
  },
+ "F44a": {
+  "scripted": false,
+  "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path."
+ },
+ "F44b": {
+  "scripted": false,
+  "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path."
+ },
  "F45a": {
   "scripted": true,
   "why_not": ""
