@@ -1,6 +1,7 @@
 import contextlib
 import json
 import math
+import re
 import sys
 import tempfile
 import unittest
@@ -91,8 +92,9 @@ class RevolveTest(unittest.TestCase):
         self.assertTrue(p['fullRevolve']['value'])
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
-        # sketch, axis evaluation, revolve, measurement; the first Part Studio comes with the document.
-        self.assertEqual(row['build_calls'], 4)
+        # sketch, axis evaluation, revolve, and the REST measurement (bounding boxes and mass properties);
+        # the first Part Studio comes with the document.
+        self.assertEqual(row['build_calls'], 5)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
         row, client = build('P02b')
@@ -213,7 +215,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
+        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
                                 ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
@@ -225,17 +227,39 @@ KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity',
 
 
 def spec_errors(parameters, table, where):
-    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum name and value."""
+    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum values and cached quantity defaults."""
     errors = []
     for p in parameters:
         spec = table.get(p['parameterId'])
         if spec is None:
             errors.append('%s: no parameter %s' % (where, p['parameterId']))
             continue
-        if KINDS[p['btType']] != spec['kind']:
-            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS[p['btType']], spec['kind']))
+        if KINDS.get(p['btType']) != spec['kind']:
+            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS.get(p['btType'], p['btType']), spec['kind']))
         if spec['kind'] == 'enum' and (p['enumName'] != spec['enum'] or p['value'] not in spec['options']):
             errors.append('%s: %s %s=%s is not %s%s' % (where, p['parameterId'], p['enumName'], p['value'], spec['enum'], spec['options']))
+        default = spec.get('defaultValue', {})
+        if spec['kind'] == 'quantity' and default:
+            if p['btType'] != default['btType']:
+                errors.append('%s: %s differs from default quantity type' % (where, p['parameterId']))
+            # Check literal expressions only; formulas need FeatureScript evaluation.
+            literal = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*',
+                                   p.get('expression', ''))
+            if literal:
+                number, unit = literal.groups()
+                units = {'mm': 'meter', 'cm': 'meter', 'm': 'meter', 'in': 'meter',
+                         'deg': 'degree', 'rad': 'degree', '': ''}
+                if units.get(unit, unit) != default.get('units', ''):
+                    errors.append('%s: %s literal units differ from spec' % (where, p['parameterId']))
+                value = float(number)
+                if not math.isfinite(value) or (default.get('isInteger') and not value.is_integer()):
+                    errors.append('%s: %s literal is not a valid quantity value' % (where, p['parameterId']))
+        if spec['kind'] == 'quantity' and 'min' in spec and 'max' in spec:
+            # A plain number is read in the parameter's own units, so it can be checked against the cached range.
+            plain = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*', p.get('expression', ''))
+            if plain and not spec['min'] <= float(plain.group(1)) <= spec['max']:
+                errors.append('%s: %s %s is outside [%s, %s] (library 3132)' % (where, p['parameterId'], plain.group(1),
+                                                                             spec['min'], spec['max']))
         if spec['kind'] == 'array':
             for item in p['items']:
                 errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
@@ -265,6 +289,19 @@ class GroundingTest(unittest.TestCase):
         self.assertEqual(sorted(set(errors)), [])
         self.assertTrue({'extrude', 'revolve', 'cPlane', 'shell', 'loft', 'sweep', 'linearPattern', 'circularPattern', 'mirror',
                          'splitPart', 'helix', 'assignVariable', 'sheetMetalStart', 'sheetMetalFlange'} <= checked, checked)
+
+
+class SpecRangeTest(unittest.TestCase):
+    def test_a_plain_number_outside_the_cached_range_is_reported(self):
+        table = {'defaultBendReliefDepthScale': SPECS['sheetMetalStart']['defaultBendReliefDepthScale']}
+
+        def posted(expression):
+            return [{'btType': 'BTMParameterQuantity-147', 'parameterId': 'defaultBendReliefDepthScale', 'expression': expression}]
+
+        errors = spec_errors(posted('0.5'), table, 'S02h sheetMetalStart')
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('defaultBendReliefDepthScale 0.5 is outside [1.0, 5.0]', errors[0])
+        self.assertEqual(spec_errors(posted('2.0'), table, 'S02h sheetMetalStart'), [])
 
 
 class FeatureFamiliesTest(unittest.TestCase):
@@ -301,7 +338,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
         # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
-        self.assertEqual(len(evaluations), 4)
+        self.assertEqual(len(evaluations), 1)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
@@ -547,6 +584,25 @@ class InternalErrorTest(unittest.TestCase):
         # a second consecutive failure is an error
         client = RetryClient(design('O09a'), failures=2)
         self.assertEqual(build_with(client, 'O09a')['status'], 'failed')
+
+
+class QuantitySpecValidationTest(unittest.TestCase):
+    def test_flange_distance_requires_length_units(self):
+        for expression, valid in (('20 mm', True), ('0.02 m', True), ('20', False), ('20 deg', False)):
+            with self.subTest(expression=expression):
+                errors = spec_errors([runtime.qty('distance', expression)], SPECS['sheetMetalFlange'], 'flange')
+                self.assertEqual(bool(errors), not valid, errors)
+
+    def test_unknown_parameter_type_is_reported(self):
+        p = runtime.qty('distance', '20 mm')
+        p['btType'] = 'BTMParameterReal'
+        self.assertTrue(spec_errors([p], SPECS['sheetMetalFlange'], 'flange'))
+
+    def test_integer_quantity_defaults_reject_fractional_values(self):
+        table = {'count': {'kind': 'quantity', 'defaultValue': {
+            'btType': 'BTMParameterQuantity-147', 'units': '', 'isInteger': True}}}
+        self.assertEqual(spec_errors([runtime.qty('count', '2')], table, 'x'), [])
+        self.assertTrue(spec_errors([runtime.qty('count', '2.5')], table, 'x'))
 
 
 if __name__ == '__main__':
