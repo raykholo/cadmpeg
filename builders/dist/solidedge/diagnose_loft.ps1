@@ -30,7 +30,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.12.03.3"
+    Public Const BuilderVersion As String = "2026.12.04.1"
     Public RunFolder As String
     ' "k/n" when this run is part k of n (the run folder and every results row say so); "" for a whole run.
     Public PartLabel As String = ""

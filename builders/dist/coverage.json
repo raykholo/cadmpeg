@@ -5,13 +5,13 @@
     "not_yet": 59
   },
   "fusion": {
-    "designs": 412,
-    "scripted": 332,
+    "designs": 414,
+    "scripted": 334,
     "not_yet": 80
   },
   "inventor": {
-    "designs": 220,
-    "scripted": 212,
+    "designs": 222,
+    "scripted": 214,
     "not_yet": 8
   },
   "nx": {
@@ -20,24 +20,24 @@
     "not_yet": 109
   },
   "onshape": {
-    "designs": 212,
-    "scripted": 182,
+    "designs": 214,
+    "scripted": 184,
     "not_yet": 30
   },
   "solidedge": {
-    "designs": 253,
+    "designs": 255,
     "scripted": 246,
-    "not_yet": 7
+    "not_yet": 9
   },
   "solidworks": {
-    "designs": 178,
-    "scripted": 156,
+    "designs": 180,
+    "scripted": 158,
     "not_yet": 22
   },
   "freecad": {
-    "designs": 299,
+    "designs": 301,
     "scripted": 0,
-    "not_yet": 299
+    "not_yet": 301
   },
   "creo": {
     "designs": 141,
