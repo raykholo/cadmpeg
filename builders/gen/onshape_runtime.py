@@ -3613,7 +3613,7 @@ def post_configuration(client, did, wid, eid, payload):
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "appearances": [], "source_edits": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "mirrors": [], "appearances": [], "source_edits": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3674,6 +3674,18 @@ def parse_assembly(ops, built=()):
             mates[name] = {"name": name, "mate_type": mate_type, "flip": flip, "a": c["a"], "b": c["b"], "kind": want,
                            "offset": float(c.get("offset") or 0.0), "suppressed": False, "solution": c.get("solution")}
             plan["mates"].append(mates[name])
+        elif "mirror" in op:
+            mirror = op["mirror"]
+            seed = known(mirror.get("component"))
+            if mirror.get("mode") != "instance":
+                raise NotScripted("assembly Mirror: this builder does not create and reference a new mirrored Part Studio")
+            if seed["kind"] != "part" or seed["R"] != IDENTITY or any(seed["t"]):
+                raise NotScripted("assembly Mirror: this builder requires a part seed at the assembly origin")
+            if mirror.get("plane", {}).get("normal") not in ("X", "Y", "Z"):
+                raise NotScripted("assembly Mirror: this builder requires an axis-normal plane")
+            if mirror["name"] in names:
+                raise NotScripted("assembly Mirror: duplicate component name")
+            plan["mirrors"].append(mirror)
         elif "pattern" in op:
             pattern = op["pattern"]
             if not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
@@ -3763,6 +3775,15 @@ def derive_key(plan):
             items.append(item)
 
     walk(plan, "", IDENTITY, [0.0, 0.0, 0.0])
+    for mirror in plan.get("mirrors", []):
+        # A mirrored instance is the seed reflected across the plane normal to the stated axis at the stated offset.
+        seed = next(item for item in items if item["path"] == mirror["component"])
+        axis = "XYZ".index(mirror["plane"]["normal"])
+        flip = [[(-1.0 if i == axis else 1.0) if i == k else 0.0 for k in range(3)] for i in range(3)]
+        at = list(seed["t"])
+        at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
+        items.append({"path": mirror["name"], "part": seed["part"], "t": at, "R": mat_mul(flip, seed["R"]), "suppressed": False,
+                      "hidden": False, "t_scored": True, "R_scored": True, "grounded": False})
     return {"instances": items}
 
 
@@ -4022,6 +4043,50 @@ class AssemblyRun:
         self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
         self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
         self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
+        for mirror in plan["mirrors"]:
+            comp = mirror["component"]
+            axis = "XYZ".index(mirror["plane"]["normal"])
+            offset = float(mirror["plane"]["offset"])
+            recipe = info.recipes[comp]
+            lo, hi = self.components[recipe]["expect"]["bbox"]
+            point = [(a + b) / 2 for a, b in zip(lo, hi)]
+            point[axis] = hi[axis]
+            row = self.studios[recipe][0].resolve([
+                ("face", {"contains": point, "normal": "+" + "XYZ"[axis]})])[0]
+            # A connector's XY plane is normal to the selected planar face.
+            connector = self.feature(info, connector_feature(
+                "Mirror plane", "face", [info.ids[comp]], row["ids"],
+                [0, 0, offset - hi[axis]], 0, False))
+            plane = occurrence_parameter("mirrorPlane", [], [])
+            plane["queries"][0]["queryString"] = 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector
+            seed = occurrence_parameter("seedInstances", [info.ids[comp]], [])
+            strategy = {"btType": "BTMParameterArray-2025", "parameterId": "actionTypeArray", "items": [
+                {"btType": "BTMArrayParameterItem-1843", "parameters": [
+                    {"btType": "BTMParameterString-149", "parameterId": "seedInstanceKey", "value": info.ids[comp]},
+                    enum("actionType", "Mirror action type", "COPY_AND_TRANSFORM"),
+                    enum("placementType", "Mirror placement type", "ORIGIN_" + ("YZ", "ZX", "XY")[axis]),
+                    {"btType": "BTMParameterReferencePartStudio-3302", "parameterId": "elementReference",
+                     "configuration": []}]}]}
+            before = {i["id"] for i in self.definition(info).get("instances") or []}
+            self.feature(info, {"btType": "BTMFeature-134", "featureType": "assemblyMirror",
+                               "name": "Component mirror", "parameters": [seed, plane, strategy]})
+            root = self.definition(info)
+            added = {i["id"] for i in root.get("instances") or []} - before
+            if len(added) != 1:
+                raise RuntimeError("assembly Mirror: expected one new instance, found %d" % len(added))
+            iid = added.pop()
+            info.ids[mirror["name"]] = iid
+            info.recipes[mirror["name"]] = recipe
+            info.leaves[mirror["name"]] = [iid]
+            rotation = [list(r) for r in IDENTITY]
+            rotation[axis][axis] = -1
+            translation = [0.0] * 3
+            translation[axis] = 2 * offset
+            problems = placement_problems({"instances": [{"path": mirror["name"], "R": rotation, "t": translation}]},
+                info.leaves, {tuple(o["path"]): o for o in root.get("occurrences") or []},
+                {i["id"]: i for i in root.get("instances") or []})
+            if problems:
+                raise RuntimeError("assembly Mirror: " + "; ".join(problems))
         for pattern in plan["patterns"]:
             comp = pattern["component"]
             # A subassembly seed remains a single root occurrence. Resolve direction

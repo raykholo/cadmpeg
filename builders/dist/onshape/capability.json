@@ -192,16 +192,16 @@
   "why_not": ""
  },
  "A20a": {
-  "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "scripted": true,
+  "why_not": ""
  },
  "A20b": {
-  "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "scripted": true,
+  "why_not": ""
  },
  "A20c": {
   "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "assembly Mirror: this builder does not create and reference a new mirrored Part Studio"
  },
  "A21a": {
   "scripted": true,

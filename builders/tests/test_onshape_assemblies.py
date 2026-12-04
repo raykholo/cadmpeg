@@ -31,14 +31,14 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A20a', 'A20b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
                 'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
-                'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror',
+                'A20c': 'Mirror',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23b': 'virtual',
                 'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
 
@@ -156,6 +156,45 @@ class SpecTest(unittest.TestCase):
                              ('pattern', ['seeds', 'direction', 'distance', 'instanceCount']),
                              ('mate', ['rotationType', 'rotation'])]:
             self.assertTrue(set(fields) <= {p['parameterId'] for p in specs[kind]['parameters']})
+
+    def test_mirror_payload_and_placement(self):
+        for rid, axis, offset, corner in [('A20a', 0, 20, [30, 15, 5]),
+                                          ('A20b', 1, 40, [10, 65, 5])]:
+            row, client, _ = build(rid)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            feature = next(f for f in client.features if f['featureType'] == 'assemblyMirror')
+            self.assertEqual(set(params(feature)), {'seedInstances', 'mirrorPlane', 'actionTypeArray'})
+            p = params(feature)
+            seed = p['seedInstances']['queries'][0]['path'][0]
+            self.assertEqual(p['seedInstances'], runtime.occurrence_parameter('seedInstances', [seed], []))
+            self.assertEqual(p['mirrorPlane']['btType'], 'BTMParameterQueryWithOccurrenceList-67')
+            self.assertIn('qCreatedBy', p['mirrorPlane']['queries'][0]['queryString'])
+            self.assertEqual(p['actionTypeArray'], runtime.array('actionTypeArray', [[
+                {'btType': 'BTMParameterString-149', 'parameterId': 'seedInstanceKey', 'value': seed},
+                runtime.enum('actionType', 'Mirror action type', 'COPY_AND_TRANSFORM'),
+                runtime.enum('placementType', 'Mirror placement type', 'ORIGIN_' + ('YZ', 'ZX')[axis]),
+                {'btType': 'BTMParameterReferencePartStudio-3302', 'parameterId': 'elementReference',
+                 'configuration': []}]]))
+            assembly = next(iter(client.assemblies.values()))
+            copies = [i for i in assembly['instances'].values() if i['id'] != seed]
+            self.assertEqual(len(copies), 1)
+            transform = copies[0]['transform']
+            point = [sum(transform[4*i+j] * [10, 15, 5][j] for j in range(3)) +
+                     1000 * transform[4*i+3] for i in range(3)]
+            self.assertEqual(point, corner)
+            # A copy at the wrong plane must fail even though A20 does not score R/t.
+            # Placement validation is also pinned independently of the mock geometry.
+            key = {'instances': [{'path': 'fillet_m', 'R': [[-1,0,0],[0,1,0],[0,0,1]],
+                                  't': [40,0,0]}]}
+            self.assertTrue(runtime.placement_problems(key, {'fillet_m': ['copy']},
+                {('copy',): {'transform': runtime.transform_16(runtime.IDENTITY, [0,0,0])}}, {}))
+
+    def test_mirror_post_failure_claims_no_copy(self):
+        client = mock_for(['A20a'])
+        client.fail('mate', 400)
+        row, client, _ = build('A20a', client)
+        self.assertNotEqual(row['status'], 'ok')
+        self.assertFalse(any(len(a['instances']) > 1 for a in client.assemblies.values()))
 
     def test_tangent_and_pattern_payloads(self):
         for rid in ('A06a', 'A06b', 'A07a', 'A07b'):
