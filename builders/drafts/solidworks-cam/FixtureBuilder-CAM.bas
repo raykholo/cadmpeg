@@ -9,7 +9,7 @@ Option Explicit
 ' a volunteer's install. Members are named "Interface.Member" in the Called lines, so the log says what ran. Where the
 ' listing does not settle what a value means, the candidates are tried in order and the one that the read-back confirms
 ' is logged; a step that no candidate satisfies fails that recipe with the step named, never with a dialog.
-' The file the volunteer attaches: the zip copied to their Desktop, or the zip in the output folder when the Desktop cannot be written.
+' The file the volunteer attaches: the zip in the output folder (C:\Users\Public\Documents\FixtureBuilder by default); a Desktop copy only when COPY_ZIP_TO_DESKTOP is True.
 ' Per-recipe time budget (owner: 2 minutes). VBA is single-threaded, so a call that hangs inside SolidWorks cannot be cut
 ' short; the clock is checked before every CAM step, and a recipe over budget stops there, is logged and the run goes on.
 Private Const RECIPE_BUDGET_S As Double = 120
@@ -23,6 +23,8 @@ Private sendPath As String
 Private Const BUILDER_VERSION As String = "2026.12.02.21-cam-draft"
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder).
 Private Const OUTPUT_FOLDER As String = ""
+' True also copies the finished zip to the Desktop. Off by default, so nothing lands on the volunteer's Desktop.
+Private Const COPY_ZIP_TO_DESKTOP As Boolean = False
 ' coclass MWAddin (cwaddinu.dll, CAMWORKSADDINLib) and coclass CWApp (cwapiu.dll, CAMWORKSLib), from the listing.
 Private Const CAM_ADDIN_CLSID As String = "{CCAC6208-0E19-6455-2022-2026CEB541FA}"
 Private Const CAM_APP_CLSID As String = "{6015E885-0B0D-11D6-2012-2018CE99E55F}"
@@ -3832,10 +3834,14 @@ Private Function DosDate(ByVal d As Date) As Integer
 End Function
 
 ' The parts are built and zipped in the neutral output folder (SolidWorks stamps the save path, so never under the user's folder);
-' only the finished zip is copied to the Desktop as Windows resolves it, so it is easy to find and attach.
+' with COPY_ZIP_TO_DESKTOP, only the finished zip is copied to the Desktop as Windows resolves it, so it is easy to find and attach.
 Private Function DesktopCopy(ByVal zipFile As String) As String
     Dim fs As Object, desk As String
     DesktopCopy = zipFile
+    If Not COPY_ZIP_TO_DESKTOP Then
+        AppendLog "setup", "zip", "Desktop copy: off by setting; the zip stays in the output folder"
+        Exit Function
+    End If
     Set fs = CreateObject("Scripting.FileSystemObject")
     On Error Resume Next
     desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")
