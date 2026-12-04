@@ -3515,8 +3515,12 @@ def solve_joint(j, fixed, moving):
     if kind not in MATE_TYPES:
         raise NotScripted("joint kind %s is not scripted for Onshape yet" % kind)
     axis = j.get("normal" if kind == "planar" else "axis")
-    if kind in ("revolute", "slider", "cylindrical", "planar") and axis != "Z":
+    if kind == "planar" and axis != "Z":
         raise NotScripted(NO_AXIS % (kind, axis))
+    if kind in ("revolute", "slider", "cylindrical") and axis not in AXES:
+        raise NotScripted("builder requires an X, Y or Z joint axis")
+    if axis != "Z" and kind in ("revolute", "slider", "cylindrical") and fixed["R"] != IDENTITY:
+        raise NotScripted("builder requires unturned parts for non-Z joint connectors")
     if fixed["kind"] != "part" or moving["kind"] != "part":
         raise NotScripted("a %s joint between subassemblies is not scripted (its connectors sit on a part origin)" % kind)
     if moving["grounded"]:
@@ -3526,24 +3530,26 @@ def solve_joint(j, fixed, moving):
     rot, t = moving["R"], moving["t"]
     home_rot, home_t = rot, list(t)
     if kind == "revolute":
-        home_rot = mat_mul(axis_turn("Z", -angle), rot)
+        home_rot = mat_mul(axis_turn(axis, -angle), rot)
         if j.get("point") is not None:
             p = asm_vec(j["point"])
-            home_t = [a + b for a, b in zip(p, mat_vec(axis_turn("Z", -angle), [t[i] - p[i] for i in range(3)]))]
-            if math.hypot(home_t[0] - p[0], home_t[1] - p[1]) > TOL_MM:
+            home_t = [a + b for a, b in zip(p, mat_vec(axis_turn(axis, -angle), [t[i] - p[i] for i in range(3)]))]
+            if math.sqrt(sum((home_t[i] - p[i]) ** 2 for i in range(3) if "XYZ"[i] != axis)) > TOL_MM:
                 raise NotScripted("the moving part's origin is off the joint axis, so a connector on its origin is not on the axis")
     elif kind == "slider":
-        # the travel moves the part along the joint axis (Z here); the limits are measured from the home pose, where the travel is zero
-        home_t = [t[0], t[1], t[2] - travel]
+        # the travel moves the part along the joint axis; the limits are measured from the home pose, where the travel is zero
+        home_t = [t[i] - (travel if "XYZ"[i] == axis else 0.0) for i in range(3)]
     elif kind == "cylindrical":
-        home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0], t[1], t[2] - travel]
+        home_rot, home_t = mat_mul(axis_turn(axis, -angle), rot), [t[i] - (travel if "XYZ"[i] == axis else 0.0) for i in range(3)]
     elif kind == "planar":
         pu, pv = float(pose.get("u_mm") or 0.0), float(pose.get("v_mm") or 0.0)
-        home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0] - pu, t[1] - pv, t[2]]
+        home_rot, home_t = mat_mul(axis_turn(axis, -angle), rot), [t[0] - pu, t[1] - pv, t[2]]
     elif kind == "ball":
         home_rot = IDENTITY
         if j.get("point") is not None and max(abs(a - b) for a, b in zip(asm_vec(j["point"]), t)) > TOL_MM:
             raise NotScripted("the ball joint point is not the moving part's origin")
+    if axis != "Z" and kind in ("revolute", "slider", "cylindrical") and any(abs(home_rot[i][k] - IDENTITY[i][k]) > TOL_ROT for i in range(3) for k in range(3)):
+        raise NotScripted("builder requires an unturned home frame for non-Z joint connectors")
     rel_rot = mat_mul(mat_t(fixed["R"]), home_rot)
     if max(abs(rel_rot[2][0]), abs(rel_rot[2][1]), abs(rel_rot[0][2]), abs(rel_rot[1][2]), abs(rel_rot[2][2] - 1.0)) > TOL_ROT:
         raise NotScripted("the moving part's home orientation is not a turn about the fixed part's Z")
@@ -3552,6 +3558,7 @@ def solve_joint(j, fixed, moving):
         if key not in LIMIT_PARAMS.get(kind, {}):
             raise NotScripted("limit %s of a %s joint is not scripted for Onshape yet" % (key, kind))
     return {"name": "%s %s to %s" % (kind.title(), fixed["name"], moving["name"]), "kind": kind, "mate_type": MATE_TYPES[kind],
+            "axis": axis if kind in ("slider", "revolute", "cylindrical") else "Z",
             "fixed": fixed["name"], "moving": moving["name"], "home": (home_rot, home_t), "posed": (rot, list(t)), "limits": limits,
             "offset": mat_vec(mat_t(fixed["R"]), [home_t[i] - fixed["t"][i] for i in range(3)]),
             "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
@@ -3842,7 +3849,7 @@ def occurrence_parameter(pid, path, ids):
                          "deterministicIds": list(ids)}]}
 
 
-def connector_feature(name, kind, path, ids, offset, turn_deg, flip):
+def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
     params = [enum("originType", "MateConnectorOriginType", CONNECTOR_ORIGIN),
@@ -3850,10 +3857,15 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip):
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    "deterministicIds": list(ids)}]},
               boolean("flipPrimary", bool(flip))]
-    for axis, value in zip("XYZ", offset):
+    for name_axis, value in zip("XYZ", offset):
         if abs(value) > TOL_MM:
-            params.append(qty("translation" + axis, mm(value)))
-    if abs(turn_deg) > EPS_ANGLE:
+            params.append(qty("translation" + name_axis, mm(value)))
+    if axis != "Z":
+        # Cached mateConnector spec: transform rotates the primary Z about X or Y.
+        params.extend([boolean("transform", True),
+                       enum("rotationType", "Rotation axis", "ABOUT_Y" if axis == "X" else "ABOUT_X"),
+                       qty("rotation", "90.0 deg" if axis == "X" else "-90.0 deg")])
+    elif abs(turn_deg) > EPS_ANGLE:
         params.append(qty("rotation", "%r deg" % round(turn_deg, 9)))
     return {"btType": "BTMMateConnector-66", "featureType": "mateConnector", "name": name, "parameters": params}
 
@@ -4155,7 +4167,7 @@ class AssemblyRun:
             for side, name, offset, turn in (("fixed", j["fixed"], j["offset"], j["turn_deg"]), ("moving", j["moving"], [0.0] * 3, 0.0)):
                 builder = self.studios[info.recipes[name]][0]
                 ends.append(self.feature(info, connector_feature("%s %s" % (j["name"], side), "origin", [info.ids[name]],
-                                                                 self.origin_ids(builder), offset, turn, False)))
+                                                                 self.origin_ids(builder), offset, turn, False, j["axis"])))
             self.feature(info, mate_feature(j["name"], j["mate_type"], ends, False, j["limits"], j["kind"]))
             if j["posed"] != j["home"]:
                 self.move(info, {j["moving"]: j["posed"]}, force=True)
