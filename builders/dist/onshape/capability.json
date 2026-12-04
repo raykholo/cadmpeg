@@ -224,16 +224,16 @@
   "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
  },
  "A23a": {
-  "scripted": false,
-  "why_not": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so it scripts no linked-file state"
+  "scripted": true,
+  "why_not": ""
  },
  "A23b": {
   "scripted": false,
-  "why_not": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking that link is not a step it posts"
+  "why_not": "Onshape has no detach-to-local-copy endpoint for a virtual component."
  },
  "A23c": {
-  "scripted": false,
-  "why_not": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scripts no step that updates references after the source is edited"
+  "scripted": true,
+  "why_not": ""
  },
  "A24a": {
   "scripted": false,
