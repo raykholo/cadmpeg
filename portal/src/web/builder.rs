@@ -751,6 +751,97 @@ pub(crate) async fn record_run(
     })
 }
 
+/// Reassigns a batch after verifying copies of all its linked uploads.
+pub fn move_batch(st: &AppState, batch: i64, handle: &str, apply: bool) -> Result<Vec<String>, String> {
+    let mut c = st.conn().map_err(|e| e.1)?;
+    let (old, flow): (i64, String) = c.query_row(
+        "SELECT volunteer_id,flow FROM builder_batches WHERE id=?1", [batch],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional().map_err(|e| e.to_string())?.ok_or("unknown batch")?;
+    let source = db::volunteer_by_id(&c, old)?.ok_or("unknown source volunteer")?;
+    let target = db::volunteer_by_handle(&c, handle)?.ok_or("unknown handle")?;
+    if old == target.id { return Err("batch already belongs to that volunteer".into()); }
+    let uploads: Vec<(i64, String, String)> = {
+        let mut q = c.prepare("SELECT DISTINCT u.id,u.stored_path,u.sha256 FROM uploads u JOIN builder_results r ON r.upload_id=u.id WHERE r.batch_id=?1 AND u.volunteer_id=?2 ORDER BY u.id").map_err(|e| e.to_string())?;
+        let rows = q.query_map(rusqlite::params![batch,old], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_,_>>().map_err(|e| e.to_string())?
+    };
+    let linked: i64 = c.query_row("SELECT COUNT(DISTINCT upload_id) FROM builder_results WHERE batch_id=?1", [batch], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if linked != uploads.len() as i64 { return Err("batch has uploads owned by another volunteer".into()); }
+    let shared: i64 = c.query_row(
+        "SELECT COUNT(*) FROM builder_results WHERE batch_id<>?1 AND upload_id IN (SELECT upload_id FROM builder_results WHERE batch_id=?1)",
+        [batch], |r| r.get(0),
+    ).map_err(|e| e.to_string())?;
+    if shared != 0 { return Err("an upload is also linked to another batch".into()); }
+    let old_dir = std::path::PathBuf::from("uploads").join(safe_handle(&source.handle));
+    let new_dir = std::path::PathBuf::from("uploads").join(safe_handle(&target.handle));
+    let mut files = Vec::new();
+    for (id, path, sha) in &uploads {
+        let path = FsPath::new(path);
+        if path.parent() != Some(old_dir.as_path()) { return Err("upload is outside its volunteer folder".into()); }
+        let name = path.file_name().ok_or("upload has no file name")?;
+        let dest = new_dir.join(name);
+        if st.data_dir.join(&dest).try_exists().map_err(|e| e.to_string())? { return Err(format!("target file already exists: {}", dest.display())); }
+        files.push((*id, path.to_path_buf(), dest, sha.clone()));
+    }
+    let mut lines = vec![format!("{} batch {batch}: {} -> {}, {} uploads, flow {flow}", if apply { "Move" } else { "Dry run: move" }, source.handle, target.handle, files.len()), "Apps events left unchanged because they do not identify a batch.".into()];
+    for (_, from, to, _) in &files { lines.push(format!("{} -> {}", from.display(), to.display())); }
+    if !apply { return Ok(lines); }
+    // Keep the connection locked throughout preparation and the transaction.
+    let folder = st.data_dir.join(&new_dir);
+    let made_folder = !folder.exists();
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let mut copies = Vec::new();
+    let result = (|| -> Result<(), String> {
+        for (_, from, to, sha) in &files {
+            use std::io::Write;
+            let bytes = std::fs::read(st.data_dir.join(from)).map_err(|e| e.to_string())?;
+            let dest = st.data_dir.join(to);
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
+            copies.push(dest.clone());
+            out.write_all(&bytes).map_err(|e| e.to_string())?;
+            out.sync_all().map_err(|e| e.to_string())?;
+            let copied = std::fs::read(dest).map_err(|e| e.to_string())?;
+            if hex(&Sha256::digest(&copied)) != *sha { return Err(format!("checksum mismatch: {}", from.display())); }
+        }
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        let checked = |actual: usize, expected: usize| -> Result<(), String> {
+            if actual == expected { Ok(()) } else { Err("rows changed while moving batch".into()) }
+        };
+        for (id, from, to, _) in &files {
+            checked(tx.execute("UPDATE uploads SET volunteer_id=?1,stored_path=?2 WHERE id=?3 AND volunteer_id=?4 AND stored_path=?5", rusqlite::params![target.id,to.to_string_lossy(),id,old,from.to_string_lossy()]).map_err(|e| e.to_string())?, 1)?;
+        }
+        checked(tx.execute("UPDATE builder_batches SET volunteer_id=?1 WHERE id=?2 AND volunteer_id=?3", rusqlite::params![target.id,batch,old]).map_err(|e| e.to_string())?, 1)?;
+        let receipts: usize = tx.query_row("SELECT COUNT(*) FROM builder_receipts WHERE batch_id=?1", [batch], |r| r.get(0)).map_err(|e| e.to_string())?;
+        checked(tx.execute("UPDATE builder_receipts SET volunteer_id=?1 WHERE batch_id=?2", rusqlite::params![target.id,batch]).map_err(|e| e.to_string())?, receipts)?;
+        let prefix = format!("batch {batch} (");
+        let events: usize = tx.query_row("SELECT COUNT(*) FROM events WHERE volunteer_id=?1 AND substr(detail,1,length(?2))=?2", rusqlite::params![old,prefix], |r| r.get(0)).map_err(|e| e.to_string())?;
+        checked(tx.execute("UPDATE events SET volunteer_id=?1 WHERE volunteer_id=?2 AND substr(detail,1,length(?3))=?3", rusqlite::params![target.id,old,prefix]).map_err(|e| e.to_string())?, events)?;
+        let mut apps: Vec<&str> = target.apps.split(',').filter(|a| !a.is_empty()).collect();
+        if !apps.contains(&flow.as_str()) { apps.push(&flow); }
+        checked(tx.execute("UPDATE volunteers SET apps=?1 WHERE id=?2 AND apps=?3", rusqlite::params![apps.join(","),target.id,target.apps]).map_err(|e| e.to_string())?, 1)?;
+        let remaining: i64 = tx.query_row("SELECT (SELECT COUNT(*) FROM builder_batches WHERE volunteer_id=?1 AND flow=?2)+(SELECT COUNT(*) FROM uploads WHERE volunteer_id=?1 AND substr(step,1,length(?2)+1)=?2||':')", rusqlite::params![old,flow], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if remaining == 0 {
+            let apps = source.apps.split(',').filter(|a| *a != flow).collect::<Vec<_>>().join(",");
+            checked(tx.execute("UPDATE volunteers SET apps=?1 WHERE id=?2 AND apps=?3", rusqlite::params![apps,old,source.apps]).map_err(|e| e.to_string())?, 1)?;
+        }
+        db::log_event(&tx, target.id, "move batch", &format!("batch {batch}: {} -> {}", source.handle, target.handle))?;
+        tx.commit().map_err(|e| e.to_string())
+    })();
+    if let Err(error) = result {
+        let mut errors = vec![error];
+        for copy in copies { if let Err(e) = std::fs::remove_file(copy) { errors.push(format!("copy cleanup: {e}")); } }
+        if made_folder { if let Err(e) = std::fs::remove_dir(folder) { errors.push(format!("folder cleanup: {e}")); } }
+        return Err(errors.join("; "));
+    }
+    for (_, from, _, _) in &files {
+        if let Err(e) = std::fs::remove_file(st.data_dir.join(from)) {
+            lines.push(format!("Moved; original file needs cleanup: {}: {e}", from.display()));
+        }
+    }
+    Ok(lines)
+}
+
 /// Records the recipes a batch built but stored no upload for (say the flow had no step for them
 /// then), from the files the batch kept, as `record_run` would have, and links them to the batch's
 /// results. Safe to repeat: a file already recorded byte for byte is left alone. Returns a line each.
