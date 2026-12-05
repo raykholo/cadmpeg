@@ -101,3 +101,7 @@ do it if the PC is yours to change:
 
 The probe is generated from `builders/gen/creo_probe.ps1` by `builders/gen/emit_creo.py`; regenerate with
 `python3 builders/gen/generate.py`. It uses only Windows, PowerShell and Creo's own public API.
+
+## Probe run
+
+In the builder page, tick **Probe run**, then click Run. Leave Creo alone while it tries P01a and P01b, then checks the unfinished revolve (P02a) and hole (P03a) routes. Send `probe-results.json` from the working folder. It records each command and check, including failures, and continues to the next step. These commands have never been tried in Creo; the first run tells us which ones need correcting. Normal runs guard each step and stop a recipe if its check fails.
