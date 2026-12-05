@@ -28,9 +28,9 @@
 
 **Question.** What does a stated `scale` of a swept surface (type 67) do to the sweep parameter?
 
-**Known.** A swept surface stores a `section` curve, a unit `sweep` direction, and `scale`. With a null `scale` the sweep parameter is the distance along the direction.
+**Known.** A swept surface stores a `section` curve, a unit `sweep` direction, and `scale`. With a null `scale` the sweep parameter is the distance along the direction. §10 states which fields of the lateral surface of a finite extrusion change with the depth and with the profile dimensions. The lateral swept surface of an ordered-mode finite extrusion of one closed profile curve stores a null `scale` for each depth, profile dimension, and extrusion side. A reversed extrusion side changes the sign of each of the three `sweep` components and keeps the `section` reference and the section curve.
 
-**Need.** Build a part whose swept face stores a non-null `scale`. Save an unchanged control and two independent changes of sweep extent. Compare the section, sweep direction, scale, and edge or pcurve sweep parameters at both end planes. Compare displacement along the unit sweep with the signed parameter span. Change extrusion side separately to determine the sign rule.
+**Need.** A part whose swept face stores a non-null `scale`, such as a copy of an extruded part at a scale factor other than one. Save an unchanged control, an independent copy of it, two independent changes of the extrusion depth, and a second save that reverses the extrusion side. Compare the section, sweep direction, scale, and edge or pcurve sweep parameters at both end planes. Compare displacement along the unit sweep with the signed parameter span.
 
 ### DR-1015. Feature suppression, rollback and folders
 

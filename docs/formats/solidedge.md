@@ -630,6 +630,14 @@ the sweep; the face loops bound it. A null `scale` makes the sweep parameter
 the distance along the direction. Open item DR-1053 holds the role of a
 stated `scale`.
 
+When the lateral face of a finite extrusion of one closed profile curve lies
+on a swept surface, the `sweep`, `scale`, and `section` fields of that surface
+and the section curve are independent of the extrusion depth. The `sweep` and
+`scale` fields are also independent of the dimensions of the profile curve;
+the dimensions set the radius fields of the section curve and of the far end
+curve. Of the geometry nodes, the depth sets only the location of the far end
+plane and the centre of the far end curve.
+
 An intersection record references two support surfaces, a chart, and start
 and end limits. A chart carries a counted array of model-space points, a
 base parameter, a nonzero parameter scale, and a repeated point count.

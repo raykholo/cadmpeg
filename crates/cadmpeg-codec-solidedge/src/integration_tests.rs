@@ -1226,7 +1226,12 @@ fn a_dropped_swept_face_names_the_construction_of_its_surface() {
 }
 
 fn swept_ring_direction(scale: f64) -> f64 {
-    let bytes = test_support::with_partitions(&[test_support::swept_ring_partition(scale)]);
+    swept_ring_direction_along([0.0, 0.0, 1.0], scale)
+}
+
+fn swept_ring_direction_along(sweep: [f64; 3], scale: f64) -> f64 {
+    let bytes =
+        test_support::with_partitions(&[test_support::swept_ring_partition_along(sweep, scale)]);
     let result = SolidEdgeCodec
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap();
@@ -1274,6 +1279,17 @@ fn swept_surface_with_a_stated_scale_keeps_an_unsupported_carrier() {
 #[test]
 fn swept_surface_with_a_null_scale_sweeps_at_unit_parameter_speed() {
     assert!((swept_ring_direction(NULL_REAL) - 1.0).abs() < EPS_RING_VERTEX_MM);
+}
+
+/// A swept surface whose `sweep` components all carry a negative sign
+/// decodes to a sweep along the stored direction over the same section
+/// curve.
+#[test]
+fn swept_surface_keeps_a_reversed_sweep_over_the_same_section() {
+    assert!(
+        (swept_ring_direction_along([-0.0, -0.0, -1.0], NULL_REAL) + 1.0).abs()
+            < EPS_RING_VERTEX_MM
+    );
 }
 
 #[test]

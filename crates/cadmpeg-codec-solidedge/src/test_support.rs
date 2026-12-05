@@ -1573,7 +1573,12 @@ pub(crate) fn disc_partition() -> Vec<u8> {
 /// The ring face of `disc_partition` on a `SWEPT_SURF` whose section is the
 /// ring's circle, swept along +Z with the stated scale.
 pub(crate) fn swept_ring_partition(scale: f64) -> Vec<u8> {
-    ring_face_partition(Some(scale))
+    swept_ring_partition_along([0.0, 0.0, 1.0], scale)
+}
+
+/// The ring face of `swept_ring_partition` swept along `sweep`.
+pub(crate) fn swept_ring_partition_along(sweep: [f64; 3], scale: f64) -> Vec<u8> {
+    ring_face_partition(Some((sweep, scale)))
 }
 
 /// The ring face of `disc_partition` whose edge names no curve and whose fin
@@ -1615,7 +1620,7 @@ fn uncarried(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-fn ring_face_partition(swept: Option<f64>) -> Vec<u8> {
+fn ring_face_partition(swept: Option<([f64; 3], f64)>) -> Vec<u8> {
     let sphere = sphere_partition();
     let records = cadmpeg_parasolid::records::PrimaryRecords::read(&sphere)
         .unwrap()
@@ -1643,13 +1648,13 @@ fn ring_face_partition(swept: Option<f64>) -> Vec<u8> {
     pointers(&mut bytes, &[1, 1, 6, 3, 5]);
     bytes.push(b'+');
     pointers(&mut bytes, &[1; 5]);
-    if let Some(scale) = swept {
+    if let Some((sweep, scale)) = swept {
         node(&mut bytes, 67, 5);
         integer(&mut bytes, 0);
         pointers(&mut bytes, &[1, 2, 1, 1, 1]);
         bytes.push(b'+');
         pointer(&mut bytes, 9);
-        vector(&mut bytes, [0.0, 0.0, 1.0]);
+        vector(&mut bytes, sweep);
         real(&mut bytes, scale);
     } else {
         node(&mut bytes, 50, 5);
