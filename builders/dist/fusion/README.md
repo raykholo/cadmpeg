@@ -69,6 +69,15 @@ P20 uses NewBodyFeatureOperation for each block, ThroughAllExtentDefinition
 for the cut and [ExtrudeFeatureInput.participantBodies](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ExtrudeFeatureInput_participantBodies.htm)
 to supply both bodies or only the positive-X block. We select before adding
 the cut, and reject an ambiguous body count.
+
+P17d/e select the numbered inch table entry #10-32 UNF (nominal diameter
+0.190 inch), modeled/cosmetic respectively. P17f creates a standalone
+`thread_len = 8 mm` user parameter and uses its name as the partial thread
+length expression. We retain the dependency when saving, so editing the
+parameter updates the thread. The native API is documented under
+[ThreadFeatureInput.threadLength](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ThreadFeatureInput_threadLength.htm)
+and [UserParameters.add](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/UserParameters_add.htm).
+
 ## F44: sheet-metal Face
 
 We keep F44a and F44b as `not_scripted`: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path. We do not substitute an Extrude or a Flange for the requested Face. This is a mapping limitation, not a claim that every Fusion release lacks the UI command. We need public documentation for Face creation, rule selection and material-side control before enabling either variant.
