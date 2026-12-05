@@ -2364,6 +2364,26 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         ver = esc(&content.booklet.version)
     );
     body.push_str(&booklet_link(&st));
+    // Builder first: each builder program's download panel comes before any plan of hand-made files.
+    for app in steps::parse_apps(&v.apps) {
+        if !volunteer_builder(app.kind) {
+            continue;
+        }
+        body.push_str(&builder_start(app, &v));
+        let caps = builder_caps(&st, app.kind);
+        let manual: Vec<String> = p
+            .app_steps(app)
+            .into_iter()
+            .filter(|step| builder_scripted(&caps, step) == Some(false))
+            .map(|step| format!(r#"<a href="{}">{}</a>"#, vurl(&v, &format!("/step/{}", step.key())), esc(&step.file_id())))
+            .collect();
+        if !manual.is_empty() {
+            body.push_str(&format!(
+                "<p class=\"muted\">The builder does not make these yet, so they are the most useful by hand: {}</p>",
+                manual.join(", ")
+            ));
+        }
+    }
     // A plan replaces Start here: it says exactly what to make, in which flow.
     match plan_panel(&p, &v) {
         Some(h) => body.push_str(&h),
@@ -2376,22 +2396,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             body.push_str(&format!("<p>{} previously submitted recipe files done.</p>", p.app_done(app)));
             continue;
         }
-        if volunteer_builder(app.kind) {
-            body.push_str(&builder_start(app, &v));
-            let caps = builder_caps(&st, app.kind);
-            let manual: Vec<String> = p
-                .app_steps(app)
-                .into_iter()
-                .filter(|step| builder_scripted(&caps, step) == Some(false))
-                .map(|step| format!(r#"<a href="{}">{}</a>"#, vurl(&v, &format!("/step/{}", step.key())), esc(&step.file_id())))
-                .collect();
-            if !manual.is_empty() {
-                body.push_str(&format!(
-                    "<p class=\"muted\">The builder does not make these yet, so they are the most useful by hand: {}</p>",
-                    manual.join(", ")
-                ));
-            }
-        } else {
+        if !volunteer_builder(app.kind) {
             body.push_str("<p>A builder is coming. For now, follow the recipe steps below.</p>");
         }
         let total = p.app_wanted(app).len();
