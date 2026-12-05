@@ -400,8 +400,7 @@ class Application:
             if answer[0] == 429 and self.on_throttle:
                 self.on_throttle(method, path, 429, answer[1].get("Retry-After"))
             return answer
-        if method == "POST" and (path.endswith("/face/appearances") or
-                                 path.startswith("/metadata/")):
+        if method == "POST" and path.startswith("/metadata/"):
             return 200, {}
         if path == "/users/sessioninfo" and method == "GET":
             # a made-up account: the builder must keep its name and e-mail out of every kept file

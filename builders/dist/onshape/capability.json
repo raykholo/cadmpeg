@@ -540,8 +540,8 @@
   "why_not": ""
  },
  "P15b": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "face appearance: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/pi); it writes no face appearance"
  },
  "P16a": {
   "scripted": true,

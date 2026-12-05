@@ -554,7 +554,7 @@ BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measure
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
-    "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
+    "appearance": "an appearance is object metadata set through the part metadata endpoint, not a Part Studio feature (the "
                   "feature specs list none)",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
@@ -568,12 +568,18 @@ APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
                      "green": {"red": 0, "green": 255, "blue": 0}}
 
 
+FACE_APPEARANCE_LIMIT = ("this builder sets appearance through the part metadata endpoint, which addresses parts only "
+                         "(iden p/pi); it writes no face appearance")
+
+
 def appearance_checks(params):
     target = params.get("target")
     if params.get("color") not in APPEARANCE_COLORS:
         raise NotScripted("appearance color is not scripted")
-    if target != "part" and not (isinstance(target, dict) and "face" in target):
-        raise NotScripted("appearance target must be a part or a face selector")
+    if isinstance(target, dict) and "face" in target:
+        raise NotScripted("face appearance: " + FACE_APPEARANCE_LIMIT)
+    if target != "part":
+        raise NotScripted("appearance target must be a part")
 
 
 def parse_plane(plane):
@@ -1191,16 +1197,11 @@ class Builder:
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
         target = params["target"]
-        if target == "part":
-            ids = self.resolve([("bodies", None)])[0]["ids"]
-            if len(ids) != 1:
-                raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
-            path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
-            body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
-        else:
-            ids = self.resolve([("face", target["face"])])[0]["ids"]
-            path = self.base + "/face/appearances"
-            body = {"faceIds": ids, "appearance": appearance}
+        ids = self.resolve([("bodies", None)])[0]["ids"]
+        if len(ids) != 1:
+            raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
+        path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
+        body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
         status, out = self.client.call("POST", path, body=body)
         if status != 200:
             raise RuntimeError("setting appearance failed (%s): %s" % (status, str(out)[:300]))
