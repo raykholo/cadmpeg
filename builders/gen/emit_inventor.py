@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.05.6'
+BUILDER_VERSION = '2026.12.05.7'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1926,6 +1926,16 @@ class Builder:
                     definition.SetDistanceExtent(op.get("distance_expression",op["distance"]/10), direction)
                 if "taper" in op:
                     definition.TaperAngle = str(op["taper"]) + " deg"
+                if op.get("body_scope"):
+                    affected = self.app.TransientObjects.CreateObjectCollection()
+                    for i in range(1, self.cd.SurfaceBodies.Count + 1):
+                        body = self.cd.SurfaceBodies.Item(i)
+                        if op["body_scope"] == "all" or body.RangeBox.MinPoint.X > 0:
+                            affected.Add(body)
+                    expected = 2 if op["body_scope"] == "all" else 1
+                    if affected.Count != expected:
+                        raise RuntimeError("Cut scope matched an unexpected number of bodies")
+                    definition.SetAffectedBodies(affected)
                 return f.ExtrudeFeatures.Add(definition)
             try:
                 result = extrude_once()
@@ -7199,6 +7209,14 @@ Sub BuildOp(o As Object)
             End If
             If o.ContainsKey("taper") Then
                 extrude_definition.TaperAngle = CStr(o("taper")) & " deg"
+            End If
+            If o.ContainsKey("body_scope") Then
+                Dim affected As Object = app.TransientObjects.CreateObjectCollection()
+                For Each scopedBody As Object In cd.SurfaceBodies
+                    If CStr(o("body_scope")) = "all" OrElse scopedBody.RangeBox.MinPoint.X > 0 Then affected.Add(scopedBody)
+                Next
+                If affected.Count <> If(CStr(o("body_scope")) = "all", 2, 1) Then Throw New Exception("Cut scope matched an unexpected number of bodies")
+                extrude_definition.SetAffectedBodies(affected)
             End If
             result = f.ExtrudeFeatures.Add(extrude_definition)
             Exit For

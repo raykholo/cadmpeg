@@ -9,13 +9,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 419 | 341 | 78 |
-| Inventor | 227 | 217 | 10 |
+| Fusion | 421 | 343 | 78 |
+| Inventor | 229 | 219 | 10 |
 | NX | 146 | 30 | 116 |
-| Onshape | 219 | 201 | 18 |
-| Solid Edge | 260 | 246 | 14 |
-| SolidWorks | 185 | 157 | 28 |
-| FreeCAD | 306 | 0 | 306 |
+| Onshape | 221 | 203 | 18 |
+| Solid Edge | 262 | 246 | 16 |
+| SolidWorks | 187 | 159 | 28 |
+| FreeCAD | 308 | 0 | 308 |
 | Creo | 148 | 0 | 148 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
@@ -361,6 +361,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — |
+| P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
+| P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |

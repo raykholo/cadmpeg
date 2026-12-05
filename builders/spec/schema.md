@@ -166,6 +166,14 @@ A companion is in the spec of the programs whose spec has the model recipe: Inve
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
 
+P20 uses `extrude.body_scope`: `all` cuts both solids; `second` cuts only
+ the positive-X solid created by the named `second` extrude. This field is
+supported for the P20 two-body through-all cut. SolidWorks selects that
+feature's body at mark 8 with UseFeatScope true and UseAutoSelect false;
+all-body scope uses UseFeatScope false. Fusion uses participantBodies,
+Inventor uses SetAffectedBodies, and Onshape uses booleanScope with a
+qCreatedBy BODY query and defaultScope false for the selected-body twin.
+
 ## Standard-table threads
 
 P17 uses `thread.face` to select the cylindrical support by point and outward
