@@ -624,7 +624,7 @@ class Application:
                 return failed
             if name == "connector":
                 path = feat["parameters"][1]["queries"][0]["path"]
-                if len(path) != 1 or path[0] not in asm["instances"]:
+                if not path or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
             elif feat["featureType"] == "mate":
                 for q in feat["parameters"][0]["queries"]:
@@ -655,19 +655,48 @@ class Application:
                     feat["parameters"][1]["queries"][0]["path"][0]]["type"] == "Assembly":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
                 seed = asm["instances"][params["seeds"]["queries"][0]["path"][0]]
-                # The direction query selects the positive normal of a source face.
-                query = params["direction"]["queries"][0]
-                source = asm["instances"][query["path"][0]]
-                for iid in query["path"][1:]:
-                    source = self.assemblies[source["elementId"]]["instances"][iid]
-                studio = self.studios[source["elementId"]]
-                face = studio.id_planes[query["deterministicIds"][0]]
-                axis = max(range(3), key=lambda i: abs(face["normal"][i]))
-                spacing = float(params["distance"]["expression"].split()[0]) / 1000
+                circular = params["patternType"]["value"] == "CIRCULAR"
+                if circular:
+                    angle = float(params["angle"]["expression"].split()[0])
+                    query = params["axis"]["queries"][0]["queryString"]
+                    connector = next(f for fid, f in asm["features"].items()
+                                     if f["featureType"] == "mateConnector" and 'makeId("%s")' % fid in query)
+                    cp = {p["parameterId"]: p for p in connector["parameters"]}
+                    origin_query = cp["originQuery"]["queries"][0]
+                    source = asm["instances"][origin_query["path"][0]]
+                    world = source["transform"]
+                    for child in origin_query["path"][1:]:
+                        source = self.assemblies[source["elementId"]]["instances"][child]
+                        world = compose(world, source["transform"])
+                    studio = self.studios[source["elementId"]]
+                    lo, hi = studio.model["expect"]["bbox"]
+                    center = [(a + b) / 2 for a, b in zip(lo, hi)]
+                    center[2] = hi[2]  # supported connector: positive Z face centroid
+                    center = [(v + float(cp.get("translation" + axis, {}).get("expression", "0").split()[0])) / 1000
+                              for axis, v in zip("XYZ", center)]
+                    pivot = [world[4*i+3] + sum(world[4*i+j] * center[j] for j in range(3)) for i in range(3)]
+                else:
+                    # The direction query selects the positive normal of a source face.
+                    query = params["direction"]["queries"][0]
+                    source = asm["instances"][query["path"][0]]
+                    for iid in query["path"][1:]:
+                        source = self.assemblies[source["elementId"]]["instances"][iid]
+                    studio = self.studios[source["elementId"]]
+                    face = studio.id_planes[query["deterministicIds"][0]]
+                    axis = max(range(3), key=lambda i: abs(face["normal"][i]))
+                    spacing = float(params["distance"]["expression"].split()[0]) / 1000
                 for n in range(1, int(params["instanceCount"]["expression"])):
                     iid = self.next_id("I")
                     transform = list(seed["transform"])
-                    transform[4 * axis + 3] += n * spacing
+                    if circular:
+                        theta = math.radians(n * angle / int(params["instanceCount"]["expression"]))
+                        c, sn = math.cos(theta), math.sin(theta)
+                        turn = [c, -sn, 0, pivot[0] - c*pivot[0] + sn*pivot[1],
+                                sn, c, 0, pivot[1] - sn*pivot[0] - c*pivot[1],
+                                0, 0, 1, 0, 0, 0, 0, 1]
+                        transform = compose(turn, transform)
+                    else:
+                        transform[4 * axis + 3] += n * spacing
                     asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             asm["features"][feat["featureId"]] = feat
             return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
