@@ -74,6 +74,11 @@ Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharin
 
 **Privacy.** No user or computer name is written to any file, log or zip. The only real path a person sees is the Desktop path in their own end box.
 
+P20 uses two New Body extrudes and a through-all cut. We pass the selected
+SurfaceBodies in an ObjectCollection to
+[ExtrudeDefinition.SetAffectedBodies](https://help.autodesk.com/cloudhelp/2024/ENU/Inventor-API/files/ExtrudeDefinition_SetAffectedBodies.htm).
+Both Python and iLogic use this scope; the positive-X body is the second block.
+
 P17e makes a cosmetic #10-32 UNF thread on a Ø4.826 mm rod. P17f creates a
 standalone `thread_len = 8 mm` user parameter and passes `thread_len` as the
 ThreadLength expression. We preserve this dependency in both front ends.

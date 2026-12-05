@@ -9,19 +9,19 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 419 | 341 | 78 |
-| Inventor | 227 | 217 | 10 |
+| Fusion | 421 | 343 | 78 |
+| Inventor | 229 | 219 | 10 |
 | NX | 146 | 30 | 116 |
-| Onshape | 219 | 201 | 18 |
-| Solid Edge | 260 | 246 | 14 |
-| SolidWorks | 185 | 157 | 28 |
-| FreeCAD | 306 | 0 | 306 |
+| Onshape | 221 | 203 | 18 |
+| Solid Edge | 262 | 246 | 16 |
+| SolidWorks | 187 | 159 | 28 |
+| FreeCAD | 308 | 0 | 308 |
 | Creo | 148 | 0 | 148 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
 |---|---|---|---|---|---|---|---|---|---|
-| P01a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P01a in creo_recipes.creojs, or make p01a.prt by hand from its steps a… |
-| P01b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P01a is not built: run P01a first (it is in an earlier part, or failed), in this same folder |
+| P01a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | scripted (unverified: first Creo run reports what failed) |
+| P01b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | scripted (unverified: first Creo run reports what failed) |
 | P02a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P02a in creo_recipes.creojs, or make p02a.prt by hand from its steps a… |
 | P02b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P02a is not built: run P02a first (it is in an earlier part, or failed), in this same folder |
 | P03a | scripted | scripted | scripted | not yet: Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documenta… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P03a in creo_recipes.creojs, or make p03a.prt by hand from its steps a… |
@@ -361,6 +361,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — |
+| P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
+| P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
