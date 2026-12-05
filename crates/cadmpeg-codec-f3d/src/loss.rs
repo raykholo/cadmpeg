@@ -521,6 +521,8 @@ pub(crate) enum F3dLossCode {
     FeatureNativeValueOmitted,
     /// A decoded fillet or chamfer operand cannot be stated in the design layer.
     FeatureTreatmentDesignOperandOmitted,
+    /// The Extrude prologue fails admission of its controls or extent.
+    FeatureExtrudePrologueUnparsed,
     /// A single linear rectangular-pattern direction record disagrees with
     /// the generated-instance run; the run direction is kept.
     FeatureRectangularPatternDirectionRecordDisagrees,
@@ -1866,6 +1868,7 @@ impl F3dLossCode {
             Self::FeatureRectangularPatternDirectionUnresolved => {
                 "feature.rectangular-pattern-direction-unresolved"
             }
+            Self::FeatureExtrudePrologueUnparsed => "feature.extrude-prologue-unparsed",
             Self::FeatureRectangularPatternDirectionRecordDisagrees => {
                 "feature.rectangular-pattern-direction-record-disagrees"
             }
@@ -3084,6 +3087,7 @@ impl F3dLossCode {
             | Self::FeatureNativeValueOmitted
             | Self::FeatureTreatmentDesignOperandOmitted
             | Self::FeatureRectangularPatternDirectionUnresolved
+            | Self::FeatureExtrudePrologueUnparsed
             | Self::FeatureRectangularPatternDirectionRecordDisagrees
             | Self::FeatureDerivedBaseUnresolved
             | Self::FeaturePipeCircularSectionInferred
@@ -3889,6 +3893,7 @@ impl F3dLossCode {
             | Self::FeatureNativeValueOmitted
             | Self::FeatureTreatmentDesignOperandOmitted
             | Self::FeatureRectangularPatternDirectionUnresolved
+            | Self::FeatureExtrudePrologueUnparsed
             | Self::FeatureRectangularPatternDirectionRecordDisagrees
             | Self::FeatureDerivedBaseUnresolved
             | Self::FeaturePipeCircularSectionInferred
@@ -4913,6 +4918,7 @@ mod tests {
                 "feature.design-operand-omitted",
                 "feature.native-value-omitted",
                 "feature.treatment-design-operand-omitted",
+                "feature.extrude-prologue-unparsed",
                 "feature.rectangular-pattern-direction-record-disagrees",
                 "feature.output-state-chain-unbound",
                 "feature.output-body-unbound",
