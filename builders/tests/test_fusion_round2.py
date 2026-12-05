@@ -114,6 +114,30 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertTrue(any(c[0]=='arc' for c in log))
         self.assertIn(('addFixed',),log)
 
+    def test_f13_explicit_sections_reuse_handed_helix_sweep(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F13a', 'F13b')]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertEqual(len(results), 2)
+        for row, right in zip(results, (True, False)):
+            self.assertEqual(row['status'], 'ok', row)
+            coil = row['observations'][0]['coil']
+            self.assertEqual((coil['pitch'], coil['turns'], coil['right_handed']), (5, 4, right))
+        self.assertEqual(sum(call == ('feature', 'sweep') for call in log), 2)
+
+    def test_f13_rejects_unmapped_section_and_inconsistent_hand(self):
+        spec = json.loads(base.SPEC.read_text())
+        original = next(r for r in base.emitter._recipes(spec) if r['id'] == 'F13a')
+        for change in ({'section_position': 'inside'}, {'hand': 'left'}, {'angle': 10},
+                       {'section_size': 5}):
+            row = copy.deepcopy(original)
+            row['ops'][0]['params'].update(change)
+            scope = {'__name__': 'test'}
+            exec(base.emitter.emit({'recipes': [row]}, common=False)[
+                'builders/dist/fusion/FixtureBuilder/FixtureBuilder.py'], scope)
+            with self.assertRaises(scope['NotScripted']):
+                scope['translate'](row['ops'])
+
     def test_both_front_ends_all_188_designs(self):
         spec = json.loads(base.SPEC.read_text())
         _,standalone,calls,folder,_ = self.execute(spec)
@@ -132,8 +156,9 @@ class FusionRoundTwoTests(unittest.TestCase):
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
         # F42a adds one more; F44a/b add two not-yet-scripted designs (sheet-metal Face material side).
         self.assertEqual(len(queue),193)
-        self.assertEqual(sum(r['status']=='ok' for r in queue),148)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),45)
+        # F13a/b script their coils with the section given in the coil itself.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),150)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,

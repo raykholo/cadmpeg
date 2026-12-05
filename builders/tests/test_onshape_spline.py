@@ -1,6 +1,8 @@
 """Pin the native fit-point sketch and the cached flat-spiral boundary."""
 import unittest
-from test_onshape import Recorder, design, runtime, SPECS
+from unittest import mock
+from test_onshape import Recorder, build, design, runtime, SPECS
+import onshape_com
 
 
 class SplineTest(unittest.TestCase):
@@ -15,8 +17,8 @@ class SplineTest(unittest.TestCase):
             'btType': 'BTMSketch-151', 'featureType': 'newSketch', 'name': 'Spline sketch 1',
             'parameters': [runtime.qlist('sketchPlane', [runtime.ids_query(runtime.PLANE_IDS['XY'])])],
             'entities': [{'btType': 'BTMSketchCurve-4', 'entityId': 'e1', 'geometry': {
-                'btType': 'BTCurveGeometryInterpolatedSpline',
-                'interpolationPoints': [-.02, 0., 0., -.01, .02, 0., 0., .01], 'isPeriodic': True}}],
+                'btType': 'BTCurveGeometryInterpolatedSpline-116',
+                'interpolationPoints': [-.02, 0., 0., -.01, .02, 0., 0., .01, -.02, 0.], 'isPeriodic': True}}],
             'constraints': []})
         builder.extrude(row['ops'][1])
         self.assertEqual(client.features[1], {
@@ -26,6 +28,63 @@ class SplineTest(unittest.TestCase):
                            runtime.qlist('entities', [{'btType': 'BTMIndividualSketchRegionQuery-140', 'featureId': 'F1'}]),
                            runtime.enum('endBound', 'BoundingType', 'BLIND'),
                            runtime.boolean('oppositeDirection', False), runtime.qty('depth', '5.0 mm')]})
+
+    def test_closed_spline_builds_with_its_extrude(self):
+        row, client = build('X09a')
+        self.assertEqual(row['status'], 'ok', row.get('error'))
+        self.assertEqual([f['featureType'] for f in client.features], ['newSketch', 'extrude'])
+
+    def test_periodic_spline_with_open_points_forms_no_region(self):
+        # The payload Onshape answered with a sketch WARNING and an extrude ERROR: periodic, last point not repeated.
+        row = design('X09a')
+        client = Recorder(row)
+        real = runtime.fit_spline
+
+        def open_points(eid, pts, closed):
+            ent = real(eid, pts, closed)
+            ent['geometry']['interpolationPoints'] = ent['geometry']['interpolationPoints'][:-2]
+            return ent
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        with mock.patch.object(runtime, 'fit_spline', open_points):
+            builder.app_specific(row['ops'][0])
+        self.assertEqual(client.features[0]['entities'][0]['geometry']['interpolationPoints'],
+                         [-.02, 0., 0., -.01, .02, 0., 0., .01])
+        self.assertEqual(builder.log[-1]['status'], 'WARNING')
+        with self.assertRaisesRegex(RuntimeError, 'ERROR'):
+            builder.extrude(row['ops'][1])
+
+    def test_region_needs_a_closed_loop(self):
+        def spline(pts, periodic):
+            return {'btType': 'BTMSketchCurve-4', 'entityId': 's', 'geometry': {
+                'btType': 'BTCurveGeometryInterpolatedSpline-116',
+                'interpolationPoints': [c for p in pts for c in p], 'isPeriodic': periodic}}
+        a, b, c = (0., 0.), (.01, .01), (.02, 0.)
+        self.assertTrue(onshape_com.has_closed_loop([spline([a, b, c, a], True)]))
+        self.assertFalse(onshape_com.has_closed_loop([spline([a, b, c], True)]))
+        self.assertFalse(onshape_com.has_closed_loop([spline([a, b, c], False)]))
+        # An open spline closed by a line between its ends bounds a region; a line that misses an end does not.
+        self.assertTrue(onshape_com.has_closed_loop([spline([a, b, c], False), runtime.line('l', (20., 0.), (0., 0.))]))
+        self.assertFalse(onshape_com.has_closed_loop([spline([a, b, c], False), runtime.line('l', (20., 0.), (5., 0.))]))
+
+    def test_open_spline_is_posted_as_given(self):
+        ent = runtime.fit_spline('e', [(-25., 5.), (-15., 15.), (-5., 5.), (5., 15.)], False)
+        self.assertEqual(ent['geometry'], {'btType': 'BTCurveGeometryInterpolatedSpline-116', 'isPeriodic': False,
+                                           'interpolationPoints': [-.025, .005, -.015, .015, -.005, .005, .005, .015]})
+
+    def test_spline_sketch_warning_is_accepted_and_recorded(self):
+        row = design('X09a')
+        client = Recorder(row)
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        builder.app_specific(row['ops'][0])
+        self.assertEqual(builder.log[-1]['status'], 'WARNING')
+        self.assertEqual(builder.log[-1]['accepted'], 'fit-point spline sketch WARNING')
+
+    def test_a_plain_sketch_warning_still_fails(self):
+        client = Recorder(design('P01a'))
+        client.status = lambda feat: 'WARNING' if feat.get('featureType') == 'newSketch' else 'OK'
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        with self.assertRaises(RuntimeError):
+            builder.run(design('P01a')['ops'][0])
 
     def test_spiral_has_no_cached_native_mode(self):
         self.assertEqual(SPECS['helix']['pathType']['options'], ['TURNS', 'PITCH', 'TURNS_PITCH'])
