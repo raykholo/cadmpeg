@@ -244,6 +244,18 @@ def line(eid, a, b):
                          "dirX": dx / length, "dirY": dy / length}}
 
 
+def fit_spline(eid, pts, closed):
+    """A fit-point (interpolated) spline through sketch points in mm. A closed one is periodic AND ends on its first
+    point: posted periodic with the points left open, Onshape regenerates the sketch with no region and the extrude
+    of it fails. An open one goes through the points as given."""
+    pts = [tuple(p[:2]) for p in pts]
+    if closed and math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) > TOL_MM:
+        pts.append(pts[0])
+    return {"btType": "BTMSketchCurve-4", "entityId": eid,
+            "geometry": {"btType": "BTCurveGeometryInterpolatedSpline-116",
+                         "interpolationPoints": [c / 1000.0 for p in pts for c in p], "isPeriodic": closed}}
+
+
 def circle(eid, c, r):
     return {"btType": "BTMSketchCurve-4", "entityId": eid, "centerId": eid + ".center",
             "geometry": {"btType": "BTCurveGeometryCircle-115", "radius": r / 1000.0, "xCenter": c[0] / 1000.0,
@@ -871,11 +883,7 @@ def analyse(ops, components=None):
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default":
-                    raise NotScripted("Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: "
-                                      "flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; "
-                                      "BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. "
-                                      "None changes only the face from which the same 20 mm height is measured (S02d).")
+                flange_distance(app, sheet["thickness"])  # refuses a height datum the builder does not convert
                 if app.get("bend_position") not in ("default", "alternative_default_record_option"):
                     raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
                                       "this recipe bend position has no exact mapping")
@@ -934,6 +942,39 @@ def array(pid, rows):
 
 
 # ---------- the builder ----------
+def flange_distance(app, thickness):
+    """The BLIND distance sheetMetalFlange is posted with for a recipe flange height.
+
+    The builder's BLIND distance is measured along the flange from the outer
+    virtual sharp: the corner where the base's outer face (z 0 for a sheet
+    thickened up) meets the flange's outer face (S02a: 20 gives a top at z 20).
+    The recipes' alternative height datum (S02d) measures the same height from
+    the inner virtual sharp instead, the corner of the two inner faces. With
+    the base's inner face at the thickness t and the flange turned by the bend
+    angle a, the inner sharp lies t along the flange's inward normal plus
+    t*tan(a/2) along the flange from the outer one, so the outer-sharp distance
+    is height + t*tan(a/2) (90 degrees: height + t). Virtual sharps do not
+    depend on the bend radius. The conversion assumes material inside, which
+    the builder posts as flangeAlignment OUTER, so a moved bend position is
+    refused with it."""
+    height = float(app["height"])
+    datum = app.get("height_datum", "default")
+    if datum == "default":
+        return height
+    if datum != "alternative_default_record_option":
+        raise NotScripted("sheetMetalFlange spec (library 3132) has no height measurement datum and the builder "
+                          "converts only the inner-face datum into its BLIND distance; height datum %s is not mapped"
+                          % json.dumps(datum))
+    if app.get("bend_position", "default") != "default":
+        raise NotScripted("the builder converts the inner-face height datum into a BLIND distance for material inside "
+                          "(flangeAlignment OUTER) only; the sheetMetalFlange spec (library 3132) has no height "
+                          "measurement datum to combine it with a moved bend position")
+    angle = float(app.get("angle", 90))
+    if not 0 < angle < 180:
+        raise NotScripted("the inner-face height datum conversion needs a bend angle between 0 and 180 degrees, not %g" % angle)
+    return round(height + float(thickness) * math.tan(math.radians(angle) / 2.0), 6)
+
+
 class Builder:
     def __init__(self, client, did, wid, eid, log):
         self.client, self.did, self.wid, self.eid, self.log = client, did, wid, eid, log
@@ -1341,10 +1382,7 @@ class Builder:
                 ents.append(arc(pre, *arc_ends(e, frame)))
                 edges.append(pre)
             elif t == "interpolated_spline":
-                ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
-                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline-116",
-                                          "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
-                                          "isPeriodic": bool(e.get("closed"))}})
+                ents.append(fit_spline(pre, [frame.local(p) for p in e["points"]], bool(e.get("closed"))))
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
@@ -1734,16 +1772,22 @@ class Builder:
                        qty("defaultBendReliefDepthScale", depth_scale), qty("defaultBendReliefScale", width_scale)]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
-            above = box["centroid"][2] > z0 + TOL_MM
-            below = box["centroid"][2] < z0 - TOL_MM
+            mid = middle_z(box)
+            above = mid > z0 + TOL_MM
+            below = mid < z0 - TOL_MM
             if (up and above) or (not up and below):
                 self.sheet = app
                 return fid
             self.remove(fid)
-        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s); base z %.4f, measured %s" % (
-            app["direction"], z0, json.dumps(getattr(self, "mass_seen", None))[:300]))
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s); base z %.4f, box z %.4f..%.4f" % (
+            app["direction"], z0, box["min"][2], box["max"][2]))
 
     def sheet_flange(self, op, app):
+        if app.get("height_datum", "default") != "default":
+            # The converted distance is derived for material inside (OUTER): send it explicitly.
+            alignment = "OUTER"
+        else:
+            alignment = "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
@@ -1766,27 +1810,28 @@ class Builder:
                 _, ids, _ = self.construction_plane("YZ", x)
                 bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
                            qlist(prefix + "BoundingEntity", [ids_query(ids)])]
-        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
-        # bend position, never the height measurement datum requested by S02d.
+        # Bend position: default = SolidWorks material inside = Onshape OUTER;
+        # alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        # This is a bend position, never the height measurement datum requested by S02d.
         # oppositeDirection is relative to the selected edge, so measure and
         # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
-                enum("flangeAlignment", "SMFlangeAlignment",
-                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
-                qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
+                enum("flangeAlignment", "SMFlangeAlignment", alignment), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                qty("distance", mm(flange_distance(app, thickness))), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
                 boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
             box = self.measure()[0]
-            went_up = box["centroid"][2] > thickness + TOL_MM
-            went_down = box["centroid"][2] < -TOL_MM
+            mid = middle_z(box)
+            went_up = mid > thickness + TOL_MM
+            went_down = mid < -TOL_MM
             if (up and went_up) or (not up and went_down):
                 return fid
             self.remove(fid)
-        raise RuntimeError("the flange went neither up nor down as the recipe states (%s); measured %s" % (
-            app["direction"], json.dumps(getattr(self, "mass_seen", None))[:300]))
+        raise RuntimeError("the flange went neither up nor down as the recipe states (%s); box z %.4f..%.4f" % (
+            app["direction"], box["min"][2], box["max"][2]))
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
@@ -3942,9 +3987,16 @@ def placement_problems(key, paths, occurrences, instances):
     return problems
 
 
+def middle_z(box):
+    """The z (mm) halfway between a measured solid's lowest and highest points. Sheet direction is judged from the bounding
+    box: a live massproperties of a sheet metal Part Studio answered its centroid as (0, 0, 0) for a plate whose box is
+    off the origin."""
+    return (box["min"][2] + box["max"][2]) / 2
+
+
 def occurrence_parameter(pid, path, ids):
     return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
-            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-643", "path": list(path),
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
                          "deterministicIds": list(ids)}]}
 
 
@@ -4592,6 +4644,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        if (design.get("expect") or {}).get("note"):
+            # what the answer key records as not applied for this app (S02i: the bend transition), whatever the outcome
+            row["answer_key_note"] = design["expect"]["note"]
         results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:

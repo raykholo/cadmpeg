@@ -572,8 +572,8 @@
   "why_not": ""
  },
  "S02d": {
-  "scripted": false,
-  "why_not": "Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. None changes only the face from which the same 20 mm height is measured (S02d)."
+  "scripted": true,
+  "why_not": ""
  },
  "S02e": {
   "scripted": true,
@@ -592,8 +592,8 @@
   "why_not": "Onshape sheetMetalStart defaultBendReliefDepthScale accepts 1.0 to 5.0 times the sheet thickness (library 3132); the recipe needs 0.5"
  },
  "S02i": {
-  "scripted": false,
-  "why_not": "Onshape cached sheetMetalFlange and sheetMetalStart specs expose no Arc/Straight Line bend-transition parameter; flangeAlignment controls alignment, not transition."
+  "scripted": true,
+  "why_not": ""
  },
  "S03a": {
   "scripted": true,

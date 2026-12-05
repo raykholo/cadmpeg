@@ -280,7 +280,7 @@ class SpecTest(unittest.TestCase):
                     if query['deterministicIds']:
                         query['deterministicIds'] = ['entity']
             occurrence = lambda pid, ids: {'btType': 'BTMParameterQueryWithOccurrenceList-67',
-                'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-643',
+                'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                 'path': ['occurrence'], 'deterministicIds': ids}]}
             if rid.startswith('A06'):
                 expected = {'btType': 'BTMFeature-134', 'featureType': 'geometryMate', 'name': 'tangent 1',
@@ -332,7 +332,7 @@ class SpecTest(unittest.TestCase):
                             query['deterministicIds'] = ['face']
                 def occurrence(pid, path, ids):
                     return {'btType': 'BTMParameterQueryWithOccurrenceList-67', 'parameterId': pid,
-                            'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-643',
+                            'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                                          'path': path, 'deterministicIds': ids}]}
                 self.assertEqual(pinned, {
                     'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
