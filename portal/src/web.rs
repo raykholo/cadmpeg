@@ -758,7 +758,7 @@ fn booklet_link(st: &AppState) -> String {
         String::new()
     };
     format!(
-        r#"<p class="booklet"><a href="{base}/booklet.pdf" download>Download the latest booklet (PDF)</a> <span class="muted">· v{}{date}</span></p>"#,
+        r#"<p class="booklet"><a href="{base}/booklet.pdf" download>Booklet v{} (PDF)</a> <span class="muted">{date}</span></p>"#,
         esc(&ver),
         base = esc(&crate::base_url()),
     )
@@ -872,7 +872,27 @@ fn native_notice(app: &str) -> String {
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
 /// The manual fallback on the front page and the builders index: the nine programs volunteers use by hand.
 /// FreeCAD is not one of them; we generate the FreeCAD sets ourselves.
-const HAND_PROGRAMS: &str = r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Programs you use by hand</h2><p>No script for your program or version? You can still make files by hand in any of these programs. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p><ul><li>Fusion</li><li>Inventor</li><li>SolidWorks</li><li>Creo</li><li>CATIA</li><li>NX</li><li>Solid Edge</li><li>Alibre Design</li></ul><p>We generate the FreeCAD and Onshape sets ourselves, so you never need to make them.</p></aside>"#;
+fn hand_programs(version: &str) -> String {
+    format!(r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Optional hand work</h2><p>For Fusion, Inventor, SolidWorks, Solid Edge and Alibre Design, run our builder first. If it marks a recipe not yet scripted, you can try that recipe by hand as an optional extra.</p><p>Creo, NX and CATIA: a builder is coming. For now, follow the <a href="/booklet.pdf">Booklet v{} (PDF)</a> and upload through your private contributor link.</p><p>We build the FreeCAD and Onshape sets ourselves; you don't need to run anything.</p></aside>"#, esc(version))
+}
+
+fn volunteer_builder(kind: Kind) -> bool {
+    matches!(kind, Kind::Fusion | Kind::Inventor | Kind::SolidWorks | Kind::SolidEdge | Kind::Alibre)
+}
+
+fn builder_start(app: App, v: &Volunteer) -> String {
+    format!(r#"<div class="panel"><h2>{}</h2><p>Download our builder, run it in your CAD, then send or upload its results zip. Partial batches help too.</p><p><a class="btn" href="/builders/{}/">Download and run the builder</a> · <a href="{}">Upload results zip</a></p><p>Making files by hand is optional; it helps most for recipes the builder marks not yet scripted.</p></div>"#, esc(&app.label()), app.kind.key(), vurl(v, "/bulk"))
+}
+
+/// The builder's capability table for one program (builders/dist/<app>/capability.json), read once per page.
+fn builder_caps(st: &AppState, kind: Kind) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(builder_root(st).ok()?.join(kind.key()).join("capability.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn builder_scripted(caps: &Option<serde_json::Value>, s: &Step) -> Option<bool> {
+    caps.as_ref()?.get(s.file_id())?.get("scripted")?.as_bool()
+}
 
 fn builder_cards() -> String {
     let mut cards = String::from("<div class=\"builder-grid\">");
@@ -887,7 +907,11 @@ fn builder_cards() -> String {
         "creo",
         "solidworks-cam",
     ] {
-        let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
+        let Some((_, name, versions, _, _)) = BUILDER_APPS.iter().find(|entry| entry.0 == app) else { continue; };
+        if matches!(app, "freecad" | "onshape") {
+            cards.push_str(&format!(r#"<article class="panel builder-card"><h3>{name}</h3><p>{versions}</p><p>We build these sets ourselves; you don't need to run anything.</p><p>Script download (for anyone curious): <a href="/builders/{app}/{file}" download>Download {file}</a> · <a href="/builders/{app}/">Full {name} guide</a></p>{own}</article>"#, file = if app == "freecad" { "build_freecad.py" } else { "build_onshape.py" }, own = if app == "onshape" { r#"<p><a href="/me#onshape-own-designs">Send an .onshape-bundle of your own design that converts badly</a></p>"# } else { "" }));
+            continue;
+        }
         let (needs, file, steps) = match app {
             "fusion" => ("Windows or macOS. No separate Python install.", "FixtureBuilder.zip",
                 "<li>Download and unzip. Keep the FixtureBuilder folder together. To build only some recipes, add a text file <code>recipes.txt</code> in it with their ids, such as <code>P01a M01a</code>.</li><li>In Design, open <b>Utilities → Scripts and Add-Ins</b> (or press <b>Shift+S</b>). Click <b>+</b>, choose <b>Script or add-in from device</b>, and pick the FixtureBuilder folder you unzipped (the chooser opens in Documents; look in Downloads).</li><li>Click the <b>play triangle</b> in the Run column of the FixtureBuilder row. It takes a few seconds per recipe; the full set about 10–30 minutes.</li><li>When it finishes, the zip is selected in Finder or Explorer and a box says how many recipes were built and gives the zip's path (in a new <code>FixtureBuilder-Fusion-…</code> folder inside <code>FixtureBuilder/out</code>). Click OK.</li><li>Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
@@ -915,13 +939,13 @@ fn builder_cards() -> String {
     cards
 }
 
-async fn builders_index(State(_st): St) -> R {
+async fn builders_index(State(st): St) -> R {
     Ok(builder_page(
         "Fixture Builders",
         &format!(
             r#"<div class="builder-home"><p class="eyebrow">Build a batch in your CAD</p><h1>Fixture Builders</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you and saves native files, STEP copies and a zip.</p><p>Please use a licensed copy.</p><section aria-labelledby="choose-builder"><h2 id="choose-builder">Builders</h2><p>Save and close your own work first. Leave your CAD alone while the script runs. Read the full guide for output settings and limits. Partial batches help too.</p>{cards}</section><p><a href="/#next">Ready to upload? What happens next →</a></p>{hand}</div>"#,
             cards = builder_cards(),
-            hand = HAND_PROGRAMS,
+            hand = hand_programs(&st.content().booklet.version),
         ),
     ))
 }
@@ -951,6 +975,12 @@ async fn builder_guide(State(st): St, Path(app): Path<String>) -> R {
         ));
     }
     body.push_str("</nav>");
+    if matches!(app.as_str(), "freecad" | "onshape") {
+        body.push_str("<p>We build these sets ourselves; you don't need to run anything. The script downloads above are for anyone curious.</p>");
+        if app == "onshape" {
+            body.push_str(r#"<p><a href="/me#onshape-own-designs">Send an .onshape-bundle of your own design that converts badly</a></p>"#);
+        }
+    }
     body.push_str(&builder_markdown(&markdown));
     Ok(builder_page(&format!("{name} Fixture Builder"), &body))
 }
@@ -1772,7 +1802,7 @@ async fn root(State(st): St) -> Html<String> {
 {hand}
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
             cards = builder_cards(),
-            hand = HAND_PROGRAMS,
+            hand = hand_programs(&st.content().booklet.version),
         ),
     ))
 }
@@ -2299,7 +2329,7 @@ fn vurl(_v: &Volunteer, rest: &str) -> String {
 
 fn top_right(v: &Volunteer) -> String {
     format!(
-        r#"<a href="{base}/booklet.pdf" download>Booklet (PDF)</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
+        r#"<a href="{base}/booklet.pdf" download>Booklet (PDF)</a> · <a href="{base}/recipes">Recipes</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
         vurl(v, ""),
         crate::intercom::loader(v),
         base = esc(&crate::base_url()),
@@ -2329,22 +2359,56 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     drop(c);
     let versions = card_versions(&v);
     let mut body = format!(
-        r#"<h1>Hi {h}</h1><p class="muted">Booklet version {ver}. Each app is its own flow: one file per screen, in order. Press Continue, or click any box to jump to that file.</p>"#,
+        r#"<h1>Hi {h}</h1><p class="muted">Booklet version {ver}. Run the builder for your app first, then send or upload its results zip. Hand recipes are optional extras where the builder marks them not yet scripted.</p>"#,
         h = esc(&v.handle),
         ver = esc(&content.booklet.version)
     );
     body.push_str(&booklet_link(&st));
+    // Builder first: each builder program's download panel comes before any plan of hand-made files.
+    for app in steps::parse_apps(&v.apps) {
+        if !volunteer_builder(app.kind) {
+            continue;
+        }
+        body.push_str(&builder_start(app, &v));
+        let caps = builder_caps(&st, app.kind);
+        let manual: Vec<String> = p
+            .app_steps(app)
+            .into_iter()
+            .filter(|step| builder_scripted(&caps, step) == Some(false))
+            .map(|step| format!(r#"<a href="{}">{}</a>"#, vurl(&v, &format!("/step/{}", step.key())), esc(&step.file_id())))
+            .collect();
+        if !manual.is_empty() {
+            body.push_str(&format!(
+                "<p class=\"muted\">The builder does not make these yet, so they are the most useful by hand: {}</p>",
+                manual.join(", ")
+            ));
+        }
+    }
+    // Builder programs: the plan and their progress cards are the hand path, so they go in one collapsed
+    // "Making files by hand" section under the builder panels. Programs without a builder keep them open.
+    let any_builder = steps::parse_apps(&v.apps).iter().any(|a| volunteer_builder(a.kind));
+    let mut hand = String::new();
     // A plan replaces Start here: it says exactly what to make, in which flow.
-    match plan_panel(&p, &v) {
-        Some(h) => body.push_str(&h),
-        None => body.push_str(&priority_panel(&p, &v)),
+    let plan = match plan_panel(&p, &v) {
+        Some(h) => h,
+        None => priority_panel(&p, &v),
+    };
+    if any_builder {
+        hand.push_str(&plan);
+    } else {
+        body.push_str(&plan);
     }
     body.push_str(&redo_panel(&p, &v));
+    let hand_at = body.len();
     for app in steps::parse_apps(&v.apps) {
+        let card_start = body.len();
         if app.kind == Kind::Onshape {
             body.push_str(&onshape_own_designs(&v));
             body.push_str(&format!("<p>{} previously submitted recipe files done.</p>", p.app_done(app)));
             continue;
+        }
+        if !volunteer_builder(app.kind) {
+            body.push_str("<p>A builder is coming. For now, follow the recipe steps below.</p>");
         }
         let total = p.app_wanted(app).len();
         let done = p.app_done(app);
@@ -2423,6 +2487,16 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             vurl(&v, &format!("/toc/{}", app.key())),
             p.app_steps(app).len()
         ));
+        if volunteer_builder(app.kind) {
+            let card = body.split_off(card_start);
+            hand.push_str(&card);
+        }
+    }
+    if !hand.is_empty() {
+        body.insert_str(
+            hand_at,
+            &format!(r#"<details class="handwork"><summary>Making files by hand</summary>{hand}</details>"#),
+        );
     }
     let answered: Vec<&Question> = qs
         .iter()
@@ -2517,7 +2591,7 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
 /// "Your plan": the main flow in full first, then the core files in each other flow, with
 /// where to go next. None without a plan.
 fn onshape_own_designs(v: &Volunteer) -> String {
-    format!(r#"<div class="panel"><h2>Onshape: send your own design</h2><p>Our builder makes all the Onshape fixtures (O, P and X), so you don't need to draw them. What helps most is an <span class="mono">.onshape-bundle</span> of one of your own designs that Dutchman doesn't convert properly.</p><p>In Dutchman, choose the Onshape option, paste the Part Studio tab's address (<span class="mono">cad.onshape.com/documents/.../w/.../e/...</span>), and connect Onshape the first time. Dutchman saves the bundle beside the design. CAD Lifeboat can also make the bundle. Your keys stay on your computer; never upload them or paste them into the portal.</p><p><a class="btn" href="{}">Upload your own design bundle</a></p><p>Previously submitted recipe files still count and remain in your upload history.</p></div>"#, vurl(v, "/files"))
+    format!(r#"<div class="panel" id="onshape-own-designs"><h2>Onshape: send your own design</h2><p>Our builder makes all the Onshape fixtures (O, P and X), so you don't need to draw them. What helps most is an <span class="mono">.onshape-bundle</span> of one of your own designs that Dutchman doesn't convert properly.</p><p>In Dutchman, choose the Onshape option, paste the Part Studio tab's address (<span class="mono">cad.onshape.com/documents/.../w/.../e/...</span>), and connect Onshape the first time. Dutchman saves the bundle beside the design. CAD Lifeboat can also make the bundle. Your keys stay on your computer; never upload them or paste them into the portal.</p><p><a class="btn" href="{}">Upload your own design bundle</a></p><p>Previously submitted recipe files still count and remain in your upload history.</p></div>"#, vurl(v, "/files"))
 }
 
 fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
@@ -2895,11 +2969,11 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
     let intro = if first {
         format!(
             r#"<h1>Hi {h}, thanks for helping</h1>
-<p class="lede">You'll make tiny CAD parts by hand, each one a small change from the last. They become test files that teach an open-source CAD importer to read real designs correctly.</p>
+<p class="lede">Download our builder for your CAD, run it, then send or upload its results zip. They become test files that teach an open-source CAD importer to read real designs correctly.</p>
 {WELCOME_ART}
 <div class="panel"><b>What to expect</b><ul>
-<li>One file per screen, in order. Most take 1 to 3 minutes.</li>
-<li>Upload each file on its screen as you go, and keep a copy of every file in one folder as a backup.</li>
+<li>The builder makes the files for you. Partial batches help too.</li>
+<li>Upload the results zip through your private link, or send it as the builder guide explains.</li>
 <li>Do as many as you like and stop anytime. This link remembers where you were.</li>
 <li>Stuck? Each file's screen has a <b>Questions</b> box under the drop zone; it takes a question and a screenshot.</li>
 </ul></div>
@@ -2918,7 +2992,7 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
 <input type="text" id="credit" name="credit" maxlength="120" value="{credit}" placeholder="leave empty to stay anonymous">
 <label class="check"><input type="checkbox" name="cc0" value="yes"{checked}> <span><b>Add my files to the public test collection</b> <span class="muted">(optional)</span><br>
 <span class="muted">This puts them in the public domain (<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>) so other open-source projects can test with them too. Only tick it if your license lets you share what you make: education and trial licenses often don't. Unticked, we use your files privately for testing only.</span></span></label>
-<p class="muted">By starting, you confirm you'll build the parts yourself in the app, without downloaded or library parts.</p>
+<p class="muted">By starting, you confirm you'll use our builder in the app, or follow the recipes for optional hand work, without library parts.</p>
 <div class="row"><button>{btn}</button></div></form>"#,
         act = vurl(v, "/card"),
         credit = esc(credit),
@@ -4767,6 +4841,17 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         fresh = fresh_release_note(s.app)
     );
 
+    let steps_col = if volunteer_builder(s.app.kind) {
+        let summary = if builder_scripted(&builder_caps(&st, s.app.kind), &s) == Some(false) {
+            "The builder does not make this one yet: make it by hand"
+        } else {
+            "Or make this file by hand"
+        };
+        format!("{}<details><summary>{summary}</summary>{steps_col}</details>", builder_start(s.app, &v))
+    } else {
+        steps_col
+    };
+
     // Column 2: the figures this file needs, if any.
     let figs: Vec<&String> = figs_for.iter().filter_map(|n| b.figures.get(n)).collect();
     let fig_col = if figs.is_empty() {
@@ -4911,7 +4996,15 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
 <div class="muted">{from}</div>
 <div class="dz-actions"><label class="pick">{choose}<input type="file" id="cad-file" accept="{acc}"{multi} hidden></label><span class="muted">·</span><button type="button" class="linkish" id="note-open">Add a note</button></div>
 <input type="text" id="cad-note" maxlength="1000" hidden placeholder="Did anything differently? Say so here, then drop the file"><div class="err" id="drop-err"></div></div>"#,
-        verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
+        verb = if redo.is_some() {
+            "Drop the redone"
+        } else if p.latest.contains_key(&s.key()) {
+            "Drop a new version of"
+        } else if volunteer_builder(s.app.kind) {
+            "Made it by hand? Drop"
+        } else {
+            "Drop"
+        },
         name = {
             let mut names = vec![esc(&p.name(&s))];
             for (field, exts, _) in s.companions() {
@@ -20814,6 +20907,23 @@ esac
         );
     }
 
+    #[test]
+    fn builder_first_copy_and_program_choices() {
+        for kind in [Kind::Fusion, Kind::Inventor, Kind::SolidWorks, Kind::SolidEdge, Kind::Alibre] {
+            assert!(volunteer_builder(kind));
+        }
+        for kind in [Kind::Creo, Kind::Nx, Kind::Catia, Kind::Onshape] {
+            assert!(!volunteer_builder(kind));
+        }
+        let hand = hand_programs("9.42");
+        assert!(hand.contains("Booklet v9.42 (PDF)"));
+        assert!(hand.contains("not yet scripted"));
+        let cards = builder_cards();
+        assert_eq!(cards.matches("We build these sets ourselves; you don't need to run anything.").count(), 2);
+        assert!(!cards.contains("ONSHAPE_ACCESS_KEY"));
+        assert!(cards.contains("/me#onshape-own-designs"));
+    }
+
     #[tokio::test]
     async fn front_page_builders_sections_and_live_scoreboard_counts() {
         let st = bot_state(Some("secret"));
@@ -20837,17 +20947,17 @@ esac
                 "SolidWorks 2024+, tested on 2026",
                 "Solid Edge 2026",
                 "FreeCAD 1.1+ (free)",
-                "FreeCADCmd build_freecad.py",
-                "Download build_freecad.py",
+                "Script download (for anyone curious)",
+                "We build these sets ourselves; you don't need to run anything.",
                 "Please use a licensed copy.",
-                "No script for your program or version?",
+                "Optional hand work",
                 "href=\"/booklet.pdf\"",
                 "\">Builders</h2>",
-                "Programs you use by hand",
-                "<li>CATIA</li>",
-                "<li>NX</li>",
-                "<li>Alibre Design</li>",
-                "We generate the FreeCAD and Onshape sets ourselves",
+                "run our builder first",
+                "Creo, NX and CATIA: a builder is coming.",
+                "not yet scripted",
+                "Alibre Design",
+                "We build the FreeCAD and Onshape sets ourselves",
             ] {
                 assert!(body.contains(text), "{path}: {text}");
             }
@@ -20857,6 +20967,8 @@ esac
                 "fonts.googleapis",
                 "CC BY",
                 "contributor-private-name",
+                "My account → Developer → API keys",
+                "ONSHAPE_ACCESS_KEY",
             ] {
                 assert!(!body.contains(text), "{path}: {text}");
             }
@@ -20963,7 +21075,7 @@ esac
         for want in [
             "<h3>FreeCAD</h3>",
             "FreeCAD 1.1+ (free)",
-            "FreeCADCmd build_freecad.py",
+            "Script download (for anyone curious)",
             "href=\"/builders/freecad/build_freecad.py\" download>Download build_freecad.py",
             "href=\"/builders/freecad/\">Full FreeCAD guide",
         ] {
