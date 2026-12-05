@@ -581,10 +581,67 @@ pub(crate) fn project_with_states(
         }
         _ => {}
     }
+    if !retain_member_scopes {
+        mark_incomplete_scopes(ir, losses);
+    }
     Ok(Projected {
         carried,
         member_scopes,
     })
+}
+
+/// Marks scopes whose final span contains bodies with no projected state.
+pub(crate) fn mark_incomplete_scopes(ir: &mut CadIr, losses: &mut Vec<LossNote>) {
+    let incomplete = ir
+        .design
+        .scopes
+        .iter()
+        .enumerate()
+        .filter(|(_, scope)| scope.unstated.is_none())
+        .filter_map(|(index, scope)| {
+            let span = ir.spanned_definitions(&scope.definition);
+            let listed = scope
+                .current
+                .iter()
+                .flat_map(|state| &state.bodies)
+                .chain(&scope.unproduced)
+                .map(BodyId::as_str)
+                .collect::<BTreeSet<_>>();
+            let required = ir
+                .model
+                .product_definitions
+                .iter()
+                .filter(|definition| span.contains(definition.id.as_str()))
+                .filter(|definition| {
+                    definition.id == scope.definition
+                        || matches!(definition.storage, Storage::Embedded)
+                })
+                .flat_map(|definition| {
+                    definition.bodies.iter().chain(
+                        definition
+                            .instance_bodies
+                            .iter()
+                            .flat_map(|entry| &entry.bodies),
+                    )
+                })
+                .map(BodyId::as_str)
+                .collect::<BTreeSet<_>>();
+            let missing = required
+                .difference(&listed)
+                .map(|body| (*body).to_owned())
+                .collect::<BTreeSet<_>>();
+            (!missing.is_empty()).then_some((index, missing))
+        })
+        .collect::<Vec<_>>();
+    for (index, missing) in incomplete {
+        let scope = &mut ir.design.scopes[index];
+        scope.unstated = Some(cadmpeg_ir::topology::Unstated::Members);
+        losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
+            "scope {}: the stored states do not establish production of bodies {}.",
+            scope.definition,
+            missing.into_iter().collect::<Vec<_>>().join(", ")
+        )));
+    }
 }
 
 /// The stored history tail of each design scope record, keyed by its stream
