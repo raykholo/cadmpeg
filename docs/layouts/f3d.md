@@ -16375,6 +16375,25 @@ Parsed by:
 | 157 | 60 | `repeated_target` | `bytes[60]` | little | spec | A compact legacy external placement uses the 88-byte legacy target prefix. |
 | 217 | 1 | `identity_flag` | `u8` | little | spec | A compact legacy external placement uses the 88-byte legacy target prefix. |
 
+## `revolve_face_profile_recipe_prefix`
+
+Spec §3.1 · layout: byte offsets · size: 356 B
+
+Offsets are relative to the primary indexed header. The variable scope-reference run, remaining nested records and recipe program follow this prefix.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 11 | `primary_header` | `bytes[11]` | little | spec | Its primary indexed frame ends |
+| 295 | 11 | `paired_header` | `bytes[11]` | little | spec | same-index closing header at offset 295 |
+| 325 | 11 | `nested_header` | `bytes[11]` | little | spec | starts at offset 325 |
+| 352 | 4 | `scope_reference_count` | `u32` | little | spec | The u32 at offset 352 counts |
+
+Unstated regions:
+
+- `11..295` (284 B): The primary selection fields precede the closing header.
+- `306..325` (19 B): The closing record payload precedes the next indexed record.
+- `336..352` (16 B): The nested reference prefix precedes its count.
+
 ## Not tabulated
 
 | Area | Spec | Reason |

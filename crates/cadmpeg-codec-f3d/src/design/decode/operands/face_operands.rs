@@ -220,6 +220,9 @@ pub(crate) fn decode_face_operands(
         let is_sweep_profile = design_feature_family(&scope.kind())
             == Some(DesignFeatureFamily::Sweep)
             && group.role() == DesignOperandRole::PROFILE;
+        let is_revolve_profile = design_feature_family(&scope.kind())
+            == Some(DesignFeatureFamily::Revolve)
+            && group.role() == DesignOperandRole::PROFILE;
         let is_revolve_axis = design_feature_family(&scope.kind())
             == Some(DesignFeatureFamily::Revolve)
             && matches!(
@@ -299,6 +302,7 @@ pub(crate) fn decode_face_operands(
             && !is_loft_profile
             && !is_sweep_guide_surface
             && !is_sweep_profile
+            && !is_revolve_profile
             && !is_revolve_axis
             && !is_edge_treatment_support
             && !is_circular_pattern_seed
@@ -337,7 +341,7 @@ pub(crate) fn decode_face_operands(
                 built
             }
         };
-        let stream_types = is_sweep_profile
+        let stream_types = (is_sweep_profile || is_revolve_profile)
             .then(|| crate::design::decode::meta::stream_types_by_entity(types, &entry.name));
         for (group_member_index, record_index) in group
             .members()

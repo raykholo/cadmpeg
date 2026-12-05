@@ -202,3 +202,35 @@ fn the_direction_of_the_axis_is_derived_where_the_side_gives_it() {
     full["angle"] = PositiveAngle::FULL_TURN.get().into();
     assert!(stated(&full).marks.is_empty());
 }
+
+#[test]
+fn a_revolve_profile_retains_the_resolved_input_face_witness() {
+    use crate::design_v11::body::tests::{face_operand, state};
+    use crate::records::feature::input_state::DesignInputEntity;
+    use crate::records::topology::construction::DesignGroupEntity;
+    use cadmpeg_ir::design::selection::Witness;
+
+    let face = DesignInputEntity {
+        entity: DesignGroupEntity::Face,
+        slot: 7,
+        witness: Witness::default(),
+        reversed: false,
+    };
+    let witness = face.witness.clone();
+    let mut document = Document::new([revolution(&turn())]).groups(groups());
+    document.records.design_parameter_scopes[0]
+        .try_edit(|draft| {
+            draft.previous_history_state_id = Some(4);
+            draft.layout_fixture_tail();
+        })
+        .unwrap();
+    document.records.design_parameter_scopes[0].input_states = vec![state(4, vec![face])];
+    document
+        .records
+        .design_face_operands
+        .push(face_operand(101, 7));
+    let stated = document.stated();
+    let held = picks(&revolve(&stated).profile);
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].witness, Some(witness));
+}

@@ -8014,6 +8014,22 @@ pub(crate) mod typed_reference_extrude_selection_group_prefix {
     pub(crate) const MEMBER_COUNT: usize = 72;
 }
 
+/// Byte offsets for the `profile_loop_curve_entry` record.
+///
+/// Spec §3.1. Record length 40 B.
+///
+/// ```text
+/// The entry kind is 2 with typed references, and 3 or 2 with compact references. The traversal flag is the first of the three operands; DR-124 tracks its reading in typed entries.
+/// ```
+pub(crate) mod profile_loop_curve_entry {
+    /// Record length in bytes. Spec §3.1.
+    #[cfg(test)]
+    pub(crate) const LEN: usize = 40;
+    /// Offset of `primary_id` (`u64`, little-endian). Spec §3.1.
+    #[cfg(test)]
+    pub(crate) const PRIMARY_ID: usize = 4;
+}
+
 /// Byte offsets for the `compact_reference_profile_selection_prefix` record.
 ///
 /// Spec §3.1. Record length 36 B.

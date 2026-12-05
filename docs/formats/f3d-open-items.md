@@ -22,11 +22,11 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ### DR-1203. Topology recipe as a swept profile
 
-**Question.** Which stored relation binds a topology-recipe profile operand to its selected Sketch regions when no counted Sketch-profile frame closes?
+**Question.** Which persistent face identity resolves a topology-recipe profile when the decoded face program has no unique candidate in the preceding topology?
 
 **Known.** The recipe-selection type `5662F619-2281-4AD9-93DC-1FCFDA1062E7` derives from `6144EA59-3ACA-4172-9F14-A6531E94D69B` and serves topology selections. The `edge_recipe_data` envelope holds consecutive indexed records and a recipe program. A persistent selection identity of type `C46D3EEB-40E1-43FA-83DC-9CB204335417` stores ten zero bytes, a u64 local identity, asset and context GUIDs and a tail slot. Its local identity can name a source region. A match between an integer in a recipe body and an indexed record number establishes no reference field.
 
-**Need.** Compare the complete topology-recipe envelopes of a face-profile Extrude and a face-profile Revolve, before and after a Fillet trims the selected face. Establish the same-index closing header, consecutive nested record headers, counted reference runs, framed recipe-family name and program boundary. Record their offsets relative to the primary header. Map the recipe's persistent face identity to the topology immediately before the feature. The owning feature's marked scope reference alone does not identify the profile face.
+**Need.** Compare complete bounded-face recipe programs for the same planar face before and after a Fillet trims it. Retain the producer-scope references and map each persistent face selector to the preceding topology. Distinguish a missing identity from several faces with the same surface support.
 
 **Note.** Extrude and Revolve share the projection of resolved face operands into input-state selections. Extrude also has a fallback that derives a planar profile face set from translated end caps or deleted faces. That fallback reports `feature.extrude-profile-face-set-disputed` when ambiguous or absent surface bindings prevent the geometric proof. Translation of the caps does not establish a Revolve profile. A Revolve fallback must prove the selected planar input face set independently, retain member order and reject multiple possible sets. A same-index paired header can have a different class tag from the primary header; a header test that requires the primary class tag cannot exclude such a paired header.
 

@@ -57279,3 +57279,54 @@ offset = 217
 type = "u8"
 source = "spec"
 anchor = "A compact legacy external placement uses the 88-byte legacy target prefix."
+
+[[record]]
+name = "revolve_face_profile_recipe_prefix"
+kind = "byte"
+section = "3.1"
+anchor = "A Revolve profile topology-recipe selection uses registered type"
+size = 356
+note = "Offsets are relative to the primary indexed header. The variable scope-reference run, remaining nested records and recipe program follow this prefix."
+
+[[record.field]]
+name = "primary_header"
+offset = 0
+type = "bytes[11]"
+source = "spec"
+anchor = "Its primary indexed frame ends"
+
+[[record.gap]]
+offset = 11
+size = 284
+note = "The primary selection fields precede the closing header."
+
+[[record.field]]
+name = "paired_header"
+offset = 295
+type = "bytes[11]"
+source = "spec"
+anchor = "same-index closing header at offset 295"
+
+[[record.gap]]
+offset = 306
+size = 19
+note = "The closing record payload precedes the next indexed record."
+
+[[record.field]]
+name = "nested_header"
+offset = 325
+type = "bytes[11]"
+source = "spec"
+anchor = "starts at offset 325"
+
+[[record.gap]]
+offset = 336
+size = 16
+note = "The nested reference prefix precedes its count."
+
+[[record.field]]
+name = "scope_reference_count"
+offset = 352
+type = "u32"
+source = "spec"
+anchor = "The u32 at offset 352 counts"
