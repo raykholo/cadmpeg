@@ -370,6 +370,32 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('constant_fillet', 1, '5 mm', True), self.sheet_calls('S07b'))
         self.assertIn(('constant_fillet', 4, '3 mm', True), self.sheet_calls('S07c'))
 
+    def test_s08_contour_flange_shared_settings(self):
+        for did, width in (('S08a', 40), ('S08b', 50)):
+            log = self.sheet_calls(did)
+            self.assertIn(('flange', 'contour'), log)
+            scope = {}
+            exec(self.source, scope)
+            row = next(r for r in scope['RECIPES'] if r['id'] == did)
+            feature = scope['translate'](row['ops'])['features'][-1]
+            self.assertEqual(feature['width'], width)
+            self.assertEqual(feature['rule']['gap'], 0.5)
+            self.assertEqual(feature['rule']['corner_relief'], 'round')
+            self.assertEqual(feature['rule']['corner_relief_size'], 4)
+
+    def test_s14_mirrors_the_named_flange(self):
+        self.assertIn(('mirror', 1), self.sheet_calls('S14a'))
+
+    def test_s15b_cuts_after_corner_round(self):
+        log = self.sheet_calls('S15b')
+        self.assertTrue(any(c[:2] == ('input', 'extrude') for c in log))
+        scope = {}
+        exec(self.source, scope)
+        row = next(r for r in scope['RECIPES'] if r['id'] == 'S15b')
+        feature = scope['translate'](row['ops'])['features'][-1]
+        self.assertEqual(feature, dict(type='Extrude', profile='last', extent='through_all',
+                                       direction='-', op='cut'))
+
     def test_f_sheet_metal_fusion_only_recipes(self):
         self.assertIn(('flange', 'contour'), self.sheet_calls('F39a'))
         self.assertEqual(sum(c == ('flange', 'edge') for c in self.sheet_calls('F38a')), 2)

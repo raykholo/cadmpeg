@@ -370,6 +370,21 @@ class Application:
             entry[1] -= 1
         return entry[0], {"message": "mock failure of %s" % name, "status": entry[0]}
 
+    def insert_instance(self, asm, body):
+        """Add one instance as Onshape inserts it, at the identity; None when its element does not exist."""
+        source = body["elementId"]
+        if source in self.assemblies:
+            kind = "Assembly"
+        elif source in self.studios and body.get("isWholePartStudio"):
+            kind = "Part Studio"
+        else:
+            return None
+        iid = self.next_id("I")
+        asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                 "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
+                                 "documentId": body["documentId"], "documentVersion": body.get("versionId")}
+        return iid
+
     def next_id(self, prefix):
         self.ids += 1
         return "%s%d" % (prefix, self.ids)
@@ -546,22 +561,25 @@ class Application:
             return failed or (200, self.assembly_definition(match[1]))
         if method != "POST":
             raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+        if suffix == "/transformedinstances":
+            self.asm_log.append(("transformedinstances", body))
+            failed = self.trip("instances")
+            if failed:
+                return failed
+            for group in body["transformGroups"]:
+                for instance in group["instances"]:
+                    iid = self.insert_instance(asm, instance)
+                    if iid is None:
+                        return 404, {"message": "no element %s to insert" % instance["elementId"]}
+                    asm["instances"][iid]["transform"] = list(group["transform"])
+            return 200, ""
         if suffix == "/instances":
             self.asm_log.append(("instances", body))
             failed = self.trip("instances")
             if failed:
                 return failed
-            source = body["elementId"]
-            if source in self.assemblies:
-                kind = "Assembly"
-            elif source in self.studios and body.get("isWholePartStudio"):
-                kind = "Part Studio"
-            else:
-                return 404, {"message": "no element %s to insert" % source}
-            iid = self.next_id("I")
-            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
-                                     "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
-                                     "documentId": body["documentId"], "documentVersion": body.get("versionId")}
+            if self.insert_instance(asm, body) is None:
+                return 404, {"message": "no element %s to insert" % body["elementId"]}
             return 200, ""
         if suffix == "/occurrences":
             return 404, {"message": "unknown endpoint"}
@@ -575,6 +593,8 @@ class Application:
             failed = self.trip("transforms")
             if failed:
                 return failed
+            if any(asm["instances"][occ["path"][0]].get("fixed") for occ in body["occurrences"]):
+                return 400, {"message": "Attempt to transform a fixed instance(s) failed.", "code": 9999, "status": 400}
             for occ in body["occurrences"]:
                 asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
             return 200, ""
