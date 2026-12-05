@@ -16375,6 +16375,36 @@ Parsed by:
 | 157 | 60 | `repeated_target` | `bytes[60]` | little | spec | A compact legacy external placement uses the 88-byte legacy target prefix. |
 | 217 | 1 | `identity_flag` | `u8` | little | spec | A compact legacy external placement uses the 88-byte legacy target prefix. |
 
+## `ten_reference_revolve_scope_frame`
+
+Spec §3.1 · layout: byte offsets · size: 420 B
+
+Offsets are relative to the primary indexed header. The prologue uses referenced_angle_revolve_prologue.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 20 | 1 | `marker` | `u8` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 21 | 4 | `zero_value` | `u32` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 25 | 4 | `operation` | `u32` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 29 | 4 | `extent_kind` | `u32` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 33 | 1 | `direction_kind` | `u8` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 34 | 1 | `project_axis` | `u8` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 35 | 1 | `solid` | `u8` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 36 | 3 | `zero_flags` | `bytes[3]` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 39 | 11 | `angle_reference` | `bytes[11]` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 206 | 4 | `reference_count` | `u32` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 328 | 14 | `kind` | `bytes[14]` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 342 | 4 | `feature_ordinal` | `u32` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+| 373 | 4 | `previous_history_state` | `u32` | little | spec | A ten-reference Boolean `Revolve` has a 406-byte token-independent frame |
+
+Unstated regions:
+
+- `0..20` (20 B): Source envelope. Reported fields retain their relative offsets.
+- `50..206` (156 B): Source envelope. Reported fields retain their relative offsets.
+- `210..328` (118 B): Source envelope. Reported fields retain their relative offsets.
+- `346..373` (27 B): Source envelope. Reported fields retain their relative offsets.
+- `377..420` (43 B): Fixed scope tail through the paired header.
+
 ## Not tabulated
 
 | Area | Spec | Reason |
