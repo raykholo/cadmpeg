@@ -176,7 +176,7 @@ pub(super) fn referenced_revolve_reference_loss(
         .checked_sub(scope.byte_offset())?;
     if length == 406 {
         return Some(crate::loss::F3dLossCode::FeatureRevolveParticipantsAssumed.note(format!(
-            "Revolve scope {} reads its 406-byte ten-reference frame as a one-sided solid referenced-angle Boolean operation; the additional body references are read as participants (DR-657).",
+            "Revolve scope {} reads its 406-byte ten-reference frame as a one-sided solid referenced-angle Boolean operation; the additional body references are read as participants (DR-1200).",
             scope.id
         )));
     }

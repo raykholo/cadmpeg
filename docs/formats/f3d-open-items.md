@@ -2632,17 +2632,27 @@ DR-481 tracks a Chamfer group with two bounded-face members and a nonempty trans
 
 **Note.** None.
 
-### DR-657. Referenced-angle Revolve direction, tail reference, and participant list
+### DR-657. Referenced-angle Revolve direction kind 1 and second tail reference
 
-**Question.** Do the additional body references of the 406-byte ten-reference Boolean frame state its participant bodies? What does direction kind `1` at offset 33 of a referenced-angle `Revolve` scope select? What does the second marked reference of the 88-byte tail of a 361- or 379-byte referenced-angle frame name?
+**Question.** What does direction kind `1` at offset 33 of a referenced-angle `Revolve` scope select? What does the second marked reference of the 88-byte tail of a 361- or 379-byte referenced-angle frame name?
 
 **Known.** `f3d.md` §3.1 gives the referenced-angle form direction kind `0` or `1`, and the 361- and 379-byte frames the 88-byte fixed tail. Direction kind `1` occurs with a full turn, where the swept solid is the same for each direction. The decoder reads direction kind `1` only for a full turn and leaves a partial-turn scope with direction kind `1` unresolved. The second tail reference names a record index of the same Design stream that is not an ordered scope reference. The decoder reads the 361-byte frame with the 351-byte fields and the 379-byte frame with the 369-byte fields, and records `feature.revolve-layout-assumed` with the target.
 
-The 406-byte ten-reference frame has the referenced-angle prologue with Project Axis and solid flags both one, zero Symmetric and Two Sides flags, and one referenced angle owner. Its ordered table holds two body-recipe operands before the profile and axis groups. The decoder reads it as a one-sided solid Boolean revolution and reports `feature.revolve-participants-assumed` for the participant reading.
-
-**Need.** Save one Boolean Revolve with one participant body and with two participant bodies, with the Project Axis option held fixed, and compare the scope tables and body groups. Save one referenced-angle `Revolve` saved with a partial turn in each direction, once with direction kind `0` and once with direction kind `1`, and 361- and 379-byte referenced-angle scopes with the records that their second tail references name.
+**Need.** One referenced-angle `Revolve` saved with a partial turn in each direction, once with direction kind `0` and once with direction kind `1`, and 361- and 379-byte referenced-angle scopes with the records that their second tail references name.
 
 **Conflict.** None.
+
+### DR-1200. Participant bodies of the ten-reference Boolean Revolve frame
+
+**Question.** Do the additional body references of the 406-byte ten-reference Boolean `Revolve` frame state its participant bodies?
+
+**Known.** The 406-byte ten-reference frame has the referenced-angle prologue with Project Axis and solid flags both one, zero Symmetric and Two Sides flags, and one referenced angle owner. Its ordered table holds two body-recipe operands before the profile and axis groups. The decoder reads it as a one-sided solid Boolean revolution and reports `feature.revolve-participants-assumed` for the participant reading. DR-657 holds the other referenced-angle questions.
+
+**Need.** One Boolean Revolve saved with one participant body and with two participant bodies, with the Project Axis option held fixed, to compare the scope tables and body groups.
+
+**Conflict.** None.
+
+**Note.** None.
 
 ### DR-270. Curve order of a self-crossing stored profile loop
 
