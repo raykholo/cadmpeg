@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.05.2'
+BUILDER_VERSION = '2026.12.05.4'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -60,6 +60,7 @@ COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
     **dict.fromkeys('P%02d' % n for n in range(1, 18)),
     'P18': None,
+    'P20': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
@@ -1486,6 +1487,13 @@ def build(design, recipe, adsk, component=None):
             if spec.get('thin'):
                 if not inp.setThinExtrude(fusion.ThinExtrudeWallLocation.Center, V(spec['thickness'])):
                     raise RuntimeError('Thin extrude input failed')
+            if spec.get('body_scope'):
+                bodies = [root.bRepBodies.item(i) for i in range(root.bRepBodies.count)]
+                if len(bodies) != 2:
+                    raise RuntimeError('Scoped cut requires exactly two bodies')
+                inp.participantBodies = bodies if spec['body_scope'] == 'all' else [b for b in bodies if b.boundingBox.minPoint.x > 0]
+                if spec['body_scope'] == 'second' and len(inp.participantBodies) != 1:
+                    raise RuntimeError('Scoped cut requires one positive-X body')
             try:
                 if 'participant_bodies' in spec:
                     inp.participantBodies = []
@@ -2304,7 +2312,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets', 'text'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'thin', 'thickness', 'wall_location'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},

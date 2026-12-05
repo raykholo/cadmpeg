@@ -103,6 +103,15 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(flips, [False, True])
         self.assertEqual(log.count(('delete', 'chamfer')), 1)
 
+    def test_p20_cut_participants(self):
+        for twin, count in [('a', 2), ('b', 1)]:
+            log = self.feature_calls('P20' + twin)
+            scopes = [c[2] for c in log if c[:2] == ('input_property', 'participantBodies')]
+            self.assertEqual(len(scopes), 1)
+            self.assertEqual(len(scopes[0]), count)
+            if twin == 'b':
+                self.assertGreater(scopes[0][0].boundingBox.minPoint.x, 0)
+
     def test_p06_shell_inside(self):
         log = self.feature_calls('P06a')
         self.assertIn(('input_property', 'insideThickness', '1.5 mm'), log)

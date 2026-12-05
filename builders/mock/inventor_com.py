@@ -260,6 +260,8 @@ class Definition:
     def SetDistanceExtent(self, distance, direction):
         validate_enum("PartFeatureExtentDirectionEnum", direction)
         self.app.calls.append((("ContourFlangeDefinition" if "ContourFlange" in self.name else "ExtrudeDefinition")+".SetDistanceExtent", distance, direction))
+    def SetAffectedBodies(self, bodies):
+        self.app.calls.append(("ExtrudeDefinition.SetAffectedBodies", bodies.Count))
     def SetDistanceExtentTwo(self, distance):
         self.app.calls.append(("ExtrudeDefinition.SetDistanceExtentTwo", distance))
     def SetToExtent(self, target, extend):
@@ -802,6 +804,14 @@ class Document:
         self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
             WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]), WorkSurfaces=Collection([NS(Name="Surface1")]),
             SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=FreshCollection(app, app.faces), Vertices=Collection(app.vertices), RangeBox=app.range_box, Volume=lambda tolerance: app.solid_volume())]))
+        if app.design.get('id', '').startswith('P20'):
+            prototype = self.ComponentDefinition.SurfaceBodies.Item(1)
+            bodies = []
+            for x in (-2, 1):
+                body = NS(**vars(prototype))
+                body.RangeBox = NS(MinPoint=NS(X=x, Y=0, Z=0))
+                bodies.append(body)
+            self.ComponentDefinition.SurfaceBodies = Collection(bodies)
         self.ComponentDefinition.Bends = Collection([NS(IsFlat=False)])
         self.AppearanceAssets = Collection()
         def add_state(name):

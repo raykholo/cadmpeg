@@ -1622,7 +1622,13 @@ class Builder:
             params += [boolean("hasDraft", True), qty("draftAngle", "%r deg" % abs(float(op["taper"]))),
                        boolean("draftPullDirection", float(op["taper"]) < 0)]
         if kind != "NEW":
-            params.append(boolean("defaultScope", True))
+            scope = op.get("body_scope")
+            params.append(boolean("defaultScope", scope != "second"))
+            if scope == "second":
+                ids = self.resolve([("created", (self.feature_ids["second"], "BODY"))])[0]["ids"]
+                if len(ids) != 1:
+                    raise RuntimeError("Cut scope must identify exactly one body")
+                params.append(qlist("booleanScope", [ids_query(ids)]))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
 
     def revolve(self, op):

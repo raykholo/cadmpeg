@@ -242,6 +242,8 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P17e: history-only: an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.
 - P17f: history-only: an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.
 - P18a: history-only: a feature pattern whose seed cut is made after a second body exists is native history (feature order, seed and pattern scope); OpenSCAD keeps only the resulting solids.
+- P20a: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
+- P20b: history-only: the cut Feature scope (all bodies, or one selected body) is native history; OpenSCAD keeps only the resulting solids.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
