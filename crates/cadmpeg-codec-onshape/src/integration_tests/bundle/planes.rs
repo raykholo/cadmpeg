@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 use cadmpeg_core::serde_erase::json;
+use cadmpeg_ir::unknown::part::Cause;
 
 fn offset_bundle(flipped: bool, kind: &str) -> Vec<u8> {
     changed(&fixture("unsupported"), |path, value| {
