@@ -559,6 +559,11 @@ mod tests {
         assert!(b.recipe("M10").unwrap().twins.is_empty());
         let onshape: Vec<_> = b.recipes.iter().filter(|r| r.group == 'O').collect();
         assert_eq!(onshape.len(), 9);
+        let html = std::fs::read_to_string("../recipes.html")
+            .or_else(|_| std::fs::read_to_string("recipes.html")).unwrap();
+        assert!(html.contains("Our builder makes all the Onshape fixtures"));
+        assert!(html.contains("CAD Lifeboat can also make the bundle"));
+        assert!(html.contains("Your keys stay on your computer"));
         assert!(onshape
             .iter()
             .all(|r| r.only.as_deref() == Some("Onshape") && r.twins.is_empty()));

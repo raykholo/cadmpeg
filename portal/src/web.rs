@@ -872,7 +872,7 @@ fn native_notice(app: &str) -> String {
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
 /// The manual fallback on the front page and the builders index: the nine programs volunteers use by hand.
 /// FreeCAD is not one of them; we generate the FreeCAD sets ourselves.
-const HAND_PROGRAMS: &str = r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Programs you use by hand</h2><p>No script for your program or version? You can still make files by hand in any of these programs. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p><ul><li>Fusion</li><li>Inventor</li><li>SolidWorks</li><li>Creo</li><li>CATIA</li><li>NX</li><li>Solid Edge</li><li>Alibre Design</li><li>Onshape</li></ul><p>We generate the FreeCAD sets ourselves, so you never need to make them.</p></aside>"#;
+const HAND_PROGRAMS: &str = r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Programs you use by hand</h2><p>No script for your program or version? You can still make files by hand in any of these programs. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p><ul><li>Fusion</li><li>Inventor</li><li>SolidWorks</li><li>Creo</li><li>CATIA</li><li>NX</li><li>Solid Edge</li><li>Alibre Design</li></ul><p>We generate the FreeCAD and Onshape sets ourselves, so you never need to make them.</p></aside>"#;
 
 fn builder_cards() -> String {
     let mut cards = String::from("<div class=\"builder-grid\">");
@@ -2022,6 +2022,7 @@ impl Progress {
     /// True if the plan asks for this file: every file in the main flow, only the core files in
     /// the others. Without a plan, every file.
     fn wanted(&self, s: &Step) -> bool {
+        if s.app.kind == Kind::Onshape { return self.latest.contains_key(&s.key()); }
         match &self.plan {
             None => true,
             Some(pl) => s.app.key() == pl.main || pl.core.contains(&s.file_id()),
@@ -2038,6 +2039,7 @@ impl Progress {
 
     /// The next file to do in this app's flow, starting after `current`.
     fn next_after(&self, app: App, current: Option<&str>) -> Option<&Step> {
+        if app.kind == Kind::Onshape { return None; }
         let steps = self.app_steps(app);
         let start = current
             .and_then(|k| steps.iter().position(|s| s.key() == k))
@@ -2337,6 +2339,11 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     }
     body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
+        if app.kind == Kind::Onshape {
+            body.push_str(&onshape_own_designs(&v));
+            body.push_str(&format!("<p>{} previously submitted recipe files done.</p>", p.app_done(app)));
+            continue;
+        }
         let total = p.app_wanted(app).len();
         let done = p.app_done(app);
         let pct = (done * 100).checked_div(total).unwrap_or(0);
@@ -2507,11 +2514,16 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
 
 /// "Your plan": the main flow in full first, then the core files in each other flow, with
 /// where to go next. None without a plan.
+fn onshape_own_designs(v: &Volunteer) -> String {
+    format!(r#"<div class="panel"><h2>Onshape: send your own design</h2><p>Our builder makes all the Onshape fixtures (O, P and X), so you don't need to draw them. What helps most is an <span class="mono">.onshape-bundle</span> of one of your own designs that Dutchman doesn't convert properly.</p><p>In Dutchman, choose the Onshape option, paste the Part Studio tab's address (<span class="mono">cad.onshape.com/documents/.../w/.../e/...</span>), and connect Onshape the first time. Dutchman saves the bundle beside the design. CAD Lifeboat can also make the bundle. Your keys stay on your computer; never upload them or paste them into the portal.</p><p><a class="btn" href="{}">Upload your own design bundle</a></p><p>Previously submitted recipe files still count and remain in your upload history.</p></div>"#, vurl(v, "/files"))
+}
+
 fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
     let pl = p.plan.as_ref()?;
     let apps = steps::parse_apps(&v.apps);
     let main = apps.iter().copied().find(|a| a.key() == pl.main)?;
-    let others: Vec<App> = apps.iter().copied().filter(|a| *a != main).collect();
+    if main.kind == Kind::Onshape { return Some(onshape_own_designs(v)); }
+    let others: Vec<App> = apps.iter().copied().filter(|a| *a != main && a.kind != Kind::Onshape).collect();
     let (done, total) = (p.app_done(main), p.app_wanted(main).len());
     let chip = |s: &Step| p.chip(v, s);
     let main_next = p.next_after(main, None);
@@ -2583,6 +2595,7 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
         rows.push_str(&format!("<ul>{focus}</ul>"));
     }
     for app in steps::parse_apps(&v.apps) {
+        if app.kind == Kind::Onshape { continue; }
         rows.push_str(&format!("<h3>{}</h3><ol class=\"plan\">", app.label()));
         let mut current = false;
         // Needed files come as whole groups, each started from its first file.
@@ -2668,6 +2681,7 @@ fn set_rows<'a>(
             .iter()
             .filter(|s| {
                 s.recipe == r.id
+                    && s.app.kind != Kind::Onshape
                     && !matches!(
                         p.of(s),
                         Status::Done | Status::Unchecked | Status::NotNeeded
@@ -2709,7 +2723,7 @@ fn set_rows<'a>(
 
 /// "We'd like these again": the open redo requests, each with its reason, and where to start.
 fn redo_panel(p: &Progress, v: &Volunteer) -> String {
-    let open = p.open_redos(None);
+    let open: Vec<_> = p.open_redos(None).into_iter().filter(|(s, _)| s.app.kind != Kind::Onshape).collect();
     if open.is_empty() {
         return String::new();
     }
@@ -3243,7 +3257,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             // Fusion and Onshape: one flow, no years.
             let (detail_label, placeholder) = if kind == Kind::Onshape {
                 (
-                    r#"Onshape plan <span class="muted">(optional; Onshape runs in the browser and updates itself, so there's no version)</span>"#,
+                    r#"Onshape plan <span class="muted">(optional; send bundles of your own problem designs; our builder makes the fixtures)</span>"#,
                     "e.g. Free, Standard, or Education",
                 )
             } else {
@@ -3820,6 +3834,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
 
 /// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
 fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
+    if s.app.kind == Kind::Onshape { return ("Our builder now makes this Onshape fixture. Your previous submissions still count.".into(), vec![]); }
     let b = &p.booklet;
     let Some(r) = b.recipe(&s.recipe) else {
         return (String::new(), vec![]);
@@ -4587,6 +4602,9 @@ const TOC_LEGEND: &str = r#"<p class="tlegend"><span class="tfile done"><span cl
 async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R {
     let v = st.volunteer(&token)?;
     let app = app_of(&v, &app)?;
+    if app.kind == Kind::Onshape {
+        return Ok(Html(page("Onshape", &top_right(&v), &onshape_own_designs(&v))).into_response());
+    }
     let content = st.content();
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
@@ -4624,6 +4642,16 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let s = step_of(&content, &key)?;
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
+    if s.app.kind == Kind::Onshape {
+        let mut body = onshape_own_designs(&v);
+        body.push_str(&format!("<h2>{}: previous submissions</h2>", esc(&s.file_id())));
+        for u in db::uploads_for(&c, v.id)?.iter().filter(|u| u.step == s.key()) {
+            if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
+                body.push_str(&outcome_html(u, &o, &v, &s, &content));
+            }
+        }
+        return Ok(Html(page("Onshape", &top_right(&v), &body)).into_response());
+    }
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
     let samples = db::uploads_for(&c, v.id)?;
     drop(c);
@@ -4690,6 +4718,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         next = next.unwrap_or_default(),
     );
 
+    if s.app.kind == Kind::Onshape { body.push_str(&onshape_own_designs(&v)); }
     // Column 1: the goal and numbered steps.
     let (mut goal, items) = step_items(&p, &s, &folder);
     let how_note = twin_how(b, &s)
@@ -6867,7 +6896,7 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
             activity_table(&st, &db::events(&c, Some(v.id), 50)?, std::slice::from_ref(&v), false)
         ));
     }
-    let open = p.open_redos(None);
+    let open: Vec<_> = p.open_redos(None).into_iter().filter(|(s, _)| s.app.kind != Kind::Onshape).collect();
     body.push_str(&format!("<h2>Redos asked ({})</h2>", open.len()));
     if open.is_empty() {
         body.push_str(r#"<p class="muted">None open. Ask for one from a file's row below.</p>"#);
@@ -17928,26 +17957,25 @@ esac
     }
 
     #[test]
-    fn onshape_is_on_the_picker_and_its_steps_send_a_bundle() {
+    fn onshape_is_on_the_picker_and_requests_own_problem_designs() {
         let st = bot_state(Some("secret"));
         let v = bot_volunteer(&st, "onshape-helper", None, "onshape");
         let content = st.content();
         let c = st.conn().unwrap();
         let p = progress(&c, &content, &v).unwrap();
         let app = App::from_key("onshape").unwrap();
-        // The flow lists the P files its builder makes and its nine O recipes; the first step offered
-        // is still O01a, because the starting set (`baseline_for`) is Onshape's own recipes.
-        assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
-        // The P and X files listed in portal/src/onshape-files.txt plus its nine O recipes.
-        let listed = include_str!("onshape-files.txt").lines().filter(|l| !l.trim().is_empty()).count();
-        assert!(p.app_wanted(app).len() > 9 && p.app_wanted(app).len() <= listed + 9, "{}", p.app_wanted(app).len());
+        assert!(p.next_after(app, None).is_none());
+        assert!(p.next_after(app, Some("onshape:O01a")).is_none());
+        assert!(p.app_wanted(app).is_empty());
+        assert!(p.app_steps(app).len() > 9); // Historical recipe identities remain valid.
         let step = Step::parse("onshape:O09a").unwrap();
         let (goal, items) = step_items(&p, &step, "fixtures");
-        let text = items.join(" ");
-        assert!(goal.contains("L-bracket"));
-        assert!(text.contains("new Onshape document") && text.contains("Symmetric"));
-        assert!(text.contains("O09a.onshape-bundle") && text.contains("Dutchman"));
-        assert!(!text.contains("Save as"), "{text}");
+        assert!(goal.contains("previous submissions still count"));
+        assert!(items.is_empty());
+        let text = onshape_own_designs(&v);
+        for expected in ["Our builder", ".onshape-bundle", "CAD Lifeboat", "cad.onshape.com/documents/.../w/.../e/...", "keys stay on your computer", &vurl(&v, "/files")] {
+            assert!(text.contains(expected), "{expected}");
+        }
         let html = apps_page(&v, "");
         assert!(html.contains(r#"name="onshape" value="yes" checked"#));
         assert!(html.contains("Onshape plan") && !html.contains("name=\"onshape-"));
@@ -17960,6 +17988,24 @@ esac
             .contains("Mass properties"));
         assert_eq!(baseline_for(&c, Kind::Onshape)[0], "O01a");
         assert!(content.expect.contains_key("O09a"));
+        fake_upload(&c, v.id, "onshape:O09a");
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.app_done(app), 1);
+        assert_eq!(p.done_count(), 1);
+        assert!(p.next_after(app, None).is_none());
+        assert!(priority_panel(&p, &v).find("/step/onshape:").is_none());
+    }
+
+    #[tokio::test]
+    async fn old_onshape_step_explains_the_change_without_recipe_controls() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "onshape-old-link", None, "onshape");
+        let response = vol_step(State(st), Path((v.token.clone(), "onshape:O09a".into()))).await.unwrap();
+        let html = owner_text(response).await;
+        assert!(html.contains("Our builder makes all the Onshape fixtures"));
+        assert!(html.contains(&vurl(&v, "/files")));
+        assert!(!html.contains("Skip for now"));
+        assert!(!html.contains("Symmetric"));
     }
 
     #[test]
@@ -20736,7 +20782,7 @@ esac
                 "<li>CATIA</li>",
                 "<li>NX</li>",
                 "<li>Alibre Design</li>",
-                "We generate the FreeCAD sets ourselves",
+                "We generate the FreeCAD and Onshape sets ourselves",
             ] {
                 assert!(body.contains(text), "{path}: {text}");
             }
@@ -21371,7 +21417,7 @@ esac
     fn guided_twins_copy_before_changing_in_every_app() {
         let st = bot_state(None);
         let derived_base = regex::Regex::new(r"^(?:Copy of )?([PSAFXEDM]\d\d[a-z])\b").unwrap();
-        for kind in Kind::ALL {
+        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Onshape) {
             let app = App {
                 kind,
                 year: kind.years().first().copied(),

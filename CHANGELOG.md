@@ -1,3 +1,6 @@
+## v1.87 — 2026-12-05
+- We ask Onshape volunteers for bundles of their own problem designs; our builder makes the fixtures. Keep the O recipes as reference.
+
 # Changelog
 
 ## v1.86 — 2026-12-04
