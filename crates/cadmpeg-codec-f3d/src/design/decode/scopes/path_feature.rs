@@ -174,6 +174,12 @@ pub(super) fn referenced_revolve_reference_loss(
     let operation = construction
         .operation_offset
         .checked_sub(scope.byte_offset())?;
+    if length == 406 {
+        return Some(crate::loss::F3dLossCode::FeatureRevolveParticipantsAssumed.note(format!(
+            "Revolve scope {} reads its 406-byte ten-reference frame as a one-sided solid referenced-angle Boolean operation; the additional body references are read as participants (DR-657).",
+            scope.id
+        )));
+    }
     let base_length = match (length, usize::try_from(operation).ok()?) {
         (361, referenced_revolve::OPERATION) => 351,
         (379, unmarked_revolve::OPERATION) => 369,
@@ -186,12 +192,8 @@ pub(super) fn referenced_revolve_reference_loss(
     )))
 }
 
-/// Whether a referenced-angle `Revolve` frame of `length` token-independent
-/// bytes and `count` ordered references has the Boolean-operation layout: the
-/// 373-byte eight-reference frame, or the 384-byte nine-reference frame that
-/// stores one more marked reference in its ordered table.
 fn referenced_boolean_revolve_frame(length: u64, count: usize) -> bool {
-    matches!((length, count), (373, 8) | (384, 9))
+    matches!((length, count), (373, 8) | (384, 9) | (406, 10))
 }
 
 /// A referenced-angle `Revolve` scope whose angle owner can store a negative angle.
@@ -225,6 +227,12 @@ fn referenced_angle_revolve_construction(
                     && View::u32_le_at(bytes, start + referenced_revolve::OPERATION)
                         == Some(4)
                     && tail_second_reference(bytes, scope).is_some())
+                && (length != 406
+                    || (bytes.get(
+                        start + referenced_revolve::PROJECT_AXIS
+                            ..start + referenced_revolve::ZERO_FLAGS,
+                    ) == Some(&[1, 1])
+                        && bytes.get(start + referenced_revolve::DIRECTION_KIND) == Some(&0)))
                 && bytes.get(start + referenced_revolve::MARKER) == Some(&1)
                 && View::u32_le_at(bytes, start + referenced_revolve::ZERO_VALUE) == Some(0)
                 && View::u32_le_at(bytes, start + referenced_revolve::EXTENT_KIND) == Some(2)

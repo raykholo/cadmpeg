@@ -57279,3 +57279,127 @@ offset = 217
 type = "u8"
 source = "spec"
 anchor = "A compact legacy external placement uses the 88-byte legacy target prefix."
+
+[[record]]
+name = "ten_reference_revolve_scope_frame"
+kind = "byte"
+section = "3.1"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+size = 420
+note = "Offsets are relative to the primary indexed header. The prologue uses referenced_angle_revolve_prologue."
+
+[[record.gap]]
+offset = 0
+size = 20
+note = "Source envelope. Reported fields retain their relative offsets."
+
+[[record.field]]
+name = "marker"
+offset = 20
+type = "u8"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "zero_value"
+offset = 21
+type = "u32"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "operation"
+offset = 25
+type = "u32"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "extent_kind"
+offset = 29
+type = "u32"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "direction_kind"
+offset = 33
+type = "u8"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "project_axis"
+offset = 34
+type = "u8"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "solid"
+offset = 35
+type = "u8"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "zero_flags"
+offset = 36
+type = "bytes[3]"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "angle_reference"
+offset = 39
+type = "bytes[11]"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.gap]]
+offset = 50
+size = 156
+note = "Source envelope. Reported fields retain their relative offsets."
+
+[[record.field]]
+name = "reference_count"
+offset = 206
+type = "u32"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.gap]]
+offset = 210
+size = 118
+note = "Source envelope. Reported fields retain their relative offsets."
+
+[[record.field]]
+name = "kind"
+offset = 328
+type = "bytes[14]"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.field]]
+name = "feature_ordinal"
+offset = 342
+type = "u32"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.gap]]
+offset = 346
+size = 27
+note = "Source envelope. Reported fields retain their relative offsets."
+
+[[record.field]]
+name = "previous_history_state"
+offset = 373
+type = "u32"
+source = "spec"
+anchor = "A ten-reference Boolean `Revolve` has a 406-byte token-independent frame"
+
+[[record.gap]]
+offset = 377
+size = 43
+note = "Fixed scope tail through the paired header."

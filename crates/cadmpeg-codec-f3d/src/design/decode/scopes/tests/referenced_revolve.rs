@@ -547,3 +547,76 @@ fn marker_one_assumed_lengths_use_the_matched_layout_for_loss() {
         assert_eq!(loss, None);
     }
 }
+
+#[test]
+fn ten_reference_boolean_revolve_reads_the_referenced_angle_with_assumed_participants() {
+    let fixture = Fixture {
+        references: 10,
+        operation: 1,
+        project_axis: 1,
+        payload_length: Some(406),
+        ..Fixture::marked()
+    };
+    let (construction, loss) = fixture.decode_with_loss();
+    let construction = construction.expect("ten-reference revolve");
+    assert_eq!(construction.operation, DesignExtrudeOperation::Join);
+    assert_eq!(construction.solid, Some(true));
+    assert_eq!(construction.angle_record_index, ANGLE);
+    assert_eq!(
+        construction.travel,
+        crate::records::feature::path_features::DesignRevolveTravel::Angle(
+            cadmpeg_ir::scalar::PositiveAngle::new(1.5).unwrap()
+        )
+    );
+    assert!(construction.second_side.is_none());
+    assert!(!construction.reversed);
+    assert_eq!(
+        loss.expect("participant assumption").code,
+        crate::loss::F3dLossCode::FeatureRevolveParticipantsAssumed.kind()
+    );
+}
+
+#[test]
+fn ten_reference_boolean_revolve_refuses_other_markers_and_reference_counts() {
+    let fixture = Fixture {
+        references: 10,
+        operation: 1,
+        project_axis: 1,
+        payload_length: Some(406),
+        ..Fixture::marked()
+    };
+    for value in [0, 2] {
+        assert!(Fixture {
+            marker: value,
+            ..fixture.clone()
+        }
+        .decode()
+        .is_none());
+        assert!(Fixture {
+            project_axis: value,
+            ..fixture.clone()
+        }
+        .decode()
+        .is_none());
+        assert!(Fixture {
+            solid: value,
+            ..fixture.clone()
+        }
+        .decode()
+        .is_none());
+        assert!(Fixture {
+            angle_marker: value,
+            ..fixture.clone()
+        }
+        .decode()
+        .is_none());
+    }
+    for references in [6, 8, 9] {
+        assert!(Fixture {
+            references,
+            ..fixture.clone()
+        }
+        .decode()
+        .is_none());
+    }
+}

@@ -793,6 +793,8 @@ pub(crate) enum F3dLossCode {
     FeatureExtrudeTerminationMissing,
     /// A marker-one `Revolve` scope has a token-independent frame length outside its documented set.
     FeatureRevolveLayoutAssumed,
+    /// A ten-reference Revolve frame reads its additional body references as participants.
+    FeatureRevolveParticipantsAssumed,
     /// A Revolve scope frame matches no admitted Revolve form; its
     /// construction stays undecoded.
     FeatureRevolveFrameUnmatched,
@@ -1707,6 +1709,7 @@ impl F3dLossCode {
             Self::FeatureFilletSetListNative => "feature.fillet-set-list-native",
             Self::FeatureExtrudeExtentNative => "feature.extrude-extent-native",
             Self::FeatureExtrudeTerminationMissing => "feature.extrude-termination-missing",
+            Self::FeatureRevolveParticipantsAssumed => "feature.revolve-participants-assumed",
             Self::FeatureRevolveLayoutAssumed => "feature.revolve-layout-assumed",
             Self::FeatureRevolveFrameUnmatched => "feature.revolve-frame-unmatched",
             Self::FeatureMoveTransformAssumed => "feature.move-transform-assumed",
@@ -2353,6 +2356,7 @@ impl F3dLossCode {
             | Self::FeatureFilletSetListNative
             | Self::FeatureExtrudeExtentNative
             | Self::FeatureExtrudeTerminationMissing
+            | Self::FeatureRevolveParticipantsAssumed
             | Self::FeatureRevolveLayoutAssumed
             | Self::FeatureRevolveFrameUnmatched
             | Self::FeatureMoveTransformAssumed
@@ -2864,6 +2868,7 @@ impl F3dLossCode {
             | Self::FeatureFilletSetListNative
             | Self::FeatureExtrudeExtentNative
             | Self::FeatureExtrudeTerminationMissing
+            | Self::FeatureRevolveParticipantsAssumed
             | Self::FeatureRevolveLayoutAssumed
             | Self::FeatureRevolveFrameUnmatched
             | Self::FeatureMoveTransformAssumed
@@ -3511,6 +3516,7 @@ mod tests {
                 "feature.extrude-extent-native",
                 "feature.extrude-termination-missing",
                 "feature.revolve-layout-assumed",
+                "feature.revolve-participants-assumed",
                 "feature.revolve-frame-unmatched",
                 "feature.move-transform-assumed",
                 "feature.move-transform-references-assumed",
