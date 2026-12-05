@@ -409,6 +409,70 @@ pub const FONT_HEAD: &str = r#"<link rel="preload" href="/assets/fonts/plex-sans
 /// The favicon tags every page carries; the files are served by the routes in web.rs.
 pub const ICON_TAGS: &str = r#"<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">"#;
 
+/// Style recipe IDs in rendered text, including booklet fragments and escaped user text.
+/// Tags/attributes and raw-text elements are copied verbatim; SVG text uses tspan.
+pub fn recipe_text(html: &str) -> String {
+    let re = regex::Regex::new(r"[ADEFMNOPSWX][0-9]{2}[a-z]?").unwrap();
+    let classes = regex::Regex::new(r#"class=["']([^"']*)["']"#).unwrap();
+    let mut out = String::with_capacity(html.len());
+    let mut stack: Vec<(String, bool)> = Vec::new();
+    let mut rest = html;
+    while !rest.is_empty() {
+        if let Some((name, _)) = stack.last().filter(|(n, _)| matches!(n.as_str(), "script" | "style" | "textarea" | "title")) {
+            let close = format!("</{name}");
+            if !rest.starts_with(&close) {
+                let end = rest.find(&close).unwrap_or(rest.len());
+                out.push_str(&rest[..end]);
+                rest = &rest[end..];
+                continue;
+            }
+        }
+        if rest.starts_with('<') {
+            let mut quote = None;
+            let end = rest.char_indices().skip(1).find_map(|(i, c)| {
+                if let Some(q) = quote { if c == q { quote = None; } }
+                else if c == '\'' || c == '"' { quote = Some(c); }
+                else if c == '>' { return Some(i + 1); }
+                None
+            }).unwrap_or(rest.len());
+            let tag = &rest[..end];
+            let closing = tag.starts_with("</");
+            let name = tag.trim_start_matches('<').trim_start_matches('/').split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap_or("").to_ascii_lowercase();
+            if closing {
+                if let Some(i) = stack.iter().rposition(|(n, _)| n == &name) { stack.truncate(i); }
+            } else if !name.is_empty() && !tag.ends_with("/>") && !matches!(name.as_str(), "br"|"hr"|"img"|"input"|"meta"|"link"|"source"|"wbr") {
+                let styled = name == "code" || classes.captures(tag).is_some_and(|c| {
+                    c[1].split_whitespace().any(|class| matches!(class,
+                        "mono" | "mono-t" | "id" | "fid" | "tid" | "chip" | "rl-id" | "pchip" | "fig"))
+                });
+                stack.push((name, styled));
+            }
+            out.push_str(tag);
+            rest = &rest[end..];
+        } else {
+            let end = rest.find('<').unwrap_or(rest.len());
+            let text = &rest[..end];
+            if stack.iter().any(|(n, styled)| *styled || matches!(n.as_str(), "script"|"style"|"title"|"textarea"|"option")) {
+                out.push_str(text);
+            } else {
+                let svg = stack.iter().any(|(n, _)| n == "svg");
+                let tag = if svg { "tspan" } else { "span" };
+                out.push_str(&re.replace_all(text, |c: &regex::Captures<'_>| {
+                    let m = c.get(0).unwrap();
+                    if text[..m.start()].chars().next_back().is_some_and(char::is_alphanumeric)
+                        || text[m.end()..].chars().next().is_some_and(char::is_alphanumeric) {
+                        m.as_str().to_string()
+                    } else {
+                        format!("<{tag} class=\"mono\">{}</{tag}>", m.as_str())
+                    }
+                }));
+            }
+            rest = &rest[end..];
+        }
+    }
+    out
+}
+
 fn page_shell(
     title: &str,
     head: &str,
@@ -418,6 +482,8 @@ fn page_shell(
     self_hosted_fonts: bool,
     fixture_home: bool,
 ) -> String {
+    let body = recipe_text(body);
+    let top_right = recipe_text(top_right);
     let fonts = if self_hosted_fonts { FONT_HEAD } else { "" };
     let recipe_footer = if fixture_home {
         ""
@@ -439,6 +505,19 @@ fn page_shell(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recipe_ids_are_styled_only_in_visible_text() {
+        let html = r#"<h1>O01a and P18a</h1><p>S01 starts at O01a.step</p><a href="/recipes/O01a">O01a</a><code>O01a</code><span class="mono">P18a</span><script>if (x < 2) show('O01a')</script>"#;
+        let shown = recipe_text(html);
+        assert!(shown.contains(r#"<h1><span class="mono">O01a</span> and <span class="mono">P18a</span></h1>"#));
+        assert!(shown.contains(r#"href="/recipes/O01a""#));
+        assert!(shown.contains("<script>if (x < 2) show('O01a')</script>"));
+        assert!(!shown.contains(r#"<code><span"#));
+        assert_eq!(recipe_text(r#"<a class="chip done">O01a</a>"#), r#"<a class="chip done">O01a</a>"#);
+        assert_eq!(recipe_text(&shown), shown);
+        assert!(recipe_text("<svg><text>O01a</text></svg>").contains(r#"<tspan class="mono">O01a</tspan>"#));
+    }
 
     #[test]
     fn escapes_and_dates() {

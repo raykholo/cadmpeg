@@ -591,7 +591,7 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes .panel h3 .mono{color:var(--accent)}
 .recipes .twin-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px 22px}
 .recipes .twin-grid h4{margin:12px 0 4px;font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
-.recipes .refimg{display:block;min-height:40px;max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
+.recipes .refimg{font-family:var(--mono);font-variant-numeric:slashed-zero;display:block;min-height:40px;max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
 .recipes ul.expect{margin:4px 0;padding-left:1.2em}
 .recipes table.status{font-size:.92rem}
 .recipes table.status td,.recipes table.status th{padding:6px 8px}

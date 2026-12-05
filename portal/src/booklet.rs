@@ -138,6 +138,10 @@ fn first(re: &Regex, s: &str) -> String {
 }
 
 pub fn parse(src: &str) -> Result<Booklet, String> {
+    // Display-only wrappers must not change instruction/reference parsing.
+    let unstyled = re(r#"<(?:span|tspan) class="mono recipe-id">([A-Z][0-9]{2}[a-z]?)</(?:span|tspan)>"#)?
+        .replace_all(src, "$1");
+    let src = unstyled.as_ref();
     let mut b = Booklet {
         version: first(&re(r#"<div class="ver">Version ([0-9.]+)"#)?, src),
         date: first(&re(r#"<div class="ver">Version [0-9.]+ · ([0-9-]+)"#)?, src),
