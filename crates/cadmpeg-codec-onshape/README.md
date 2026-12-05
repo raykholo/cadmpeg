@@ -93,3 +93,5 @@ Unsupported construction plane forms carry `onshape/plane.not-supported`.
 Unresolved plane quantities and supports carry `onshape/history.not-supported`.
 A mapped sketch on a created datum plane with an unresolved attachment matrix
 uses the support frame and carries `onshape/sketch.plane-assumed`.
+
+Bundle admission refuses an unsupported schema, a manifest with `"consistent": false`, an archive or manifest over its admission bound, and a Part Studio with no history and no STEP export as `UnsupportedDialect`. Damaged bundles stay `Malformed`. A STEP export that is not UTF-8 keeps its final geometry and reports `onshape/step.source-text-unavailable`. The root Part Studio element ID identifies its `partstudios/<eid>/export.step` asset. The asset keeps its stored name and bytes. Synthetic admission tests cover these cases.
