@@ -200,8 +200,8 @@
   "why_not": ""
  },
  "A20c": {
-  "scripted": false,
-  "why_not": "assembly Mirror: this builder does not create and reference a new mirrored Part Studio"
+  "scripted": true,
+  "why_not": ""
  },
  "A21a": {
   "scripted": true,
