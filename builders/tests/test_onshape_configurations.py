@@ -65,7 +65,5 @@ class PartConfigurationTables(unittest.TestCase):
                 self.assertEqual(client.configurations, {'element': expected})
                 self.assertEqual(row['ops'][1]['insert']['config'], active)
                 self.assertEqual(row['ops'][2]['insert']['at'], [0, 0, z])
-                self.assertIn('no assembly instance configuration field or its encoding', row['not_scripted'])
-                self.assertIn('GET /assemblies/d/{did}/w/{wid}/e/{eid}', row['not_scripted'])
-                with self.assertRaisesRegex(runtime.NotScripted, 'instance configuration field'):
-                    runtime.parse_assembly(row['ops'])
+                self.assertNotIn('not_scripted', row)
+                self.assertIn('configuration', runtime.parse_assembly(row['ops']))
