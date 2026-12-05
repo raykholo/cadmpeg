@@ -1,0 +1,9 @@
+# On aurora (user unit): pull the portal VM's nightly backups to ~/Backups/fixture-portal, which restic-home
+# carries off to OMV. Install pull-backup.sh as ~/.local/bin/fixture-portal-pull-backup. See DEPLOY.md "Backup".
+[Unit]
+Description=Pull the fixture portal VM's nightly backups to ~/Backups/fixture-portal
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/fixture-portal-pull-backup fixtures-vm
+ExecStartPost=-%h/.local/bin/hc-ping fixture-portal-backup-pull
