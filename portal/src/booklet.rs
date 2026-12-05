@@ -471,13 +471,15 @@ mod tests {
         assert_eq!(skipped("S04", 'c'), ["solidworks"]);
         assert_eq!(skipped("S03", 'f'), ["solidedge"]);
         assert!(skipped("S02", 'h').is_empty());
+        assert_eq!(skipped("P17", 'b'), ["inventor"]);
+        assert_eq!(skipped("P17", 'd'), ["inventor"]);
         assert_eq!(
             b.recipes
                 .iter()
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            10
+            12 // P17b/d add two cosmetic-only Inventor skips.
         );
         assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
