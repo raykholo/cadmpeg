@@ -31,6 +31,7 @@ const CAP: i64 = 100;
 
 fn xy_sketch() -> Sketch {
     Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: SketchId::mint("synthetic:test:id#cap-sketch").unwrap(),
         name: None,

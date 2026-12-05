@@ -38,6 +38,7 @@ fn divided_rectangle() -> (Sketch, Vec<SketchEntity>, Vec<SketchEntityUse>) {
     ));
     (
         Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id,
             name: None,

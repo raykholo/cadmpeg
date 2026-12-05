@@ -424,6 +424,7 @@ fn design_projection_gaps_count_each_retained_selection_family() {
     native.sketch_curve_identities[0].owner_reference = Some(1);
 
     sketches.planar.push(Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: SketchId::mint("synthetic:test:id#sketch").unwrap(),
         name: None,

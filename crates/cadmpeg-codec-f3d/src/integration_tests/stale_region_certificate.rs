@@ -90,6 +90,7 @@ fn fixture_with_flags(
         })
         .collect();
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,

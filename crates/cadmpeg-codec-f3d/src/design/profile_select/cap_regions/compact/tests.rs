@@ -202,6 +202,7 @@ fn added_cap_certificate_requires_the_blind_distance_and_analytic_lateral_carrie
     use cadmpeg_ir::math::Point2;
     let id = SketchId::mint("synthetic:test:sketch#added-prism").unwrap();
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: id.clone(),
         name: None,
@@ -397,6 +398,7 @@ fn concentric_circles() -> (
     use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
     use cadmpeg_ir::scalar::Length;
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: SketchId::mint("synthetic:test:sketch#floor").unwrap(),
         name: None,
@@ -638,6 +640,7 @@ fn run_intersect_with_gaps(
 
     let id = SketchId::mint("synthetic:test:sketch#intersect").unwrap();
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: id.clone(),
         name: None,

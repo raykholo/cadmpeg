@@ -577,6 +577,7 @@ fn extrude_selection_group_and_members_have_exact_counted_frames() {
         group.try_set_members(all_members[..1].to_vec()).unwrap();
         let sketch_id = SketchId::mint("f3d:model:sketch#172").unwrap();
         let sketch = Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id: sketch_id.clone(),
             name: None,

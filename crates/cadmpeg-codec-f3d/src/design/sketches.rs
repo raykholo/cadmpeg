@@ -65,6 +65,7 @@ pub(crate) struct Sketch {
     pub(crate) profiles: Vec<Vec<SketchEntityUse>>,
     /// Bounded arrangement faces with source-curve parameter intervals.
     pub(crate) regions: Vec<crate::design::profiles::SketchProfileRegion>,
+    pub(crate) profile_tolerance: Option<f64>,
     pub(crate) native_ref: Option<String>,
 }
 

@@ -4732,6 +4732,79 @@ fn resolve_profile_curve_regions(
     group: &DesignConstructionOperandGroup,
     resolution: &EntitySelectionPathResolution<'_>,
 ) -> Option<crate::design::profiles::ProfileRef> {
+    resolve_profile_curve_loop_regions(group, resolution)
+        .or_else(|| resolve_profile_curve_cached_regions(group, resolution))
+}
+
+fn resolve_profile_curve_cached_regions(
+    group: &DesignConstructionOperandGroup,
+    resolution: &EntitySelectionPathResolution<'_>,
+) -> Option<crate::design::profiles::ProfileRef> {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    let stream = native_stream(&group.id)?;
+    let (id, curves) = profile_curve_selection_curves(group, stream, resolution, true)?;
+    let sketch = resolution.sketches.iter().find(|sketch| sketch.id == id)?;
+    let mut cursor = 0usize;
+    let mut regions = Vec::new();
+    for (ordinal, record) in group.members().iter().enumerate() {
+        let selection = resolution.profile_curves.iter().find(|selection| {
+            native_stream(&selection.id) == Some(stream)
+                && selection.scope_record_index == group.scope_record_index
+                && selection.group_record_index == group.record_index
+                && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
+                && selection.record_index == record.value
+        })?;
+        if !selection.valid_layout() {
+            return None;
+        }
+        for rings in selection.regions() {
+            let members = rings
+                .iter()
+                .map(|ring| {
+                    let uses = ring
+                        .entries
+                        .iter()
+                        .map(|entry| {
+                            let [direction @ (0 | 1), ordinal, count] = entry.entry_fields else {
+                                return None;
+                            };
+                            let entity = curves.get(cursor)?.clone();
+                            cursor = cursor.checked_add(1)?;
+                            Some((
+                                crate::design::sketches::SketchEntityUse {
+                                    entity,
+                                    reversed: direction == 1,
+                                },
+                                [ordinal, count],
+                            ))
+                        })
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((!ring.outer, uses))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let region = crate::design::geometry::cached_profiles::matching_region(
+                sketch,
+                &members,
+                resolution.sketch_entities,
+            )?;
+            if regions.contains(&region) {
+                return None;
+            }
+            regions.push(region);
+        }
+    }
+    if cursor != curves.len() {
+        return None;
+    }
+    PlanarProfileRef::sketch_regions(id, regions)
+        .ok()
+        .map(ProfileRef::Planar)
+}
+
+fn resolve_profile_curve_loop_regions(
+    group: &DesignConstructionOperandGroup,
+    resolution: &EntitySelectionPathResolution<'_>,
+) -> Option<crate::design::profiles::ProfileRef> {
     use crate::design::profiles::{PlanarProfileRef, ProfileRef, SketchProfileRegion};
     let stream = native_stream(&group.id)?;
     let (sketch, curves) =
@@ -4809,7 +4882,7 @@ fn compact_profile_loops(
     sketch: &crate::design::sketches::Sketch,
     resolution: &SketchCurveSelectionResolution<'_>,
 ) -> Option<crate::design::profiles::ProfileRef> {
-    if sketch.profiles.is_empty() {
+    if sketch.profiles.is_empty() && sketch.regions.is_empty() {
         return None;
     }
     let operand = scope.extrude_profile()?;
@@ -5669,9 +5742,96 @@ fn sketch_profile_member_entity<'a>(
     Some(entity.id())
 }
 
-/// The regions of the counted selection whose loops are sketch profile loops:
-/// those that make up its selected regions, or the `whole` selected regions.
+/// The cached arrangement faces or whole-curve loops of the counted selection.
+/// Each member names its directed piece in the partition of its ring.
 pub(crate) fn resolved_sketch_profile_regions(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &crate::design::sketches::Sketch,
+    curve_identities: &[SketchCurveIdentity],
+    sketch_entities: &[crate::design::sketches::SketchEntity],
+    whole: bool,
+) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
+    resolved_sketch_profile_loop_regions(
+        stream,
+        profile,
+        sketch,
+        curve_identities,
+        sketch_entities,
+        whole,
+    )
+    .or_else(|| {
+        resolved_sketch_profile_cached_regions(
+            stream,
+            profile,
+            sketch,
+            curve_identities,
+            sketch_entities,
+            whole,
+        )
+    })
+}
+
+fn resolved_sketch_profile_cached_regions(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &crate::design::sketches::Sketch,
+    curve_identities: &[SketchCurveIdentity],
+    sketch_entities: &[crate::design::sketches::SketchEntity],
+    whole: bool,
+) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
+    let selection = profile.planar_region_selection()?;
+    let owner = u32::try_from(profile.entity_id.suffix()).ok()?;
+    let mut found = Vec::new();
+    for selected in selection.selected_regions() {
+        let groups = if whole {
+            vec![selected.own]
+        } else {
+            selected.resolution()?
+        };
+        for rings in groups {
+            let members = rings
+                .iter()
+                .map(|ring| {
+                    let uses = ring
+                        .members
+                        .iter()
+                        .map(|member| {
+                            Some((
+                                crate::design::sketches::SketchEntityUse {
+                                    entity: sketch_profile_member_entity(
+                                        stream,
+                                        owner,
+                                        member,
+                                        sketch,
+                                        curve_identities,
+                                        sketch_entities,
+                                    )?
+                                    .clone(),
+                                    reversed: member.incidence_flag,
+                                },
+                                member.incidence_values.map(u32::from),
+                            ))
+                        })
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((ring.hole, uses))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let region = crate::design::geometry::cached_profiles::matching_region(
+                sketch,
+                &members,
+                sketch_entities,
+            )?;
+            if found.contains(&region) {
+                return None;
+            }
+            found.push(region);
+        }
+    }
+    (!found.is_empty()).then_some(found)
+}
+
+fn resolved_sketch_profile_loop_regions(
     stream: &str,
     profile: &DesignSketchProfileOperand,
     sketch: &crate::design::sketches::Sketch,

@@ -28,6 +28,7 @@ fn divided_circle(two_dividers: bool) -> (Sketch, Vec<SketchEntity>) {
     }
     (
         Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id,
             name: None,
@@ -168,6 +169,7 @@ fn sketch_with_loops(id: SketchId, loops: &[&[SketchEntity]]) -> Sketch {
         })
         .collect::<Vec<_>>();
     Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id,
         name: None,
@@ -1180,6 +1182,7 @@ fn a_single_curve_fragment_keeps_the_member_that_only_it_can_take() {
 
 fn plain_sketch(id: SketchId) -> Sketch {
     Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id,
         name: None,

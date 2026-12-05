@@ -184,6 +184,7 @@ fn model() -> Sketches {
     let text = crate::test_support::sketch_text::neutral_text_record();
     Sketches {
         planar: vec![Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id: SketchId::mint(SKETCH).unwrap(),
             name: Some("Sketch1".to_owned()),

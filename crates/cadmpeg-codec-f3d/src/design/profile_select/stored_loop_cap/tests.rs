@@ -19,6 +19,7 @@ const TOLERANCE: f64 = 1.0e-6;
 
 fn xy_sketch() -> Sketch {
     Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: SketchId::mint("synthetic:test:sketch#stored-loop-cap").unwrap(),
         name: None,

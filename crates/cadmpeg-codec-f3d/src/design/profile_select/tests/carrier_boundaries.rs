@@ -43,6 +43,7 @@ fn transition_profile_prefers_consistent_side_loops_and_combines_cap_boundaries(
         profiles.push(profile);
     }
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,

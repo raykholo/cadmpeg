@@ -72,6 +72,7 @@ fn typed_profile_regions_preserve_holes_and_refuse_ambiguous_loops() {
         })
         .collect();
     let mut sketches = [Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,
@@ -169,6 +170,7 @@ fn typed_profile_without_a_scope_placement_joins_the_container_its_scope_record_
         })
         .collect();
     let sketches = [Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,
@@ -247,6 +249,7 @@ fn compact_profile_loops_select_exact_subsets_and_the_full_profile_table() {
         })
         .collect();
     let sketches = [Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,
@@ -403,6 +406,7 @@ fn two_circle_profile_fixture() -> (
         })
         .collect();
     let sketches = [Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,

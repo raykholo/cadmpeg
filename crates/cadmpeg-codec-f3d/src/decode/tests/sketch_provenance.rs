@@ -117,6 +117,7 @@ fn the_sketch_read_decides_the_provenance_of_sketches() {
     let constraint = crate::ids::neutral_sketch_constraint_id(&relation.id, relation.record_index);
     let sketches = Sketches {
         planar: vec![Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id: planar.clone(),
             name: None,

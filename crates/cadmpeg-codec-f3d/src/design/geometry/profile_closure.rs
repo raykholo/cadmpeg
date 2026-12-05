@@ -109,6 +109,7 @@ pub(super) fn close(
         return Ok(result);
     };
     let sketch = Sketch {
+        profile_tolerance: None,
         id: id.clone(),
         name: None,
         visible: None,

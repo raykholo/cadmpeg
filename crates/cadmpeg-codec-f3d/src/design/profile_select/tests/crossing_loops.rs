@@ -34,6 +34,7 @@ fn x_braced_square() -> (Sketch, Vec<SketchEntity>, Vec<SketchCurveIdentity>) {
         .map(|primary| curve(30 + primary, u64::from(primary), 0))
         .collect();
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,

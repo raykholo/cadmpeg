@@ -298,6 +298,7 @@ pub(crate) fn project_planar_sketches(
             .unwrap_or_else(|| placement.entity_id.as_str().to_owned());
         let native_ref = placement.id.clone();
         sketches.push(Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id: crate::ids::neutral_sketch_id(placement),
             name: Some(name),
@@ -523,6 +524,7 @@ pub(crate) fn close_profiles(
         unprofiled.extend(closed.unprofiled);
         losses.extend(closed.losses);
         sketch.regions = closed.regions;
+        sketch.profile_tolerance = Some(linear_tolerance);
         sketch.profiles = closed.profiles;
     }
     Ok(unprofiled)

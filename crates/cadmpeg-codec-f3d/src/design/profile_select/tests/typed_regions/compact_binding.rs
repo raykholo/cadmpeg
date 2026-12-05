@@ -22,6 +22,7 @@ fn compact_members_with_missing_geometry_retain_the_selection_for_every_profile_
             })
             .collect::<Vec<_>>();
         let sketch = Sketch {
+            profile_tolerance: None,
             regions: Vec::new(),
             id: sketch_id.clone(),
             name: None,
@@ -102,6 +103,7 @@ fn a_complete_compact_loop_can_name_the_single_sketch_profile() {
         )
     });
     let sketches = [Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,

@@ -82,6 +82,7 @@ fn fixture() -> (
     operand.preceding_candidate_faces = vec![crate::ids::brep_face_id(3465)];
     operand.unreferenced_candidate_faces = operand.preceding_candidate_faces.clone();
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: SketchId::mint("f3d:test:sketch#180").unwrap(),
         name: None,

@@ -181,6 +181,7 @@ fn empty_profile_table_arranges_face_around_open_sketch_branch() {
         ),
     ];
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,
@@ -275,6 +276,7 @@ fn historical_point_inside_unique_closed_line_profile_selects_region() {
         SketchGeometry::circle(Point2::new(20.0, 20.0), Length::new(1.0).unwrap()).unwrap(),
     ));
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,
@@ -384,6 +386,7 @@ fn nested_line_profiles_resolve_atomic_regions_and_immediate_holes() {
         profiles.push(profile);
     }
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,
@@ -516,6 +519,7 @@ fn nonperiodic_nurbs_boundary_resolves_atomic_region() {
         })
         .collect::<Vec<_>>();
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,
@@ -572,6 +576,7 @@ fn coincident_circle_arc_arrangement() -> (Sketch, Vec<SketchEntity>, SketchEnti
         ),
     ];
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,
@@ -695,6 +700,7 @@ fn polygon_and_circle_boundaries_resolve_one_atomic_region() {
         SketchGeometry::circle(Point2::new(0.0, 0.0), Length::new(2.0).unwrap()).unwrap(),
     ));
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch_id,
         name: None,

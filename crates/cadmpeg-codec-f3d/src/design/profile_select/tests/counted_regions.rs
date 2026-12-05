@@ -69,6 +69,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         ),
     ];
     let mut source = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: sketch.clone(),
         name: None,
@@ -251,4 +252,103 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         false
     )
     .is_none());
+}
+
+#[test]
+fn counted_selection_binds_a_partial_interval_without_a_whole_curve_loop() {
+    let placement = placement();
+    let id = neutral_sketch_id(&placement);
+    let identities = (0..4)
+        .map(|i| curve(30 + i, 100 + u64::from(i), 0))
+        .collect::<Vec<_>>();
+    let entities = [
+        ((-1.0, 0.0), (3.0, 0.0)),
+        ((2.0, 0.0), (2.0, 2.0)),
+        ((2.0, 2.0), (0.0, 2.0)),
+        ((0.0, 2.0), (0.0, 0.0)),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (a, b))| {
+        SketchEntity::new(
+            neutral_sketch_curve_id(&id, 100 + u64::try_from(i).unwrap(), 0),
+            id.clone(),
+            SketchGeometry::line(Point2::new(a.0, a.1), Point2::new(b.0, b.1)).unwrap(),
+        )
+    })
+    .collect::<Vec<_>>();
+    let closed = crate::test_support::with_decode_context(|ctx| {
+        crate::design::geometry::closed_sketch_profiles(ctx, &id, &entities, 1.0e-7)
+    })
+    .unwrap();
+    assert!(closed.profiles.is_empty());
+    let sketch = Sketch {
+        id,
+        name: None,
+        visible: None,
+        native_ref: None,
+        frame: crate::design::test_support::sketch_frame(),
+        profiles: closed.profiles,
+        regions: closed.regions,
+        profile_tolerance: Some(1.0e-7),
+    };
+    let members = (0..4)
+        .map(|i| {
+            let mut member = profile_region_member(100 + i);
+            member.incidence_flag = false;
+            member.incidence_values = if i == 0 {
+                [2_u32.try_into().unwrap(), 3_u32.try_into().unwrap()]
+            } else {
+                [1_u32.try_into().unwrap(); 2]
+            };
+            member
+        })
+        .collect();
+    let operand = DesignSketchProfileOperand::try_new(
+        crate::records::topology::sketch_profile::DesignSketchProfileOperandDraft {
+            sketch_absent: false,
+            scope_reference_ordinal: 0,
+            record_index: 10,
+            byte_offset: 0,
+            class_tag: crate::records::references::DesignClassTag::try_from("300".to_owned())
+                .unwrap(),
+            asset_id: crate::records::mesh::DesignRelaxedGuidText::try_from(
+                "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".to_owned(),
+            )
+            .unwrap(),
+            asset_id_offset: 32,
+            entity_id: placement.entity_id,
+            entity_reference_offset: 80,
+            compact_tail_flags: None,
+            region_selection: Some(DesignSketchProfileRegionSelection {
+                atomic_regions: Vec::new(),
+                record_index: 11,
+                byte_offset: 0,
+                class_tag: crate::records::references::DesignClassTag::try_from("301".to_owned())
+                    .unwrap(),
+                region_count_offset: 0,
+                regions: vec![DesignSketchProfileRegion {
+                    member_count_offset: 0,
+                    region_ordinal: 0,
+                    hole: false,
+                    members,
+                }],
+                companion_class_tag: crate::records::references::DesignClassTag::try_from(
+                    "302".to_owned(),
+                )
+                .unwrap(),
+                companion_byte_offset: 0,
+            }),
+            paired_class_tag: crate::records::references::DesignClassTag::try_from(
+                "303".to_owned(),
+            )
+            .unwrap(),
+            paired_byte_offset: 0,
+        },
+    )
+    .unwrap();
+    let selected =
+        resolved_sketch_profile_regions("stream", &operand, &sketch, &identities, &entities, false)
+            .expect("partial profile binds");
+    assert_eq!(selected, sketch.regions);
 }

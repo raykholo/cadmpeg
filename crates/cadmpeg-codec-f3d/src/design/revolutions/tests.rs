@@ -100,6 +100,7 @@ fn oriented(scope: &DesignParameterScope, u: f64) -> Option<AxisValue> {
         SketchGeometry::line(Point2::new(u, 0.0), Point2::new(u, 5.0)).unwrap(),
     );
     let sketch = Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: id.clone(),
         name: None,

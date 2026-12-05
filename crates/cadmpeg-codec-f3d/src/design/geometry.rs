@@ -37,6 +37,7 @@ macro_rules! geometric {
     };
 }
 
+pub(super) mod cached_profiles;
 mod counted_incidence;
 pub(super) mod member_loop_union;
 mod profile_closure;

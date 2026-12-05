@@ -307,6 +307,7 @@ pub(crate) fn placed_sketch(
         paired_class_tag: "260".to_owned().try_into().unwrap(),
     };
     let sketch = crate::design::sketches::Sketch {
+        profile_tolerance: None,
         regions: Vec::new(),
         id: crate::ids::neutral_sketch_id(&placement),
         name: None,
