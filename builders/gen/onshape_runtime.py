@@ -3438,6 +3438,7 @@ class OutputFolderError(Exception):
 ASM_NEW = "/assemblies/d/%s/w/%s"  # POST {name} -> {id}
 ASM_BASE = "/assemblies/d/%s/w/%s/e/%s"  # GET -> rootAssembly.instances and rootAssembly.occurrences (path, transform, fixed, hidden)
 ASM_INSTANCES = "/instances"  # POST {documentId, elementId, isWholePartStudio | isAssembly}
+ASM_TRANSFORMED = "/transformedinstances"  # POST {transformGroups: [{instances: [instance params], transform: 16 numbers}]}
 ASM_INSTANCE_ID = ("instanceId", "id")  # sitting: the field of the insert response that holds the new instance id
 ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in meters, isRelative: false}
 ASM_MODIFY = "/modify"  # BTAssemblyModificationParams
@@ -3999,7 +4000,7 @@ class AssemblyRun:
     def post(self, info, suffix, body, what):
         status, out = self.call("POST", ASM_BASE % (self.did, self.wid, info.eid) + suffix, body)
         self.log.append({"element": info.eid, "call": suffix, "what": what, "status": status, "posted": body, "response": out})
-        if status != 200 or not (isinstance(out, dict) or (suffix in (ASM_INSTANCES, ASM_TRANSFORMS) and out in (None, "", b""))):
+        if status != 200 or not (isinstance(out, dict) or (suffix in (ASM_INSTANCES, ASM_TRANSFORMED, ASM_TRANSFORMS) and out in (None, "", b""))):
             feat = body.get("feature")
             sent = sorted(feat) + ["parameters=" + ",".join(p["parameterId"] for p in feat.get("parameters") or [])] if feat else sorted(body)
             raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, scrub_ids(str(out))[:300], sent))
@@ -4060,6 +4061,7 @@ class AssemblyRun:
                 source.part_studio(ins["ref"])
             version = source.version("initial")
         info = AsmInfo(self.new_element("Assembly", label), label)
+        placed = set()
         for ins in plan["inserts"]:
             if ins["kind"] == "part":
                 owner = source if ins.get("external") else self
@@ -4071,7 +4073,14 @@ class AssemblyRun:
                 body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
             body.update(isFixed=ins["grounded"], isHidden=ins["hidden"], isSuppressed=ins["suppressed"])
             before = {i["id"] for i in self.definition(info).get("instances") or []}
-            out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
+            rot, t = ins.get("home") or (ins["R"], ins["t"])
+            if ins["grounded"] and not is_identity(rot, t):
+                # Onshape refuses to transform a fixed instance: insert it at its pose.
+                out = self.post(info, ASM_TRANSFORMED, {"transformGroups": [{"instances": [body], "transform": transform_16(rot, t)}]},
+                                "inserting %s" % ins["name"])
+                placed.add(ins["name"])
+            else:
+                out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
             after = {i["id"] for i in self.definition(info).get("instances") or []}
             iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None) if isinstance(out, dict) else None
             if iid is None:
@@ -4113,7 +4122,7 @@ class AssemblyRun:
             linked.version_id = updated
             measured, _ = linked.measure()
             check_expect(self.components[edit["becomes"]].get("expect"), measured)
-        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
+        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed})
         for mirror in plan["mirrors"]:
             comp = mirror["component"]
             axis = "XYZ".index(mirror["plane"]["normal"])
