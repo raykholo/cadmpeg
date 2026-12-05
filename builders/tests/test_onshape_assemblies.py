@@ -331,6 +331,31 @@ class FixedPlacementTest(unittest.TestCase):
                 self.assertTrue(all(i['isFixed'] for i in group['instances']), design_id)
 
 
+class AssemblyEnumNameTest(unittest.TestCase):
+    def test_every_posted_assembly_enum_uses_the_spec_enum_name(self):
+        """Onshape refuses an enum whose enumName differs from the feature spec's (live: mate connector originType)."""
+        cache = json.loads((ROOT / 'tests/onshape_assembly_featurespecs.json').read_text())
+        names = {(f['featureType'], p['parameterId']): (p.get('defaultValue') or {}).get('enumName')
+                 for f in cache['featureSpecs'] for p in f['parameters']}
+        checked = 0
+
+        def walk(feature_type, params):
+            nonlocal checked
+            for param in params:
+                if param.get('btType', '').startswith('BTMParameterEnum') and (feature_type, param['parameterId']) in names:
+                    self.assertEqual(param['enumName'], names[(feature_type, param['parameterId'])], (feature_type, param['parameterId']))
+                    checked += 1
+                for item in param.get('items') or []:
+                    walk(feature_type, item.get('parameters') or [])
+
+        for design_id in SCRIPTED:
+            _, client, _ = build(design_id)
+            for kind, body in client.asm_log:
+                if isinstance(body, dict) and 'feature' in body:
+                    walk(body['feature']['featureType'], body['feature']['parameters'])
+        self.assertGreater(checked, 0)
+
+
 class RotationTest(unittest.TestCase):
     def test_placements_the_recipe_states_are_the_answer_keys(self):
         """The turn convention (R = R(last) ... R(first), counter-clockwise about the world axes) and the nesting of a subassembly
