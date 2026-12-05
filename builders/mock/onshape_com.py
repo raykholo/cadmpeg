@@ -50,6 +50,69 @@ def perpendicular(n):
     return [c / length for c in x]
 
 
+def is_fit_spline(entity):
+    return str((entity.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+
+
+def region_sketches(feat):
+    """The sketch feature ids a feature's sketch-region queries select."""
+    return [q["featureId"] for p in feat.get("parameters") or [] for q in p.get("queries") or []
+            if str(q.get("btType", "")).startswith("BTMIndividualSketchRegionQuery") and q.get("featureId")]
+
+
+def curve_ends(entity):
+    """(start, end) in metres of a bounded sketch curve, None for a closed one (a circle) or a closed fit spline, and
+    "unknown" for a geometry this check does not model. A fit spline closes on itself only when it is periodic AND its
+    last fit point repeats its first; a periodic spline whose points stay open forms no region in Onshape."""
+    g = entity.get("geometry") or {}
+    t = str(g.get("btType", ""))
+    if is_fit_spline(entity):
+        p = g.get("interpolationPoints") or []
+        start, end = tuple(p[:2]), tuple(p[-2:])
+        if g.get("isPeriodic") and len(p) >= 6 and math.dist(start, end) <= 1e-9:
+            return None
+        return start, end
+    if t.startswith("BTCurveGeometryLine"):
+        s, e = entity["startParam"], entity["endParam"]
+        return ((g["pntX"] + g["dirX"] * s, g["pntY"] + g["dirY"] * s), (g["pntX"] + g["dirX"] * e, g["pntY"] + g["dirY"] * e))
+    if t.startswith("BTCurveGeometryCircle"):
+        if "startParam" not in entity:
+            return None
+        return tuple((g["xCenter"] + g["radius"] * math.cos(a), g["yCenter"] + g["radius"] * math.sin(a))
+                     for a in (entity["startParam"], entity["endParam"]))
+    return "unknown"
+
+
+def has_closed_loop(entities, tol=1e-7):
+    """Whether a sketch's curves bound a region: a closed curve, or bounded curves whose ends meet in a cycle."""
+    vertices, parent = [], []
+
+    def vertex(p):
+        for i, v in enumerate(vertices):
+            if math.dist(p, v) <= tol:
+                return i
+        vertices.append(p)
+        parent.append(len(parent))
+        return len(vertices) - 1
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for e in entities:
+        if e.get("isConstruction") or not e.get("geometry"):
+            continue
+        ends = curve_ends(e)
+        if ends is None or ends == "unknown":
+            return True
+        a, b = root(vertex(ends[0])), root(vertex(ends[1]))
+        if a == b:
+            return True  # the curve ends on itself or on a chain already joined to its start
+        parent[a] = b
+    return False
+
+
 # The model-to-view convention the runtime posts dimensions with: view -> ((axis, sign) of u, (axis, sign) of v).
 VIEW_AXES = {"front": ((0, 1), (2, 1)), "top": ((0, 1), (1, 1)), "right": ((1, 1), (2, 1))}
 VIEW_NAMES = {"base": "front", "top": "top", "right": "right", "iso": "isometric", "section": "section"}
@@ -696,11 +759,13 @@ class Application:
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
-        Onshape does over REST."""
-        if feat.get("featureType") == "newSketch" and any(
-                str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
-                for e in feat.get("entities") or []):
+        Onshape does over REST; a feature that selects the region of a spline sketch with no closed loop answers ERROR."""
+        if feat.get("featureType") == "newSketch" and any(is_fit_spline(e) for e in feat.get("entities") or []):
             return "WARNING"
+        for fid in region_sketches(feat):
+            entities = (self.sketches.get(fid) or {}).get("entities") or []
+            if any(is_fit_spline(e) for e in entities) and not has_closed_loop(entities):
+                return "ERROR"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
