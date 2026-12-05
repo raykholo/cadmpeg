@@ -20,6 +20,22 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1198. Sketch profile incidence within the linear tolerance
+
+**Question.** Does Fusion join distinct sketch curve endpoints, or an endpoint and another curve, that lie within the document linear tolerance but share no stated point or coincident relation, when it forms profile faces?
+
+**Known.** The profile reader forms the bounded faces of the planar arrangement of typed non-construction lines and circular arcs. It reads endpoint pairs and endpoint-to-curve gaps within the linear tolerance as incidence and charges `f3d/sketch.profile-tolerance-assumed`. No stored record confirms the join.
+
+**Need.** A save in which an Extrude selects a region bounded only through such a gap, together with its stored region membership.
+
+### DR-1199. Coincident construction and non-construction sketch carriers
+
+**Question.** When a construction curve and a non-construction curve share a carrier span, does the shared span bound a profile face?
+
+**Known.** The profile reader keeps the non-construction spans and charges `f3d/sketch.profile-construction-assumed`. Construction status comes from the trailing construction flag or a valid `TextFrame` relation.
+
+**Need.** A save in which an Extrude selects a region bounded by such a shared span, together with its stored region membership.
+
 ### DR-1078. Island in the profile of an Intersect Extrude
 
 **Question.** Does the counted region selection of an Intersect Extrude ever name a face that encloses an island?
