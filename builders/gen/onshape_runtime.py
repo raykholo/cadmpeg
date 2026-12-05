@@ -1740,7 +1740,8 @@ class Builder:
                 self.sheet = app
                 return fid
             self.remove(fid)
-        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s); base z %.4f, measured %s" % (
+            app["direction"], z0, json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_flange(self, op, app):
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
@@ -1784,7 +1785,8 @@ class Builder:
             if (up and went_up) or (not up and went_down):
                 return fid
             self.remove(fid)
-        raise RuntimeError("the flange went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the flange went neither up nor down as the recipe states (%s); measured %s" % (
+            app["direction"], json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
@@ -1835,6 +1837,7 @@ class Builder:
     def measure(self):
         if self.measured is None:
             mass = self.rest("massproperties", {"massAsGroup": True})["bodies"]
+            self.mass_seen = {k: {"volume": v.get("volume"), "centroid": v.get("centroid")} for k, v in mass.items()}
             volume = sum(v["volume"][0] for v in mass.values())
             centroid = [sum(v["volume"][0] * v["centroid"][i] for v in mass.values()) / volume * 1000
                         if volume else 0.0 for i in range(3)]
@@ -3898,7 +3901,7 @@ def occurrence_parameter(pid, path, ids):
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
-    params = [enum("originType", "MateConnectorOriginType", CONNECTOR_ORIGIN),
+    params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    "deterministicIds": list(ids)}]},
