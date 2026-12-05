@@ -58,8 +58,12 @@ pub(super) fn merge_archive(
         histories: Histories::new(),
     };
     let merged = merger.merge(ir, report, fidelity, &table)?;
-    let joint_roots = merger.joint_roots;
-    Ok((merged, instance_scopes, joint_roots, merger.histories))
+    let MergeSession {
+        joint_roots,
+        histories,
+        ..
+    } = merger;
+    Ok((merged, instance_scopes, joint_roots, histories))
 }
 
 /// The identity scope of the member instance each merged occurrence places.

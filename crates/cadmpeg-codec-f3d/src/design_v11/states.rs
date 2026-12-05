@@ -163,14 +163,14 @@ pub(crate) fn project(
         Ok(()) => {
             losses.extend(found);
             ir.design.evaluations.extend(evaluations);
-            Ok((carried, projected_ends))
+            Ok(carried)
         }
         Err(reason) => {
             losses.push(F3dLossCode::HistoryStatesUnread.note(format!(
                 "scope {}: the states after its timeline items are not stated: {reason}.",
                 scope.definition
             )));
-            Ok((Vec::new(), 0))
+            Ok(Vec::new())
         }
     }
 }
