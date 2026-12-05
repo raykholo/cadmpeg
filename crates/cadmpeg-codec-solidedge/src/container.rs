@@ -158,8 +158,8 @@ fn structure(
                     origin + range.start,
                     sweep.signs,
                     sweep.section_kind,
-                    sweep.pcurve_span as u8,
-                    sweep.edge_span as u8
+                    sweep.pcurve_span.code(),
+                    sweep.edge_span.code()
                 ));
             }
         }
@@ -195,6 +195,16 @@ enum SpanAgreement {
     Differs = 0,
     Equal = 1,
     Absent = 2,
+}
+
+impl SpanAgreement {
+    fn code(self) -> u8 {
+        match self {
+            Self::Differs => 0,
+            Self::Equal => 1,
+            Self::Absent => 2,
+        }
+    }
 }
 
 /// Structure flags of one swept surface: the sign bit of each sweep
