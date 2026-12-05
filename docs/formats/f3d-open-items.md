@@ -20,7 +20,7 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
-### DR-1200. Profile chain across Design streams
+### DR-1202. Profile chain across Design streams
 
 **Question.** Which stored relation binds a profile chain to a Sketch in another Design stream when no same-stream placement matches its scope, container reference and owner text?
 
