@@ -5442,8 +5442,15 @@
             }
           ],
           "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
-          "scripted": false,
-          "why_not": "Onshape cached sheetMetalFlange and sheetMetalStart specs expose no Arc/Straight Line bend-transition parameter; flangeAlignment controls alignment, not transition."
+          "scripted": true,
+          "why_not": "",
+          "answer_key": {
+            "geometry_of": "a",
+            "not_applied": [
+              "bend_transition"
+            ],
+            "note": "bend transition: builder default (no transition parameter in the flange feature spec); requested Arc/Straight Line not applied. The part is built as S02a and held to S02a's volume and bounding box: the flange runs the full 100 mm edge, so no bend end meets unbent material and the transition does not change the folded solid of this recipe."
+          }
         }
       },
       "id": "S02",

@@ -28,6 +28,10 @@ jobs:
       # Branch protection on main requires 'ci / test' and 'ci / builders': fail if a rename would make merges hang.
       - name: required checks
         run: python3 .forgejo/scripts/required-checks.py
+      # The booklet PDF is rendered from recipes.html and its fonts; fail when they changed without a new render
+      # (python3 tools/booklet_pdf.py render), so booklet.pdf cannot fall behind the booklet again.
+      - name: booklet PDF matches the booklet
+        run: python3 tools/booklet_pdf.py check
       # Cheap scope check: a PR touching none of this job's paths reports success without building.
       - name: scope
         id: scope

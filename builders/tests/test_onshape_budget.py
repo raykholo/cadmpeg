@@ -34,18 +34,22 @@ class FeatureScriptBudgetTest(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row['error'])
         self.assertEqual(client.featurescript_calls, 0)
 
-    def test_sheet_direction_uses_centroid(self):
+    def test_sheet_direction_uses_the_bounding_box(self):
+        """Live: massproperties of a sheet metal Part Studio answered a centroid of (0, 0, 0); the box decides the side."""
         class DownOnly(Application):
             def call(self, method, path, query=None, body=None, raw=False):
                 status, out = super().call(method, path, query, body, raw)
-                if path.endswith('/massproperties'):
-                    out['bodies']['-all-']['centroid'][2] = -.001
+                if path.endswith('/boundingboxes'):
+                    out['lowZ'], out['highZ'] = -.002, 0.0
                 return status, out
         from test_onshape import output_scratch
         with output_scratch() as out:
             [row] = runtime.run(DownOnly(design('S04f')), out, designs=[design('S04f')])
         self.assertEqual(row['status'], 'failed')
         self.assertIn('sheet went neither up nor down', row['error'])
+        with output_scratch() as out:
+            [row] = runtime.run(Application(design('S04f')), out, designs=[design('S04f')])
+        self.assertEqual(row['status'], 'ok', row['error'])
 
     def test_cached_results_are_isolated_and_invalidated_by_mutations(self):
         client = Application(design('P01a'))
