@@ -152,3 +152,16 @@ pub(crate) fn read_bytes(
 }
 pub(crate) mod assembly;
 pub(crate) mod review;
+
+pub(crate) fn snapshot_value(value: &serde_json::Value) -> serde_json::Value {
+    use cadmpeg_core::json;
+    match value {
+        serde_json::Value::Object(map) => {
+            json!({"typeName":"Map","value":map.iter().map(|(key, value)| json!({"key":snapshot_value(&json!(key)),"value":snapshot_value(value)})).collect::<Vec<_>>()})
+        }
+        serde_json::Value::Array(rows) => {
+            json!({"typeName":"Array","value":rows.iter().map(snapshot_value).collect::<Vec<_>>()})
+        }
+        _ => json!({"typeName":"scalar","value":value}),
+    }
+}

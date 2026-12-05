@@ -730,6 +730,7 @@ fn schema_response(name: &str, prefix: &str) -> bool {
         member,
         "features.json"
             | "sketches.json"
+            | "featurescript.json"
             | "configuration.json"
             | "variables.json"
             | "bodydetails/index.json"

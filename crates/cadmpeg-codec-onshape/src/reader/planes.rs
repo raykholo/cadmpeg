@@ -135,6 +135,22 @@ pub(super) fn built_in(feature: &Value) -> bool {
 }
 
 pub(super) fn sketch_plane(row: &Value) -> Mapping<Value> {
+    if row.get("sketchMatrix").is_none() {
+        let vector = |key| -> Mapping<[f64; 3]> {
+            let [x, y, z] = super::rows(row, key)? else {
+                return Err("the snapshot plane vector needs three entries".into());
+            };
+            let scalar = |v: &Value| {
+                v.as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or_else(|| "the snapshot plane vector needs finite numbers".to_owned())
+            };
+            Ok([scalar(x)?, scalar(y)?, scalar(z)?])
+        };
+        return Ok(json!({"origin":topology::point(vector("origin")?),
+            "normal":topology::point(vector("normal")?), "x":topology::point(vector("x")?)}));
+    }
+
     let [xx, yx, nx, ox, xy, yy, ny, oy, xz, yz, nz, oz, zx, zy, zz, one] =
         super::rows(row, "sketchMatrix")?
     else {

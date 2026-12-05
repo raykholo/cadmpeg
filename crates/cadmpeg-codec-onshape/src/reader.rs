@@ -14,6 +14,7 @@ mod planes;
 pub(super) mod query;
 mod regions;
 mod sketch;
+mod snapshot;
 mod sweep;
 mod thin;
 pub(super) mod topology;

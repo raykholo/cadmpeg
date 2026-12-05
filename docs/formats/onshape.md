@@ -63,6 +63,8 @@ Studio ID forms the member prefix `partstudios/<id>`. An assembly ID forms
 | `partstudios/<id>/export.step` | Final geometry in STEP Part 21 UTF-8 text |
 | `partstudios/<id>/configuration.json` | Configuration response |
 | `partstudios/<id>/variables.json` | Variable response |
+| `partstudios/<id>/sketches.json` | Legacy sketch attachment matrices |
+| `partstudios/<id>/featurescript.json` | Typed FeatureScript snapshot |
 
 The STEP member can be absent for a nonempty feature list composed of
 sketches, variable assignments and suppressed features. Other feature lists
@@ -514,3 +516,24 @@ record is ignored and the earlier record defines the reference, and the
 later record charges `assembly.record-repeated` (Warning). A repeated
 record does not change the count of parts in a Part Studio or the count of
 parts with one name.
+
+## FeatureScript snapshot
+
+`featurescript.json` stores a REST response with a typed `result` value.
+A typed value has `typeName` and `value`. `Map` stores an array of typed
+`key` and `value` pairs. Keys decode to unique strings. `Array` stores typed
+values in order. `undefined` decodes to null. Other types carry scalar values.
+The root map has `schemaVersion: 1`. The decoder reads `sketchPlanes`, a map
+from feature IDs to planes with three-number `origin`, `normal`, and `x`
+arrays. Origins use metres. This map takes precedence over `sketches.json`.
+When the snapshot has no plane map, the decoder reads the legacy member.
+A sketch absent from both sources retains the existing attachment reading.
+
+Typed nesting is at most 100 edges from the result. Each map and array has
+at most 10,000 rows. The JSON member bounds also apply. An unsupported schema,
+a repeated map key, an invalid typed value, or a typed resource bound rejects
+the snapshot with `snapshot.rejected`; the note names the member. Legacy
+attachments remain available after rejection. JSON parse refusal uses the
+archive member losses. The decoder reads variable assignments from feature
+history. Snapshot `variables`, `entityIds`, `entities`, and `createdBy` do not
+change that reading.
