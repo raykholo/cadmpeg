@@ -15,7 +15,7 @@ class SplineTest(unittest.TestCase):
             'btType': 'BTMSketch-151', 'featureType': 'newSketch', 'name': 'Spline sketch 1',
             'parameters': [runtime.qlist('sketchPlane', [runtime.ids_query(runtime.PLANE_IDS['XY'])])],
             'entities': [{'btType': 'BTMSketchCurve-4', 'entityId': 'e1', 'geometry': {
-                'btType': 'BTCurveGeometryInterpolatedSpline',
+                'btType': 'BTCurveGeometryInterpolatedSpline-116',
                 'interpolationPoints': [-.02, 0., 0., -.01, .02, 0., 0., .01], 'isPeriodic': True}}],
             'constraints': []})
         builder.extrude(row['ops'][1])
@@ -26,6 +26,21 @@ class SplineTest(unittest.TestCase):
                            runtime.qlist('entities', [{'btType': 'BTMIndividualSketchRegionQuery-140', 'featureId': 'F1'}]),
                            runtime.enum('endBound', 'BoundingType', 'BLIND'),
                            runtime.boolean('oppositeDirection', False), runtime.qty('depth', '5.0 mm')]})
+
+    def test_spline_sketch_warning_is_accepted_and_recorded(self):
+        row = design('X09a')
+        client = Recorder(row)
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        builder.app_specific(row['ops'][0])
+        self.assertEqual(builder.log[-1]['status'], 'WARNING')
+        self.assertEqual(builder.log[-1]['accepted'], 'fit-point spline sketch WARNING')
+
+    def test_a_plain_sketch_warning_still_fails(self):
+        client = Recorder(design('P01a'))
+        client.status = lambda feat: 'WARNING' if feat.get('featureType') == 'newSketch' else 'OK'
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        with self.assertRaises(RuntimeError):
+            builder.run(design('P01a')['ops'][0])
 
     def test_spiral_has_no_cached_native_mode(self):
         self.assertEqual(SPECS['helix']['pathType']['options'], ['TURNS', 'PITCH', 'TURNS_PITCH'])

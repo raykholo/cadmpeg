@@ -148,16 +148,16 @@
   "why_not": ""
  },
  "A16a": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16b": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16c": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A17a": {
   "scripted": true,
@@ -192,16 +192,16 @@
   "why_not": ""
  },
  "A20a": {
-  "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "scripted": true,
+  "why_not": ""
  },
  "A20b": {
-  "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "scripted": true,
+  "why_not": ""
  },
  "A20c": {
   "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "assembly Mirror: this builder does not create and reference a new mirrored Part Studio"
  },
  "A21a": {
   "scripted": true,
@@ -544,6 +544,10 @@
   "why_not": ""
  },
  "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P18a": {
   "scripted": true,
   "why_not": ""
  },

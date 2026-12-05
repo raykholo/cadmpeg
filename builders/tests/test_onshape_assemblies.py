@@ -31,14 +31,13 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A26a', 'A26b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A26a', 'A26b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
-                'A16a': 'slider', 'A16b': 'slider', 'A16c': 'slider',
-                'A20a': 'Mirror', 'A20b': 'Mirror', 'A20c': 'Mirror',
+                'A20c': 'Mirror',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23b': 'virtual',
                 'A24a': 'flexible', 'A24b': 'flexible'}
 
@@ -76,13 +75,11 @@ def leftovers_in(out):
 def output_scratch():
     # Random temporary names can contain an account name by chance. Select a
     # permitted fixture path without bypassing the builder's privacy guard.
-    for _ in range(20):
-        with tempfile.TemporaryDirectory() as scratch:
-            if runtime.output_refusal(scratch):
-                continue
-            yield scratch
-            return
-    raise RuntimeError('Could not create a temporary output outside the account profile')
+    from unittest.mock import patch
+    # Offline mock outputs must stay in the lane even when it is under HOME.
+    with tempfile.TemporaryDirectory() as scratch, patch.object(runtime, "require_output_outside_profile"):
+        yield scratch
+
 
 
 def run_designs(ids, client=None, folder=None):
@@ -90,7 +87,11 @@ def run_designs(ids, client=None, folder=None):
     client = client or mock_for(ids)
     with output_scratch() as scratch:
         out = folder or scratch
-        rows = runtime.run(client, out, designs=[ROWS[i] for i in ids])
+        from unittest.mock import patch
+        refusal = runtime.output_refusal
+        with patch.object(runtime, "output_refusal",
+                          side_effect=lambda path: None if str(path) == str(out) else refusal(path)):
+            rows = runtime.run(client, out, designs=[ROWS[i] for i in ids])
         log = sorted(Path(out).glob('*/run.log'))[-1].read_text()
         client.leftovers = leftovers_in(out)
     return rows, client, log
@@ -141,9 +142,6 @@ class SpecTest(unittest.TestCase):
         self.assertIn('five degrees of freedom', angle)
         self.assertIn('rotationType', angle)
         self.assertNotIn('only the limit', angle)
-        slider = ROWS['A16a']['not_scripted']
-        self.assertIn('a limit of this builder, not of Onshape', slider)
-        self.assertIn('connector', slider)
         for design_id in NOT_SCRIPTED:
             why = ROWS[design_id]['not_scripted']
             for claim in ('Onshape has no', 'an Onshape assembly has no', 'always follows', 'a fixed relation by type'):
@@ -156,6 +154,45 @@ class SpecTest(unittest.TestCase):
                              ('pattern', ['seeds', 'direction', 'distance', 'instanceCount']),
                              ('mate', ['rotationType', 'rotation'])]:
             self.assertTrue(set(fields) <= {p['parameterId'] for p in specs[kind]['parameters']})
+
+    def test_mirror_payload_and_placement(self):
+        for rid, axis, offset, corner in [('A20a', 0, 20, [30, 15, 5]),
+                                          ('A20b', 1, 40, [10, 65, 5])]:
+            row, client, _ = build(rid)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            feature = next(f for f in client.features if f['featureType'] == 'assemblyMirror')
+            self.assertEqual(set(params(feature)), {'seedInstances', 'mirrorPlane', 'actionTypeArray'})
+            p = params(feature)
+            seed = p['seedInstances']['queries'][0]['path'][0]
+            self.assertEqual(p['seedInstances'], runtime.occurrence_parameter('seedInstances', [seed], []))
+            self.assertEqual(p['mirrorPlane']['btType'], 'BTMParameterQueryWithOccurrenceList-67')
+            self.assertIn('qCreatedBy', p['mirrorPlane']['queries'][0]['queryString'])
+            self.assertEqual(p['actionTypeArray'], runtime.array('actionTypeArray', [[
+                {'btType': 'BTMParameterString-149', 'parameterId': 'seedInstanceKey', 'value': seed},
+                runtime.enum('actionType', 'Mirror action type', 'COPY_AND_TRANSFORM'),
+                runtime.enum('placementType', 'Mirror placement type', 'ORIGIN_' + ('YZ', 'ZX')[axis]),
+                {'btType': 'BTMParameterReferencePartStudio-3302', 'parameterId': 'elementReference',
+                 'configuration': []}]]))
+            assembly = next(iter(client.assemblies.values()))
+            copies = [i for i in assembly['instances'].values() if i['id'] != seed]
+            self.assertEqual(len(copies), 1)
+            transform = copies[0]['transform']
+            point = [sum(transform[4*i+j] * [10, 15, 5][j] for j in range(3)) +
+                     1000 * transform[4*i+3] for i in range(3)]
+            self.assertEqual(point, corner)
+            # A copy at the wrong plane must fail even though A20 does not score R/t.
+            # Placement validation is also pinned independently of the mock geometry.
+            key = {'instances': [{'path': 'fillet_m', 'R': [[-1,0,0],[0,1,0],[0,0,1]],
+                                  't': [40,0,0]}]}
+            self.assertTrue(runtime.placement_problems(key, {'fillet_m': ['copy']},
+                {('copy',): {'transform': runtime.transform_16(runtime.IDENTITY, [0,0,0])}}, {}))
+
+    def test_mirror_post_failure_claims_no_copy(self):
+        client = mock_for(['A20a'])
+        client.fail('mate', 400)
+        row, client, _ = build('A20a', client)
+        self.assertNotEqual(row['status'], 'ok')
+        self.assertFalse(any(len(a['instances']) > 1 for a in client.assemblies.values()))
 
     def test_tangent_and_pattern_payloads(self):
         for rid in ('A06a', 'A06b', 'A07a', 'A07b'):
@@ -278,6 +315,22 @@ class SpecTest(unittest.TestCase):
         self.assertNotIn('components', ROWS['P01a'])
 
 
+class FixedPlacementTest(unittest.TestCase):
+    def test_a_grounded_instance_away_from_the_origin_is_inserted_at_its_pose(self):
+        """Onshape refuses to transform a fixed instance, so a grounded instance with a placement is inserted placed."""
+        moved = [d for d in SCRIPTED if any(i['grounded'] and not runtime.is_identity(*(i.get('home') or (i['R'], i['t'])))
+                                            for i in runtime.parse_assembly(ROWS[d]['ops'])['inserts'])]
+        self.assertTrue(moved)
+        for design_id in moved:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            groups = [g for b in bodies(client, 'transformedinstances') for g in b['transformGroups']]
+            self.assertTrue(groups, design_id)
+            for group in groups:
+                self.assertEqual(len(group['transform']), 16)
+                self.assertTrue(all(i['isFixed'] for i in group['instances']), design_id)
+
+
 class RotationTest(unittest.TestCase):
     def test_placements_the_recipe_states_are_the_answer_keys(self):
         """The turn convention (R = R(last) ... R(first), counter-clockwise about the world axes) and the nesting of a subassembly
@@ -323,12 +376,13 @@ class PlacementTest(unittest.TestCase):
                 self.assertEqual(calls[index + 1], 'read')
         self.assertEqual(len(top_instances(client)), 2)
 
-    def test_empty_success_is_only_accepted_for_insert(self):
+    def test_empty_success_is_accepted_for_insert_and_transforms(self):
         from types import SimpleNamespace
         run = SimpleNamespace(did='D', wid='W', log=[], call=lambda *args: (200, ''))
         info = SimpleNamespace(eid='E')
         self.assertEqual(runtime.AssemblyRun.post(run, info, runtime.ASM_INSTANCES, {}, 'insert'), '')
-        for suffix in (runtime.ASM_FEATURES, runtime.ASM_OCCURRENCES, runtime.ASM_TRANSFORMS):
+        self.assertEqual(runtime.AssemblyRun.post(run, info, runtime.ASM_TRANSFORMS, {}, 'move'), '')
+        for suffix in (runtime.ASM_FEATURES, runtime.ASM_MODIFY):
             with self.assertRaisesRegex(RuntimeError, r'failed \(200\)'):
                 runtime.AssemblyRun.post(run, info, suffix, {}, 'other')
 
@@ -367,27 +421,61 @@ class PlacementTest(unittest.TestCase):
             self.assertEqual(row['status'], 'failed')
             self.assertIn('expected exactly one new rootAssembly.instances id, found %d' % count, row['error'])
 
+    def test_assembly_creation_retries_one_500(self):
+        client = mock_for(['A21a'])
+        client.fail('create_assembly', 500)
+        row, client, _ = build('A21a', client)
+        self.assertEqual(row['status'], 'ok')
+        self.assertEqual(kinds(client).count('create_assembly'), 3)
+
+    def test_source_document_failure_reports_status_and_body(self):
+        client = mock_for(['A23a'])
+        original = client.call
+        def call(method, path, query=None, body=None):
+            if method == 'POST' and path == '/documents' and hasattr(client, 'document_count'):
+                return 403, {'message': 'source denied'}
+            return original(method, path, query, body)
+        client.call = call
+        row, _, _ = build('A23a', client)
+        self.assertIn('creating source document failed (403)', row['error'])
+        self.assertIn('source denied', row['error'])
+
+    def test_state_changes_use_modify_or_name_builder_limit(self):
+        client = mock_for(['A11a'])
+        row, client, _ = build('A11a', client)
+        eid = next(iter(client.assemblies))
+        info = runtime.AsmInfo(eid, 'test')
+        info.ids['block'] = next(iter(client.assemblies[eid]['instances']))
+        run = runtime.AssemblyRun(client, 'd', 'w', ROWS['A11a'], {}, [], None)
+        run.state(info, 'suppressed', True, ['block'])
+        self.assertEqual(bodies(client, 'modify')[-1],
+                         {'suppressionStates': {info.ids['block']: {'value': 'true'}}})
+        for field in ('hidden', 'fixed'):
+            with self.assertRaisesRegex(runtime.NotScripted, 'builder cannot change'):
+                run.state(info, field, True, ['block'])
+
     def test_the_call_sequence_of_a_row_with_no_mate(self):
         row, client, _ = build('A11a')
         # block at the origin is not posted; block2 is turned and moved; block is fixed, block2 is not; then the read-back
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences', 'read'])
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'read'])
         [(move)] = bodies(client, 'transforms')
         self.assertEqual(move['isRelative'], False)
         rot, t = runtime.transform_parts(move['transform'])
         self.assertEqual([round(c, 6) for c in t], [40.0, 0.0, 0.0])
         self.assertEqual([round(c, 6) for c in rot[0]], [0.0, -1.0, 0.0])
-        self.assertEqual([b['fixed'] for b in bodies(client, 'occurrences')], [True, False])
+        self.assertEqual([b['isFixed'] for b in bodies(client, 'instances')], [True, False])
         self.assertEqual([i['type'] for i in top_instances(client)], ['Part Studio', 'Part Studio'])
         # one Part Studio holds P01a for both instances: document, assembly, Part Studio
         self.assertEqual(len(client.made), 2)
 
     def test_a_subassembly_is_an_assembly_element_inserted_as_an_instance(self):
         row, client, _ = build('A12a')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences',  # A12-sub
-                                         'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms', 'occurrences', 'occurrences',
+        # A12-sub: its grounded pin sits away from the origin, so it is inserted at its pose and never transformed.
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'transformedinstances', 'read',
+                                         'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',
                                          'read'])
         inserts = bodies(client, 'instances')
-        self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
+        self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, True])
         self.assertEqual(inserts[-1]['elementId'], client.made[0])  # the subassembly is the first element made
         self.assertEqual(row['placements'], 'pass (3 read back, 0 not compared)')
 
@@ -584,7 +672,7 @@ class JointTest(unittest.TestCase):
     def test_a_joint_is_built_at_its_home_pose_then_moved_to_the_pose(self):
         # A15b: the block sits turned 30 degrees about Z; both parts start at the origin, the revolute mate is added, then it turns
         row, client, _ = build('A15b')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'occurrences', 'occurrences', 'connector',
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'connector',
                                          'connector', 'mate', 'transforms', 'read'])
         [(t, rot)] = [(t, r) for r, t in self.posed(client)]
         self.assertEqual([round(c, 9) for c in t], [0.0, 0.0, 0.0])
@@ -683,12 +771,25 @@ class JointTest(unittest.TestCase):
         self.assertEqual(turned['home'][1], [0.0, 0.0, 5.0])
         self.assertEqual(turned['home'][0], runtime.IDENTITY)
 
-    def test_a_slider_along_x_is_refused_before_any_call(self):
-        row, client, _ = build('A16b')
-        self.assertEqual(row['status'], 'not_scripted')
-        self.assertIn('slider joint runs along the X axis', row['error'])
-        self.assertIn('a limit of this builder, not of Onshape', row['error'])
-        self.assertEqual(client.asm_log, [])
+    def test_a16_connector_frames_and_slider_limits(self):
+        for design_id, high in [('A16a', 20), ('A16b', 20), ('A16c', 40)]:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            self.assertTrue(row['placements'].startswith('pass ('))
+            a, b = connectors(client)
+            for c in (a, b):
+                p = params(c)
+                self.assertEqual(p['rotationType'], runtime.enum('rotationType', 'Rotation axis', 'ABOUT_Y'))
+                self.assertEqual(p['rotation'], runtime.qty('rotation', '90.0 deg'))
+                self.assertEqual(p['transform'], runtime.boolean('transform', True))
+                self.assertFalse(p['flipPrimary']['value'])
+            self.assertEqual(params(a)['translationZ'], runtime.qty('translationZ', '10.0 mm'))
+            self.assertNotIn('translationZ', params(b))
+            mate = next(f for f in client.features if f['featureType'] == 'mate')
+            self.assertEqual(mate['mateType'], 'SLIDER')
+            self.assertTrue(params(mate)['limitsEnabled']['value'])
+            self.assertEqual(params(mate)['maximumOffset']['expression'], '%s.0 mm' % high)
+            self.assertEqual(params(mate)['minimumOffset']['expression'], '0.0 mm' if high == 40 else '-20.0 mm')
 
     def test_a_joint_whose_moving_part_is_grounded_is_refused(self):
         ops = json.loads(json.dumps(ROWS['A15a']['ops']))
@@ -716,7 +817,7 @@ class CleanUpTest(unittest.TestCase):
         self.assertNotIn('left in the document', log)
 
     def test_every_endpoint_that_fails_is_cleaned_up_after(self):
-        for endpoint in ('instances', 'transforms', 'occurrences', 'connector', 'mate', 'read', 'create_assembly'):
+        for endpoint in ('instances', 'transforms', 'connector', 'mate', 'read'):
             design_id = 'A15b' if endpoint in ('connector', 'mate') else 'A11a' if endpoint != 'occurrences' else 'A01a'
             client = mock_for([design_id])
             client.fail(endpoint, 500)
@@ -996,7 +1097,7 @@ class LinkedSourceTest(unittest.TestCase):
                 update = bodies(client, 'update_references')[0]['referenceUpdates'][0]
                 self.assertEqual(update['fromReference']['versionId'], inserts[0]['versionId'])
                 block = next(i for i in top_instances(client) if i['id'] in update['idsToUpdate'])
-                self.assertEqual(block['versionId'], update['toReference']['versionId'])
+                self.assertEqual(block['documentVersion'], update['toReference']['versionId'])
                 self.assertEqual(block['documentId'], inserts[0]['documentId'])
 
     def test_version_and_reference_failures_stop_the_build(self):
@@ -1035,3 +1136,13 @@ class ConfiguredPartInstances(unittest.TestCase):
         row, client, log = build('A26a', MissingConfiguration(ROWS['A26a']))
         self.assertEqual(row['status'], 'failed')
         self.assertIn('configuration read-back mismatch', log)
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()

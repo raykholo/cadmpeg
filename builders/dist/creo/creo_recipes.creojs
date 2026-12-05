@@ -82,6 +82,8 @@ var RECIPES = {
   // P15b: (ctx) => ctx.notScripted('not written yet'),
   // P16a: Pin: cylinder Ø5 × 20 (for the assembly recipes).
   // P16a: (ctx) => ctx.notScripted('not written yet'),
+  // P18a: Feature pattern with its seed on an earlier body
+  // P18a: (ctx) => ctx.notScripted('not written yet'),
   // S01a: Face from the rectangle x 0…100, y 0…60 on XY, thickness upward.
   // S01a: (ctx) => ctx.notScripted('not written yet'),
   // S01b: thickness 2.5 Reference drawing (PNG)

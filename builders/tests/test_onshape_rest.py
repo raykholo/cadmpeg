@@ -48,3 +48,61 @@ class RestTest(unittest.TestCase):
         b.remove(fid)
         b.rest('massproperties')
         self.assertEqual(sum(path.endswith('/massproperties') for _, path in c.log), 3)
+
+    def test_measurement_uses_rest_and_caches_centroid(self):
+        b, c = self.builder({'expect': {'volume': 125000, 'bbox': [[0, 0, 0], [50, 50, 50]]}})
+        measured, library = b.measure()
+        self.assertEqual(library, 'REST')
+        self.assertEqual(measured['volume'], 125000)
+        self.assertEqual(measured['centroid'], [25, 25, 25])
+        calls = c.calls
+        self.assertEqual(b.measure()[0], measured)
+        self.assertEqual(c.calls, calls)
+        self.assertEqual(c.featurescript_calls, 0)
+
+    def test_planar_face_containment_uses_trimmed_boundary(self):
+        points = [[0, 0, 0], [.01, 0, 0], [.01, .01, 0], [0, .01, 0]]
+        edges = [{'id': str(i), 'curve': {'type': 'LINE'},
+                  'geometry': {'startPoint': a, 'endPoint': points[(i+1) % 4]}}
+                 for i, a in enumerate(points)]
+        face = {'id': 'top', 'surface': {'type': 'PLANE', 'origin': points[0],
+                'directionOrientedWithFace': [0, 0, 1]},
+                'loops': [{'coedges': [{'edgeId': str(i)} for i in range(4)]}]}
+        b, c = self.builder({'bodydetails': {'bodies': [
+            {'type': 'SOLID', 'id': 'body', 'faces': [face], 'edges': edges}]}})
+        self.assertEqual(b.resolve([('face', {'contains': [5, 5, 0], 'normal': 'Z'})])[0]['ids'], ['top'])
+        with self.assertRaisesRegex(RuntimeError, 'matched 0'):
+            b.resolve([('face', {'contains': [15, 5, 0], 'normal': 'Z'})])
+        self.assertEqual(c.featurescript_calls, 0)
+
+
+    def test_feature_queries_preserve_selector_predicates(self):
+        b, c = self.builder()
+        selectors = [('sketch_edge', ('sk1', 'e2')),
+                     ('region', ('sk1', [1, 2, 3])),
+                     ('created', ('sweep1', 'EDGE'))]
+        rows = b.resolve(selectors)
+        queries = [runtime.ids_query(r['ids'])['queryString'] for r in rows]
+        self.assertEqual(queries[0], 'query=sketchEntityQuery(makeId("sk1"), EntityType.EDGE, "e2");')
+        self.assertEqual(queries[1], 'query=qContainsPoint(qSketchRegion(makeId("sk1")), vector(1.0, 2.0, 3.0) * millimeter);')
+        self.assertEqual(queries[2], 'query=qCreatedBy(makeId("sweep1"), EntityType.EDGE);')
+        self.assertEqual(c.featurescript_calls, 0)
+
+    def test_bounds_select_only_solid_parts(self):
+        b, c = self.builder({'bodydetails': {'bodies': [
+            {'id': 'solid', 'type': 'SOLID'}, {'id': 'flat', 'type': 'SHEET'}]}})
+        result, _ = b.measure()
+        self.assertFalse(result['tight'])
+        paths = [path for _, path in c.log if path.endswith('/boundingboxes')]
+        self.assertEqual(paths, ['/parts/d/d/w/w/e/e/partid/solid/boundingboxes'])
+
+    def test_circle_axis_uses_rest_direction_and_original_tolerances(self):
+        b, c = self.builder({'bodydetails': {'bodies': [{
+            'id': 'solid', 'type': 'SOLID', 'edges': [
+                {'id': 'circle', 'curve': {'type': 'CIRCLE',
+                 'direction': [0, 0, 1], 'origin': [0, 0, .01]}}]}]}})
+        row, = b.resolve([('circle_axis', ([0, 0, 0], [0, 0, 1]))])
+        self.assertEqual(row['ids'], ['circle'])
+        self.assertEqual(c.featurescript_calls, 0)
+        row, = b.resolve([('circle_axis', ([1, 0, 0], [0, 0, 1]))])
+        self.assertEqual(row['ids'], [])
