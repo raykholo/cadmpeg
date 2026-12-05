@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.86 — 2026-12-04
+- Program chips: Inventor and SolidWorks accept any year the portal lists, like the other programs (Inventor 2025+ stays ideal). The Fixture Builders section adds Solid Edge and its guide. Send them: large files wait in a queue, and a format we cannot read yet is kept and marked "not checkable yet".
+
 ## v1.85 — 2026-12-02
 - Extend F43 to three linked insertion levels (top → component → subcomponent → part), with rotation and translation on every occurrence and updated analytic placements and bounds. Correct its manual-check text so the portal can load the answer key. The PDF is not rebuilt yet.
 
@@ -7,6 +10,8 @@
 - Add F43: a three-design Fusion .f3z with two nested external references, each rotated and translated, with analytic placement, volume, face count and bounds. Our Fusion builder supplies P01a; cloud insertion and .f3z export remain manual. The PDF is not rebuilt yet; the updated recipe is in the booklet HTML.
 
 ## v1.84 — 2026-12-02
+- Add P18: a three-instance linear feature pattern of a plate cut made after a separate new-body block exists. We specify both solids, the history order and analytic geometry.
+- Script P18 for Inventor, SolidWorks, Fusion, Onshape and FreeCAD; Solid Edge reports the missing earlier-body target mapping, and Alibre and NX retain their precise unsupported-operation reasons.
 - We add F42: a split top face with a pocket whose sketch uses the left split face. Analytic volume is 7700 mm³, with twelve final faces. Inventor, Fusion, Solid Edge and Onshape script it; SolidWorks reports the missing documented Split Line adapter.
 - The booklet PDF awaits rebuilding.
 - We add F44, a synthetic Fusion sheet-metal Face on a 60 × 40 mm rectangle with 2 mm rule thickness: Side One (a) and Side Two (b). Both have analytic volume 4800 mm³ and six faces; their bounding boxes distinguish the material sides. We record both variants as not yet scripted because we have no verified public Face creation and material-side mapping. The PDF still needs rebuilding.

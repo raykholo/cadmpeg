@@ -235,6 +235,7 @@ These exclusions concern the required native feature semantics or unspecified ke
 - P14a: history-only: native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.
 - P14b: history-only: native 3D path Sweep corner transition is kernel-defined; a hull of cylinders does not reproduce it.
 - P15b: history-only: a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.
+- P18a: history-only: a feature pattern whose seed cut is made after a second body exists is native history (feature order, seed and pattern scope); OpenSCAD keeps only the resulting solids.
 - S01a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S01b: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
 - S02a: sheet metal: native bend rules, reliefs and flat-pattern state are unavailable.
