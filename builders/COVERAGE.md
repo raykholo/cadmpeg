@@ -12,7 +12,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Fusion | 419 | 341 | 78 |
 | Inventor | 227 | 217 | 10 |
 | NX | 146 | 30 | 116 |
-| Onshape | 219 | 200 | 19 |
+| Onshape | 219 | 201 | 18 |
 | Solid Edge | 260 | 246 | 14 |
 | SolidWorks | 185 | 157 | 28 |
 | FreeCAD | 306 | 0 | 306 |
@@ -387,7 +387,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | X10c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10d | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10e | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURN… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X10g | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X11b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |

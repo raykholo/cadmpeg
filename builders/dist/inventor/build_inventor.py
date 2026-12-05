@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.05.5"
+BUILDER_VERSION = "2026.12.05.6"
 RECIPE_SECONDS = 120
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -1906,7 +1906,8 @@ class Builder:
             spec = op["spec"]
             if not isinstance(spec, dict):
                 raise NotScripted("thread.spec requires family, designation, class and internal")
-            info = f.ThreadFeatures.CreateStandardThreadInfo(spec.get("internal", False), spec.get("right_handed", True), spec["family"], spec["designation"], spec.get("class", "6g"))
+            # Inventor's thread table names numbered sizes without the "#" ("10-32 UNF", not "#10-32 UNF").
+            info = f.ThreadFeatures.CreateStandardThreadInfo(spec.get("internal", False), spec.get("right_handed", True), spec["family"], str(spec["designation"]).lstrip("#"), spec.get("class", "6g"))
             if "start_edge" not in spec:
                 raise NotScripted("thread.spec.start_edge geometric selector is required")
             result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length_expression", spec.get("length", 0)/10), spec.get("offset", 0)/10)
