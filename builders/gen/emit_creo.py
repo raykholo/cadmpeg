@@ -157,15 +157,9 @@ def designs(spec=None):
 
 
 def recipe_blocker(row):
-    """State the missing native creation route, without promising a guessed API."""
-    if row.get('creo_skip'):
-        return row['creo_skip']
-    operations = ', '.join(dict.fromkeys(op['type'] for op in row['ops']))
-    if row['kind'] == 'assembly':
-        return ('native assembly recipe not implemented: ' + operations +
-                '; component creation and constraint read-back are required')
-    return ('native ' + row['kind'] + ' features required: ' + operations +
-            '; make this file by hand from its steps, then run the builder again')
+    """A recipe's own Creo skip reason, or '' so the builder page gives its usual help (write a Creo.JS function, or
+    make the file from its steps)."""
+    return row.get('creo_skip') or ''
 
 
 # Original candidate command strings: ALL are guesses; the first Creo probe confirms them.
