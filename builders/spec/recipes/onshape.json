@@ -9853,9 +9853,8 @@
       "title": "A part configuration switched in the assembly.",
       "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
       "expect": {},
-      "scripted": false,
-      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+      "scripted": true,
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
     },
     {
       "id": "F42",

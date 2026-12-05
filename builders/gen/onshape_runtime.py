@@ -3475,12 +3475,6 @@ NO_ASM_OP = {
                     "and breaking that link is not a step it posts",
     "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
                    "scripts no step that updates references after the source is edited",
-    "part_configuration": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 "
-                          "describes extrude.depth as a quantity but contains no assembly instance configuration field "
-                          "or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression "
-                          "alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} "
-                          "on an assembly containing the Tall Part Studio configuration to establish the instance "
-                          "configuration field and encoded value",
 }
 NO_ASM_APP = {
     "model_state": "model states require configured suppression of assembly instances (ring in second); "
@@ -3495,7 +3489,6 @@ NO_ASM_APP = {
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
                 "it scripts no linked-file state",
-    "config": NO_ASM_OP["part_configuration"],
 }
 NO_ASM_CONSTRAINT = {
     "angle": "Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json "
@@ -3649,12 +3642,7 @@ def model_state_configuration(ops):
 
 
 def part_configuration(ops):
-    """Offline Part Studio configuration proposal; not an assembly insertion payload.
-
-    The existing enum table helper supplies the input. The depth quantity reads it
-    through a FeatureScript expression. Keep assembly execution refused until the
-    instance configuration field and encoding are established by a live read.
-    """
+    """List input and configured extrude depth for the block Part Studio."""
     config, = [op["part_configuration"] for op in ops if "part_configuration" in op]
     if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
         raise ValueError("unsupported part configuration")
@@ -3701,9 +3689,12 @@ def parse_assembly(ops, built=()):
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
             raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
+        if "part_configuration" in op:
+            plan["configuration"] = part_configuration(ops)
+            continue
         if "insert" in op:
             ins = op["insert"]
-            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external"})
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external", "config"})
             if extra:
                 raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
             if ("recipe" in ins) == ("assembly" in ins):
@@ -3716,7 +3707,7 @@ def parse_assembly(ops, built=()):
                 raise NotScripted("two components are named %s" % name)
             names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
                            "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
-                           "hidden": False, "suppressed": False, "external": ins.get("external", False)}
+                           "hidden": False, "suppressed": False, "external": ins.get("external", False), "configuration": ins.get("config")}
             plan["inserts"].append(names[name])
         elif "subassembly" in op:
             sa = op["subassembly"]
@@ -3965,7 +3956,10 @@ class AssemblyRun:
     def __init__(self, client, did, wid, design, shared, log, elements):
         self.client, self.did, self.wid, self.design, self.log, self.elements = client, did, wid, design, log, elements
         self.components = design.get("components") or {}
-        self.studios = shared.setdefault("studios", {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
+        self.configuration = design.get("part_configuration")
+        if self.configuration:
+            self.studios_key = design["id"]
+        self.studios = shared.setdefault("studios" + getattr(self, "studios_key", ""), {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
 
     def call(self, method, path, body=None):
         status, out = self.client.call(method, path, body=body)
@@ -3991,12 +3985,27 @@ class AssemblyRun:
             if why:
                 raise NotScripted("component %s: %s" % (recipe, why))
             builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", recipe), self.log)
+            configured = self.configuration and self.configuration["recipe"] == recipe
+            if configured:
+                post_configuration(self.client, self.did, self.wid, builder.eid, self.configuration["payload"])
+                status, table = self.call("GET", "/elements/d/%s/w/%s/e/%s/configuration" % (self.did, self.wid, builder.eid))
+                if status != 200 or table.get("configurationParameters") != self.configuration["payload"]["configurationParameters"]:
+                    raise RuntimeError("configuration table read-back failed")
             ops = comp["ops"]
             for i, op in enumerate(ops):
+                if configured and op.get("type") == "extrude":
+                    op = dict(op, distance_expression=self.configuration["depth_parameter"]["expression"])
+
                 builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                 builder.run(op)
             measured, library = builder.measure()
-            check_expect(comp.get("expect"), measured)
+            expected = comp.get("expect")
+            if configured:
+                expected = json.loads(json.dumps(expected))
+                height = self.configuration["values_mm"][self.configuration["payload"]["configurationParameters"][0]["defaultValue"]]
+                expected["volume"] *= height / 10
+                expected["bbox"][1][2] = height
+            check_expect(expected, measured)
             self.studios[recipe] = (builder, str(library))
         return self.studios[recipe][0]
 
@@ -4070,6 +4079,12 @@ class AssemblyRun:
                 owner = source if ins.get("external") else self
                 builder = owner.part_studio(ins["ref"])
                 body = {"documentId": owner.did, "elementId": builder.eid, "isWholePartStudio": True}
+                if ins.get("configuration"):
+                    status, encoded = self.call("POST", "/elements/d/%s/e/%s/configurationencodings" % (owner.did, builder.eid),
+                                                {"parameters": [{"parameterId": "ConfigInput", "parameterValue": ins["configuration"]}]})
+                    if status != 200 or not encoded.get("queryParam", "").startswith("configuration="):
+                        raise RuntimeError("encoding part configuration failed (%s)" % status)
+                    body["configuration"] = encoded["queryParam"].split("=", 1)[1]
                 if ins.get("external"):
                     body["versionId"] = version
             else:
@@ -4091,6 +4106,10 @@ class AssemblyRun:
                 if len(added) != 1:
                     raise RuntimeError("inserting %s: expected exactly one new rootAssembly.instances id, found %d" % (ins["name"], len(added)))
                 iid = added.pop()
+            if ins.get("configuration"):
+                actual = next((i for i in self.definition(info).get("instances", []) if i["id"] == iid), {})
+                if actual.get("configuration") != body["configuration"]:
+                    raise RuntimeError("instance configuration read-back mismatch")
             info.ids[ins["name"]], info.recipes[ins["name"]] = iid, ins["ref"] if ins["kind"] == "part" else None
             if ins["kind"] == "part":
                 info.leaves[ins["name"]] = [iid]
