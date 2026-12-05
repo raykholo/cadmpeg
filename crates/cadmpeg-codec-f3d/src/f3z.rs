@@ -405,6 +405,7 @@ fn finalize_result(
             }
         }
     }
+    crate::design_v11::mark_incomplete_scopes(&mut ir, &mut body.losses);
     source_fidelity.attach_native_unknown_records(&mut ir, "f3d", projected.carried, ctx)?;
     ir.finalize();
     ir.source = Some(source);
