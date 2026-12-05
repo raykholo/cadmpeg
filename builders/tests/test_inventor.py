@@ -330,11 +330,15 @@ class InventorContractTests(unittest.TestCase):
     @unittest.skipUnless(REAL.exists(), 'SPEC lane has not emitted inventor.json yet; sample recipes used')
     def test_p20_affected_bodies(self):
         module = generated(json.loads(REAL.read_text()))
-        for twin, count in [('a', 2), ('b', 1)]:
-            design = next(d for d in module.DESIGNS if d['id'] == 'P20'+twin)
-            app, row = self.execute(module, design)
-            scopes = [c for c in app.calls if c[0] == 'ExtrudeDefinition.SetAffectedBodies']
-            self.assertEqual(scopes, [('ExtrudeDefinition.SetAffectedBodies', count)])
+        # 2016 (major 20) has no SetAffectedBodies and failed P20a/b with DISP_E_UNKNOWNNAME: it takes the property.
+        for major, call in [(22, 'ExtrudeDefinition.SetAffectedBodies'), (20, 'ExtrudeDefinition.AffectedBodies')]:
+            for twin, count in [('a', 2), ('b', 1)]:
+                with self.subTest(major=major, twin=twin):
+                    design = next(d for d in module.DESIGNS if d['id'] == 'P20'+twin)
+                    app, row = self.execute(module, design, major=major)
+                    self.assertEqual(row['status'], 'ok')
+                    scopes = [c for c in app.calls if c[0] in ('ExtrudeDefinition.SetAffectedBodies', 'ExtrudeDefinition.AffectedBodies')]
+                    self.assertEqual(scopes, [(call, count)])
 
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())

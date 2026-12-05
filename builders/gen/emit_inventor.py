@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.05.7'
+BUILDER_VERSION = '2026.12.05.9'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1935,7 +1935,11 @@ class Builder:
                     expected = 2 if op["body_scope"] == "all" else 1
                     if affected.Count != expected:
                         raise RuntimeError("Cut scope matched an unexpected number of bodies")
-                    definition.SetAffectedBodies(affected)
+                    try:
+                        definition.SetAffectedBodies(affected)
+                    except AttributeError:
+                        # Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
+                        definition.AffectedBodies = affected
                 return f.ExtrudeFeatures.Add(definition)
             try:
                 result = extrude_once()
@@ -7216,7 +7220,12 @@ Sub BuildOp(o As Object)
                     If CStr(o("body_scope")) = "all" OrElse scopedBody.RangeBox.MinPoint.X > 0 Then affected.Add(scopedBody)
                 Next
                 If affected.Count <> If(CStr(o("body_scope")) = "all", 2, 1) Then Throw New Exception("Cut scope matched an unexpected number of bodies")
-                extrude_definition.SetAffectedBodies(affected)
+                Try
+                    extrude_definition.SetAffectedBodies(affected)
+                Catch affectedErr As System.Runtime.InteropServices.COMException When affectedErr.ErrorCode = &H80020006
+                    ' Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
+                    extrude_definition.AffectedBodies = affected
+                End Try
             End If
             result = f.ExtrudeFeatures.Add(extrude_definition)
             Exit For
