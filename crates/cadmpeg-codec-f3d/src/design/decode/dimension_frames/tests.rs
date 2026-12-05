@@ -1196,3 +1196,72 @@ fn recipe_reference_unframed_token_integer_uses_the_complete_operand_frame() {
         }
     }
 }
+
+#[test]
+fn full_linear_tail_retains_leading_reference_and_selects_semantic_members() {
+    use super::linear_presentation_tail;
+    use crate::records::dimensions::DesignDimensionPresentationOperand;
+    let operands = [97, 11, 12].map(|index| DesignDimensionPresentationOperand {
+        geometry_record_index: std::num::NonZeroU32::new(index).unwrap(),
+        geometry_reference_offset: 0,
+        role: 0,
+        role_offset: 0,
+    });
+    let mut bytes = vec![0; 1 + 129 + 91];
+    bytes.extend_from_slice(&[0; 8]);
+    bytes.extend_from_slice(&[0; 24]);
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    bytes.extend_from_slice(&[0; 16]);
+    bytes.extend_from_slice(&0x400000u64.to_le_bytes());
+    bytes.push(1);
+    bytes.extend_from_slice(&7u32.to_le_bytes());
+    bytes.extend_from_slice(&[0; 6]);
+    bytes.extend_from_slice(&2u32.to_le_bytes());
+    for index in [12u32, 11] {
+        bytes.push(1);
+        bytes.extend_from_slice(&index.to_le_bytes());
+        bytes.extend_from_slice(&[0; 6]);
+    }
+    bytes.push(0);
+    assert_eq!(
+        linear_presentation_tail(&bytes, &operands),
+        Some((7, 0x400000, [12, 11]))
+    );
+    assert_eq!(operands[0].geometry_record_index.get(), 97);
+    let mut record = Vec::new();
+    record.extend_from_slice(&3u32.to_le_bytes());
+    record.extend_from_slice(b"314");
+    record.extend_from_slice(&332u32.to_le_bytes());
+    record.extend_from_slice(&[0; 8]);
+    record.push(1);
+    record.extend_from_slice(&3u32.to_le_bytes());
+    for operand in &operands {
+        record.push(1);
+        record.extend_from_slice(&operand.geometry_record_index.get().to_le_bytes());
+        record.extend_from_slice(&[0; 10]);
+    }
+    record.extend_from_slice(&bytes);
+    record.extend_from_slice(&3u32.to_le_bytes());
+    record.extend_from_slice(b"281");
+    record.extend_from_slice(&332u32.to_le_bytes());
+    record.extend_from_slice(&[0; 8]);
+    record.push(1);
+    record.extend_from_slice(&270u32.to_le_bytes());
+    record.extend_from_slice(&[0; 35]);
+    let frame = parse_dimension_presentation_frame(
+        &record,
+        0,
+        "8C780195-72C0-4A56-A911-E43AB14357F2",
+        &HashSet::from([11, 12]),
+        &HashSet::from([270]),
+        &HashSet::from([281]),
+    )
+    .unwrap();
+    assert_eq!(frame.operands[0].geometry_record_index.get(), 97);
+    assert_eq!(
+        linear_presentation_tail(&frame.presentation_bytes, &frame.operands),
+        Some((7, 0x400000, [12, 11]))
+    );
+    bytes.pop();
+    assert!(linear_presentation_tail(&bytes, &operands).is_none());
+}

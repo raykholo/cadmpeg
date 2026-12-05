@@ -50826,6 +50826,9 @@ source = "spec"
 anchor = "the indexed header, eight zero bytes, `u8 1`, the u32 member count `m`"
 
 [[record]]
+# The leading reference slot can be non-null and is retained independently
+# of the measured members. The full linear tail gives their semantic order
+# and explicit parameter owner; the linear kind block gives the measurement.
 name = "sketch_item_dimension_frame_head"
 kind = "byte"
 section = "Records of a Sketch item"

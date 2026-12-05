@@ -1233,7 +1233,7 @@ pub(crate) struct DesignDimensionPresentationFrame {
     pub(crate) record_index: u32,
     /// Byte length from the primary through the paired-header boundary.
     pub(crate) frame_length: u64,
-    /// Ordered typed sketch-geometry operands.
+    /// Ordered references, including the unmeasured leading reference of a full linear frame.
     pub(crate) operands: Vec<DesignDimensionPresentationOperand>,
     /// Opaque presentation bytes between the operand run and the paired
     /// `EntityTracking` header.

@@ -1803,6 +1803,9 @@ pub(crate) fn decode_dimension_presentation_frames(
                 continue;
             };
             let mut frame = parsed;
+            let explicit_owner =
+                linear_presentation_tail(&frame.presentation_bytes, &frame.operands)
+                    .map(|(owner, _, _)| owner);
             let Some(owner) = owners
                 .iter()
                 .filter(|owner| {
@@ -1812,7 +1815,10 @@ pub(crate) fn decode_dimension_presentation_frames(
                             .is_some_and(|parameter| {
                                 parameter.kind() == DesignParameterKind::Dimension
                             })
-                        && owner.byte_offset() > frame.paired_byte_offset
+                        && explicit_owner
+                            .map_or(owner.byte_offset() > frame.paired_byte_offset, |index| {
+                                owner.record_index() == index
+                            })
                         && sketch_scope_by_entity
                             .get(&(stream.as_str(), u64::from(frame.owner_reference)))
                             .is_some_and(|scope_record_index| {
@@ -1837,6 +1843,90 @@ pub(crate) fn decode_dimension_presentation_frames(
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(out)
+}
+
+/// The explicit owner, ordinary linear kind, and semantic members of a
+/// three-operand frame. The leading reference is retained separately.
+pub(crate) fn linear_presentation_tail(
+    bytes: &[u8],
+    operands: &[DesignDimensionPresentationOperand],
+) -> Option<(u32, u64, [u32; 2])> {
+    let [_, first, second] = operands else {
+        return None;
+    };
+    let reference_len = 11usize;
+    let count_len = std::mem::size_of::<u32>();
+    let tail_len = reference_len + count_len + 2 * reference_len + 1;
+    let at = bytes.len().checked_sub(tail_len)?;
+    let reference = |position: usize| {
+        (bytes.get(position) == Some(&1)
+            && bytes.get(position + 5..position + reference_len) == Some(&[0; 6]))
+        .then(|| View::u32_le_at(bytes, position + 1))
+        .flatten()
+    };
+    let owner = reference(at).filter(|index| *index != 0)?;
+    if View::u32_le_at(bytes, at + reference_len) != Some(2) || bytes.last() != Some(&0) {
+        return None;
+    }
+    let members_at = at + reference_len + count_len;
+    let members = [
+        reference(members_at)?,
+        reference(members_at + reference_len)?,
+    ];
+    let selected = [
+        first.geometry_record_index.get(),
+        second.geometry_record_index.get(),
+    ];
+    if members[0] == members[1] || !(members == selected || members == [selected[1], selected[0]]) {
+        return None;
+    }
+    use crate::layout::sketch_item_dimension_frame_linear as measurement;
+    const KIND_LEN: usize = 52;
+    const KIND_WORD: usize = 24;
+    const KIND_MASK: usize = 44;
+    use crate::layout::sketch_item_dimension_frame_text as text;
+    let metadata_len = match *bytes.first()? {
+        0 => annotation_absent_metadata::LEN,
+        1 => match View::u32_le_at(bytes, annotation_metadata::ENTRY_COUNT)? {
+            0 => annotation_metadata::LEN,
+            1 => {
+                let (key, after_key) = lp_ascii_filtered_view(
+                    bytes,
+                    annotation_metadata::LEN,
+                    0..=2000,
+                    u8::is_ascii_graphic,
+                )?;
+                let (meta, after_meta) =
+                    lp_ascii_filtered_view(bytes, after_key, 0..=2000, u8::is_ascii_graphic)?;
+                if key.as_bytes() != annotation_genesis::KEY_VALUE.as_slice()
+                    || meta.as_bytes() != annotation_genesis::META_TYPE_VALUE.as_slice()
+                    || after_meta != annotation_genesis::ENTITY_GENESIS
+                {
+                    return None;
+                }
+                bytes.get(..annotation_genesis::LEN)?;
+                annotation_genesis::LEN
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let mut cursor = metadata_len
+        .checked_add(measurement::LEN)?
+        .checked_add(text::LEN)?;
+    for _ in 0..2 {
+        let count = usize::try_from(View::u32_le_at(bytes, cursor)?).ok()?;
+        cursor = cursor
+            .checked_add(count_len)?
+            .checked_add(count.checked_mul(2)?)?;
+        bytes.get(..cursor)?;
+    }
+    if cursor.checked_add(KIND_LEN)? != at || View::u32_le_at(bytes, cursor + KIND_WORD) != Some(2)
+    {
+        return None;
+    }
+    let mask = View::u64_le_at(bytes, cursor + KIND_MASK)?;
+    matches!(mask, 0x4000 | 0x400000 | 0x800000).then_some((owner, mask, members))
 }
 
 fn parse_dimension_presentation_frame(
@@ -1865,7 +1955,7 @@ fn parse_dimension_presentation_frame(
     let mut position = start.checked_add(24)?;
 
     let mut operands = Vec::new();
-    for _ in 0..count {
+    for ordinal in 0..count {
         if bytes.get(position) != Some(&1)
             || bytes.get(position + 5..position + 11) != Some(&[0; 6])
         {
@@ -1873,7 +1963,11 @@ fn parse_dimension_presentation_frame(
         }
         let geometry_record_index =
             std::num::NonZeroU32::new(View::u32_le_at(bytes, position + 1)?)?;
-        if !geometry_indices.contains(&geometry_record_index.get()) {
+        if !geometry_indices.contains(&geometry_record_index.get())
+            && !(ordinal == 0
+                && count == 3
+                && primary_type_guid.eq_ignore_ascii_case(DIMENSION_PRESENTATION_V3_TYPE_GUID))
+        {
             return None;
         }
         operands.push(DesignDimensionPresentationOperand {
@@ -1910,6 +2004,13 @@ fn parse_dimension_presentation_frame(
     let presentation_bytes = bytes
         .get(presentation_byte_offset..paired_byte_offset)?
         .to_vec();
+    if operands
+        .first()
+        .is_some_and(|operand| !geometry_indices.contains(&operand.geometry_record_index.get()))
+        && linear_presentation_tail(&presentation_bytes, &operands).is_none()
+    {
+        return None;
+    }
     Some(DesignDimensionPresentationFrame {
         id: String::new(),
         byte_offset: u64::try_from(start).ok()?,

@@ -342,9 +342,25 @@ pub(super) fn validate_dimension_presentation_frames(ctx: &Ctx, findings: &mut V
                         })
             })
             .min_by_key(|candidate| candidate.byte_offset());
-        let governing_owner_is_nearest = nearest_owner.is_some_and(|candidate| {
-            candidate.record_index() == frame.governing_owner_record_index
-        });
+        let full_linear = crate::design::decode::dimension_frames::linear_presentation_tail(
+            &frame.presentation_bytes,
+            &frame.operands,
+        );
+        let governing_owner_valid = full_linear.map_or_else(
+            || {
+                nearest_owner.is_some_and(|candidate| {
+                    candidate.record_index() == frame.governing_owner_record_index
+                })
+            },
+            |(index, _, _)| {
+                index == frame.governing_owner_record_index
+                    && owner.is_some_and(|candidate| {
+                        sketch_scope_by_entity
+                            .get(&(native_stream, u64::from(frame.owner_reference)))
+                            == Some(&candidate.scope_record_index())
+                    })
+            },
+        );
         let operand_start = frame.byte_offset.checked_add(24);
         let operands_valid = !frame.operands.is_empty()
             && frame.operands.iter().enumerate().all(|(ordinal, operand)| {
@@ -359,8 +375,9 @@ pub(super) fn validate_dimension_presentation_frames(ctx: &Ctx, findings: &mut V
                 }) && start
                     .checked_add(11)
                     .is_some_and(|expected_offset| operand.role_offset == expected_offset)
-                    && sketch_geometry_indices
+                    && (sketch_geometry_indices
                         .contains(&(native_stream, operand.geometry_record_index.get()))
+                        || (ordinal == 0 && full_linear.is_some()))
             });
         let owner_is_sketch = entities_by_suffix
             .get(&(native_stream, u64::from(frame.owner_reference)))
@@ -384,7 +401,7 @@ pub(super) fn validate_dimension_presentation_frames(ctx: &Ctx, findings: &mut V
                 .checked_add(20)
                 .is_some_and(|expected_offset| frame.owner_reference_offset == expected_offset)
             && owner_link_valid
-            && governing_owner_is_nearest
+            && governing_owner_valid
             && operands_valid
             && owner_is_sketch;
         if !valid {

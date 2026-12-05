@@ -12377,6 +12377,8 @@ pub(crate) mod sketch_item_dimension_frame_angular {
 /// Offsets are relative to the first byte after the measurement. The LP-UTF16 prefix follows at 91. A legacy annotated dimension frame in a segment whose serializer magic is neither 1234 nor 134225558 or more stores offsets 0 to 17 only, and its LP-UTF16 prefix follows at 18.
 /// ```
 pub(crate) mod sketch_item_dimension_frame_text {
+    /// Record length in bytes. Spec §Records of a Sketch item.
+    pub(crate) const LEN: usize = 91;
     /// Offset of `style_byte` (`u8`). Spec §Records of a Sketch item.
     pub(crate) const STYLE_BYTE: usize = 0;
     /// Offset of `marker` (`u8`). Spec §Records of a Sketch item.

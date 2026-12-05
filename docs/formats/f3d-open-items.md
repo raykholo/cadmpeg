@@ -2272,17 +2272,17 @@ The same two-edge ambiguity can remain after the candidate-boundary, deletion, a
 
 **Note.** The decoder keeps both target groups in the native construction and projects a two-sided extent whose two terminations are unresolved.
 
-### DR-172. Paired-locus dimension owner binding
+### DR-172. Leading reference of a full linear dimension frame
 
-**Question.** How does a paired-locus frame assign its dimension when its explicit owner reference names a later dimension and its paired header is followed by a parameter record?
+**Question.** What object does the non-null leading reference of a full three-operand linear frame identify?
 
-**Known.** A dimension companion can contain a three-locus frame with a null locus of role `6` and two point loci of roles `0` and `1`. Its return run repeats the two point references in reverse order. The explicit owner reference names the owner of a later dimension whose expression is the name of the companion's dimension. The paired header is followed by the later dimension's parameter record and then its owner. The decoder retains the companion as a native dimension operand. The two distance constraints of the later dimension have neutral operands.
+**Known.** The primary indexed header is followed by eight zero bytes, `u8 1`, a u32 count of three, and three reference-and-ordinal slots. The leading reference can be non-null without resolving to decoded sketch geometry. The two other slots name measured members. After the property block, measurement, text frame, strings, and kind block, the explicit owner reference selects the governed parameter. The return run is a permutation of the two measured references and supplies their semantic order. The ordinary kind mask selects horizontal, vertical, or aligned measurement. A containing companion's parameter does not override the explicit owner. The leading reference and its ordinal remain in native storage.
 
-**Need.** Controlled linear dimensions with and without a dependent dimension must establish the relation between the containing companion, the explicit owner reference, and the following parameter and owner records.
+**Need.** Identify the leading target through its segment registration and object graph. A save that changes only the referenced owning object, with the same sketch points, dimensions, and labels, must show which leading reference fields change. Further dimension-only saves cannot identify an unregistered target by geometric equality.
 
 **Conflict.** None.
 
-**Note.** The companion prefix identifies its owner and timestamp; it supplies no geometric operand or dimension scalar. A payload interval without decoded locus or recipe fields cannot settle this binding. Repeated length and radial relations with settled operands bind their governed parameter separately from this question.
+**Note.** The leading target is not used as a measured geometry operand.
 
 ### DR-240. Presentation frame whose label states another value
 

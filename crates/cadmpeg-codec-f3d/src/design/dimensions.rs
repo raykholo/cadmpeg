@@ -1558,6 +1558,63 @@ fn presentation_dimension_definition(
     if !design_dimension_unit(parameter) {
         return None;
     }
+    if let Some((owner, mask, members)) =
+        crate::design::decode::dimension_frames::linear_presentation_tail(
+            &frame.presentation_bytes,
+            &frame.operands,
+        )
+    {
+        if owner != frame.governing_owner_record_index
+            || !parameter.source_kind_str().starts_with("Linear Dimension")
+        {
+            return None;
+        }
+        let [first, second] = members.map(|index| projected.get(&(scope, index)).copied());
+        let (first, second) = (first?, second?);
+        if first.sketch != second.sketch {
+            return None;
+        }
+        let (
+            SketchGeometry::Curve(PlanarCurve::Point(a)),
+            SketchGeometry::Curve(PlanarCurve::Point(b)),
+        ) = (&first.geometry, &second.geometry)
+        else {
+            return None;
+        };
+        let measured = match mask {
+            0x400000 => a.u - b.u,
+            0x800000 => a.v - b.v,
+            0x4000 => (a.u - b.u).hypot(a.v - b.v),
+            _ => return None,
+        };
+        if !linear_measurement_matches(
+            measured,
+            parameter.evaluated_value().get() * 10.0,
+            linear_tolerance,
+        ) {
+            return None;
+        }
+        let first = SketchLocus::Entity(first.id().clone());
+        let second = SketchLocus::Entity(second.id().clone());
+        let parameter = parameter_id.clone();
+        return Some(match mask {
+            0x400000 => Definition::HorizontalDistance {
+                first,
+                second,
+                parameter,
+            },
+            0x800000 => Definition::VerticalDistance {
+                first,
+                second,
+                parameter,
+            },
+            _ => Definition::DistanceLoci {
+                first,
+                second,
+                parameter,
+            },
+        });
+    }
     let mut entities = Vec::new();
     for operand in &frame.operands {
         let entity = projected
