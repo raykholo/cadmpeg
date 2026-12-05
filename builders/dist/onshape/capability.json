@@ -824,8 +824,8 @@
   "why_not": ""
  },
  "X10f": {
-  "scripted": false,
-  "why_not": "coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly"
+  "scripted": true,
+  "why_not": ""
  },
  "X10g": {
   "scripted": true,
