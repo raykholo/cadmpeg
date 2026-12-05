@@ -740,9 +740,6 @@ The copy names the same document site as its seed. Its placement stores the
 proper rotation and translation of the copy independently of the seed.
 A change of mirror plane changes the copy placement. The group link
 continues to name the copy occurrence.
-does not list is suppressed. Its `CLSID_JAsmReference` object and the
-references collection are the same as for an active occurrence. A hidden
-occurrence keeps its entry.
 
 ## 10. Kernel stream map
 
