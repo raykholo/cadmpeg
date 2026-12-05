@@ -2384,13 +2384,24 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             ));
         }
     }
+    // Builder programs: the plan and their progress cards are the hand path, so they go in one collapsed
+    // "Making files by hand" section under the builder panels. Programs without a builder keep them open.
+    let any_builder = steps::parse_apps(&v.apps).iter().any(|a| volunteer_builder(a.kind));
+    let mut hand = String::new();
     // A plan replaces Start here: it says exactly what to make, in which flow.
-    match plan_panel(&p, &v) {
-        Some(h) => body.push_str(&h),
-        None => body.push_str(&priority_panel(&p, &v)),
+    let plan = match plan_panel(&p, &v) {
+        Some(h) => h,
+        None => priority_panel(&p, &v),
+    };
+    if any_builder {
+        hand.push_str(&plan);
+    } else {
+        body.push_str(&plan);
     }
     body.push_str(&redo_panel(&p, &v));
+    let hand_at = body.len();
     for app in steps::parse_apps(&v.apps) {
+        let card_start = body.len();
         if app.kind == Kind::Onshape {
             body.push_str(&onshape_own_designs(&v));
             body.push_str(&format!("<p>{} previously submitted recipe files done.</p>", p.app_done(app)));
@@ -2476,6 +2487,16 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             vurl(&v, &format!("/toc/{}", app.key())),
             p.app_steps(app).len()
         ));
+        if volunteer_builder(app.kind) {
+            let card = body.split_off(card_start);
+            hand.push_str(&card);
+        }
+    }
+    if !hand.is_empty() {
+        body.insert_str(
+            hand_at,
+            &format!(r#"<details class="handwork"><summary>Making files by hand</summary>{hand}</details>"#),
+        );
     }
     let answered: Vec<&Question> = qs
         .iter()
@@ -4975,7 +4996,15 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
 <div class="muted">{from}</div>
 <div class="dz-actions"><label class="pick">{choose}<input type="file" id="cad-file" accept="{acc}"{multi} hidden></label><span class="muted">·</span><button type="button" class="linkish" id="note-open">Add a note</button></div>
 <input type="text" id="cad-note" maxlength="1000" hidden placeholder="Did anything differently? Say so here, then drop the file"><div class="err" id="drop-err"></div></div>"#,
-        verb = if redo.is_some() { "Drop the redone" } else if p.latest.contains_key(&s.key()) { "Drop a new version of" } else { "Drop" },
+        verb = if redo.is_some() {
+            "Drop the redone"
+        } else if p.latest.contains_key(&s.key()) {
+            "Drop a new version of"
+        } else if volunteer_builder(s.app.kind) {
+            "Made it by hand? Drop"
+        } else {
+            "Drop"
+        },
         name = {
             let mut names = vec![esc(&p.name(&s))];
             for (field, exts, _) in s.companions() {
