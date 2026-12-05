@@ -31,14 +31,13 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A26a', 'A26b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A20c', 'A26a', 'A26b', 'A22a', 'A22b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
 NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
-                'A20c': 'Mirror',
-                'A22a': 'Pattern', 'A22b': 'Pattern', 'A23b': 'virtual',
+                'A23b': 'virtual',
                 'A24a': 'flexible', 'A24b': 'flexible'}
 
 
@@ -187,6 +186,76 @@ class SpecTest(unittest.TestCase):
             self.assertTrue(runtime.placement_problems(key, {'fillet_m': ['copy']},
                 {('copy',): {'transform': runtime.transform_16(runtime.IDENTITY, [0,0,0])}}, {}))
 
+    def test_mirrored_new_part_studio_payload_insert_and_key(self):
+        row, client, _ = build('A20c')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        # The new element: a Part Studio named for the mirrored part, built from the seed recipe, then mirrored.
+        studios = {eid: s for eid, s in client.studios.items() if s.design.get('id') == 'P04a-mirrored'}
+        self.assertEqual(len(studios), 1)
+        eid, studio = next(iter(studios.items()))
+        self.assertEqual(studio.mirrored, {'body': 'body1', 'axis': 0})
+        self.assertIn(('POST', '/partstudios/d/%s/w/%s' % ('d' * 24, 'w' * 24)), client.log)
+        mirror = next(f for f in client.features if f['featureType'] == 'mirror')
+        self.assertEqual(mirror, {'btType': 'BTMFeature-134', 'featureType': 'mirror', 'name': 'Mirror P04a-mirrored',
+                                  'parameters': [runtime.enum('patternType', 'MirrorType', 'PART'),
+                                                 runtime.qlist('entities', [runtime.ids_query(['body0'])]),
+                                                 runtime.qlist('mirrorPlane', [runtime.ids_query(client.plane_ids['YZ'])]),
+                                                 runtime.enum('operationType', 'NewBodyOperationType', 'NEW')]})
+        # No assembly Mirror feature: the opposite hand is its own part, not an instance of the seed.
+        self.assertFalse([f for f in client.features if f['featureType'] == 'assemblyMirror'])
+        inserts = bodies(client, 'instances')
+        self.assertEqual(inserts[-1], {'documentId': 'd' * 24, 'elementId': eid, 'partId': 'body1', 'isWholePartStudio': False,
+                                       'isFixed': False, 'isHidden': False, 'isSuppressed': False})
+        instances = top_instances(client)
+        self.assertEqual([i['type'] for i in instances], ['Part Studio', 'Part'])
+        self.assertEqual(instances[1]['elementId'], eid)
+        self.assertEqual(instances[1]['transform'], runtime.transform_16(runtime.IDENTITY, [40.0, 0.0, 0.0]))
+        self.assertNotEqual(instances[0]['elementId'], eid)
+        # The answer key the recipe states agrees with the booklet's (expect.json): t (40, 0, 0), a proper identity R.
+        plan = runtime.analyse_assembly(ROWS['A20c']['ops'], ROWS['A20c']['components'])
+        derived = {i['path']: i for i in runtime.derive_key(plan)['instances']}
+        for item in KEYS['A20c']['instances']:
+            self.assertEqual(derived[item['path']]['part'], item['part'])
+            self.assertEqual(derived[item['path']]['t'], item['t'])
+            self.assertEqual(derived[item['path']]['R'], item['R'])
+        self.assertTrue(derived['fillet_m']['mirrored_part'])
+        self.assertEqual(ROWS['A20c']['assembly_key']['instances'][1]['part'], 'P04a-mirrored')
+
+    def test_mirrored_part_pose_reflects_a_turned_seed(self):
+        mirror = {'plane': {'normal': 'Y', 'offset': 40}}
+        turn = runtime.axis_turn('Z', 90)
+        rot, at = runtime.mirrored_part_pose(mirror, turn, [5.0, 10.0, 0.0])
+        self.assertEqual(at, [5.0, 70.0, 0.0])
+        flip = runtime.mirror_matrix(1)
+        # The image of a seed point R q + t equals rot (M q) + at.
+        q = [1.0, 2.0, 3.0]
+        image = runtime.mat_vec(flip, [a + b for a, b in zip(runtime.mat_vec(turn, q), [5.0, 10.0, 0.0])])
+        image[1] += 80.0
+        placed = [a + b for a, b in zip(runtime.mat_vec(rot, runtime.mat_vec(flip, q)), at)]
+        self.assertTrue(all(abs(a - b) < 1e-9 for a, b in zip(image, placed)))
+        self.assertEqual(runtime.reflected_bbox([[-10, -15, 0], [10, 15, None]], 2), [[-10, -15, None], [10, 15, 0]])
+
+    def test_mirrored_part_refusals(self):
+        ops = ROWS['A20c']['ops']
+        bad = json.loads(json.dumps(ops))
+        bad[1]['mirror']['mode'] = 'linked'
+        with self.assertRaises(runtime.NotScripted):
+            runtime.parse_assembly(bad)
+        bad[1]['mirror'].update(mode='new_part', part='P04a')
+        with self.assertRaisesRegex(runtime.NotScripted, 'its own part name'):
+            runtime.parse_assembly(bad)
+
+    def test_mirrored_part_wrong_geometry_fails(self):
+        client = mock_for(['A20c'])
+        with mock.patch.object(runtime, 'reflected_bbox', return_value=[[30, -15, 0], [50, 15, 10]]):
+            row, client, _ = build('A20c', client)
+        self.assertNotEqual(row['status'], 'ok')
+        self.assertIn('mirrored part P04a-mirrored', row['error'])
+        self.assertFalse(any(len(a['instances']) > 1 for a in client.assemblies.values()))
+        # The new Part Studio is the design's own element: the failure deletes it with the rest.
+        self.assertFalse(any(s.design.get('id') == 'P04a-mirrored' for s in client.studios.values()))
+        self.assertEqual(client.leftovers, [])
+
     def test_mirror_post_failure_claims_no_copy(self):
         client = mock_for(['A20a'])
         client.fail('mate', 400)
@@ -211,7 +280,7 @@ class SpecTest(unittest.TestCase):
                     if query['deterministicIds']:
                         query['deterministicIds'] = ['entity']
             occurrence = lambda pid, ids: {'btType': 'BTMParameterQueryWithOccurrenceList-67',
-                'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-643',
+                'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                 'path': ['occurrence'], 'deterministicIds': ids}]}
             if rid.startswith('A06'):
                 expected = {'btType': 'BTMFeature-134', 'featureType': 'geometryMate', 'name': 'tangent 1',
@@ -263,7 +332,7 @@ class SpecTest(unittest.TestCase):
                             query['deterministicIds'] = ['face']
                 def occurrence(pid, path, ids):
                     return {'btType': 'BTMParameterQueryWithOccurrenceList-67', 'parameterId': pid,
-                            'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-643',
+                            'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                                          'path': path, 'deterministicIds': ids}]}
                 self.assertEqual(pinned, {
                     'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
@@ -285,7 +354,34 @@ class SpecTest(unittest.TestCase):
         self.assertIn('equalSpacing', fields)
         self.assertNotIn('assemblyOrigin', json.dumps(fields['axis']['filter']))
         for rid in ('A22a', 'A22b'):
-            self.assertIn('world-origin axis query payload', ROWS[rid]['not_scripted'])
+            row, client, _ = build(rid)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            feature = next(f for f in client.features if f['featureType'] == 'pattern')
+            p = params(feature)
+            self.assertEqual(p['patternType']['value'], 'CIRCULAR')
+            self.assertEqual(p['angle']['expression'], '360 deg')
+            self.assertTrue(p['equalSpacing']['value'])
+            self.assertEqual(p['instanceCount']['expression'], '3' if rid == 'A22a' else '2')
+            connector = next(f for f in client.features if f['featureType'] == 'mateConnector')
+            cp = params(connector)
+            self.assertEqual(cp['translationX']['expression'], '-40.0 mm')
+            self.assertEqual(cp['translationZ']['expression'], '-10.0 mm')
+            self.assertEqual(len(cp['originQuery']['queries'][0]['path']), 2)
+            self.assertIn('qCreatedBy(makeId(', p['axis']['queries'][0]['queryString'])
+            self.assertEqual(set(p), {'patternType', 'seeds', 'axis', 'angle', 'equalSpacing', 'instanceCount'})
+            path = cp['originQuery']['queries'][0]['path']
+            ids = cp['originQuery']['queries'][0]['deterministicIds']
+            self.assertEqual(connector, runtime.connector_feature(
+                'Circular pattern axis', 'face', path, ids, [-40.0, 0.0, -10.0], 0.0, False))
+            key = runtime.derive_key(runtime.analyse_assembly(ROWS[rid]['ops'], ROWS[rid]['components']))
+            count = int(p['instanceCount']['expression'])
+            for k in range(count):
+                turn = runtime.axis_turn('Z', k * 360 / count)
+                for child, z in (('block', 0), ('pin', 10)):
+                    item = next(i for i in key['instances'] if i['path'] == 'pair#%d/%s' % (k+1, child))
+                    for actual, expected in zip(item['t'], runtime.mat_vec(turn, [40, 0, z])):
+                        self.assertAlmostEqual(actual, expected)
+                    self.assertEqual(item['R'], turn)
 
     def test_a_row_that_is_not_scripted_builds_nothing_and_says_why(self):
         for design_id, phrase in NOT_SCRIPTED.items():
