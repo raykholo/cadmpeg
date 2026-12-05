@@ -9,7 +9,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 142 | 82 | 60 |
-| Fusion | 413 | 333 | 80 |
+| Fusion | 413 | 335 | 78 |
 | Inventor | 221 | 213 | 8 |
 | NX | 140 | 30 | 110 |
 | Onshape | 213 | 194 | 19 |
@@ -213,8 +213,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F12j | — | scripted | — | — | — | — | — | — | — |
 | F12k | — | scripted | — | — | — | — | — | — | — |
 | F12l | — | scripted | — | — | — | — | — | — | — |
-| F13a | — | not yet: Coil settings are not implemented | — | — | — | — | — | — | — |
-| F13b | — | not yet: Coil settings are not implemented | — | — | — | — | — | — | — |
+| F13a | — | scripted | — | — | — | — | — | — | — |
+| F13b | — | scripted | — | — | — | — | — | — | — |
 | F14a | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
 | F14b | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
 | F14c | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
