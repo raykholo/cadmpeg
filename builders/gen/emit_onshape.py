@@ -1,4 +1,5 @@
 """Onshape Fixture Builder: a Python script that builds the recipes over the Onshape REST API."""
+import copy
 import functools
 import importlib.util
 import json
@@ -14,7 +15,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.05.5'
+BUILDER_VERSION = '2026.12.05.34'
 LAST_PUBLISHED = '2026.11.27.2'
 SCRIPT_NAME = 'build_onshape'
 
@@ -90,13 +91,32 @@ def model_row(model):
     return dict(id=model['id'], ops=model['ops'], expect=model.get('expect') or {})
 
 
+def without_keys(ops, keys):
+    """The ops with the named keys removed from each op and its `app` options (the builder then makes its default)."""
+    out = []
+    for op in ops:
+        op = {k: v for k, v in op.items() if k not in keys}
+        if isinstance(op.get('app'), dict):
+            op['app'] = {k: v for k, v in op['app'].items() if k not in keys}
+        out.append(op)
+    return out
+
+
 def designs(spec):
     rows = []
     every = list(iter_recipes(spec))
     by_id = {design['id']: design for design in every}
+    variants = {recipe['id']: recipe['variants'] for recipe in spec['recipes']}
     for design in every:
         row = dict(id=design['id'], ops=design['ops'], expect=design.get('expect') or {})
-        ops = design['ops']
+        key = variants[design['recipe_id']][design['variant']].get('answer_key')
+        if key:
+            # The one per-app answer-key exception (builders/spec/schema.md): the named options are not applied, the design is
+            # held to its twin's answer key, and the key's note says what was not applied (results.json answer_key_note).
+            row['ops'] = without_keys(design['ops'], key['not_applied'])
+            twin = by_id[design['recipe_id'] + key['geometry_of']]
+            row['expect'] = dict(copy.deepcopy(twin.get('expect') or {}), note=key['note'])
+        ops = row['ops']
         if any(op.get('type') == 'assembly' for op in ops):
             # An assembly design is self-contained: it carries the part designs it places and its answer key.
             row['components'] = {c: dict(ops=by_id[c]['ops'], expect=by_id[c].get('expect') or {})
