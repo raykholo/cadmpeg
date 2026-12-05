@@ -85,6 +85,22 @@ pub struct Booklet {
 }
 
 impl Booklet {
+    /// Accept the leading-zero spelling only for a published O file ID.
+    pub fn typed_id<'a>(&self, id: &'a str) -> std::borrow::Cow<'a, str> {
+        let b = id.as_bytes();
+        if b.len() == 4 && b[0] == b'0' && b[1..3].iter().all(u8::is_ascii_digit)
+            && b[3].is_ascii_lowercase()
+        {
+            let canonical = format!("O{}", &id[1..]);
+            if self.recipe(&canonical[..3]).is_some_and(|r|
+                b[3] == b'a' || r.twins.iter().any(|t| t.letter == b[3] as char))
+            {
+                return canonical.into();
+            }
+        }
+        id.into()
+    }
+
     pub fn recipe(&self, id: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|r| r.id == id)
     }
@@ -384,6 +400,16 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_zero_is_only_a_published_onshape_variant() {
+        let b = parse(include_str!("../../recipes.html")).unwrap();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"),
+            ("001z", "001z"), ("P01a", "P01a"), ("S01a", "S01a"),
+            ("0O1a", "0O1a"), ("001A", "001A"), ("001", "001")] {
+            assert_eq!(b.typed_id(input), expected);
+        }
+    }
 
     #[test]
     fn parses_the_real_booklet() {

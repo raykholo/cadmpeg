@@ -64,7 +64,7 @@ body.wide header.top{margin-bottom:10px}
 .dropcol{gap:10px;padding-bottom:62px}
 .dropzone{flex:1 1 auto;min-height:220px;border:3px dashed #9aa8a2;border-radius:16px;background:var(--panel);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;transition:background .15s,border-color .15s}
 .dropzone .big{font-size:1.35rem;font-weight:700}
-.dropzone .name{font-family:var(--mono);font-size:1.5rem;font-weight:600}
+.dropzone .name{font-family:var(--mono);font-variant-numeric:slashed-zero;font-size:1.5rem;font-weight:600}
 .dropzone svg{width:64px;height:64px}
 body.dragging .dropzone,.dropzone.over{border-color:var(--accent);background:var(--accent-soft)}
 .dropzone.busy{border-style:solid;border-color:var(--accent)}
@@ -95,7 +95,7 @@ body.dragging #dragveil{display:block}
 .tkids{margin:4px 0 0 10px;padding-left:12px;border-left:2px solid var(--line)}
 .tkids .tset{padding-top:4px}
 .thead{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-.tid{font-family:var(--mono);color:var(--muted);font-size:.9rem}
+.tid{font-family:var(--mono);font-variant-numeric:slashed-zero;color:var(--muted);font-size:.9rem}
 .tag{font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--muted);background:var(--bg)}
 .tfiles{display:flex;flex-direction:column;gap:2px;margin-top:4px}
 .tfile{display:flex;gap:8px;align-items:center;text-decoration:none;color:var(--fg);padding:3px 8px;min-height:40px;border-radius:6px;border:1px solid transparent;min-width:0}
@@ -109,7 +109,7 @@ body.dragging #dragveil{display:block}
 .tfile.locked{opacity:.45}
 .tfile.locked::before{border-style:dashed}
 .tfile.here{border-color:var(--fg);background:var(--accent-soft)}
-.tfile .fid{font-family:var(--mono);font-weight:600;min-width:3.4em}
+.tfile .fid{font-family:var(--mono);font-variant-numeric:slashed-zero;font-weight:600;min-width:3.4em}
 .tfile .tdesc{color:var(--muted);font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .tlegend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 12px}
 .tlegend .tfile{padding:0;min-height:0}
@@ -199,7 +199,7 @@ pub fn date(t: i64) -> String {
 
 const CSS: &str = r#"
 :root{--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#5b6662;--line:#d9dfdb;--accent:#1f6f5c;--accent-soft:#e2efe9;
---warn:#8a5a00;--warn-soft:#fbf1dc;--redo:#6b3fa0;--redo-soft:#efe7f8;--bad:#a3341f;--bad-soft:#fbe5df;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace;--display:"Archivo",system-ui,sans-serif}
+--warn:#8a5a00;--warn-soft:#fbf1dc;--redo:#6b3fa0;--redo-soft:#efe7f8;--bad:#a3341f;--bad-soft:#fbe5df;--body:"IBM Plex Sans",system-ui,sans-serif;--mono:ui-monospace,"Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;--display:"Archivo",system-ui,sans-serif}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-size:16px;line-height:1.55}
 .wrap{max-width:860px;margin:0 auto;padding:20px 16px 64px;overflow-wrap:break-word}
@@ -213,14 +213,14 @@ h3{font-size:1rem;margin:18px 0 6px;color:var(--accent)}
 p{margin:8px 0;max-width:70ch}
 a{color:var(--accent)}
 .muted{color:var(--muted)}
-.mono,code{font-family:var(--mono);font-size:.92em}
+.mono,code{font-family:var(--mono);font-variant-numeric:slashed-zero;font-size:.92em}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:12px 0}
 .how{color:var(--muted);font-size:.95em}
 .note{background:var(--warn-soft);border-left:3px solid var(--warn);padding:10px 14px;margin:12px 0;border-radius:0 8px 8px 0}
 .ok{background:var(--accent-soft);border-left:3px solid var(--accent);padding:10px 14px;margin:12px 0;border-radius:0 8px 8px 0}
 .bad{background:var(--bad-soft);border-left:3px solid var(--bad);padding:10px 14px;margin:12px 0;border-radius:0 8px 8px 0}
 .do{font-size:1.1rem}
-.do b{font-family:var(--mono)}
+.do b{font-family:var(--mono);font-variant-numeric:slashed-zero}
 button,.btn{font:inherit;font-weight:600;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;min-height:40px;cursor:pointer;text-decoration:none;display:inline-block}
 button.ghost,.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);min-height:44px}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -235,7 +235,7 @@ th,td{text-align:left;vertical-align:top;padding:7px 8px;border-bottom:1px solid
 th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:500}
 .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
-.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:.85rem;font-family:var(--mono);text-decoration:none;color:var(--fg);background:var(--panel)}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:.85rem;font-family:var(--mono);font-variant-numeric:slashed-zero;text-decoration:none;color:var(--fg);background:var(--panel)}
 a.chip{display:inline-flex;align-items:center;min-height:40px;padding:2px 12px}
 .chip.done{background:var(--accent-soft);border-color:var(--accent)}
 .chip.attn{background:var(--bad-soft);border-color:var(--bad)}
@@ -259,7 +259,7 @@ figure svg text.w{fill:#8a5a00}
 figure svg text.a{fill:#1f6f5c}
 figcaption{font-size:.88rem;color:var(--muted);margin-top:6px}
 figcaption b{color:var(--fg)}
-.fig{font-family:var(--mono);font-size:.85em;color:var(--accent);white-space:nowrap}
+.fig{font-family:var(--mono);font-variant-numeric:slashed-zero;font-size:.85em;color:var(--accent);white-space:nowrap}
 .booklet{margin:6px 0 12px}
 .prio-panel{border-left:5px solid var(--warn)}
 .apphead{font-size:1.15rem}
@@ -321,7 +321,7 @@ table.activity td.when{white-space:nowrap}
 .ic-thread{max-width:760px;overflow:visible}
 .ic-msg{max-width:85%;padding:8px 11px;border-radius:12px;background:var(--redo-soft);align-self:flex-start;overflow-wrap:anywhere}
 .ic-msg.me{align-self:flex-end;background:#e2efe9}
-.ic-msg ul{margin:4px 0;padding-left:18px}.ic-msg code{font-family:var(--mono);font-size:.9em;background:rgba(0,0,0,.06);padding:0 3px;border-radius:3px}
+.ic-msg ul{margin:4px 0;padding-left:18px}.ic-msg code{font-family:var(--mono);font-variant-numeric:slashed-zero;font-size:.9em;background:rgba(0,0,0,.06);padding:0 3px;border-radius:3px}
 .ic-meta{font-size:.75rem;color:var(--muted);margin-top:3px}.ic-file{margin-top:4px;font-size:.9rem}
 .ic-note{margin:0 12px;font-size:.85rem;color:var(--warn)}
 #ic-form{border-top:1px solid var(--line);padding:8px 10px;display:flex;flex-direction:column;gap:6px}
@@ -352,7 +352,7 @@ figure.art figcaption{color:#1d2321;font-size:.95rem}
 figure.art figcaption b{display:block;font-size:1.02rem;margin-bottom:2px}
 figure.art svg text.lbl{font-size:12px;fill:#1d2321}
 figure.art svg text.acc{fill:#1f6f5c;font-weight:600;font-size:14px}
-figure.art svg text.mono-t{font-family:var(--mono);font-size:12px;fill:#1d2321}
+figure.art svg text.mono-t{font-family:var(--mono);font-variant-numeric:slashed-zero;font-size:12px;fill:#1d2321}
 label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:14px 0;min-height:44px}
 label.check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--accent)}
 ul{padding-left:1.2em;margin:6px 0}
@@ -367,7 +367,7 @@ label.check.big{font-weight:600;font-size:1.1rem;margin:8px 0}
 .rrow svg{width:120px;height:auto;background:#fff;border-radius:8px}
 .rrow b{font-size:1.02rem}
 .rrow p{margin:4px 0 0}
-.rrow svg text{font-family:var(--mono);text-anchor:middle;fill:#1d2321}
+.rrow svg text{font-family:var(--mono);font-variant-numeric:slashed-zero;text-anchor:middle;fill:#1d2321}
 .rrow svg text.g{font-size:12px;font-weight:600}
 .rrow svg text.gs{font-size:12px;fill:#1f6f5c;font-family:var(--body);font-weight:600}
 .rrow svg text.gw{font-size:13px;font-weight:600;fill:#fff}

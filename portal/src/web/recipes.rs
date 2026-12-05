@@ -577,11 +577,11 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes a.rl-main:hover .rl-title{text-decoration:underline}
 .recipes .rl-thumb{width:72px;height:54px;background:#fff;border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .recipes .rl-thumb img{max-width:100%;max-height:100%;object-fit:contain}
-.recipes .rl-id{font-family:var(--mono);font-weight:600;color:var(--accent)}
+.recipes .rl-id{font-family:var(--mono);font-variant-numeric:slashed-zero;font-weight:600;color:var(--accent)}
 .recipes .rl-title{display:block}
 .recipes .rl-meta{color:var(--muted);font-size:.85rem}
 .recipes .chips{display:flex;flex-wrap:wrap;gap:5px}
-.recipes .pchip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.78rem;font-family:var(--mono);background:var(--panel);color:var(--fg);white-space:nowrap}
+.recipes .pchip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.78rem;font-family:var(--mono);font-variant-numeric:slashed-zero;background:var(--panel);color:var(--fg);white-space:nowrap}
 .recipes .pchip.s-full{background:var(--accent-soft);border-color:var(--accent)}
 .recipes .pchip.s-some{background:var(--warn-soft);border-color:var(--warn)}
 .recipes .pchip.s-bad{background:var(--bad-soft);border-color:var(--bad)}
@@ -799,6 +799,7 @@ pub(super) async fn recipe(State(st): St, Path(id): Path<String>) -> R {
             "There is no recipe with that ID. See the list of recipes.".into(),
         )
     };
+    let id = st.content().booklet.typed_id(&id).into_owned();
     if is_file_id(&id) {
         // A twin lives on its recipe's page.
         let (recipe_id, letter) = id.split_at(3);

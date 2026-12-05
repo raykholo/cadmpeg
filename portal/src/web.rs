@@ -3688,7 +3688,9 @@ async fn vol_flow_version(
 }
 
 fn step_of(content: &Content, key: &str) -> Result<Step, AppError> {
-    let s = Step::parse(key).ok_or_else(not_found)?;
+    let (app, id) = key.split_once(':').ok_or_else(not_found)?;
+    let key = format!("{app}:{}", content.booklet.typed_id(id));
+    let s = Step::parse(&key).ok_or_else(not_found)?;
     if !steps::is_valid(&content.booklet, &s) {
         return Err(not_found());
     }
@@ -5199,7 +5201,9 @@ async fn save_step_file(
         if !auxiliary && p.redos.contains_key(&s.key()) {
             // A redo saved under the old name has replaced their first file (and, for a part,
             // changed every assembly that uses it). Ask for the new name.
-            if !same_name(&orig, &p.name(&s)) {
+            let (prefix, suffix) = orig.split_at(if orig.is_ascii() { orig.len().min(4) } else { 0 });
+            let typed_name = format!("{}{suffix}", content.booklet.typed_id(prefix));
+            if !same_name(&typed_name, &p.name(&s)) {
                 return Err(bad(&format!(
                     "Save the redo as {} (a new name), so your {} stays as it is, then drop that file.",
                     p.name(&s),
@@ -5423,7 +5427,7 @@ pub(crate) async fn import_files(
     plan: &ImportPlan<'_>,
 ) -> Result<Vec<Imported>, String> {
     let content = st.content();
-    let by_step = import_names(files.keys());
+    let by_step = import_names(&content.booklet, files.keys());
     let mut out = Vec::new();
     let mut used = std::collections::HashSet::new();
     for s in steps::steps_for(&content.booklet, &plan.apps) {
@@ -5569,7 +5573,7 @@ pub(crate) async fn import_files(
 /// For a folder of file names (matched without case), which one to import for each "id.ext": a redo saved as
 /// "S03a-v2.ipt" counts as S03a, and the highest version wins over the plain name. Creo's
 /// numbered saves ("p01a.prt.3") count too, the newest save winning within a version.
-fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
+fn import_names<'a>(booklet: &crate::booklet::Booklet, names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
     let mut best: HashMap<String, ((u32, u32), String)> = HashMap::new();
     for n in names {
         let lower = n.to_ascii_lowercase();
@@ -5583,6 +5587,7 @@ fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, 
             }
             _ => (stem, 1),
         };
+        let id = booklet.typed_id(id).to_ascii_lowercase();
         let key = format!("{id}.{ext}");
         if best.get(&key).is_none_or(|(v, _)| (ver, save) > *v) {
             best.insert(key, ((ver, save), n.clone()));
@@ -7539,8 +7544,10 @@ fn ask_suggested(
 /// A step key from "inventor:A01a", or a bare "A01a" when only one of the volunteer's apps has it.
 pub fn resolve_step(content: &Content, v: &Volunteer, file: &str) -> Result<String, String> {
     if file.contains(':') {
-        return Ok(file.to_string());
+        let (app, id) = file.split_once(':').unwrap();
+        return Ok(format!("{app}:{}", content.booklet.typed_id(id)));
     }
+    let file = content.booklet.typed_id(file);
     let hits: Vec<String> = steps::parse_apps(&v.apps)
         .into_iter()
         .map(|a| format!("{}:{file}", a.key()))
@@ -17845,7 +17852,7 @@ esac
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let m = import_names(names.iter());
+        let m = import_names(&crate::booklet::parse(include_str!("../../recipes.html")).unwrap(), names.iter());
         assert_eq!(m["s03a.ipt"], "s03a-v2.ipt");
         assert_eq!(m["s03b.ipt"], "s03b-v3.ipt");
         assert_eq!(m["s01a.ipt"], "s01a.ipt");
@@ -17884,7 +17891,7 @@ esac
         .into_iter()
         .map(str::to_string)
         .collect();
-        let m = import_names(names.iter());
+        let m = import_names(&crate::booklet::parse(include_str!("../../recipes.html")).unwrap(), names.iter());
         assert_eq!(m["p01a.catpart"], "p01a-V2.catpart");
         assert_eq!(m["a02a.catproduct"], "A02a-v3.cAtPrOdUcT");
         assert_eq!(m["a02a.prt"], "A02a-v2.PRT");
@@ -20548,7 +20555,7 @@ esac
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let m = import_names(names.iter());
+        let m = import_names(&crate::booklet::parse(include_str!("../../recipes.html")).unwrap(), names.iter());
         assert_eq!(m["p01a.prt"], "p01a.prt.3", "the newest save");
         assert_eq!(
             m["p03a.prt"], "p03a-v2.prt.1",
@@ -23833,6 +23840,33 @@ esac
         std::os::unix::fs::symlink(&elsewhere, st.data_dir.join("scoreboard")).unwrap();
         let html = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
         assert!(!html.contains("/scoreboard/files/") && html.contains("none yet"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn typed_ids_in_steps_forms_and_imported_names() {
+        let content = load_content(std::path::Path::new("recipes.html"), std::path::Path::new("expect.json")).unwrap();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            let key = format!("onshape:{input}");
+            assert_eq!(super::step_of(&content, &key).unwrap().file_id(), expected);
+            let names = [format!("{input}.step")];
+            let imported = import_names(&content.booklet, names.iter());
+            assert_eq!(imported[&format!("{}.step", expected.to_ascii_lowercase())], names[0]);
+        }
+        assert!(super::step_of(&content, "onshape:001z").is_err());
+        let names = ["001z.step".to_string()];
+        assert!(!import_names(&content.booklet, names.iter()).contains_key("o01z.step"));
+    }
+
+    #[tokio::test]
+    async fn typed_zero_recipe_urls_redirect_only_published_variants() {
+        let st = recipes_state();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            let r = scoreboard_get(&st, &format!("/recipes/{input}")).await;
+            assert_eq!(r.status(), StatusCode::SEE_OTHER);
+            assert_eq!(r.headers()[header::LOCATION], format!("/recipes/{}#{expected}", &expected[..3]));
+        }
+        assert_eq!(scoreboard_get(&st, "/recipes/001z").await.status(), StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
