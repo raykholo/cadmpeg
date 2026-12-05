@@ -377,14 +377,49 @@ class Application:
             kind = "Assembly"
         elif source in self.studios and body.get("isWholePartStudio"):
             kind = "Part Studio"
+        elif source in self.studios and body.get("isWholePartStudio") is False and \
+                body.get("partId") == (getattr(self.studios[source], "mirrored", None) or {}).get("body"):
+            kind = "Part"  # one part of a Part Studio: the mock knows only the body a Part Studio Mirror made
         else:
             return None
         iid = self.next_id("I")
         asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                 "partId": body.get("partId"),
                                  "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
                                  "documentId": body["documentId"], "documentVersion": body.get("versionId"),
                                  "configuration": body.get("configuration")}
         return iid
+
+    def mirrored_seed(self, name):
+        """The part recipe a new mirrored part named `name` is mirrored from (assembly mirror mode new_part), else None."""
+        recipes = {}
+
+        def walk(value):
+            if isinstance(value, dict):
+                insert = value.get("insert")
+                if isinstance(insert, dict) and insert.get("recipe"):
+                    recipes[insert.get("name") or insert["recipe"]] = insert["recipe"]
+                mirror = value.get("mirror")
+                if isinstance(mirror, dict) and mirror.get("mode") == "new_part" and mirror.get("part") == name:
+                    found.append(mirror["component"])
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+        found = []
+        walk(self.design.get("ops") or [])
+        return recipes.get(found[0]) if found else None
+
+    def plane_normal(self, pid):
+        """The normal of a default or construction plane id this Part Studio, or another Part Studio of the run, resolved."""
+        if pid in self.plane_normals:
+            return self.plane_normals[pid]
+        parent = getattr(self, "parent", None)
+        for studio in (parent.studios.values() if parent else ()):
+            if pid in studio.plane_normals:
+                return studio.plane_normals[pid]
+        return None
 
     def next_id(self, prefix):
         self.ids += 1
@@ -470,8 +505,13 @@ class Application:
                 return failed
             eid = self.next_id("E")
             component = (self.design.get("components") or {}).get(body.get("name"))
+            seed = self.mirrored_seed(body.get("name"))
+            if component is None and seed:
+                # A new mirrored part's Part Studio: the seed's features, then a Part Studio Mirror.
+                component = self.design["components"][seed]
             if component:
                 self.studios[eid] = Application(dict(component, id=body["name"]))
+                self.studios[eid].parent = self
                 if not hasattr(self, "studio_documents"):
                     self.studio_documents = {}
                 self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
@@ -519,6 +559,14 @@ class Application:
                     self.thicken = {"id": feat["featureId"], "down": not q["oppositeDirection"]["value"],
                                     "t": float(q["thickness"]["expression"].split()[0])}
             self.feature_types[feat["featureId"]] = feat.get("featureType")
+            if feat.get("featureType") == "mirror" and \
+                    {x["parameterId"]: x for x in feat["parameters"]}["patternType"]["value"] == "PART":
+                p = {x["parameterId"]: x for x in feat["parameters"]}
+                normal = self.plane_normal(p["mirrorPlane"]["queries"][0]["deterministicIds"][0])
+                if normal is None or p["operationType"]["value"] != "NEW" or self.bodies != 1:
+                    return 400, {"message": "mock: a part mirror of the one body across a known plane, as a new body"}
+                self.bodies += 1
+                self.mirrored = {"body": "body%d" % (self.bodies - 1), "axis": max(range(3), key=lambda i: abs(normal[i]))}
             if feat.get("featureType") == "splitPart":
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
@@ -526,12 +574,18 @@ class Application:
             return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
         if method == "GET" and path.endswith("/boundingboxes"):
             measured = self.evaluate("evVolume")
+            mirrored = getattr(self, "mirrored", None)
+            if mirrored and "/partid/%s/" % mirrored["body"] in path:
+                # The mirrored body: the seed reflected across the plane through the origin.
+                axis = mirrored["axis"]
+                measured = dict(measured, min=list(measured["min"]), max=list(measured["max"]))
+                measured["min"][axis], measured["max"][axis] = -measured["max"][axis], -measured["min"][axis]
             return 200, {prefix + axis: measured[key][i] / 1000.0
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
             measured = self.evaluate("evVolume")
-            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9
+            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9 * (2 if getattr(self, "mirrored", None) else 1)
             centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
             if self.thicken and "sheetMetalFlange" not in self.feature_types.values():
                 centroid[2] = (-1 if self.thicken["down"] else 1) * self.thicken["t"] / 2000

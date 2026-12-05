@@ -3733,15 +3733,23 @@ def parse_assembly(ops, built=()):
         elif "mirror" in op:
             mirror = op["mirror"]
             seed = known(mirror.get("component"))
-            if mirror.get("mode") != "instance":
-                raise NotScripted("assembly Mirror: this builder does not create and reference a new mirrored Part Studio")
-            if seed["kind"] != "part" or seed["R"] != IDENTITY or any(seed["t"]):
+            mode = mirror.get("mode")
+            if mode not in ("instance", "new_part"):
+                raise NotScripted("assembly Mirror: mode %s is not scripted for Onshape yet" % json.dumps(mode))
+            if seed["kind"] != "part":
+                raise NotScripted("assembly Mirror: this builder requires a part seed")
+            if mode == "instance" and (seed["R"] != IDENTITY or any(seed["t"])):
                 raise NotScripted("assembly Mirror: this builder requires a part seed at the assembly origin")
             if mirror.get("plane", {}).get("normal") not in ("X", "Y", "Z"):
                 raise NotScripted("assembly Mirror: this builder requires an axis-normal plane")
-            if mirror["name"] in names:
+            if mirror["name"] in names or any(m["name"] == mirror["name"] for m in plan["mirrors"]):
                 raise NotScripted("assembly Mirror: duplicate component name")
-            plan["mirrors"].append(mirror)
+            if mode == "new_part":
+                part = mirror.get("part")
+                if not isinstance(part, str) or not part or part == seed["ref"] or \
+                        any(m.get("part") == part for m in plan["mirrors"]):
+                    raise NotScripted("assembly Mirror: a new mirrored part needs its own part name")
+            plan["mirrors"].append(dict(mirror, mode=mode))
         elif "pattern" in op:
             pattern = op["pattern"]
             if "circular" in pattern:
@@ -3782,7 +3790,34 @@ def parse_assembly(ops, built=()):
     for app in plan["appearances"]:
         if sum(i["ref"] == app["recipe"] for i in plan["inserts"]) != 1:
             raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
+    moved = {side["component"] for m in plan["mates"] for side in (m["a"], m["b"])} | {j["moving"] for j in plan["joints"]}
+    if any(m["mode"] == "new_part" and m["component"] in moved for m in plan["mirrors"]):
+        raise NotScripted("assembly Mirror: a new mirrored part is placed from its seed's stated pose, so the seed may not be mated")
     return plan
+
+
+def mirror_matrix(axis):
+    """The reflection that negates world axis `axis` (0, 1 or 2)."""
+    return [[(-1.0 if i == axis else 1.0) if i == k else 0.0 for k in range(3)] for i in range(3)]
+
+
+def mirrored_part_pose(mirror, rot, t):
+    """(R, t) of a new mirrored part's instance, given its seed's pose. The part's geometry is the seed's reflected across the
+    Part Studio plane through the origin normal to the mirror axis (M), so the instance is a proper rigid transform: the image
+    M (R q + t) + 2 d n of a seed point R q + t equals (M R M)(M q) + M t + 2 d n."""
+    axis = "XYZ".index(mirror["plane"]["normal"])
+    flip = mirror_matrix(axis)
+    at = list(t)
+    at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
+    return mat_mul(mat_mul(flip, rot), flip), at
+
+
+def reflected_bbox(bbox, axis):
+    """A bounding box (null bounds stay null) reflected across the plane through the origin normal to `axis`."""
+    lo, hi = [list(b) for b in bbox]
+    neg = lambda v: None if v is None else -v
+    lo[axis], hi[axis] = neg(bbox[1][axis]), neg(bbox[0][axis])
+    return [lo, hi]
 
 
 def analyse_assembly(ops, components):
@@ -3844,11 +3879,16 @@ def derive_key(plan):
     for mirror in plan.get("mirrors", []):
         # A mirrored instance is the seed reflected across the plane normal to the stated axis at the stated offset.
         seed = next(item for item in items if item["path"] == mirror["component"])
+        if mirror.get("mode") == "new_part":
+            # A new opposite-hand part carries the reflection in its geometry; its instance is a rigid transform.
+            rot, at = mirrored_part_pose(mirror, seed["R"], seed["t"])
+            items.append({"path": mirror["name"], "part": mirror["part"], "t": at, "R": rot, "suppressed": False,
+                          "hidden": False, "t_scored": True, "R_scored": True, "grounded": False, "mirrored_part": True})
+            continue
         axis = "XYZ".index(mirror["plane"]["normal"])
-        flip = [[(-1.0 if i == axis else 1.0) if i == k else 0.0 for k in range(3)] for i in range(3)]
         at = list(seed["t"])
         at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
-        items.append({"path": mirror["name"], "part": seed["part"], "t": at, "R": mat_mul(flip, seed["R"]), "suppressed": False,
+        items.append({"path": mirror["name"], "part": seed["part"], "t": at, "R": mat_mul(mirror_matrix(axis), seed["R"]), "suppressed": False,
                       "hidden": False, "t_scored": True, "R_scored": True, "grounded": False})
     return {"instances": items}
 
@@ -4054,6 +4094,56 @@ class AssemblyRun:
             self.post(info, ASM_TRANSFORMS, {"occurrences": [{"path": [info.ids[n]]} for n in names], "transform": list(flat),
                                              "isRelative": False}, "placing %s" % ", ".join(names))
 
+    def new_instance_id(self, info, out, before, name):
+        """The id of the instance an insert just made: from the insert's answer, else the one new rootAssembly.instances id."""
+        after = {i["id"] for i in self.definition(info).get("instances") or []}
+        iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None) if isinstance(out, dict) else None
+        if iid is None:
+            added = after - before
+            if len(added) != 1:
+                raise RuntimeError("inserting %s: expected exactly one new rootAssembly.instances id, found %d" % (name, len(added)))
+            iid = added.pop()
+        return iid
+
+    def mirrored_studio(self, recipe, mirror):
+        """(Builder, part id) of a new Part Studio named for the mirrored part: the seed recipe's features, checked against its
+        answer key, then a Part Studio Mirror of the seed body across the default plane through the origin normal to the mirror
+        axis, as a NEW body. The mirror feature keeps its seed, so the assembly inserts only the mirrored part (partId)."""
+        comp = self.components.get(recipe)
+        if comp is None:
+            raise NotScripted("component %s is not a part recipe of this spec" % recipe)
+        builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", mirror["part"]), self.log)
+        ops = comp["ops"]
+        for i, op in enumerate(ops):
+            builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
+            builder.run(op)
+        expected = comp.get("expect") or {}
+        check_expect(expected, builder.measure()[0])
+        seeds = builder.resolve([("bodies", None)])[0]["ids"]
+        if len(seeds) != 1:
+            raise RuntimeError("mirrored part %s: the seed Part Studio has %d bodies, expected one" % (mirror["part"], len(seeds)))
+        axis = "XYZ".index(mirror["plane"]["normal"])
+        plane_ids = builder.plane_spec(AXIS_BASE[mirror["plane"]["normal"]])[1]
+        builder.add(feature("mirror", "Mirror " + mirror["part"], [
+            enum("patternType", "MirrorType", "PART"), qlist("entities", [ids_query(seeds)]),
+            qlist("mirrorPlane", [ids_query(plane_ids)]), enum("operationType", "NewBodyOperationType", "NEW")]))
+        made = [b for b in builder.resolve([("bodies", None)])[0]["ids"] if b not in seeds]
+        if len(made) != 1:
+            raise RuntimeError("mirrored part %s: the Mirror made %d new bodies, expected one" % (mirror["part"], len(made)))
+        status, box = self.client.call("GET", "/parts/d/%s/w/%s/e/%s/partid/%s/boundingboxes" % (self.did, self.wid, builder.eid, made[0]))
+        if status != 200 or not isinstance(box, dict):
+            raise RuntimeError("mirrored part %s: boundingboxes failed (%s): %s" % (mirror["part"], status, scrub_ids(str(box))[:300]))
+        part = {"min": [box["low" + c] * 1000 for c in "XYZ"], "max": [box["high" + c] * 1000 for c in "XYZ"]}
+        if expected.get("bbox"):
+            try:
+                check_expect({"bbox": reflected_bbox(expected["bbox"], axis)}, part)
+            except RuntimeError as exc:
+                raise RuntimeError("mirrored part %s: %s" % (mirror["part"], exc))
+        if expected.get("volume") is not None:
+            measured, _ = builder.measure()
+            check_expect({"volume": 2 * float(expected["volume"])}, measured)
+        return builder, made[0]
+
     @staticmethod
     def origin_ids(builder):
         if not hasattr(builder, "origin_ids_cache"):
@@ -4109,13 +4199,7 @@ class AssemblyRun:
                 placed.add(ins["name"])
             else:
                 out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
-            after = {i["id"] for i in self.definition(info).get("instances") or []}
-            iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None) if isinstance(out, dict) else None
-            if iid is None:
-                added = after - before
-                if len(added) != 1:
-                    raise RuntimeError("inserting %s: expected exactly one new rootAssembly.instances id, found %d" % (ins["name"], len(added)))
-                iid = added.pop()
+            iid = self.new_instance_id(info, out, before, ins["name"])
             if ins.get("configuration"):
                 actual = next((i for i in self.definition(info).get("instances", []) if i["id"] == iid), {})
                 if actual.get("configuration") != body["configuration"]:
@@ -4160,6 +4244,18 @@ class AssemblyRun:
             axis = "XYZ".index(mirror["plane"]["normal"])
             offset = float(mirror["plane"]["offset"])
             recipe = info.recipes[comp]
+            if mirror["mode"] == "new_part":
+                seed = next(i for i in plan["inserts"] if i["name"] == comp)
+                builder, part_id = self.mirrored_studio(recipe, mirror)
+                body = {"documentId": self.did, "elementId": builder.eid, "partId": part_id, "isWholePartStudio": False,
+                        "isFixed": False, "isHidden": False, "isSuppressed": False}
+                before = {i["id"] for i in self.definition(info).get("instances") or []}
+                out = self.post(info, ASM_INSTANCES, body, "inserting %s" % mirror["name"])
+                iid = self.new_instance_id(info, out, before, mirror["name"])
+                info.ids[mirror["name"]], info.recipes[mirror["name"]] = iid, mirror["part"]
+                info.leaves[mirror["name"]] = [iid]
+                self.move(info, {mirror["name"]: mirrored_part_pose(mirror, seed["R"], seed["t"])})
+                continue
             lo, hi = self.components[recipe]["expect"]["bbox"]
             point = [(a + b) / 2 for a, b in zip(lo, hi)]
             point[axis] = hi[axis]
