@@ -315,6 +315,22 @@ class SpecTest(unittest.TestCase):
         self.assertNotIn('components', ROWS['P01a'])
 
 
+class FixedPlacementTest(unittest.TestCase):
+    def test_a_grounded_instance_away_from_the_origin_is_inserted_at_its_pose(self):
+        """Onshape refuses to transform a fixed instance, so a grounded instance with a placement is inserted placed."""
+        moved = [d for d in SCRIPTED if any(i['grounded'] and not runtime.is_identity(*(i.get('home') or (i['R'], i['t'])))
+                                            for i in runtime.parse_assembly(ROWS[d]['ops'])['inserts'])]
+        self.assertTrue(moved)
+        for design_id in moved:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            groups = [g for b in bodies(client, 'transformedinstances') for g in b['transformGroups']]
+            self.assertTrue(groups, design_id)
+            for group in groups:
+                self.assertEqual(len(group['transform']), 16)
+                self.assertTrue(all(i['isFixed'] for i in group['instances']), design_id)
+
+
 class RotationTest(unittest.TestCase):
     def test_placements_the_recipe_states_are_the_answer_keys(self):
         """The turn convention (R = R(last) ... R(first), counter-clockwise about the world axes) and the nesting of a subassembly
@@ -454,11 +470,12 @@ class PlacementTest(unittest.TestCase):
 
     def test_a_subassembly_is_an_assembly_element_inserted_as_an_instance(self):
         row, client, _ = build('A12a')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',  # A12-sub
+        # A12-sub: its grounded pin sits away from the origin, so it is inserted at its pose and never transformed.
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'transformedinstances', 'read',
                                          'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',
                                          'read'])
         inserts = bodies(client, 'instances')
-        self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
+        self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, True])
         self.assertEqual(inserts[-1]['elementId'], client.made[0])  # the subassembly is the first element made
         self.assertEqual(row['placements'], 'pass (3 read back, 0 not compared)')
 
