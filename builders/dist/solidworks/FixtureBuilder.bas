@@ -1,8 +1,8 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.12.04.1 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.12.04.1"
+' Fixture Builder version 2026.12.05.1 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.12.05.1"
 ' The neutral value written into the summary fields SolidWorks lets a macro set (author, saved-by) before each save.
 Private Const NEUTRAL_VALUE As String = "Fixture Builder"
 ' No PowerShell, no terminal: the zip is written by the macro itself.
