@@ -30,7 +30,7 @@ use cadmpeg_ir::design::names::CodecName;
 
 use crate::construction;
 use crate::extents::{
-    axis_at, double_slot, is, named, output, profile_of, profile_selection, slot, Profile,
+    axis_at, double_slot, is, named, output, profile_of, profile_selection, real_at, slot, Profile,
     KIND_FINITE, MM_PER_M, PART_CLASS,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
@@ -136,7 +136,7 @@ fn helix(
     object: &Object<'_>,
     end: usize,
     profile: &Profile,
-) -> Result<(FeatureOperation, bool), String> {
+) -> Result<(FeatureOperation, TaperSide), String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if !is(kind, KIND_FINITE) {
         return Err(format!("the extent kind {kind} of a helix is not 13"));
@@ -192,11 +192,22 @@ fn helix(
     let start_radius = double_slot(cluster, types, object, end, 464, "start radius").unwrap_or(0.0);
     let end_radius = double_slot(cluster, types, object, end, 492, "end radius").unwrap_or(0.0);
     let taper = taper(angle, start_radius, end_radius)?;
-    let taper_side = taper_side(cluster, types, object, end);
-    let side_assumed = taper.is_some() && taper_side.is_some();
-    if let Some(value) = taper_side {
-        insert(&mut native_options, "taper_side", value);
-    }
+    let taper_side = match taper_side(cluster, types, object, end) {
+        Ok(None) => TaperSide::Absent,
+        Ok(Some(value)) => {
+            insert(
+                &mut native_options,
+                "taper_side",
+                NativeOption::Real(Dimension::Literal(value)),
+            );
+            if taper.is_some() {
+                TaperSide::Assumed
+            } else {
+                TaperSide::Kept
+            }
+        }
+        Err(reason) => TaperSide::Unread(reason),
+    };
     let operation = FeatureOperation::HelicalSweep(Box::new(HelicalSweep {
         section: HelicalSection::Profile(profile_selection(&profile.id)?),
         helix: Helix {
@@ -218,26 +229,48 @@ fn helix(
         native_options,
         source_settings: BTreeMap::new(),
     }));
-    Ok((operation, side_assumed))
+    Ok((operation, taper_side))
 }
 
-/// The taper side (§6.5): the value of the `Double Value Object` its field
-/// names, or else the stored field. `0` states nothing.
+/// What the decoder did with the taper side of a helix that reads.
+enum TaperSide {
+    /// The field names no object.
+    Absent,
+    /// The taper side is a native option and the helix has no taper.
+    Kept,
+    /// The taper side is a native option and the taper applies without it.
+    Assumed,
+    /// The field names no `Double Value Object` with a finite value.
+    Unread(String),
+}
+
+/// The taper side (§6.5): the value of the `Double Value Object` the field
+/// at 380 names. Identifier `0` names no object.
 fn taper_side(
     cluster: &Cluster<'_>,
     types: &TypeTable,
     object: &Object<'_>,
     end: usize,
-) -> Option<NativeOption> {
+) -> Result<Option<FiniteReal>, String> {
     let after = crate::layout::helix_options::TAPER_SIDE;
-    let stored = slot(object, end, after).ok().filter(|id| *id != 0)?;
-    if let Some(value) = double_slot(cluster, types, object, end, after, "taper side")
-        .ok()
-        .and_then(FiniteReal::new)
-    {
-        return Some(NativeOption::Real(Dimension::Literal(value)));
+    if !slot(object, end, after).is_ok_and(|id| id != 0) {
+        return Ok(None);
     }
-    Some(NativeOption::Integer(Dimension::Literal(i64::from(stored))))
+    let value = double_slot(cluster, types, object, end, after, "taper side")?;
+    FiniteReal::new(value)
+        .map(Some)
+        .ok_or_else(|| "the taper side is not finite".to_owned())
+}
+
+/// The offset distance of the plane a first limit object names, in
+/// millimetres (§6.5).
+fn first_limit_offset(limit: &Object<'_>) -> Result<Length, String> {
+    let stored = real_at(
+        limit,
+        crate::layout::helix_first_limit::OFFSET,
+        "first limit offset",
+    )?;
+    Length::new(-stored * MM_PER_M).ok_or_else(|| "the first limit offset is not finite".to_owned())
 }
 
 fn taper(angle: f64, start_radius: f64, end_radius: f64) -> Result<Option<HelixTaper>, String> {
@@ -306,15 +339,34 @@ pub(crate) fn project(
                         (crate::layout::helix_options::FIRST_LIMIT, "first_limit"),
                         (crate::layout::helix_options::SECOND_LIMIT, "second_limit"),
                     ] {
-                        if let Ok(target) = slot(&object, end, after) {
-                            if named(cluster, types, target, name)
-                                .is_ok_and(|(_, class)| class == "ReferencePlaneObject")
-                            {
-                                insert(
-                                    native_options,
-                                    name,
-                                    NativeOption::Integer(Dimension::Literal(i64::from(target))),
-                                );
+                        let Ok(target) = slot(&object, end, after) else {
+                            continue;
+                        };
+                        let Ok((limit, "ReferencePlaneObject")) =
+                            named(cluster, types, target, name)
+                        else {
+                            continue;
+                        };
+                        insert(
+                            native_options,
+                            name,
+                            NativeOption::Integer(Dimension::Literal(i64::from(target))),
+                        );
+                        if after != crate::layout::helix_options::FIRST_LIMIT {
+                            continue;
+                        }
+                        match first_limit_offset(&limit) {
+                            Ok(offset) => insert(
+                                native_options,
+                                "first_limit_offset",
+                                NativeOption::Length(Dimension::Literal(offset)),
+                            ),
+                            Err(reason) => {
+                                losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
+                                    "the first limit plane of feature object {:#x} ({function}) \
+                                     does not read: {reason}",
+                                    entry.object
+                                )))
                             }
                         }
                     }
@@ -326,11 +378,21 @@ pub(crate) fn project(
             None => Err("the profile is not a stated sketch".to_owned()),
         };
         match read {
-            Ok((operation, side_assumed)) => {
-                if side_assumed {
-                    losses.push(SolidEdgeLossCode::FeatureHelixTaperSideAssumed.note(
-                        "The helix taper applies without a side; the stored taper side remains the native option taper_side.",
-                    ));
+            Ok((operation, taper_side)) => {
+                match taper_side {
+                    TaperSide::Absent | TaperSide::Kept => {}
+                    TaperSide::Assumed => {
+                        losses.push(SolidEdgeLossCode::FeatureHelixTaperSideAssumed.note(
+                            "The helix taper applies without a side; the stored taper side remains the native option taper_side.",
+                        ));
+                    }
+                    TaperSide::Unread(reason) => {
+                        losses.push(SolidEdgeLossCode::FeatureHelixTaperSideUnread.note(format!(
+                            "the taper side of feature object {:#x} ({function}) does not read: \
+                             {reason}; the helix has no taper_side option",
+                            entry.object
+                        )));
+                    }
                 }
                 let variable_pitch = [408, 436].into_iter().any(|after| {
                     double_slot(cluster, types, &object, end, after, "pitch option")

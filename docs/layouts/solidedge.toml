@@ -1275,7 +1275,7 @@ name = "taper_side"
 offset = 380
 type = "u32"
 source = "spec"
-anchor = "| 380 | taper side |"
+anchor = "| 380 | `Double Value Object` taper side |"
 
 [[record.gap]]
 offset = 384
@@ -1336,3 +1336,23 @@ offset = 520
 type = "u32"
 source = "spec"
 anchor = "| 520 | `Double Value Object`"
+
+[[record]]
+name = "helix_first_limit"
+kind = "byte"
+section = "6.5"
+anchor = "The first limit object stores the `f64` at offset 21"
+size = 29
+parsed_by = "crates/cadmpeg-codec-solidedge/src/helix.rs"
+
+[[record.gap]]
+offset = 0
+size = 21
+note = "§6.5 states no field before the offset distance."
+
+[[record.field]]
+name = "offset"
+offset = 21
+type = "f64"
+source = "spec"
+anchor = "The first limit object stores the `f64` at offset 21"

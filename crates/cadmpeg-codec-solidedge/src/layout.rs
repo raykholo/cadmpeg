@@ -434,3 +434,11 @@ pub(crate) mod helix_options {
     /// Offset of `taper_side` (`u32`, little-endian). Spec §6.5.
     pub(crate) const TAPER_SIDE: usize = 380;
 }
+
+/// Byte offsets for the `helix_first_limit` record.
+///
+/// Spec §6.5. Record length 29 B.
+pub(crate) mod helix_first_limit {
+    /// Offset of `offset` (`f64`, little-endian). Spec §6.5.
+    pub(crate) const OFFSET: usize = 21;
+}

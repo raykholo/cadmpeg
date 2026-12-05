@@ -474,7 +474,7 @@ these object identifiers after the end of its function name (§4.2):
 | 296 | `ReferencePlaneObject` first limit |
 | 324 | `ReferencePlaneObject` second limit |
 | 352 | `Double Value Object` taper angle |
-| 380 | taper side |
+| 380 | `Double Value Object` taper side |
 | 408 | `Double Value Object` end pitch |
 | 436 | `Double Value Object` pitch increment |
 | 464 | `Double Value Object` start radius |
@@ -488,20 +488,23 @@ the angle taper; a zero angle gives a constant radius. The end pitch and
 pitch increment are lengths in metres.
 
 The `HelixProtrusions` add-method arguments write these slots:
-`TaperAngle` the object at 352, `TaperSide` the field at 380, `EndPitch`
+`TaperAngle` the object at 352, `TaperSide` the object at 380, `EndPitch`
 the object at 408, `PitchRatio` the object at 436, `TaperStartRadius` the
-object at 464 and `TaperEndRadius` the object at 492. Each of the
-`TaperSide` values `1`, `2`, `4` and `5` changes the same two bytes, 380
-and 381, with or without a taper. A save with a `TaperSide` argument also
-names new objects in the slots from 408 to 520.
+object at 464 and `TaperEndRadius` the object at 492. The taper side is a
+`Double Value Object` whose value is the `TaperSide` argument, with or
+without a taper. Identifier `0` at 380 names no object and states no taper
+side. A save with a `TaperSide` argument also names new objects in the
+slots from 408 to 520.
 
 The extent kind is `13` for a finite helix and `15` for a helix limited
 by two planes. The limiting objects are 1012 bytes long. Each slot names
 the plane object directly. The first limit is the `FromPlane` argument of
-`AddFromTo` and the second limit is its `ToPlane` argument. A displaced
-plane changes its object in `[21, 29)` and in five runs at a 24-byte
-stride in `[102, 221)`. Both limit objects change at 924, `[926, 928)` and
-966 also when only the first plane moves.
+`AddFromTo` and the second limit is its `ToPlane` argument. The first limit
+object stores the `f64` at offset 21, the offset distance of the plane in
+metres, negated. Offset 21 is the second coordinate of the plane point that
+§8.2 states. A displaced plane also changes its object in five runs at a
+24-byte stride in `[102, 221)`. Both limit objects change at 924,
+`[926, 928)` and 966 also when only the first plane moves.
 
 The helix starts at the profile and turns about the axis. The profile is
 the swept section. The start-end value `29` advances the helix along the axis

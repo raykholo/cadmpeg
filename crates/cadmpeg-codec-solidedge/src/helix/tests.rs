@@ -11,7 +11,7 @@ use cadmpeg_ir::design::options::{Boolean, BooleanOp, Hand, NativeOption};
 use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::sketches::sketch_id;
-use crate::test_support::{helix_document, HelixSpec, Member2d, ProfileFrame, EXTENT_SET};
+use crate::test_support::{helix_document, HelixSpec, Member2d, ProfileFrame, Slot, EXTENT_SET};
 use crate::SolidEdgeCodec;
 
 /// Agreement of a computed millimetre value with the hand-computed one.
@@ -291,6 +291,7 @@ fn variable_pitch_names_the_nominal_law_assumption() {
 fn plane_limits_keep_the_direct_plane_references() {
     let result = helix(&HelixSpec {
         kind: 15.0,
+        first_limit_stored: -0.025,
         ..HelixSpec::default()
     });
     let FeatureOperation::Native { native_options, .. } =
@@ -305,6 +306,19 @@ fn plane_limits_keep_the_direct_plane_references() {
         assert!(native_options.iter().any(|(key, value)| key.as_str() == name
             && matches!(value, NativeOption::Integer(Dimension::Literal(id)) if *id == expected)));
     }
+    // §6.5: the first limit stores the negated offset distance in metres.
+    let offset = native_options
+        .iter()
+        .find(|(key, _)| key.as_str() == "solidedge:first_limit_offset")
+        .map(|(_, value)| match value {
+            NativeOption::Length(Dimension::Literal(length)) => length.get(),
+            other => panic!("expected a literal length, found {other:?}"),
+        })
+        .unwrap();
+    assert!((offset - 25.0).abs() <= EPS_VALUE);
+    assert!(!native_options
+        .keys()
+        .any(|key| key.as_str() == "solidedge:second_limit_offset"));
     unread(&result);
 }
 
@@ -323,7 +337,7 @@ fn taper_side_of(result: &DecodeResult) -> Option<f64> {
 fn a_taper_side_with_a_radius_taper_names_the_side_assumption() {
     let result = helix(&HelixSpec {
         radii: [0.012, 0.009],
-        taper_side: Some(4.0),
+        taper_side: Slot::Double(4.0),
         ..HelixSpec::default()
     });
     assert!(matches!(
@@ -337,7 +351,7 @@ fn a_taper_side_with_a_radius_taper_names_the_side_assumption() {
 #[test]
 fn a_taper_side_without_a_taper_stays_native_without_a_loss() {
     let result = helix(&HelixSpec {
-        taper_side: Some(1.0),
+        taper_side: Slot::Double(1.0),
         ..HelixSpec::default()
     });
     assert!((taper_side_of(&result).unwrap() - 1.0).abs() <= EPS_VALUE);
@@ -352,4 +366,18 @@ fn an_empty_taper_side_field_states_nothing() {
     });
     assert_eq!(taper_side_of(&result), None);
     assert!(!codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
+}
+
+#[test]
+fn a_taper_side_field_naming_another_class_is_unread() {
+    let result = helix(&HelixSpec {
+        taper_angle: 0.12,
+        taper_side: Slot::Dim(2.0),
+        ..HelixSpec::default()
+    });
+    assert_eq!(taper_side_of(&result), None);
+    let found = codes(&result);
+    assert!(found.contains(&"feature.helix-taper-side-unread".to_owned()));
+    assert!(!found.contains(&"feature.helix-taper-side-assumed".to_owned()));
+    assert!(!found.contains(&"feature.extent-unread".to_owned()));
 }

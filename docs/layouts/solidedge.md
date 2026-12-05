@@ -528,7 +528,7 @@ Parsed by:
 | 296 | 4 | `first_limit` | `u32` | little | spec | \| 296 \| `ReferencePlaneObject` first limit \| |
 | 324 | 4 | `second_limit` | `u32` | little | spec | \| 324 \| `ReferencePlaneObject` second limit \| |
 | 352 | 4 | `taper_angle` | `u32` | little | spec | \| 352 \| `Double Value Object` |
-| 380 | 4 | `taper_side` | `u32` | little | spec | \| 380 \| taper side \| |
+| 380 | 4 | `taper_side` | `u32` | little | spec | \| 380 \| `Double Value Object` taper side \| |
 | 408 | 4 | `end_pitch` | `u32` | little | spec | \| 408 \| `Double Value Object` |
 | 436 | 4 | `pitch_increment` | `u32` | little | spec | \| 436 \| `Double Value Object` |
 | 464 | 4 | `start_radius` | `u32` | little | spec | \| 464 \| `Double Value Object` |
@@ -546,3 +546,18 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+
+## `helix_first_limit`
+
+Spec §6.5 · layout: byte offsets · size: 29 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/helix.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 21 | 8 | `offset` | `f64` | little | spec | The first limit object stores the `f64` at offset 21 |
+
+Unstated regions:
+
+- `0..21` (21 B): §6.5 states no field before the offset distance.
