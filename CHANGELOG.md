@@ -11,6 +11,8 @@
 
 ## v1.84 — 2026-12-02
 - We add P20: two separate blocks with a through-all cut, scoped to both bodies or only the second. Analytic volumes, face counts and bounds distinguish the twins. SolidWorks, Inventor, Fusion and Onshape script it; Solid Edge reports its missing multi-model body-scope adapter. The booklet PDF and generated builder distributions still need rebuilding.
+- Add P18: a three-instance linear feature pattern of a plate cut made after a separate new-body block exists. We specify both solids, the history order and analytic geometry.
+- Script P18 for Inventor, SolidWorks, Fusion, Onshape and FreeCAD; Solid Edge reports the missing earlier-body target mapping, and Alibre and NX retain their precise unsupported-operation reasons.
 - We add F42: a split top face with a pocket whose sketch uses the left split face. Analytic volume is 7700 mm³, with twelve final faces. Inventor, Fusion, Solid Edge and Onshape script it; SolidWorks reports the missing documented Split Line adapter.
 - The booklet PDF awaits rebuilding.
 - We add F44, a synthetic Fusion sheet-metal Face on a 60 × 40 mm rectangle with 2 mm rule thickness: Side One (a) and Side Two (b). Both have analytic volume 4800 mm³ and six faces; their bounding boxes distinguish the material sides. We record both variants as not yet scripted because we have no verified public Face creation and material-side mapping. The PDF still needs rebuilding.

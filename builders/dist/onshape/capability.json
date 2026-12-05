@@ -148,16 +148,16 @@
   "why_not": ""
  },
  "A16a": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16b": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16c": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A17a": {
   "scripted": true,
@@ -547,11 +547,7 @@
   "scripted": true,
   "why_not": ""
  },
- "P20a": {
-  "scripted": true,
-  "why_not": ""
- },
- "P20b": {
+ "P18a": {
   "scripted": true,
   "why_not": ""
  },

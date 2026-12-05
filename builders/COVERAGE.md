@@ -8,15 +8,15 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Alibre Design | 141 | 82 | 59 |
-| Fusion | 414 | 334 | 80 |
-| Inventor | 222 | 214 | 8 |
-| NX | 139 | 30 | 109 |
-| Onshape | 214 | 192 | 22 |
-| Solid Edge | 255 | 246 | 9 |
-| SolidWorks | 180 | 158 | 22 |
-| FreeCAD | 301 | 0 | 301 |
-| Creo | 141 | 0 | 141 |
+| Alibre Design | 142 | 82 | 60 |
+| Fusion | 413 | 335 | 78 |
+| Inventor | 221 | 213 | 8 |
+| NX | 140 | 30 | 110 |
+| Onshape | 213 | 194 | 19 |
+| Solid Edge | 254 | 246 | 8 |
+| SolidWorks | 179 | 157 | 22 |
+| FreeCAD | 300 | 0 | 300 |
+| Creo | 142 | 0 | 142 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
 |---|---|---|---|---|---|---|---|---|---|
@@ -58,6 +58,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P15a | scripted | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P15a in creo_recipes.creojs, or make p15a.prt by hand from its steps a… |
 | P15b | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… | scripted | scripted | not yet: Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirme… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P15b in creo_recipes.creojs, or make p15b.prt by hand from its steps a… |
 | P16a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P16a in creo_recipes.creojs, or make p16a.prt by hand from its steps a… |
+| P18a | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: Only a new body extruded a distance in the positive sketch normal direction is made. | scripted | not yet: Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it h… | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P18a in creo_recipes.creojs, or make p18a.prt by hand from its steps a… |
 | S01a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S01a in creo_recipes.creojs, or make s01a.prt by hand from its steps a… |
 | S01b | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base S01a is not built: run S01a first (it is in an earlier part, or failed), in this same folder |
 | S02a | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… | scripted | scripted | not yet: Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write S02a in creo_recipes.creojs, or make s02a.prt by hand from its steps a… |
@@ -131,9 +132,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | A15a | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A15a in creo_recipes.creojs, or make a15a.asm by hand from its steps a… |
 | A15b | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A15b in creo_recipes.creojs, or make a15b.asm by hand from its steps a… |
 | A15c | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A15c in creo_recipes.creojs, or make a15c.asm by hand from its steps a… |
-| A16a | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A16a in creo_recipes.creojs, or make a16a.asm by hand from its steps a… |
-| A16b | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A16b in creo_recipes.creojs, or make a16b.asm by hand from its steps a… |
-| A16c | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A16c in creo_recipes.creojs, or make a16c.asm by hand from its steps a… |
+| A16a | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A16a in creo_recipes.creojs, or make a16a.asm by hand from its steps a… |
+| A16b | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A16b in creo_recipes.creojs, or make a16b.asm by hand from its steps a… |
+| A16c | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A16c in creo_recipes.creojs, or make a16c.asm by hand from its steps a… |
 | A17a | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A17a in creo_recipes.creojs, or make a17a.asm by hand from its steps a… |
 | A17b | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A17b in creo_recipes.creojs, or make a17b.asm by hand from its steps a… |
 | A18a | scripted | scripted | scripted | not yet: Assembly constraints (mate, flush, angle, insert, tangent) need NXOpen.Assemblies constraint members that are not con… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write A18a in creo_recipes.creojs, or make a18a.asm by hand from its steps a… |
@@ -212,8 +213,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F12j | — | scripted | — | — | — | — | — | — | — |
 | F12k | — | scripted | — | — | — | — | — | — | — |
 | F12l | — | scripted | — | — | — | — | — | — | — |
-| F13a | — | not yet: Coil settings are not implemented | — | — | — | — | — | — | — |
-| F13b | — | not yet: Coil settings are not implemented | — | — | — | — | — | — | — |
+| F13a | — | scripted | — | — | — | — | — | — | — |
+| F13b | — | scripted | — | — | — | — | — | — | — |
 | F14a | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
 | F14b | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
 | F14c | — | not yet: Fusion has no public primitive feature createInput/add API; TemporaryBRepManager.createBox/createCylinderOrCone creat… | — | — | — | — | — | — | — |
@@ -354,8 +355,6 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — |
-| P20a | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
-| P20b | — | scripted | scripted | — | scripted | not yet: Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its de… | scripted | not yet: FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which sol… | — |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |

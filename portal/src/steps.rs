@@ -505,6 +505,7 @@ pub fn title(recipe: &str) -> &'static str {
         "P14" => "3D sketch sweep",
         "P15" => "Appearance",
         "P16" => "Pin",
+        "P18" => "Pattern a cut on an earlier body",
         "P20" => "Through-all cut with a body scope",
         "S01" => "Sheet face",
         "S02" => "Flange",

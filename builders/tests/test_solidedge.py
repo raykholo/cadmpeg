@@ -52,7 +52,7 @@ class SolidEdgeTests(unittest.TestCase):
             # Booklet v1.80 adds A11 to A26; the spec gets them with the builder.
             expected=[e for e in expected if not (e[0][0]=='A' and int(e[0][1:])>=11)]
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+44+112+2)  # +2: P20a, P20b
+        self.assertEqual(len(self.designs),97+44+112+1+2)  # +1: P18a; +2: P20a, P20b
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(reason(original),d['why_not'])
@@ -64,6 +64,7 @@ class SolidEdgeTests(unittest.TestCase):
             'A23b': 'Occurrences.AddByFilename', 'S09a': 'AddByEdge is absent',
             'S09b': 'AddByEdge is absent', 'S10a': 'Bends.Add',
             'F10h': 'Relations3d.AddAngular',
+            'P18a': 'TargetDesignBodyOption',
             'P20a': 'AddThroughAllMultiBody', 'P20b': 'AddThroughAllMultiBody',
         }
         self.assertEqual({d['id'] for d in self.designs if not d['scripted']}, set(checked))
