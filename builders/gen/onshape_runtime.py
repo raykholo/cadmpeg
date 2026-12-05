@@ -3522,11 +3522,14 @@ NO_ASM_OP = {
                    "scripts no step that updates references after the source is edited",
 }
 NO_ASM_APP = {
-    "model_state": "model states require configured suppression of assembly instances (ring in second); "
-                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
-                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
-                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
-                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
+    "model_state": "model states need a configured suppression on an assembly instance (ring suppressed in second); this builder "
+                   "posts the Model state list input as a BTMConfigurationParameterEnum-105 table on the assembly element, but "
+                   "the only instance suppression it writes is POST /modify suppressionStates, which carries a plain true/false "
+                   "value per instance id and no configured value. The public API schema gives BTMSuppressionStateConfigured-2598 "
+                   "(configurationParameterId, values of BTMConfiguredValueByEnum-1923) as the suppressionState of an assembly "
+                   "tree instance, but no endpoint this builder drives writes an instance's suppressionState, and no stored read "
+                   "shows that field on a Model state assembly. Read an assembly whose instance suppression is configured "
+                   "by Model state (GET /assemblies/d/{did}/w/{wid}/e/{eid} and its /features) to ground the field and its shape",
     "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
                            "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
                            "REST write availability is unverified; this is not evidence that Onshape lacks it",
@@ -3663,7 +3666,8 @@ def solve_joint(j, fixed, moving):
 def model_state_configuration(ops):
     """Configuration input plus suppression intent; intent is not an API suppression payload.
 
-    Keep recipes refused until the configured instance suppression wire format is grounded.
+    Keep recipes refused until the assembly-instance field that holds a BTMSuppressionStateConfigured, and that
+    type's fields, are grounded by a stored read.
     An enum table alone must never make a model-state recipe count as scripted.
     """
     states = {"master": []}
