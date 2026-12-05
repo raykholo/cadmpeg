@@ -442,6 +442,64 @@ def axis_vector(text):
     return [sign * c for c in v]
 
 
+SPIRAL_CHORD_MM = 0.01  # mm: the largest distance a flat-spiral fit point segment may leave the true spiral
+SPIRAL_PER_TURN = 128  # fit points per turn to start from; doubled until the chord bound holds
+
+
+def spiral_point(origin, u, v, r0, pitch, t):
+    """The point of an Archimedean spiral at angle t (rad): radius r0 + pitch * t / 2pi, from u toward v."""
+    r = r0 + pitch * t / (2.0 * math.pi)
+    return [origin[i] + r * (math.cos(t) * u[i] + math.sin(t) * v[i]) for i in range(3)]
+
+
+def chord_deviation(f, t0, t1, pts, samples=8):
+    """The largest distance from the curve f between consecutive fit points to the chord joining them (a sampled sagitta)."""
+    worst, n = 0.0, len(pts) - 1
+    for i in range(n):
+        a, b = pts[i], pts[i + 1]
+        ab = sub(b, a)
+        length = math.sqrt(dot(ab, ab))
+        for k in range(1, samples):
+            q = sub(f(t0 + (t1 - t0) * (i + k / float(samples)) / n), a)
+            c = cross(q, ab)
+            worst = max(worst, math.sqrt(dot(c, c)) / length)
+    return worst
+
+
+def flat_spiral(center, params):
+    """The fit points of the flat spiral an Inventor Coil of size type Spiral sweeps the profile along.
+
+    The spiral lies in the plane through the profile center square to the axis. It starts at the profile center, at the
+    center's distance r0 from the axis, and grows by the pitch each revolution (Archimedean, r = r0 + pitch * t / 2pi),
+    winding right-handed about the axis ("default" rotation; "opposite_default" winds the other way). The fit points sample
+    it evenly in angle, SPIRAL_PER_TURN a turn, doubled until every chord stays within SPIRAL_CHORD_MM of the spiral.
+    Returns (points in world mm, the recipe plane spec, the chord bound)."""
+    name = params["axis"].lstrip("+-")
+    w = list(AXES[name])
+    rel = dot(center, w)
+    origin = [c * rel for c in w]
+    u = sub(center, origin)
+    r0 = math.sqrt(dot(u, u))
+    if r0 <= TOL_MM:
+        raise NotScripted("the coil profile center lies on the coil axis, so a flat spiral has no start radius")
+    u = [c / r0 for c in u]
+    hand = -1.0 if params.get("rotation") == "opposite_default" else 1.0
+    v = [hand * c for c in cross(w, u)]
+    turns, pitch = float(params["revolutions"]), float(params["pitch"])
+    t1 = 2.0 * math.pi * turns
+    f = lambda t: spiral_point(origin, u, v, r0, pitch, t)
+    n = max(4, int(math.ceil(SPIRAL_PER_TURN * turns)))
+    while True:
+        pts = [f(t1 * i / n) for i in range(n + 1)]
+        pts[0] = list(center)
+        bound = chord_deviation(f, 0.0, t1, pts)
+        if bound < SPIRAL_CHORD_MM:
+            break
+        n *= 2
+    base = AXIS_BASE[name]
+    return pts, (base if abs(rel) <= TOL_MM else {"base": base, "offset": rel}), bound
+
+
 # ---------- selector resolution: one FeatureScript evaluation ----------
 def fs_vec(p):
     return "vector(%r, %r, %r)" % tuple(float(c) for c in p)
@@ -833,8 +891,12 @@ def analyse(ops, components=None):
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
-                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
+                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height", "spiral"):
+                    raise NotScripted("coil size type %s is not scripted for Onshape yet" % params.get("size_type"))
+                if params.get("size_type") == "spiral" and (not isinstance(params.get("axis"), str) or params.get("direction") != "+"):
+                    # The cached helix feature spec has no flat mode (PathType TURNS/PITCH/TURNS_PITCH, EndType
+                    # HEIGHT/END_POINT), so the builder draws the spiral as a fit-point spline about a world axis.
+                    raise NotScripted("the builder draws a flat spiral coil only about a world axis in its default direction")
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1266,6 +1328,8 @@ class Builder:
     def app_coil(self, op, params):
         sk = self.sketches[-1]
         kind = params["size_type"]
+        if kind == "spiral":
+            return self.coil_spiral(op, params, sk)
         rows = self.resolve([("sketch_edge", (sk.fid, sk.axis)), ("sketch_points", (sk.fid, ["coil_start"]))])
         helix = [enum("axisType", "AxisType", "AXIS"), qlist("axis", [ids_query(rows[0]["ids"])]),
                  enum("startType", "StartType", "START_POINT"), qlist("startPoint", [ids_query(rows[1]["ids"])]),
@@ -1280,6 +1344,26 @@ class Builder:
             helix += [enum("endType", "EndType", "HEIGHT"), qty("height", mm(params["height"]))]
         hid = self.add(feature("helix", self.name(op, "Helix"), helix))
         path = self.resolve([("created", (hid, "EDGE"))])[0]["ids"]
+        return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
+            enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
+            qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
+
+    def coil_spiral(self, op, params, sk):
+        """A flat spiral coil: the cached helix spec has no flat path mode, so the spiral is a fit-point spline sketched on
+        the plane through the profile center square to the axis (flat_spiral), and the profile is swept along it."""
+        if len(sk.circles) != 1:
+            raise NotScripted("a flat spiral coil profile is scripted as one circle")
+        pts, plane, bound = flat_spiral(sk.circles[0], params)
+        nxt, self.next_op = self.next_op, None  # the spiral sketch draws no revolve or coil axis of its own
+        try:
+            path_sk = self.sketch({"type": "sketch", "plane": plane, "dims": False,
+                                   "name": "Spiral sketch %d" % (self.features + 1),
+                                   "entities": [{"type": "interpolated_spline", "points": pts}]})
+        finally:
+            self.next_op = nxt
+        self.sketches.pop()  # a later feature's "last sketch" is still the profile's
+        self.log[-1].update({"spiral_fit_points": len(pts), "chord_deviation_mm": round(bound, 6)})
+        path = self.resolve([("sketch_edge", (path_sk, "e1"))])[0]["ids"]
         return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
             enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
             qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
@@ -1362,7 +1446,8 @@ class Builder:
         nxt = self.next_op or {}
         if nxt.get("type") == "revolve":
             axis = self.axis_for(frame, nxt.get("axis"), op["entities"], ents)
-        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil":
+        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil" and nxt["params"].get("size_type") != "spiral":
+            # A flat spiral needs neither: its path is a spline sketch of its own (app_coil).
             axis = self.coil_axis(frame, nxt["params"], op["entities"], ents)
             circles = [e for e in op["entities"] if e["type"] == "circle"]
             ents.append(point("coil_start", frame.local(circles[0]["c"])))
@@ -1371,6 +1456,7 @@ class Builder:
                 "parameters": [qlist("sketchPlane", [plane_query])], "entities": ents, "constraints": cons.rows}
         fid = self.add(feat)
         sk = Sketch(fid, frame, base, plane_key, points, axis, edges)
+        sk.circles = [list(e["c"]) for e in op["entities"] if e["type"] == "circle"]  # world centers, for a flat spiral coil
         self.sketches.append(sk)
         if op.get("name"):
             self.named[op["name"]] = sk
