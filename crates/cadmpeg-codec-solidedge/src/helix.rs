@@ -328,51 +328,6 @@ pub(crate) fn project(
             continue;
         };
         let id = feature_id(entry.object);
-        if double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
-            .is_ok_and(|kind| is(kind, 15.0))
-        {
-            if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
-                if let FeatureOperation::Native { native_options, .. } =
-                    &mut feature.definition.operation
-                {
-                    for (after, name) in [
-                        (crate::layout::helix_options::FIRST_LIMIT, "first_limit"),
-                        (crate::layout::helix_options::SECOND_LIMIT, "second_limit"),
-                    ] {
-                        let Ok(target) = slot(&object, end, after) else {
-                            continue;
-                        };
-                        let Ok((limit, "ReferencePlaneObject")) =
-                            named(cluster, types, target, name)
-                        else {
-                            continue;
-                        };
-                        insert(
-                            native_options,
-                            name,
-                            NativeOption::Integer(Dimension::Literal(i64::from(target))),
-                        );
-                        if after != crate::layout::helix_options::FIRST_LIMIT {
-                            continue;
-                        }
-                        match first_limit_offset(&limit) {
-                            Ok(offset) => insert(
-                                native_options,
-                                "first_limit_offset",
-                                NativeOption::Length(Dimension::Literal(offset)),
-                            ),
-                            Err(reason) => {
-                                losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
-                                    "the first limit plane of feature object {:#x} ({function}) \
-                                     does not read: {reason}",
-                                    entry.object
-                                )))
-                            }
-                        }
-                    }
-                }
-            }
-        }
         let read = match profile_of(ir, &id) {
             Some(profile) => helix(cluster, types, &object, end, &profile),
             None => Err("the profile is not a stated sketch".to_owned()),
@@ -412,6 +367,51 @@ pub(crate) fn project(
                  feature stays unresolved",
                 entry.object
             ))),
+        }
+        if double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
+            .is_ok_and(|kind| is(kind, 15.0))
+        {
+            if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                let native_options = match &mut feature.definition.operation {
+                    FeatureOperation::Native { native_options, .. } => native_options,
+                    FeatureOperation::HelicalSweep(sweep) => &mut sweep.native_options,
+                    _ => continue,
+                };
+                for (after, name) in [
+                    (crate::layout::helix_options::FIRST_LIMIT, "first_limit"),
+                    (crate::layout::helix_options::SECOND_LIMIT, "second_limit"),
+                ] {
+                    let Ok(target) = slot(&object, end, after) else {
+                        continue;
+                    };
+                    let Ok((limit, "ReferencePlaneObject")) = named(cluster, types, target, name)
+                    else {
+                        continue;
+                    };
+                    insert(
+                        native_options,
+                        name,
+                        NativeOption::Integer(Dimension::Literal(i64::from(target))),
+                    );
+                    if after != crate::layout::helix_options::FIRST_LIMIT {
+                        continue;
+                    }
+                    match first_limit_offset(&limit) {
+                        Ok(offset) => insert(
+                            native_options,
+                            "first_limit_offset",
+                            NativeOption::Length(Dimension::Literal(offset)),
+                        ),
+                        Err(reason) => {
+                            losses.push(SolidEdgeLossCode::FeatureExtentUnread.note(format!(
+                                "the first limit plane of feature object {:#x} ({function}) \
+                                 does not read: {reason}",
+                                entry.object
+                            )))
+                        }
+                    }
+                }
+            }
         }
     }
 }
