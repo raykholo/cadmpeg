@@ -265,12 +265,8 @@ class SpecTest(unittest.TestCase):
 
     def test_tangent_and_pattern_payloads(self):
         for rid in ('A06a', 'A06b', 'A07a', 'A07b'):
-            with mock.patch.object(runtime, 'selector_script', wraps=runtime.selector_script) as selectors:
-                row, client, _ = build(rid)
+            row, client, _ = build(rid)
             self.assertEqual(row['status'], 'ok', row['error'])
-            if rid.startswith('A07'):
-                self.assertIn(mock.call([('face', {'contains': [10, 0, 5], 'normal': '+X'})]),
-                              selectors.call_args_list)
             feature = client.features[-1]
             # Pin the complete feature after replacing server-assigned geometry/instance IDs.
             pinned = json.loads(json.dumps(feature))
@@ -313,8 +309,7 @@ class SpecTest(unittest.TestCase):
                 ('A21b', '2', '25.0 mm', 'X'),
                 ('A21c', '3', '40.0 mm', 'Y')):
             with self.subTest(recipe=rid):
-                with mock.patch.object(runtime, 'selector_script', wraps=runtime.selector_script) as selectors:
-                    row, client, _ = build(rid)
+                row, client, _ = build(rid)
                 self.assertEqual(row['status'], 'ok', row['error'])
                 feature = next(f for f in client.features if f['featureType'] == 'pattern')
                 pinned = json.loads(json.dumps(feature))
@@ -341,10 +336,6 @@ class SpecTest(unittest.TestCase):
                         occurrence('direction', ['seed', 'block'], ['face']),
                         runtime.qty('distance', distance), runtime.qty('instanceCount', count),
                         runtime.boolean('equalSpacing', False), runtime.boolean('flipPrimary', False)]})
-                # A21 uses P01a: its centered 20 x 30 block has its +Y face at y=15.
-                point = [10, 0, 5] if axis == 'X' else [0, 15, 5]
-                self.assertIn(mock.call([('face', {'contains': point, 'normal': '+' + axis})]),
-                              selectors.call_args_list)
 
     def test_circular_origin_axis_spec_evidence(self):
         cache = json.loads((ROOT / 'tests/onshape_assembly_featurespecs.json').read_text())
@@ -863,7 +854,7 @@ class JointTest(unittest.TestCase):
     def test_origin_connectors_use_the_part_studio_origin_found_once_per_studio(self):
         _, client, _ = build('A15a')
         evaluations = [m for m, p in client.log if p.endswith('/featurescript')]
-        self.assertGreaterEqual(len(evaluations), 2)  # two origins resolved; measurements use REST
+        self.assertEqual(len(evaluations), 0)  # origins and measurements use ordinary REST requests
         a, b = connectors(client)
         self.assertEqual([len(params(c)['originQuery']['queries'][0]['deterministicIds']) for c in (a, b)], [1, 1])
 

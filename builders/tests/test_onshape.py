@@ -237,7 +237,7 @@ def spec_errors(parameters, table, where):
         if spec['kind'] == 'quantity' and default:
             if p['btType'] != default['btType']:
                 errors.append('%s: %s differs from default quantity type' % (where, p['parameterId']))
-            # Check literal expressions only; formulas need FeatureScript evaluation.
+            # Check literal expressions only; formulas are evaluated by the posted native feature.
             literal = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*',
                                    p.get('expression', ''))
             if literal:
@@ -328,17 +328,16 @@ class FeatureFamiliesTest(unittest.TestCase):
             self.assertEqual((p['operationType']['enumName'], p['operationType']['value']), ('NewBodyOperationType', kind))
             self.assertTrue(p['defaultScope']['value'])
 
-    def test_fewer_featurescript_calls_per_design(self):
+    def test_no_featurescript_calls_per_design(self):
         row, client = build('S02a')
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
-        # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
-        self.assertEqual(len(evaluations), 1)
+        self.assertEqual(len(evaluations), 0)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
         runtime.Builder(shared, 'd', 'w', 'f', []).default_plane_ids('YZ')
-        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 1)
+        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 0)
 
     def test_a_rectangular_pattern_repeats_the_hole_feature_along_plane_normals(self):
         pattern, = self.features('P07a', 'linearPattern')

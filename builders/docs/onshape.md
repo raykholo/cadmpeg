@@ -32,7 +32,7 @@ Each run creates ONE new Onshape document with `isPublic: false` and one Part St
 
 Every run writes to a new folder `build_onshape-Onshape-<builder version>` inside the output folder; if that name exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted or overwritten. The folder holds `results.json`, `run.log` (first line: the full folder path) and `trace.json` (each added feature and Onshape's regeneration status).
 
-API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, one FeatureScript evaluation before each feature that selects existing geometry (faces, edges, sketch points, bodies), and one measurement.
+API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, bodydetails requests for selecting existing geometry, and measurement requests. The builder makes no FeatureScript calls: it uses ordinary requests from the signed-in browser session. Selectors that bodydetails cannot resolve are refused.
 
 A revolve about a world axis turns the profile about a construction line that the profile sketch draws on that axis, as a UI user draws a centerline; Onshape has no default axes to select.
 

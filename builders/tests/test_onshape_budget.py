@@ -16,7 +16,8 @@ class FeatureScriptBudgetTest(unittest.TestCase):
             with self.subTest(recipe=recipe):
                 row, client = build(recipe)
                 self.assertEqual(row['status'], 'ok', row['error'])
-                self.assertEqual(client.featurescript_calls, expected['after'])
+                self.assertEqual(expected['after'], 0)
+                self.assertFalse(any(p.endswith('/featurescript') for _, p in client.log))
                 self.assertLessEqual(expected['after'], expected['before'])
         self.assertLess(sum(v['after'] for v in counts.values()),
                         sum(v['before'] for v in counts.values()))
@@ -32,7 +33,7 @@ class FeatureScriptBudgetTest(unittest.TestCase):
     def test_plain_extrude_has_no_featurescript(self):
         row, client = build('P01a')
         self.assertEqual(row['status'], 'ok', row['error'])
-        self.assertEqual(client.featurescript_calls, 0)
+        self.assertEqual(len([p for _, p in client.log if p.endswith("/featurescript")]), 0)
 
     def test_sheet_direction_uses_the_bounding_box(self):
         """Live: massproperties of a sheet metal Part Studio answered a centroid of (0, 0, 0); the box decides the side."""
@@ -51,21 +52,28 @@ class FeatureScriptBudgetTest(unittest.TestCase):
             [row] = runtime.run(Application(design('S04f')), out, designs=[design('S04f')])
         self.assertEqual(row['status'], 'ok', row['error'])
 
-    def test_cached_results_are_isolated_and_invalidated_by_mutations(self):
+    def test_unsupported_selector_is_refused_without_script_request(self):
         client = Application(design('P01a'))
         builder = runtime.Builder(client, 'd', 'w', 'e', [])
-        script = runtime.selector_script([('bodies', {})])
-        first, _ = builder.evaluate(script)
-        original = list(first[0]['ids'])
-        first[0]['ids'].clear()
-        second, _ = builder.evaluate(script)
-        self.assertEqual(second[0]['ids'], original)
-        self.assertEqual(client.featurescript_calls, 1)
-        # Use real posted features so both mutation paths exercise the mock API.
+        with self.assertRaisesRegex(runtime.NotScripted,
+                'this builder resolves selectors from bodydetails only; edge is not resolved there'):
+            builder.resolve([('edge', {'through': [0, 0, 0], 'dir': '+X'})])
+        self.assertFalse(any(p.endswith('/featurescript') for _, p in client.log))
+        self.assertFalse(hasattr(runtime.Builder, 'evaluate'))
+        self.assertFalse(hasattr(runtime, 'selector_script'))
+
+    def test_rest_cache_is_isolated_and_invalidated_by_mutations(self):
+        client = Application(design('P01a'))
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        first = builder.rest('bodydetails')
+        original = list(first['bodies'])
+        first['bodies'].clear()
+        self.assertEqual(builder.rest('bodydetails')['bodies'], original)
+        self.assertEqual(sum(p.endswith('/bodydetails') for _, p in client.log), 1)
         sketch = json.loads((HERE / 'onshape_budget_payloads.json').read_text())['P01a'][0]
         fid = builder.add(sketch)
-        builder.evaluate(script)
-        self.assertEqual(client.featurescript_calls, 2)
+        builder.rest('bodydetails')
+        self.assertEqual(sum(p.endswith('/bodydetails') for _, p in client.log), 2)
         builder.remove(fid)
-        builder.evaluate(script)
-        self.assertEqual(client.featurescript_calls, 3)
+        builder.rest('bodydetails')
+        self.assertEqual(sum(p.endswith('/bodydetails') for _, p in client.log), 3)

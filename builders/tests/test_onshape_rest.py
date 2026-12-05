@@ -35,7 +35,7 @@ class RestTest(unittest.TestCase):
                          [{'ids': ['upright']}, {'ids': ['corner']}])
         with self.assertRaisesRegex(RuntimeError, 'matched 0'):
             b.resolve([('edge', {'through': [0, 0, 3], 'dir': 'Z'})])
-        self.assertEqual(c.featurescript_calls, 0)
+        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
 
     def test_rest_cache_invalidates_on_add_and_remove(self):
         b, c = self.builder()
@@ -58,7 +58,7 @@ class RestTest(unittest.TestCase):
         calls = c.calls
         self.assertEqual(b.measure()[0], measured)
         self.assertEqual(c.calls, calls)
-        self.assertEqual(c.featurescript_calls, 0)
+        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
 
     def test_planar_face_containment_uses_trimmed_boundary(self):
         points = [[0, 0, 0], [.01, 0, 0], [.01, .01, 0], [0, .01, 0]]
@@ -73,7 +73,7 @@ class RestTest(unittest.TestCase):
         self.assertEqual(b.resolve([('face', {'contains': [5, 5, 0], 'normal': 'Z'})])[0]['ids'], ['top'])
         with self.assertRaisesRegex(RuntimeError, 'matched 0'):
             b.resolve([('face', {'contains': [15, 5, 0], 'normal': 'Z'})])
-        self.assertEqual(c.featurescript_calls, 0)
+        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
 
 
     def test_feature_queries_preserve_selector_predicates(self):
@@ -86,7 +86,7 @@ class RestTest(unittest.TestCase):
         self.assertEqual(queries[0], 'query=sketchEntityQuery(makeId("sk1"), EntityType.EDGE, "e2");')
         self.assertEqual(queries[1], 'query=qContainsPoint(qSketchRegion(makeId("sk1")), vector(1.0, 2.0, 3.0) * millimeter);')
         self.assertEqual(queries[2], 'query=qCreatedBy(makeId("sweep1"), EntityType.EDGE);')
-        self.assertEqual(c.featurescript_calls, 0)
+        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
 
     def test_bounds_select_only_solid_parts(self):
         b, c = self.builder({'bodydetails': {'bodies': [
@@ -103,6 +103,6 @@ class RestTest(unittest.TestCase):
                  'direction': [0, 0, 1], 'origin': [0, 0, .01]}}]}]}})
         row, = b.resolve([('circle_axis', ([0, 0, 0], [0, 0, 1]))])
         self.assertEqual(row['ids'], ['circle'])
-        self.assertEqual(c.featurescript_calls, 0)
+        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
         row, = b.resolve([('circle_axis', ([1, 0, 0], [0, 0, 1]))])
         self.assertEqual(row['ids'], [])
