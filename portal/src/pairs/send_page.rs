@@ -247,7 +247,7 @@ pub(super) fn design_page(
 fn shell(body: &str, volunteer: bool) -> String {
     let nav = if volunteer {
         format!(
-            r#"<nav aria-label="Portal"><a href="{}/recipes">Recipes and booklet</a><a href="/me">My progress</a><a href="/me/files">Your own files</a><a href="/me/signout">Sign out</a></nav>"#,
+            r#"<nav aria-label="Portal"><a href="{}/booklet.pdf" download>Booklet (PDF)</a><a href="/me">My progress</a><a href="/me/files">Your own files</a><a href="/me/signout">Sign out</a></nav>"#,
             esc(&crate::base_url())
         )
     } else {

@@ -881,13 +881,17 @@ fn volunteer_builder(kind: Kind) -> bool {
 }
 
 fn builder_start(app: App, v: &Volunteer) -> String {
-    format!(r#"<div class="panel"><h2>{}</h2><p>Download our builder, run it in your CAD, then send or upload its results zip. Partial batches help too.</p><p><a class="btn" href="/builders/{}/">Download and run the builder</a> · <a href="{}">Upload results zip</a></p><p>Hand work is an optional extra only for recipes marked not yet scripted. Old recipe links still work.</p></div>"#, esc(&app.label()), app.kind.key(), vurl(v, "/bulk"))
+    format!(r#"<div class="panel"><h2>{}</h2><p>Download our builder, run it in your CAD, then send or upload its results zip. Partial batches help too.</p><p><a class="btn" href="/builders/{}/">Download and run the builder</a> · <a href="{}">Upload results zip</a></p><p>Making files by hand is optional; it helps most for recipes the builder marks not yet scripted.</p></div>"#, esc(&app.label()), app.kind.key(), vurl(v, "/bulk"))
 }
 
-fn builder_scripted(st: &AppState, s: &Step) -> Option<bool> {
-    let text = std::fs::read_to_string(builder_root(st).ok()?.join(s.app.kind.key()).join("capability.json")).ok()?;
-    let caps: serde_json::Value = serde_json::from_str(&text).ok()?;
-    caps.get(s.file_id())?.get("scripted")?.as_bool()
+/// The builder's capability table for one program (builders/dist/<app>/capability.json), read once per page.
+fn builder_caps(st: &AppState, kind: Kind) -> Option<serde_json::Value> {
+    let text = std::fs::read_to_string(builder_root(st).ok()?.join(kind.key()).join("capability.json")).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn builder_scripted(caps: &Option<serde_json::Value>, s: &Step) -> Option<bool> {
+    caps.as_ref()?.get(s.file_id())?.get("scripted")?.as_bool()
 }
 
 fn builder_cards() -> String {
@@ -905,7 +909,7 @@ fn builder_cards() -> String {
     ] {
         let Some((_, name, versions, _, _)) = BUILDER_APPS.iter().find(|entry| entry.0 == app) else { continue; };
         if matches!(app, "freecad" | "onshape") {
-            cards.push_str(&format!(r#"<article class="panel builder-card"><h3>{name}</h3><p>{versions}</p><p>We build these sets ourselves; you don't need to run anything.</p><p><a href="/builders/{app}/{file}" download>Script download (for anyone curious)</a> · <a href="/builders/{app}/">Script guide</a></p>{own}</article>"#, file = if app == "freecad" { "build_freecad.py" } else { "build_onshape.py" }, own = if app == "onshape" { r#"<p><a href="/me#onshape-own-designs">Send an .onshape-bundle of your own design that converts badly</a></p>"# } else { "" }));
+            cards.push_str(&format!(r#"<article class="panel builder-card"><h3>{name}</h3><p>{versions}</p><p>We build these sets ourselves; you don't need to run anything.</p><p>Script download (for anyone curious): <a href="/builders/{app}/{file}" download>Download {file}</a> · <a href="/builders/{app}/">Full {name} guide</a></p>{own}</article>"#, file = if app == "freecad" { "build_freecad.py" } else { "build_onshape.py" }, own = if app == "onshape" { r#"<p><a href="/me#onshape-own-designs">Send an .onshape-bundle of your own design that converts badly</a></p>"# } else { "" }));
             continue;
         }
         let (needs, file, steps) = match app {
@@ -976,9 +980,8 @@ async fn builder_guide(State(st): St, Path(app): Path<String>) -> R {
         if app == "onshape" {
             body.push_str(r#"<p><a href="/me#onshape-own-designs">Send an .onshape-bundle of your own design that converts badly</a></p>"#);
         }
-    } else {
-        body.push_str(&builder_markdown(&markdown));
     }
+    body.push_str(&builder_markdown(&markdown));
     Ok(builder_page(&format!("{name} Fixture Builder"), &body))
 }
 
@@ -2326,7 +2329,7 @@ fn vurl(_v: &Volunteer, rest: &str) -> String {
 
 fn top_right(v: &Volunteer) -> String {
     format!(
-        r#"<a href="{base}/recipes">Recipes and booklet</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
+        r#"<a href="{base}/booklet.pdf" download>Booklet (PDF)</a> · <a href="{base}/recipes">Recipes</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
         vurl(v, ""),
         crate::intercom::loader(v),
         base = esc(&crate::base_url()),
@@ -2362,11 +2365,9 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     );
     body.push_str(&booklet_link(&st));
     // A plan replaces Start here: it says exactly what to make, in which flow.
-    if !steps::parse_apps(&v.apps).iter().any(|a| volunteer_builder(a.kind)) {
     match plan_panel(&p, &v) {
         Some(h) => body.push_str(&h),
         None => body.push_str(&priority_panel(&p, &v)),
-    }
     }
     body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
@@ -2377,16 +2378,22 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         }
         if volunteer_builder(app.kind) {
             body.push_str(&builder_start(app, &v));
-            body.push_str("<details><summary>Optional extras: recipes not yet scripted</summary><ul>");
-            for step in p.app_steps(app) {
-                if builder_scripted(&st, step) == Some(false) {
-                    body.push_str(&format!(r#"<li><a href="{}">{}</a></li>"#, vurl(&v, &format!("/step/{}", step.key())), esc(&step.file_id())));
-                }
+            let caps = builder_caps(&st, app.kind);
+            let manual: Vec<String> = p
+                .app_steps(app)
+                .into_iter()
+                .filter(|step| builder_scripted(&caps, step) == Some(false))
+                .map(|step| format!(r#"<a href="{}">{}</a>"#, vurl(&v, &format!("/step/{}", step.key())), esc(&step.file_id())))
+                .collect();
+            if !manual.is_empty() {
+                body.push_str(&format!(
+                    "<p class=\"muted\">The builder does not make these yet, so they are the most useful by hand: {}</p>",
+                    manual.join(", ")
+                ));
             }
-            body.push_str("</ul></details>");
-            continue;
+        } else {
+            body.push_str("<p>A builder is coming. For now, follow the recipe steps below.</p>");
         }
-        body.push_str("<p>A builder is coming. For now, follow the recipe steps below.</p>");
         let total = p.app_wanted(app).len();
         let done = p.app_done(app);
         let pct = (done * 100).checked_div(total).unwrap_or(0);
@@ -4697,16 +4704,6 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
         }
         return Ok(Html(page("Onshape", &top_right(&v), &body)).into_response());
     }
-    if volunteer_builder(s.app.kind) && builder_scripted(&st, &s) != Some(false) {
-        let mut body = builder_start(s.app, &v);
-        for u in db::uploads_for(&c, v.id)?.iter().filter(|u| u.step == s.key()) {
-            if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
-                body.push_str(&outcome_html(u, &o, &v, &s, &content));
-            }
-        }
-        body.push_str("<p>This recipe's main path has moved to the builder. Upload its results zip there; previous submissions remain in your progress.</p>");
-        return Ok(Html(page(&s.file_id(), &top_right(&v), &body)).into_response());
-    }
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
     let samples = db::uploads_for(&c, v.id)?;
     drop(c);
@@ -4819,8 +4816,15 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
     );
 
     let steps_col = if volunteer_builder(s.app.kind) {
-        format!("{}<details><summary>Optional extra: this recipe is not yet scripted</summary>{steps_col}</details>", builder_start(s.app, &v))
-    } else { steps_col };
+        let summary = if builder_scripted(&builder_caps(&st, s.app.kind), &s) == Some(false) {
+            "The builder does not make this one yet: make it by hand"
+        } else {
+            "Or make this file by hand"
+        };
+        format!("{}<details><summary>{summary}</summary>{steps_col}</details>", builder_start(s.app, &v))
+    } else {
+        steps_col
+    };
 
     // Column 2: the figures this file needs, if any.
     let figs: Vec<&String> = figs_for.iter().filter_map(|n| b.figures.get(n)).collect();
