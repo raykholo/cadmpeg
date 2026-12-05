@@ -426,13 +426,15 @@ class Application:
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
+            assert body.get("isPublic") is False
+            assert body.get("ownerType", 0) == 0
             self.document_count = getattr(self, "document_count", 0) + 1
             did = "d" * 24 if self.document_count == 1 else self.next_id("D")
             return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
-        snapshot = re.match(r"/partstudios/d/\w+/v/(\w+)/e/(\w+)/", path)
+        snapshot = re.match(r"/(?:partstudios|parts)/d/\w+/v/(\w+)/e/(\w+)/", path)
         if snapshot:
             return self.versions[snapshot[1]][snapshot[2]].call(method, path.replace("/v/" + snapshot[1], "/w/" + "w" * 24), query, body)
-        studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
+        studio = re.match(r"/(?:partstudios|parts)/d/\w+/w/\w+/e/(\w+)/", path)
         if studio and studio[1] in self.studios:
             child = self.studios[studio[1]]
             if method == "POST" and path.endswith("/features") and body["feature"].get("featureType") == "extrude":
@@ -469,6 +471,7 @@ class Application:
                 self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
         if path.endswith("/features") and method == "POST":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("F"))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
@@ -552,28 +555,27 @@ class Application:
             else:
                 return 404, {"message": "no element %s to insert" % source}
             iid = self.next_id("I")
-            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
-                                     "fixed": False, "hidden": False, "transform": IDENTITY_16,
+            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                     "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
                                      "documentId": body["documentId"], "versionId": body.get("versionId")}
             return 200, ""
-        if suffix in ("/occurrencetransforms", "/occurrences"):
-            name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
-            self.asm_log.append((name, body))
-            failed = self.trip(name)
+        if suffix == "/occurrences":
+            return 404, {"message": "unknown endpoint"}
+        if suffix == "/modify":
+            self.asm_log.append(("modify", body))
+            for iid, state in body["suppressionStates"].items():
+                asm["instances"][iid]["suppressed"] = state["value"] == "true"
+            return 200, {}
+        if suffix == "/occurrencetransforms":
+            self.asm_log.append(("transforms", body))
+            failed = self.trip("transforms")
             if failed:
                 return failed
             for occ in body["occurrences"]:
-                if len(occ["path"]) != 1 or occ["path"][0] not in asm["instances"]:
-                    return 404, {"message": "no occurrence %s" % occ["path"]}
-                inst = asm["instances"][occ["path"][0]]
-                if name == "transforms":
-                    inst["transform"] = list(body["transform"])
-                else:
-                    for field in ("fixed", "hidden", "suppressed"):
-                        if field in body:
-                            inst[field] = body[field]
-            return 200, {}
+                asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
+            return 200, ""
         if suffix == "/features":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("M"))
             name = "connector" if feat["featureType"] == "mateConnector" else "mate"
             self.asm_log.append((name, body))
@@ -653,7 +655,12 @@ class Application:
 
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
-        solid fails: every face of the slab becomes a wall and the walls collide."""
+        solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
+        Onshape does over REST."""
+        if feat.get("featureType") == "newSketch" and any(
+                str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+                for e in feat.get("entities") or []):
+            return "WARNING"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
