@@ -1825,7 +1825,28 @@ pub(super) fn resolved_extrude_profile_selection(
             resolved_profiles = Some(ResolvedProfileSelection::Loops(selected));
         }
     }
-    if resolved_profiles.is_none() && sketch.profiles.len() == 1 {
+    if resolved_profiles.is_none()
+        && sketch.profiles.is_empty()
+        && sketch.regions.len() == 1
+        && resolution
+            .entities
+            .iter()
+            .filter(|entity| entity.sketch == sketch.id && !entity.construction)
+            .all(|entity| {
+                matches!(
+                    entity.geometry,
+                    SketchGeometry::Curve(
+                        PlanarCurve::Line { .. }
+                            | PlanarCurve::Arc { .. }
+                            | PlanarCurve::Circle { .. }
+                            | PlanarCurve::Point(_)
+                    )
+                )
+            })
+    {
+        resolved_profiles = Some(ResolvedProfileSelection::Regions(sketch.regions.clone()));
+    }
+    if resolved_profiles.is_none() && sketch.regions.len() <= 1 && sketch.profiles.len() == 1 {
         resolved_profiles = Some(ResolvedProfileSelection::Loops(vec![0]));
     }
     let profile = match resolved_profiles {

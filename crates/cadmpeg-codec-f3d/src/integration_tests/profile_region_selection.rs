@@ -129,6 +129,7 @@ fn fixture_with_flags(
         })
         .collect();
     let sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,

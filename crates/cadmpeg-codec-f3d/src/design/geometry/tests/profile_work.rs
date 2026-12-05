@@ -99,6 +99,7 @@ fn spline_triangle_sketch(
         }]);
     }
     let sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,
@@ -240,6 +241,7 @@ fn square_sketch() -> (Sketch, Vec<SketchEntity>) {
         })
         .collect();
     let sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,

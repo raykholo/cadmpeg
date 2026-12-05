@@ -993,6 +993,7 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
         &mut sketches.planar,
         &sketches.entities,
         geometry.tolerances.linear.get(),
+        &mut losses,
     )?;
     let mut extrusions = crate::design::extrusions::read(
         ctx,

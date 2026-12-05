@@ -81,6 +81,7 @@ fn binding_with_regions(
         curve.owner_reference = Some(172);
     }
     let sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,
         visible: None,

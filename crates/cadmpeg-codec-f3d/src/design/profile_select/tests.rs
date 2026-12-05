@@ -657,6 +657,7 @@ fn loft_multi_member_planar_entity_path_preserves_order_and_requires_complete_pr
         ),
     ];
     let sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch.clone(),
         name: None,
         visible: None,
@@ -802,6 +803,7 @@ fn entity_selection_profile_requires_unique_profile_membership() {
         ),
     ];
     let mut sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch.clone(),
         name: None,
         visible: None,
@@ -875,6 +877,7 @@ fn entity_selection_profile_retains_an_open_curve_as_ordered_entities() {
         SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(1.0, 0.0)).unwrap(),
     )];
     let sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch.clone(),
         name: None,
         visible: None,
@@ -925,6 +928,7 @@ fn historical_points_on_profile_boundaries_are_ambiguous() {
     let sketch_id = SketchId::mint("synthetic:test:id#sketch").unwrap();
     let entity_id = SketchEntityId::mint("synthetic:test:id#line").unwrap();
     let mut sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,
         visible: None,
@@ -1356,6 +1360,7 @@ fn inserted_cylinder_selects_its_exact_circular_sketch_profile() {
         SketchGeometry::circle(Point2::new(0.0, 0.0), Length::new(2.0).unwrap()).unwrap(),
     );
     let sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,
@@ -1731,6 +1736,7 @@ fn a_linked_transition_passes_only_through_states_that_keep_topology() {
 #[test]
 fn a_cap_lies_at_one_offset_along_the_sketch_normal() {
     let sketch = Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:id#sketch").unwrap(),
         name: None,
         visible: None,

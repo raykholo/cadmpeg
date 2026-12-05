@@ -43,6 +43,7 @@ fn extrude_start_plane_geometry_fallback_requires_complete_nested_recipe() {
 #[test]
 fn selected_face_start_requires_unique_sketch_plane_coincidence() {
     let sketch = Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:id#sketch").unwrap(),
         name: None,
         visible: None,

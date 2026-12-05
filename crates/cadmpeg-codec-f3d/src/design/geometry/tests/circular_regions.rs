@@ -14,6 +14,7 @@ fn circular_region_keeps_admitted_selection() {
         SketchGeometry::circle(Point2::new(0.0, 0.0), Length::new(2.0).unwrap()).unwrap(),
     );
     let sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,

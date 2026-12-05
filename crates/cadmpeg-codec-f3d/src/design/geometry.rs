@@ -39,6 +39,7 @@ macro_rules! geometric {
 
 mod counted_incidence;
 pub(super) mod member_loop_union;
+mod profile_closure;
 
 /// Radians between the departure tangents of two arrangement edges at one
 /// node that leave in the same direction.
@@ -1994,7 +1995,7 @@ fn curve_arrangement_faces(
     ctx: &DecodeContext<'_>,
     all_curves: bool,
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
-    let mode = if all_curves {
+    let mode = if all_curves || !sketch.regions.is_empty() {
         ArrangementMode::AllCurves
     } else {
         ArrangementMode::ProfileLoops
@@ -2042,6 +2043,15 @@ fn curve_arrangement_faces_with_mode(
             }
             if let Some(points) = analytic_segment_intersections(left, right) {
                 for point in points.into_iter().flatten() {
+                    if !nodes
+                        .len()
+                        .checked_add(1)
+                        .is_some_and(|count| work.arrangement.charge_by(count))
+                        || !arrangement_nodes_admitted(&nodes, point, tolerance, ctx)
+                    {
+                        work.arrangement_skipped.set(true);
+                        return Ok(None);
+                    }
                     arrangement_node(&mut nodes, point, tolerance);
                 }
             }
@@ -2084,14 +2094,13 @@ fn sketch_arrangement_faces(
     work: &ProfileGeometryWork,
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<Vec<SketchArrangementFace>>, CodecError> {
-    sketch_arrangement_faces_with_nodes(
+    curve_arrangement_faces(
         sketch,
         entities,
         tolerance,
         work,
         ctx,
-        Vec::new(),
-        ArrangementMode::ProfileLoops,
+        !sketch.regions.is_empty(),
     )
 }
 
@@ -2145,6 +2154,15 @@ pub(super) fn atomic_sketch_regions(
         for right in segments.iter().skip(index + 1) {
             if let Some(points) = analytic_segment_intersections(left, right) {
                 for point in points.into_iter().flatten() {
+                    if !nodes
+                        .len()
+                        .checked_add(1)
+                        .is_some_and(|count| work.arrangement.charge_by(count))
+                        || !arrangement_nodes_admitted(&nodes, point, tolerance, ctx)
+                    {
+                        work.arrangement_skipped.set(true);
+                        return Ok(None);
+                    }
                     arrangement_node(&mut nodes, point, tolerance);
                 }
             }
@@ -2357,6 +2375,15 @@ fn sketch_arrangement_faces_with_nodes(
             geometric!(sketch_geometry_point(&entity.geometry, range[0], ctx)?),
             geometric!(sketch_geometry_point(&entity.geometry, range[1], ctx)?),
         ] {
+            if !nodes
+                .len()
+                .checked_add(1)
+                .is_some_and(|count| work.arrangement.charge_by(count))
+                || !arrangement_nodes_admitted(&nodes, point, tolerance, ctx)
+            {
+                work.arrangement_skipped.set(true);
+                return Ok(None);
+            }
             endpoint_nodes.insert(arrangement_node(&mut nodes, point, tolerance));
         }
         let id = entity.id().clone();
@@ -2382,14 +2409,19 @@ fn sketch_arrangement_faces_with_nodes(
             };
             for angle in additional.into_iter().flatten() {
                 let count = nodes.len();
-                let index = arrangement_node(
-                    &mut nodes,
-                    Point2::new(
-                        center.u + radius.get() * angle.cos(),
-                        center.v + radius.get() * angle.sin(),
-                    ),
-                    tolerance,
+                let point = Point2::new(
+                    center.u + radius.get() * angle.cos(),
+                    center.v + radius.get() * angle.sin(),
                 );
+                if !count
+                    .checked_add(1)
+                    .is_some_and(|count| work.arrangement.charge_by(count))
+                    || !arrangement_nodes_admitted(&nodes, point, tolerance, ctx)
+                {
+                    work.arrangement_skipped.set(true);
+                    return Ok(None);
+                }
+                let index = arrangement_node(&mut nodes, point, tolerance);
                 if nodes.len() > count {
                     synthetic_nodes.push(index);
                 }
@@ -2419,6 +2451,14 @@ fn sketch_arrangement_faces_with_nodes(
     }
     let mut split_pending = Vec::new();
     for boundary in pending {
+        if !nodes
+            .len()
+            .checked_add(1)
+            .is_some_and(|count| work.arrangement.charge_by(count))
+        {
+            work.arrangement_skipped.set(true);
+            return Ok(None);
+        }
         let entity = geometric!(entities
             .iter()
             .find(|entity| entity.id() == &boundary.entity));
@@ -2441,6 +2481,13 @@ fn sketch_arrangement_faces_with_nodes(
                 tolerance,
                 ctx,
             )?);
+            if !work.arrangement.charge_by(1)
+                || !u64::try_from(split_pending.len())
+                    .is_ok_and(|count| count < ctx.policy().limits.max_entities)
+            {
+                work.arrangement_skipped.set(true);
+                return Ok(None);
+            }
             split_pending.push((
                 SketchProfileBoundaryUse {
                     entity: id,
@@ -2453,10 +2500,29 @@ fn sketch_arrangement_faces_with_nodes(
     }
     let mut edges = Vec::<SketchArrangementEdge>::new();
     for (boundary, polyline) in split_pending {
+        if !nodes
+            .len()
+            .checked_add(edges.len())
+            .and_then(|count| count.checked_add(1))
+            .is_some_and(|count| work.arrangement.charge_by(count))
+            || !u64::try_from(nodes.len())
+                .is_ok_and(|count| count < ctx.policy().limits.max_entities)
+        {
+            work.arrangement_skipped.set(true);
+            return Ok(None);
+        }
+        let first = *geometric!(polyline.first());
+        let last = *geometric!(polyline.last());
+        if !arrangement_nodes_admitted(&nodes, first, tolerance, ctx)
+            || !arrangement_nodes_admitted(&nodes, last, tolerance, ctx)
+        {
+            work.arrangement_skipped.set(true);
+            return Ok(None);
+        }
         let edge = SketchArrangementEdge {
             nodes: [
-                arrangement_node(&mut nodes, *geometric!(polyline.first()), tolerance),
-                arrangement_node(&mut nodes, *geometric!(polyline.last()), tolerance),
+                arrangement_node(&mut nodes, first, tolerance),
+                arrangement_node(&mut nodes, last, tolerance),
             ],
             boundary,
             polyline,
@@ -3759,6 +3825,17 @@ fn arrangement_circle_angles(
     angles.sort_by(f64::total_cmp);
     angles.dedup_by(|left, right| (*left - *right).abs() <= tolerance / radius.get());
     angles
+}
+
+fn arrangement_nodes_admitted(
+    nodes: &[Point2],
+    point: Point2,
+    tolerance: f64,
+    ctx: &DecodeContext<'_>,
+) -> bool {
+    u64::try_from(nodes.len()).is_ok_and(|count| count < ctx.policy().limits.max_entities)
+        && truncate_f64_to_i64((point.u / tolerance).floor()).is_some()
+        && truncate_f64_to_i64((point.v / tolerance).floor()).is_some()
 }
 
 fn arrangement_node(nodes: &mut Vec<Point2>, point: Point2, tolerance: f64) -> usize {
@@ -6076,6 +6153,8 @@ fn point_distance(a: Point2, b: Point2) -> f64 {
 /// Closed profile loops and unprofiled curves for one planar sketch.
 #[derive(Debug, Default, Clone)]
 pub(super) struct ClosedSketchProfiles {
+    pub(super) regions: Vec<crate::design::profiles::SketchProfileRegion>,
+    pub(super) losses: Vec<LossNote>,
     pub(super) profiles: Vec<Vec<crate::design::sketches::SketchEntityUse>>,
     /// Curves in no closed profile loop, each with its loss. The caller emits
     /// the loss after it knows whether a feature selects a region the curve bounds.
@@ -6117,6 +6196,15 @@ pub(super) fn closed_sketch_profiles(
     entities: &[crate::design::sketches::SketchEntity],
     linear_tolerance: f64,
 ) -> Result<ClosedSketchProfiles, CodecError> {
+    profile_closure::close(ctx, sketch, entities, linear_tolerance)
+}
+
+fn endpoint_sketch_profiles(
+    ctx: &DecodeContext<'_>,
+    sketch: &cadmpeg_ir::design::ids::SketchId,
+    entities: &[crate::design::sketches::SketchEntity],
+    linear_tolerance: f64,
+) -> Result<ClosedSketchProfiles, CodecError> {
     if !linear_tolerance.is_finite() || linear_tolerance <= 0.0 {
         return Ok(ClosedSketchProfiles::default());
     }
@@ -6147,6 +6235,7 @@ pub(super) fn closed_sketch_profiles(
         return Ok(ClosedSketchProfiles {
             profiles,
             unprofiled: Vec::new(),
+            ..Default::default()
         });
     }
 
@@ -6477,6 +6566,7 @@ pub(super) fn closed_sketch_profiles(
     Ok(ClosedSketchProfiles {
         profiles,
         unprofiled: unprofiled_notes,
+        ..Default::default()
     })
 }
 

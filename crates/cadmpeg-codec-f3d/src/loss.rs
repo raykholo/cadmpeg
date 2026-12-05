@@ -578,6 +578,10 @@ pub(crate) enum F3dLossCode {
     SketchProfileSearchCapped,
     /// Non-construction sketch curves form no closed profile loop.
     SketchCurveUnprofiled,
+    /// Distinct curve endpoints within the tolerance share an arrangement vertex.
+    SketchProfileToleranceAssumed,
+    /// Coincident construction and non-construction carriers use the latter spans.
+    SketchProfileConstructionAssumed,
     /// A sketch curve outside every closed profile loop bounds a region an Extrude selects.
     SketchCurveUnprofiledSelected,
     /// A sketch curve outside whole-entity loops bounds a closed planar region.
@@ -1491,6 +1495,8 @@ impl F3dLossCode {
             Self::SketchPatternStateUnprojected => "sketch.pattern-state-unprojected",
             Self::SketchGeometryFlagUnprojected => "sketch.geometry-flag-unprojected",
             Self::SketchProfileSearchCapped => "sketch.profile-search-capped",
+            Self::SketchProfileToleranceAssumed => "sketch.profile-tolerance-assumed",
+            Self::SketchProfileConstructionAssumed => "sketch.profile-construction-assumed",
             Self::SketchCurveUnprofiled => "sketch.curve-unprofiled",
             Self::SketchCurveUnprofiledSelected => "sketch.curve-unprofiled-selected",
             Self::SketchCurveRegionBoundary => "sketch.curve-region-boundary",
@@ -2232,6 +2238,8 @@ impl F3dLossCode {
             | Self::SketchGeometryFlagUnprojected
             | Self::SketchProfileSearchCapped
             | Self::SketchCurveUnprofiled
+            | Self::SketchProfileToleranceAssumed
+            | Self::SketchProfileConstructionAssumed
             | Self::DimensionUnprojected
             | Self::FeatureExtrudeProfileGroupNative
             | Self::FeatureExtrudeSketchTextSkipped
@@ -2743,6 +2751,8 @@ impl F3dLossCode {
             | Self::SketchGeometryFlagUnprojected
             | Self::SketchProfileSearchCapped
             | Self::SketchCurveUnprofiled
+            | Self::SketchProfileToleranceAssumed
+            | Self::SketchProfileConstructionAssumed
             | Self::DimensionUnprojected
             | Self::FeatureExtrudeProfileGroupNative
             | Self::FeatureExtrudeSketchTextSkipped

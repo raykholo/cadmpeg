@@ -27,6 +27,7 @@ const GROUP_RECORD: u32 = 9;
 
 fn sketch() -> Sketch {
     Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:sketch#text-picks").unwrap(),
         name: None,
         visible: None,

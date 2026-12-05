@@ -69,6 +69,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         ),
     ];
     let mut source = Sketch {
+        regions: Vec::new(),
         id: sketch.clone(),
         name: None,
         visible: None,

@@ -89,6 +89,7 @@ fn sketch(profiles: &[&[SketchEntity]]) -> Sketch {
         })
         .collect::<Vec<_>>();
     Sketch {
+        regions: Vec::new(),
         id: sketch_id(),
         name: None,
         visible: None,

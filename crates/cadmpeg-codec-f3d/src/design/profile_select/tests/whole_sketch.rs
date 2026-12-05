@@ -7,6 +7,7 @@ use cadmpeg_ir::math::{Point3, Vector3};
 
 fn whole_sketch_test_sketch(profile_count: u32) -> Sketch {
     let mut sketch = Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:sketch#whole").unwrap(),
         name: None,
         visible: None,

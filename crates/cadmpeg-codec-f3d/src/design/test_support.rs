@@ -38,7 +38,13 @@ pub(crate) fn project_sketch_design(
 > {
     use crate::design::sketch_project::{close_profiles, project_planar_sketches};
     let (mut sketches, entities) = project_planar_sketches(inputs)?;
-    close_profiles(ctx, &mut sketches, &entities, linear_tolerance)?;
+    close_profiles(
+        ctx,
+        &mut sketches,
+        &entities,
+        linear_tolerance,
+        &mut Vec::new(),
+    )?;
     Ok((sketches, entities))
 }
 
@@ -301,6 +307,7 @@ pub(crate) fn placed_sketch(
         paired_class_tag: "260".to_owned().try_into().unwrap(),
     };
     let sketch = crate::design::sketches::Sketch {
+        regions: Vec::new(),
         id: crate::ids::neutral_sketch_id(&placement),
         name: None,
         visible: None,

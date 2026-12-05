@@ -298,6 +298,7 @@ pub(crate) fn project_planar_sketches(
             .unwrap_or_else(|| placement.entity_id.as_str().to_owned());
         let native_ref = placement.id.clone();
         sketches.push(Sketch {
+            regions: Vec::new(),
             id: crate::ids::neutral_sketch_id(placement),
             name: Some(name),
             visible: placement
@@ -508,6 +509,7 @@ pub(crate) fn close_profiles(
     sketches: &mut [Sketch],
     entities: &[SketchEntity],
     linear_tolerance: f64,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<
     Vec<(
         cadmpeg_ir::design::ids::SketchEntityId,
@@ -519,6 +521,8 @@ pub(crate) fn close_profiles(
     for sketch in sketches {
         let closed = closed_sketch_profiles(ctx, &sketch.id, entities, linear_tolerance)?;
         unprofiled.extend(closed.unprofiled);
+        losses.extend(closed.losses);
+        sketch.regions = closed.regions;
         sketch.profiles = closed.profiles;
     }
     Ok(unprofiled)

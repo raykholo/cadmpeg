@@ -52,6 +52,7 @@ fn every_curve_arrangement_joins_collinear_runs_and_t_junctions() {
         })
         .collect::<Vec<_>>();
     let sketch = Sketch {
+        regions: Vec::new(),
         id: sketch_id.clone(),
         name: None,
         visible: None,

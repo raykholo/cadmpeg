@@ -78,6 +78,7 @@ fn fixture(nested: bool) -> Fixture {
     }
     faces.push(other);
     let sketch = Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:id#start-sketch").unwrap(),
         name: None,
         visible: None,

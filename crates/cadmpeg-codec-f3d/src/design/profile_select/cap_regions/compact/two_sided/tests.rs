@@ -61,6 +61,7 @@ fn select_along(
     ambiguous: bool,
 ) -> Option<PlanarProfileRef> {
     let sketch = Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:sketch#two-sided").unwrap(),
         name: None,
         visible: None,

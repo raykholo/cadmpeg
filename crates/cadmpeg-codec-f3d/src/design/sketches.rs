@@ -63,6 +63,8 @@ pub(crate) struct Sketch {
     pub(crate) frame: SketchFrame,
     /// The closed loops of its curves.
     pub(crate) profiles: Vec<Vec<SketchEntityUse>>,
+    /// Bounded arrangement faces with source-curve parameter intervals.
+    pub(crate) regions: Vec<crate::design::profiles::SketchProfileRegion>,
     pub(crate) native_ref: Option<String>,
 }
 

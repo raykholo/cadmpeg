@@ -99,6 +99,7 @@ fn make_sketch(id: &str, profiles: Vec<Vec<SketchEntityId>>) -> Sketch {
         })
         .collect::<Vec<_>>();
     Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,

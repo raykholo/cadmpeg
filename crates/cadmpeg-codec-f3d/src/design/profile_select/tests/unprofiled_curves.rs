@@ -103,6 +103,7 @@ fn open_curve_keeps_its_loss_without_a_selecting_feature_or_in_another_sketch() 
 
 fn empty_sketch(id: SketchId) -> crate::design::sketches::Sketch {
     crate::design::sketches::Sketch {
+        regions: Vec::new(),
         id,
         name: None,
         visible: None,

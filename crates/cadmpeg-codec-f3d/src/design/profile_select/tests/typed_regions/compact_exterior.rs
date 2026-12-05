@@ -31,6 +31,7 @@ fn compact_exteriors_resolve_subdivisions_and_refuse_descendant_groups() {
         .map(|id| curve(id + 30, u64::from(id), 0))
         .collect::<Vec<_>>();
     let sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch_id,
         name: None,
         visible: None,

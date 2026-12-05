@@ -29,6 +29,7 @@ fn sketch(loops: usize) -> Sketch {
         }]
     });
     Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("f3d:model:sketch#1").unwrap(),
         name: None,
         visible: None,

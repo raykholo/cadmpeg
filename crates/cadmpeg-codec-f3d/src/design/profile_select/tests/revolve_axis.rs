@@ -24,6 +24,7 @@ fn revolve_axis_reference_selects_the_named_sketch_line() {
         SketchGeometry::line(Point2::new(0.0, 0.0), Point2::new(0.0, 1.0)).unwrap(),
     )];
     let sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch.clone(),
         name: None,
         visible: None,

@@ -31,6 +31,7 @@ fn sweep_path_binds_a_complete_ordered_multi_member_curve_selection() {
         ),
     ];
     let sketches = [Sketch {
+        regions: Vec::new(),
         id: sketch.clone(),
         name: None,
         visible: None,

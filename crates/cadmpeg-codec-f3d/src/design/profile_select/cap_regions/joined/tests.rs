@@ -240,6 +240,7 @@ fn run_snapshot(
     vertex_revision: bool,
 ) -> Option<PlanarProfileRef> {
     let sketch = Sketch {
+        regions: Vec::new(),
         id: SketchId::mint("synthetic:test:sketch#buried-join").unwrap(),
         name: None,
         visible: None,
