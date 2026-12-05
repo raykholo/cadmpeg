@@ -75,7 +75,7 @@ class S02jSpecTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r'data-app="([a-z]+)" data-ids="S02j"', booklet)),
                          {'inventor', 'fusion', 'creo', 'catia', 'nx', 'solidedge', 'alibre', 'onshape'})
         self.assertNotIn('solidworks', set(re.findall(r'data-app="([a-z]+)" data-ids="S02j"', booklet)))
-        self.assertIn('Flange\'s own bend radius and K-factor (S02j)', booklet)
+        self.assertIn('Flange\'s own bend radius and K-factor (S02j)', re.sub(r'<[^>]+>', '', booklet))
 
     def test_no_other_program_has_s02j(self):
         for name in OTHER_SPECS:

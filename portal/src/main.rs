@@ -144,6 +144,18 @@ fn env_path(k: &str, d: &str) -> PathBuf {
 
 /// The booklet or answer key: the env setting, else the copy installed next to this binary (a
 /// release carries its own, so code and content always change together), else the repo checkout.
+/// Normalize file IDs for the CLI's recipe lists without changing their other validation.
+fn typed_recipe_ids(booklet: &booklet::Booklet, ids: impl IntoIterator<Item = String>) -> Result<Vec<String>, String> {
+    ids.into_iter().map(|id| {
+        let id = booklet.typed_id(&id).into_owned();
+        if id.starts_with('0') {
+            Err("no published O recipe with that file id".to_string())
+        } else {
+            Ok(id)
+        }
+    }).collect()
+}
+
 fn content_path(k: &str, name: &str) -> PathBuf {
     if let Ok(p) = std::env::var(k) {
         return PathBuf::from(p);
@@ -869,7 +881,11 @@ async fn run() -> Result<(), String> {
                     println!("{}: {}", k.label(), web::baseline_for(&conn, k).join(" "))
                 }
                 (Some(k), _) => {
-                    let ids: Vec<&String> = args.iter().skip(2).collect();
+                    let content = web::load_content(
+                        &content_path("FH_BOOKLET", "recipes.html"),
+                        &content_path("FH_EXPECT", "expect.json"),
+                    )?;
+                    let ids = typed_recipe_ids(&content.booklet, args.iter().skip(2).cloned())?;
                     if ids
                         .iter()
                         .any(|i| i.len() != 4 || !i.chars().all(|c| c.is_ascii_alphanumeric()))
@@ -931,6 +947,11 @@ async fn run() -> Result<(), String> {
                 if !steps::parse_apps(&v.apps).iter().any(|a| a.key() == **main) {
                     return Err(format!("{h} has no flow {main} (their flows: {})", v.apps));
                 }
+                let content = web::load_content(
+                    &content_path("FH_BOOKLET", "recipes.html"),
+                    &content_path("FH_EXPECT", "expect.json"),
+                )?;
+                let files = typed_recipe_ids(&content.booklet, files.iter().map(|f| f.to_string()))?;
                 if files.is_empty()
                     || files.iter().any(|f| {
                         f.len() != 4
@@ -998,6 +1019,15 @@ async fn run() -> Result<(), String> {
             {
                 return Err("file ids look like F13a".into());
             }
+            let given = if given.is_empty() {
+                given
+            } else {
+                let content = web::load_content(
+                    &content_path("FH_BOOKLET", "recipes.html"),
+                    &content_path("FH_EXPECT", "expect.json"),
+                )?;
+                typed_recipe_ids(&content.booklet, given)?
+            };
             match sub {
                 "add" => ids.extend(
                     given
