@@ -92,7 +92,7 @@ pub(crate) struct Inputs<'a> {
     bundle: &'a Bundle<'a>,
     prefix: &'a str,
     mid: &'a str,
-    sketch_planes: Mapping<BTreeMap<&'a str, Option<&'a Value>>>,
+    sketch_planes: Mapping<BTreeMap<String, Option<Value>>>,
     indices: BTreeSet<usize>,
     features: &'a [Value],
     body_features: Vec<usize>,
@@ -138,7 +138,37 @@ fn rollback_indices(bundle: &Bundle<'_>, prefix: &str) -> Mapping<BTreeSet<usize
 fn sketch_planes<'a>(
     bundle: &'a Bundle<'_>,
     prefix: &str,
-) -> Mapping<BTreeMap<&'a str, Option<&'a Value>>> {
+    report: &mut super::Report,
+) -> Mapping<BTreeMap<String, Option<Value>>> {
+    let path = format!("{prefix}/featurescript.json");
+    if bundle.contains(&path) {
+        let snapshot = bundle
+            .json(&path)
+            .map_err(|_| "the snapshot response is unreadable".to_owned())
+            .and_then(super::snapshot::decode);
+        match snapshot {
+            Ok(snapshot) => {
+                if let Some(planes) = snapshot.get("sketchPlanes") {
+                    if let Some(planes) = planes.as_object().filter(|p| p.len() <= super::ROWS) {
+                        return Ok(planes
+                            .iter()
+                            .map(|(id, plane)| (id.clone(), Some(plane.clone())))
+                            .collect());
+                    }
+                    report.push_coded(
+                        &path,
+                        crate::loss::OnshapeLossCode::SnapshotRejected,
+                        "the snapshot sketchPlanes field is not a bounded map",
+                    );
+                }
+            }
+            Err(reason) => report.push_coded(
+                &path,
+                crate::loss::OnshapeLossCode::SnapshotRejected,
+                reason,
+            ),
+        }
+    }
     let path = format!("{prefix}/sketches.json");
     if !bundle.contains(&path) {
         return Ok(BTreeMap::new());
@@ -152,9 +182,9 @@ fn sketch_planes<'a>(
             continue;
         };
         index
-            .entry(native)
+            .entry(native.to_owned())
             .and_modify(|row| *row = None)
-            .or_insert(Some(row));
+            .or_insert(Some(row.clone()));
     }
     Ok(index)
 }
@@ -182,7 +212,7 @@ impl<'a> Inputs<'a> {
             prefix,
             mid,
             indices,
-            sketch_planes: sketch_planes(bundle, prefix),
+            sketch_planes: sketch_planes(bundle, prefix, report),
             features,
             body_features: features
                 .iter()

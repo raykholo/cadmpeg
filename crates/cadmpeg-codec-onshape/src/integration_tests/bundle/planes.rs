@@ -606,3 +606,50 @@ fn accounting_reports_only_the_unused_datum_control() {
         ["parameter futureFlag has no projected design field; subject: Raised datum"]
     );
 }
+
+#[test]
+fn snapshot_planes_match_legacy_attachment_frames() {
+    let matrix = json!([
+        0.0, -1.0, 0.0, 0.002, 1.0, 0.0, 0.0, 0.003, 0.0, 0.0, 1.0, 0.007, 0.0, 0.0, 0.0, 1.0
+    ]);
+    let legacy = read(&matrix_bundle(&matrix)).unwrap().0;
+    let mut zip = zip::ZipWriter::new_append(Cursor::new(offset_bundle(false, "OFFSET"))).unwrap();
+    zip.start_file(
+        "partstudios/studio/featurescript.json",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    let snapshot = json!({"result":crate::test_support::snapshot_value(&json!({
+        "schemaVersion":1,
+        "sketchPlanes":{"Base sketch":{"origin":[0.002,0.003,0.007],"normal":[0.0,0.0,1.0],"x":[0.0,1.0,0.0]}}
+    }))});
+    zip.write_all(&json::to_vec(&snapshot).unwrap()).unwrap();
+    let bytes = zip.finish().unwrap().into_inner();
+    let (model, _) = read(&bytes).unwrap();
+    assert_eq!(
+        model.ir.design.sketches.len(),
+        legacy.ir.design.sketches.len()
+    );
+    assert_eq!(sketch_frame(&model), sketch_frame(&legacy));
+}
+
+#[test]
+fn unknown_snapshot_schema_names_the_member() {
+    let mut zip = zip::ZipWriter::new_append(Cursor::new(offset_bundle(false, "OFFSET"))).unwrap();
+    zip.start_file(
+        "partstudios/studio/featurescript.json",
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(
+        &json::to_vec(
+            &json!({"result":crate::test_support::snapshot_value(&json!({"schemaVersion":2}))}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let (_, report) = read(&zip.finish().unwrap().into_inner()).unwrap();
+    assert!(report.losses().iter().any(|loss| loss.code.as_deref()
+        == Some("onshape/snapshot.rejected")
+        && loss.detail.contains("featurescript.json")));
+}
