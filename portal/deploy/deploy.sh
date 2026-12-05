@@ -23,6 +23,7 @@ die() { echo "deploy: $*" >&2; exit 1; }
 cd "$repo"
 [[ $(git rev-parse --abbrev-ref HEAD) == main ]] || die "deploy from main"
 [[ -z $(git status --porcelain -- portal recipes.html expect.json drawings builders '*.pdf') ]] || die "uncommitted changes"
+python3 tools/booklet_pdf.py check >/dev/null || die "the booklet PDF is older than recipes.html: python3 tools/booklet_pdf.py render, commit, then deploy"
 rev=$(git rev-parse --short HEAD)
 
 sync_checkout() {

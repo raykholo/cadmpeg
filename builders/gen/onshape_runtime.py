@@ -244,6 +244,18 @@ def line(eid, a, b):
                          "dirX": dx / length, "dirY": dy / length}}
 
 
+def fit_spline(eid, pts, closed):
+    """A fit-point (interpolated) spline through sketch points in mm. A closed one is periodic AND ends on its first
+    point: posted periodic with the points left open, Onshape regenerates the sketch with no region and the extrude
+    of it fails. An open one goes through the points as given."""
+    pts = [tuple(p[:2]) for p in pts]
+    if closed and math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) > TOL_MM:
+        pts.append(pts[0])
+    return {"btType": "BTMSketchCurve-4", "entityId": eid,
+            "geometry": {"btType": "BTCurveGeometryInterpolatedSpline-116",
+                         "interpolationPoints": [c / 1000.0 for p in pts for c in p], "isPeriodic": closed}}
+
+
 def circle(eid, c, r):
     return {"btType": "BTMSketchCurve-4", "entityId": eid, "centerId": eid + ".center",
             "geometry": {"btType": "BTCurveGeometryCircle-115", "radius": r / 1000.0, "xCenter": c[0] / 1000.0,
@@ -1341,10 +1353,7 @@ class Builder:
                 ents.append(arc(pre, *arc_ends(e, frame)))
                 edges.append(pre)
             elif t == "interpolated_spline":
-                ents.append({"btType": "BTMSketchCurve-4", "entityId": pre,
-                             "geometry": {"btType": "BTCurveGeometryInterpolatedSpline-116",
-                                          "interpolationPoints": [c / 1000.0 for p in e["points"] for c in frame.local(p)],
-                                          "isPeriodic": bool(e.get("closed"))}})
+                ents.append(fit_spline(pre, [frame.local(p) for p in e["points"]], bool(e.get("closed"))))
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
@@ -4506,6 +4515,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        if (design.get("expect") or {}).get("note"):
+            # what the answer key records as not applied for this app (S02i: the bend transition), whatever the outcome
+            row["answer_key_note"] = design["expect"]["note"]
         results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:
