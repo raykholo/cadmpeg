@@ -1238,8 +1238,8 @@ mod tests {
         assert_eq!(step.extensions(), ["onshape-bundle"]);
         assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
         assert_eq!(section("O05"), "Onshape");
-        // Not in its builder's list (X10f), not an Onshape group (F01a), or not a twin (O01b).
-        for key in ["onshape:X10f", "onshape:F01a", "onshape:O01b"] {
+        // Not in its builder's list (P17f), not an Onshape group (F01a), or not a twin (O01b).
+        for key in ["onshape:P17f", "onshape:F01a", "onshape:O01b"] {
             assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for key in [
