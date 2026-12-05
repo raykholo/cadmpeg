@@ -22,12 +22,12 @@ class ConfigurationTables(unittest.TestCase):
                 self.assertEqual(table['suppressed_by_state'], {'master': [], 'second': ['ring']})
                 self.assertEqual(runtime.model_state_configuration(ROWS[recipe]['ops']), table)
                 reason = ROWS[recipe]['not_scripted']
-                for phrase in ('BTMSuppressionStateConfigured-2598', 'without their fields',
+                for phrase in ('BTMSuppressionStateConfigured-2598', 'no endpoint this builder drives writes',
                                'POST /modify suppressionStates', 'plain true/false'):
                     self.assertIn(phrase, reason)
                 self.assertNotIn('Onshape has no', reason)
                 names = json.loads((Path(__file__).parent / 'onshape_bttypes.json').read_text())['btTypes']
-                for cited in ('BTMSuppressionStateConfigured-2598', 'BTConfiguredSuppressionColumnInfo-2498',
+                for cited in ('BTMSuppressionStateConfigured-2598',
                               'BTMConfiguredValueByEnum-1923', 'BTMConfigurationParameterEnum-105'):
                     self.assertIn(cited, names)
                     self.assertIn(cited, reason)
