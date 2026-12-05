@@ -904,20 +904,28 @@ pub(super) fn unresolved_component_insert_placement(
     let bytes = bytes.get(..end)?;
     let relation = *scope.reference_members().values().next()?;
     let (occurrence_identity, matrix) = match scope.canonical_name_frame_length()? {
+        frame @ (456 | 460 | 584 | 588) => {
+            return typed_scope_placement(bytes, scope, start, relation, frame);
+        }
         256 | 257 | 267 => (
             exact_component_insert_identity_scope_shifted(bytes, start, relation)?,
             None,
         ),
-        261 => (
+        260 | 261 => (
             exact_component_insert_identity_scope(bytes, start, relation)
                 .or_else(|| exact_identity_insert_scope(bytes, start, relation, false))?,
             None,
         ),
-        frame @ (385 | 389 | 399) => {
-            let (value, offset, identity) = if frame == 385 {
+        frame @ (384 | 385 | 388 | 389 | 399) => {
+            let (value, offset, identity) = if matches!(frame, 384 | 385) {
                 exact_legacy_matrix_insert_prefix(bytes, start, relation)?
             } else {
-                exact_component_insert_scope_414_264_389(bytes, start, relation)?
+                exact_component_insert_scope_414_264_389(bytes, start, relation).or_else(|| {
+                    (frame == 399)
+                        .then(|| exact_matrix_insert_scope(bytes, start, relation, false))
+                        .flatten()
+                        .map(|(value, offset, identity)| (value, Some(offset), identity))
+                })?
             };
             (
                 identity,
@@ -935,8 +943,8 @@ pub(super) fn unresolved_component_insert_placement(
             exact_identity_insert_scope(bytes, start, relation, true)?,
             None,
         ),
-        400 | 404 => {
-            let shifted = scope.canonical_name_frame_length()? == 404;
+        393 | 400 | 404 => {
+            let shifted = matches!(scope.canonical_name_frame_length()?, 393 | 404);
             let (value, offset, identity) =
                 exact_matrix_insert_scope(bytes, start, relation, shifted)?;
             (
@@ -952,6 +960,58 @@ pub(super) fn unresolved_component_insert_placement(
     Some(assembly_features::DesignComponentInsertPlacement {
         occurrence_identity,
         matrix,
+    })
+}
+
+fn typed_scope_placement(
+    bytes: &[u8],
+    scope: &DesignParameterScope,
+    start: usize,
+    relation: u32,
+    frame: u64,
+) -> Option<assembly_features::DesignComponentInsertPlacement> {
+    use crate::records::identity::Located;
+
+    let shift = if matches!(frame, 460 | 588) { 4 } else { 0 };
+    let identity_at = start + typed_insert::OCCURRENCE_IDENTITY + shift;
+    let relation_at = start + typed_insert::RELATION_REFERENCE + shift;
+    let markers = start + typed_insert::MATRIX_MARKERS + shift;
+    let transform_at = start + typed_insert::TRANSFORM + shift;
+    let explicit = matches!(frame, 584 | 588);
+    let guid_at = if explicit {
+        start + typed_insert::NULL_GUID + shift
+    } else {
+        transform_at
+    };
+    let prefix = bytes.get(start + typed_insert::ZERO_PREFIX..identity_at)?;
+    if (shift == 0 && prefix != [0; 10])
+        || (shift != 0 && prefix != [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0])
+        || bytes.get(identity_at + 8..relation_at)? != [0; 4]
+        || bytes.get(markers..transform_at)? != [1, u8::from(!explicit)]
+    {
+        return None;
+    }
+    let (target, kind) = typed_local_reference(bytes, relation_at)?;
+    if target != relation
+        || !kind.eq_ignore_ascii_case(assembly_features::DERIVED_INSTANCE_RELATION_TYPE_GUID)
+    {
+        return None;
+    }
+    let end = fixed_utf16_ascii_eq(bytes, guid_at, NULL_COMPONENT_INSERT_GUID)?;
+    let table = usize::try_from(scope.reference_count_offset()).ok()?;
+    if bytes.get(end..table)? != [0; 3] {
+        return None;
+    }
+    Some(assembly_features::DesignComponentInsertPlacement {
+        occurrence_identity: View::u64_le_at(bytes, identity_at)?,
+        matrix: if explicit {
+            Some(Located {
+                value: rigid_transform_at(bytes, transform_at)?,
+                offset: u64::try_from(transform_at).ok()?,
+            })
+        } else {
+            None
+        },
     })
 }
 

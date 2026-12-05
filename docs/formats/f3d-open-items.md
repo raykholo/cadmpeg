@@ -3820,7 +3820,7 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Question.** Which source occurrence and containing component does a Component Insert scope select when its relation carrier or authored placement path remains unresolved?
 
-**Known.** The shared identity and matrix scope forms in §3.1 of `f3d.md` retain an occurrence identity, one relation reference, and a scope-local placement. This includes the 256-, 257-, 261- and 267-byte identity scopes and the 385-, 389- and 399-byte matrix scopes with legacy tails. The carrier contributes the source occurrence role used by external-reference binding. The scope occurrence identity can repeat across scopes.
+**Known.** The shared identity and matrix scope forms in §3.1 of `f3d.md` retain an occurrence identity, one relation reference, and a scope-local placement. This includes the 256-, 257-, 260-, 261-, 267-, 456- and 460-byte identity scopes and the 384-, 385-, 388-, 389-, 393-, 399-, 584- and 588-byte matrix scopes. The carrier contributes the source occurrence role used by external-reference binding. The scope occurrence identity can repeat across scopes.
 
 **Need.** Controlled assemblies with independently varied source occurrences, containing components, and placement matrices, including a retained relation with an unresolved source document.
 
@@ -4075,7 +4075,7 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Need.** The grammar of the 527-byte record before its repeated target, and an assembly that inserts one external design twice, so that the pose of the second occurrence can be checked against final geometry.
 
-**Note.** These scopes keep native Component Insert features with `feature.definition-incomplete`.
+**Note.** These scopes retain their occurrence identities and insertion placements in neutral component insertions. `feature.component-insert-membership-assumed` records the unresolved source membership under DR-491. A projected occurrence has an unresolved prototype; `assembly.component-insert-container-assumed` records the assumed root container.
 
 ### DR-575. SplitFace direction carrier type disagreement
 

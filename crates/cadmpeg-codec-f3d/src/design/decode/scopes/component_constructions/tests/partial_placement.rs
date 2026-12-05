@@ -389,3 +389,46 @@ fn complete_legacy_frames_use_the_stored_name_history_position() {
         }
     }
 }
+
+#[test]
+fn short_tails_keep_the_same_insertion_prologues() {
+    for (frame, base) in [(260, 261), (384, 385), (388, 389), (393, 404), (399, 400)] {
+        let (mut bytes, mut scope) = if matches!(base, 400 | 404) {
+            fixture(base, false)
+        } else {
+            let (bytes, scope, _, _) = legacy_fixture(base, "Component Insert");
+            (bytes, scope)
+        };
+        bytes.drain(frame..base);
+        scope
+            .try_edit(|draft| {
+                draft.frame_length = u64_from_index(frame);
+                draft.paired_byte_offset = u64_from_index(frame);
+            })
+            .unwrap();
+        let placement = unresolved_component_insert_placement(&bytes, &scope).unwrap();
+        assert_eq!(placement.occurrence_identity, 19);
+        let expected = match frame {
+            260 => [
+                [1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            384 | 388 => [
+                [0.6, -0.8, 0.0, 1.0],
+                [0.8, 0.6, 0.0, 2.0],
+                [0.0, 0.0, 1.0, 3.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+            _ => [
+                [0.0, -1.0, 0.0, 2.5],
+                [1.0, 0.0, 0.0, -4.0],
+                [0.0, 0.0, 1.0, 7.0],
+                [0.0, 0.0, 0.0, 1.0],
+            ],
+        };
+        assert_eq!(placement.transform().rows(), expected);
+        assert!(unresolved_component_insert_placement(&bytes[..frame - 1], &scope).is_none());
+    }
+}

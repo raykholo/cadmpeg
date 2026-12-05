@@ -9962,7 +9962,7 @@ Parsed by:
 
 Spec §3.1 · layout: byte offsets · size: 290 B
 
-The frame is 584 bytes; this record covers the prefix through the null GUID.
+The frame is 584 bytes; this record covers the prefix through the null GUID. The 456-byte identity form replaces the matrix markers with 01 01 and omits the 128-byte matrix: the null GUID starts at 86 and the ordered count at 165. The 460- and 588-byte forms replace the ten-zero-byte prefix with nine zero bytes and 01 00 00 00 00; fields from the occurrence identity move four bytes later.
 
 Parsed by:
 - `crates/cadmpeg-codec-f3d/src/design/decode/scopes/component_constructions.rs`

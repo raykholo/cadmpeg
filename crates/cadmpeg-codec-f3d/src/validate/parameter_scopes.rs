@@ -1031,17 +1031,26 @@ pub(super) fn validate_parameter_scopes(
                         scope.canonical_name_frame_length(),
                         placement.matrix.as_ref(),
                     ) {
-                        (Some(256 | 257 | 261 | 267 | 271 | 272 | 275 | 276), None) => true,
-                        (Some(385), Some(matrix)) => {
+                        (Some(256 | 257 | 260 | 261 | 267 | 271 | 272 | 275 | 276 | 456 | 460), None) => true,
+                        (Some(384 | 385), Some(matrix)) => {
                             scope.byte_offset().checked_add(u64_from_index(
                                 crate::layout::component_insert_scope_283_262_385::TRANSFORM,
                             )) == Some(matrix.offset)
                         }
-                        (Some(389 | 399), Some(matrix)) => scope
+                        (Some(388 | 389 | 399), Some(matrix)) => scope
                             .byte_offset()
                             .checked_add(u64_from_index(
                             crate::layout::component_insert_matrix_scope_414_264_prefix::TRANSFORM,
                         )) == Some(matrix.offset),
+                        (Some(frame @ (584 | 588)), Some(matrix)) => scope
+                            .byte_offset()
+                            .checked_add(u64_from_index(
+                                crate::layout::component_insert_typed_matrix_scope_584_prefix::TRANSFORM,
+                            ) + frame - 584) == Some(matrix.offset),
+                        (Some(393), Some(matrix)) => scope.byte_offset().checked_add(
+                            u64_from_index(crate::layout::component_insert_matrix_scope_400_prefix::TRANSFORM
+                                + 4),
+                        ) == Some(matrix.offset),
                         (Some(frame @ (400 | 404)), Some(matrix)) => scope
                             .byte_offset()
                             .checked_add(
