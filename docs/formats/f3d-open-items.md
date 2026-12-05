@@ -20,6 +20,14 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1203. Topology recipe as a swept profile
+
+**Question.** Which stored relation binds a topology-recipe profile operand to its selected Sketch regions when no counted Sketch-profile frame closes?
+
+**Known.** The recipe-selection type `5662F619-2281-4AD9-93DC-1FCFDA1062E7` derives from `6144EA59-3ACA-4172-9F14-A6531E94D69B` and serves topology selections. The `edge_recipe_data` envelope holds consecutive indexed records and a recipe program. A persistent selection identity of type `C46D3EEB-40E1-43FA-83DC-9CB204335417` stores ten zero bytes, a u64 local identity, asset and context GUIDs and a tail slot. Its local identity can name a source region. A match between an integer in a recipe body and an indexed record number establishes no reference field.
+
+**Need.** Saves of an Extrude and a Revolve that select a Sketch region and a planar body face in turn. Compare their profile-role operands, complete recipe envelopes, persistent selection identities and Sketch-profile records.
+
 ### DR-1202. Profile chain across Design streams
 
 **Question.** Which stored relation binds a profile chain to a Sketch in another Design stream when no same-stream placement matches its scope, container reference and owner text?

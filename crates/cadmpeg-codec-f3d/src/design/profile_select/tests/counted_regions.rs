@@ -343,7 +343,7 @@ fn counted_selection_binds_a_partial_interval_without_a_whole_curve_loop() {
                 "303".to_owned(),
             )
             .unwrap(),
-            paired_byte_offset: 0,
+            paired_byte_offset: 512,
         },
     )
     .unwrap();
@@ -442,7 +442,7 @@ fn counted_coincident_members_select_one_complete_inner_face() {
                 "303".to_owned(),
             )
             .unwrap(),
-            paired_byte_offset: 0,
+            paired_byte_offset: 512,
         },
     )
     .unwrap();
