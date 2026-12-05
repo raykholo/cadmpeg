@@ -101,47 +101,69 @@ fn resolve_pick(
     feature: &FeatureId,
     losses: &mut Vec<LossNote>,
 ) {
-    let matched = state.and_then(|state| {
-        let witness = pick.witness.as_ref()?.surface.as_ref()?;
-        let mut faces = state.faces.iter().filter(|face| {
-            let owner = state
-                .shells
-                .iter()
-                .find(|shell| shell.id == face.shell)
-                .and_then(|shell| {
-                    state
-                        .regions
-                        .iter()
-                        .find(|region| region.id == shell.region)
-                });
-            if !owner.is_some_and(|region| {
-                bodies.contains(&region.body)
-                    && state
-                        .bodies
-                        .iter()
-                        .any(|body| body.id == region.body && body.transform.is_none())
-            }) {
-                return false;
-            }
-            state
-                .surfaces
-                .iter()
-                .find(|surface| surface.id == face.surface)
-                .and_then(|surface| surface.geometry.solved())
-                .is_some_and(|surface| same_surface(witness, surface, tolerances))
-        });
-        match (faces.next(), faces.next()) {
-            (Some(face), None) => Some(face.id.clone()),
-            _ => None,
-        }
-    });
-    if let Some(face) = matched {
-        pick.resolved = Some(vec![EntityRef::Face(face)]);
-    } else {
+    let Some(state) = state else {
         losses.push(F3dLossCode::FeatureDesignOperandNative.note(format!(
-            "feature {feature}: the input face witness does not identify exactly one face of the preceding base geometry."
+            "feature {feature}: the input face witness has no resolved state."
         )));
+        return;
+    };
+    let Some(witness) = pick
+        .witness
+        .as_ref()
+        .and_then(|witness| witness.surface.as_ref())
+    else {
+        return;
+    };
+    let mut considered = 0usize;
+    let mut skipped = 0usize;
+    let mut matching = 0usize;
+    let mut matched = None;
+    for face in &state.faces {
+        let owner = state
+            .shells
+            .iter()
+            .find(|shell| shell.id == face.shell)
+            .and_then(|shell| {
+                state
+                    .regions
+                    .iter()
+                    .find(|region| region.id == shell.region)
+            })
+            .and_then(|region| state.bodies.iter().find(|body| body.id == region.body));
+        let Some(body) = owner.filter(|body| bodies.contains(&body.id)) else {
+            continue;
+        };
+        considered += 1;
+        if body
+            .transform
+            .is_some_and(|transform| transform != cadmpeg_ir::transform::Transform::identity())
+        {
+            skipped += 1;
+            continue;
+        }
+        let matches = state
+            .surfaces
+            .iter()
+            .find(|surface| surface.id == face.surface)
+            .and_then(|surface| surface.geometry.solved())
+            .is_some_and(|surface| same_surface(witness, surface, tolerances));
+        if matches {
+            matching += 1;
+            matched = Some(face.id.clone());
+        }
     }
+    if matching == 1 {
+        pick.resolved = matched.map(|face| vec![EntityRef::Face(face)]);
+        return;
+    }
+    let shared = if matching > 1 {
+        format!("; {matching} faces share the witness carrier")
+    } else {
+        String::new()
+    };
+    losses.push(F3dLossCode::FeatureDesignOperandNative.note(format!(
+        "feature {feature}: {considered} faces of base bodies considered, {skipped} skipped for placement, {matching} matching{shared}."
+    )));
 }
 
 fn same_surface(

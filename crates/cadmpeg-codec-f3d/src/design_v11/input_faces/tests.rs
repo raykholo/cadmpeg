@@ -119,6 +119,7 @@ fn two_matching_faces_keep_the_pick_native_and_charge_the_existing_loss() {
     );
     assert_eq!(pick, before);
     assert_eq!(losses.len(), 1);
+    assert!(losses[0].message.ends_with("2 faces of base bodies considered, 0 skipped for placement, 2 matching; 2 faces share the witness carrier."));
     assert_eq!(
         losses[0].code,
         F3dLossCode::FeatureDesignOperandNative.kind()
@@ -171,4 +172,87 @@ fn planes_match_by_normal_and_offset_and_cylinders_require_the_same_radius() {
         &SolvedSurfaceGeometry::Cylinder(cylinder(5.0)),
         &tolerances
     ));
+}
+
+#[test]
+fn equal_carriers_in_distinct_records_keep_the_faces_ambiguous() {
+    let (mut state, body) = state(2);
+    let mut other = state.surfaces[0].clone();
+    other.id = SurfaceId::mint("f3d:test:surface#2").unwrap();
+    state.faces[1].surface = other.id.clone();
+    state.surfaces.push(other);
+    let mut pick = pick();
+    let mut losses = Vec::new();
+    resolve_pick(
+        &mut pick,
+        Some(&state),
+        &[body],
+        &Tolerances::new(1e-6, 1e-9).unwrap(),
+        &FeatureId::mint("f3d:test:feature#2").unwrap(),
+        &mut losses,
+    );
+    assert!(pick.resolved.is_none());
+    assert!(losses[0]
+        .message
+        .ends_with("2 matching; 2 faces share the witness carrier."));
+}
+
+#[test]
+fn an_explicit_identity_body_transform_allows_a_unique_match() {
+    let (mut state, body) = state(1);
+    state.bodies[0].transform = Some(cadmpeg_ir::transform::Transform::identity());
+    let mut pick = pick();
+    let mut losses = Vec::new();
+    resolve_pick(
+        &mut pick,
+        Some(&state),
+        &[body],
+        &Tolerances::new(1e-6, 1e-9).unwrap(),
+        &FeatureId::mint("f3d:test:feature#2").unwrap(),
+        &mut losses,
+    );
+    assert_eq!(
+        pick.resolved,
+        Some(vec![EntityRef::Face(state.faces[0].id.clone())])
+    );
+    assert!(losses.is_empty());
+}
+
+#[test]
+fn missing_state_and_placed_faces_have_distinct_notes() {
+    let feature = FeatureId::mint("f3d:test:feature#2").unwrap();
+    let (mut state, body) = state(1);
+    let mut pick = pick();
+    let mut losses = Vec::new();
+    resolve_pick(
+        &mut pick,
+        None,
+        std::slice::from_ref(&body),
+        &Tolerances::default(),
+        &feature,
+        &mut losses,
+    );
+    assert!(losses[0]
+        .message
+        .ends_with("the input face witness has no resolved state."));
+    state.bodies[0].transform = Some(
+        cadmpeg_ir::transform::Transform::affine([
+            [1.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ])
+        .unwrap(),
+    );
+    resolve_pick(
+        &mut pick,
+        Some(&state),
+        &[body],
+        &Tolerances::default(),
+        &feature,
+        &mut losses,
+    );
+    assert!(pick.resolved.is_none());
+    assert!(losses[1]
+        .message
+        .ends_with("1 faces of base bodies considered, 1 skipped for placement, 0 matching."));
 }
