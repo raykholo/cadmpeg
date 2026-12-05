@@ -768,9 +768,9 @@ fn referenced_solved_surface_keeps_a_typed_face_carrier() {
         }
         reference.extend([Token::Long(0), Token::SubtypeClose]);
         let mut definition = ref_record(0, "spline", &[]);
-        definition.tokens = cache.clone();
+        definition.tokens = cache.clone().into();
         let mut surface = ref_record(1, "spline", &[]);
-        surface.tokens = reference;
+        surface.tokens = reference.into();
         let records = [
             definition,
             surface,
