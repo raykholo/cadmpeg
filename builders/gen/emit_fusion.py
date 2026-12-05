@@ -57,10 +57,10 @@ SHEET_BLOCKERS = {
 DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved "
             "to the cloud, which this builder never does")
 COMMON = {
-    'P20': None,
     # P: every part recipe. Fusion makes all of them with its own features.
     **dict.fromkeys('P%02d' % n for n in range(1, 17)),
     'P18': None,
+    'P20': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
