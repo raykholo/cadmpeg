@@ -43,3 +43,4 @@ mod partition_merge;
 mod pcurves;
 mod round_trip;
 mod sketch_losses;
+mod unstated_partitions;

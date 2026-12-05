@@ -18,8 +18,17 @@
 //! [`retire`] first keys a copy of the annotations of each record the delta
 //! of a configuration's evaluation holds by that evaluation (§3.2), so a
 //! retired record keeps them.
+//!
+//! A body that only the partition of a configuration that is not active
+//! holds and that no evaluation states after [`retire`] has no position in
+//! the model: no configuration record that the design states joins its
+//! partition. [`drop_unstated`] removes it and the records only it reaches,
+//! with a loss that names it, so that no stored body is current.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use cadmpeg_core::decode::DecodeContext;
+use cadmpeg_core::CodecError;
 
 use cadmpeg_ir::annotations::{AnnotationKey, Annotations};
 use cadmpeg_ir::appearance::AppearanceTarget;
@@ -34,8 +43,8 @@ use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::UnknownRecord;
 use cadmpeg_ir::AnnotationBuilder;
 
-use crate::design_v11::states::{remove_records, topology_ids};
-use crate::loss::SldprtLossCode;
+use crate::design_v11::states::{remove_records, topology_ids, unstated_records};
+use crate::loss::{NamedCount, SldprtLossCode};
 
 /// Annotates each record of the delta of each evaluation based on `Empty`
 /// as the geometry record of the same id is annotated, under the record's
@@ -72,6 +81,147 @@ pub(super) fn retire(
     losses: &mut Vec<LossNote>,
 ) {
     annotate_state_records(ir, annotations);
+    let retired = retired
+        .iter()
+        .map(|(id, configuration)| (id.clone(), Owner::Configuration(configuration.clone())))
+        .collect();
+    remove(ir, annotations, unknowns, &retired, losses);
+}
+
+/// The owner of a record that leaves the geometry.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Owner {
+    /// The configuration whose evaluation states it.
+    Configuration(ConfigurationId),
+    /// The partition, by its index, that holds it and that no stated
+    /// configuration joins.
+    Partition(usize),
+}
+
+impl Owner {
+    fn configuration(&self) -> Option<&ConfigurationId> {
+        match self {
+            Self::Configuration(configuration) => Some(configuration),
+            Self::Partition(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for Owner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Configuration(configuration) => write!(f, "configuration {configuration}"),
+            Self::Partition(partition) => write!(f, "partition Config-{partition}-Partition"),
+        }
+    }
+}
+
+/// Removes from the geometry the bodies of `stored`, by id with the index of
+/// their partition, that the geometry still holds and that no product
+/// definition lists, where a definition lists bodies: only the partitions of
+/// configurations that are not active hold them. A body that the evaluation
+/// of a configuration states leaves as in [`retire`]. A body that no
+/// evaluation states leaves with the records only it reaches, and one loss
+/// names each such body with its partition.
+pub(super) fn drop_unstated(
+    ctx: &DecodeContext<'_>,
+    ir: &mut CadIr,
+    annotations: &mut Annotations,
+    unknowns: &mut [UnknownRecord],
+    stored: &HashMap<BodyId, usize>,
+    losses: &mut Vec<LossNote>,
+) -> Result<(), CodecError> {
+    if ir.model.product_definitions.is_empty() {
+        return Ok(());
+    }
+    let listed = ir
+        .model
+        .product_definitions
+        .iter()
+        .flat_map(|definition| {
+            definition.bodies.iter().chain(
+                definition
+                    .instance_bodies
+                    .iter()
+                    .flat_map(|entry| &entry.bodies),
+            )
+        })
+        .collect::<HashSet<_>>();
+    let stated = ir
+        .design
+        .evaluations
+        .iter()
+        .filter_map(|evaluation| {
+            Some((
+                evaluation.configuration.as_ref()?,
+                evaluation.content.as_ref()?,
+            ))
+        })
+        .flat_map(|(configuration, content)| {
+            content
+                .delta
+                .records
+                .bodies
+                .iter()
+                .map(move |body| (&body.id, configuration))
+        })
+        .collect::<HashMap<_, _>>();
+    let mut leaving = Vec::new();
+    let mut kept = Vec::new();
+    for body in &ir.geometry.bodies {
+        match stored.get(&body.id).filter(|_| !listed.contains(&body.id)) {
+            Some(&partition) => leaving.push((
+                body.id.clone(),
+                stated
+                    .get(&body.id)
+                    .map_or(Owner::Partition(partition), |configuration| {
+                        Owner::Configuration((*configuration).clone())
+                    }),
+            )),
+            None => kept.push(body.id.clone()),
+        }
+    }
+    if leaving.is_empty() {
+        return Ok(());
+    }
+    let mut named = NamedCount::default();
+    for (body, owner) in &leaving {
+        if let Owner::Partition(partition) = owner {
+            named.push(&format!("{} (Config-{partition}-Partition)", body.as_str()));
+        }
+    }
+    if !named.is_empty() {
+        losses.push(SldprtLossCode::ConfigStateUnstated.note(format!(
+            "{} bodies that only the partitions of configurations that are not active hold \
+             leave the geometry: no configuration record that the design states joins their \
+             partition, so no evaluation states them and they are not current: {named}",
+            named.count()
+        )));
+    }
+    let bodies = leaving
+        .iter()
+        .map(|(body, _)| body.clone())
+        .collect::<Vec<_>>();
+    let gone = unstated_records(ctx, &ir.geometry, &bodies, &kept)?
+        .into_iter()
+        .filter_map(|(id, position)| Some((id, leaving.get(position)?.1.clone())))
+        .collect::<BTreeMap<_, _>>();
+    remove(ir, annotations, unknowns, &gone, losses);
+    Ok(())
+}
+
+/// Removes the `retired` geometry records, with every model reference to
+/// them: [`retire_model`], with one loss per owner for the feature outputs on
+/// them that its evaluation's face names do not state; the appearance
+/// bindings on them, and the appearances only those bindings used, with one
+/// loss per owner; their annotations and the unknown-record links to them.
+fn remove(
+    ir: &mut CadIr,
+    annotations: &mut Annotations,
+    unknowns: &mut [UnknownRecord],
+    retired: &BTreeMap<String, Owner>,
+    losses: &mut Vec<LossNote>,
+) {
     if retired.is_empty() {
         return;
     }
@@ -93,7 +243,7 @@ pub(super) fn retire(
             .collect::<HashMap<_, _>>();
         // Per configuration: the bindings, and the face bindings whose colour
         // the face record states.
-        let mut bindings = BTreeMap::<&ConfigurationId, (usize, usize)>::new();
+        let mut bindings = BTreeMap::<&Owner, (usize, usize)>::new();
         for binding in &ir.model.appearance_bindings {
             let Some((id, configuration)) =
                 target_id(&binding.target.entity).and_then(|id| Some((id, retired.get(id)?)))
@@ -113,17 +263,17 @@ pub(super) fn retire(
         for (configuration, (count, on_faces)) in bindings {
             losses.push(
                 SldprtLossCode::ConfigStatePresentationUnstated.note(format!(
-                "configuration {configuration}: {count} appearance binding(s) on the records of \
+                    "{configuration}: {count} appearance binding(s) on the records of \
                  its state are not stated, because a model target cannot name a state that is \
                  not current; {on_faces} of them state the colour that their face's record \
                  keeps."
-            )),
+                )),
             );
         }
     }
     for (configuration, count) in retire_model(ir, retired) {
         losses.push(SldprtLossCode::ConfigStateOutputsUnstated.note(format!(
-            "configuration {configuration}: {count} feature output(s) on the bodies of its state \
+            "{configuration}: {count} feature output(s) on the bodies of its state \
              are not stated: a model feature state cannot name a body of a state that is not \
              current, and the configuration's evaluation names that feature on no face of that \
              body."
@@ -180,13 +330,10 @@ fn target_id(target: &AppearanceTarget) -> Option<&str> {
 /// evaluation states them. Returns, per configuration whose state holds the
 /// bodies, the number of configuration feature-state outputs removed whose
 /// feature the configuration's evaluation names on no face of the body.
-fn retire_model(
-    ir: &mut CadIr,
-    retired: &BTreeMap<String, ConfigurationId>,
-) -> BTreeMap<ConfigurationId, usize> {
+fn retire_model(ir: &mut CadIr, retired: &BTreeMap<String, Owner>) -> BTreeMap<Owner, usize> {
     let gone = |id: &str| retired.contains_key(id);
     let named = named_producers(ir, retired);
-    let mut unstated = BTreeMap::<ConfigurationId, usize>::new();
+    let mut unstated = BTreeMap::<Owner, usize>::new();
     remove_records(&mut ir.geometry, retired);
     for feature in &mut ir.model.features {
         if feature
@@ -219,9 +366,11 @@ fn retire_model(
                     let Some(owner) = retired.get(body.as_str()) else {
                         continue;
                     };
-                    let stated = named
-                        .get(&(owner.clone(), body.clone()))
-                        .is_some_and(|features| features.contains(feature));
+                    let stated = owner.configuration().is_some_and(|configuration| {
+                        named
+                            .get(&(configuration.clone(), body.clone()))
+                            .is_some_and(|features| features.contains(feature))
+                    });
                     if !stated {
                         *unstated.entry(owner.clone()).or_default() += 1;
                     }
@@ -238,9 +387,12 @@ fn retire_model(
 /// (§5.7).
 fn named_producers(
     ir: &CadIr,
-    retired: &BTreeMap<String, ConfigurationId>,
+    retired: &BTreeMap<String, Owner>,
 ) -> BTreeMap<(ConfigurationId, BodyId), BTreeSet<FeatureId>> {
-    let configurations = retired.values().collect::<BTreeSet<_>>();
+    let configurations = retired
+        .values()
+        .filter_map(Owner::configuration)
+        .collect::<BTreeSet<_>>();
     let mut named = BTreeMap::<_, BTreeSet<FeatureId>>::new();
     for evaluation in &ir.design.evaluations {
         let (Some(configuration), Some(content)) = (&evaluation.configuration, &evaluation.content)
