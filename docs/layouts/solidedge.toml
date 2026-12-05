@@ -1231,7 +1231,31 @@ note = "Offsets are relative to the end of the function name."
 
 [[record.gap]]
 offset = 0
-size = 352
+size = 296
+note = "Other feature fields."
+
+[[record.field]]
+name = "first_limit"
+offset = 296
+type = "u32"
+source = "spec"
+anchor = "| 296 | `ReferencePlaneObject` first limit |"
+
+[[record.gap]]
+offset = 300
+size = 24
+note = "Other feature fields."
+
+[[record.field]]
+name = "second_limit"
+offset = 324
+type = "u32"
+source = "spec"
+anchor = "| 324 | `ReferencePlaneObject` second limit |"
+
+[[record.gap]]
+offset = 328
+size = 24
 note = "Other feature fields."
 
 [[record.field]]

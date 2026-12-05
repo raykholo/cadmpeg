@@ -96,8 +96,8 @@
 
 **Question.** What selects the taper side and the slot at 520, how do end pitch and pitch increment define the pitch law, and where are the start angle and start plane stored?
 
-**Known.** End pitch and pitch increment change the scalar objects named at 408 and 436 bytes after the function name, respectively. The scalar object named at 520 stays unchanged in both forms. In a two-plane extent, the slots at 296 and 324 name same-class objects of 1012 bytes. Moving the start limit changes bytes in `[21, 29)` and `[102, 221)` of the first target. Changes in the second target are confined to `[924, 928)` and `[964, 967)`. The target class and the meanings of these changed fields remain unresolved.
+**Known.** The slots at 296 and 324 name 1012-byte `ReferencePlaneObject` objects directly. The first target changes in `[21, 29)` and `[102, 221)` when the first limit moves. The fixed second target changes only in trailing fields. End pitch and pitch increment change the scalar objects named at 408 and 436, respectively. The scalar at 520 stays unchanged.
 
-**Need.** A helix with each taper side and a start angle, with each option cleared in a second save. Identify the classes and reference fields of the two limiting objects. Compare the first target and its referenced plane for two displaced start limits; hold the second limit fixed. Compare reopened pitch, height, turns and geometry for two end pitches and two pitch increments against the finite control to select the pitch law.
+**Need.** Save each taper side with its option active and cleared. Save an active start angle and its cleared form. Save a two-plane control and two displaced first limits with the second limit fixed; compare the plane coordinate fields. Save two end pitches and two pitch increments against a finite control; compare reopened pitch, height, turns and volume to select the pitch law. Include an independent equality pair.
 
 **Note.** The automation interface has no writable taper-angle member on the helical protrusion. A start plane alone is rejected. A pair of limiting planes selects kind `15`.

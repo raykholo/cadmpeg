@@ -58,6 +58,17 @@ pub(crate) fn helix_document(
     let end = body.len() - 128 - 4;
     body.resize(end + 520 + 4, 0);
     let mut extra = profile_group(EXTENT_SET, frame, 1, 200, members);
+    if spec.kind == 15.0 {
+        for (after, id) in [(296, 900_u32), (324, 901_u32)] {
+            body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
+            extra.push(super::Object {
+                id,
+                form: 0,
+                flags: 0,
+                body: vec![0; 1004],
+            });
+        }
+    }
     let table = [
         (
             68,

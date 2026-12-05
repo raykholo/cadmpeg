@@ -30,8 +30,8 @@ use cadmpeg_ir::design::names::CodecName;
 
 use crate::construction;
 use crate::extents::{
-    axis_at, double_slot, is, output, profile_of, profile_selection, Profile, KIND_FINITE,
-    MM_PER_M, PART_CLASS,
+    axis_at, double_slot, is, named, output, profile_of, profile_selection, slot, Profile,
+    KIND_FINITE, MM_PER_M, PART_CLASS,
 };
 use crate::features::{feature_id, function_span, Kind, Listed};
 use crate::loss::SolidEdgeLossCode;
@@ -270,6 +270,32 @@ pub(crate) fn project(
             continue;
         };
         let id = feature_id(entry.object);
+        if double_slot(cluster, types, &object, end, KIND_AFTER_NAME, "extent kind")
+            .is_ok_and(|kind| is(kind, 15.0))
+        {
+            if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                if let FeatureOperation::Native { native_options, .. } =
+                    &mut feature.definition.operation
+                {
+                    for (after, name) in [
+                        (crate::layout::helix_options::FIRST_LIMIT, "first_limit"),
+                        (crate::layout::helix_options::SECOND_LIMIT, "second_limit"),
+                    ] {
+                        if let Ok(target) = slot(&object, end, after) {
+                            if named(cluster, types, target, name)
+                                .is_ok_and(|(_, class)| class == "ReferencePlaneObject")
+                            {
+                                insert(
+                                    native_options,
+                                    name,
+                                    NativeOption::Integer(Dimension::Literal(i64::from(target))),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let read = match profile_of(ir, &id) {
             Some(profile) => helix(cluster, types, &object, end, &profile),
             None => Err("the profile is not a stated sketch".to_owned()),

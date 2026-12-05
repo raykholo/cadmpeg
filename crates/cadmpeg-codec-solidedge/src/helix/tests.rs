@@ -286,3 +286,24 @@ fn variable_pitch_names_the_nominal_law_assumption() {
         }
     }
 }
+
+#[test]
+fn plane_limits_keep_the_direct_plane_references() {
+    let result = helix(&HelixSpec {
+        kind: 15.0,
+        ..HelixSpec::default()
+    });
+    let FeatureOperation::Native { native_options, .. } =
+        &result.ir().design.features[0].definition.operation
+    else {
+        panic!("native helix")
+    };
+    for (name, expected) in [
+        ("solidedge:first_limit", 900),
+        ("solidedge:second_limit", 901),
+    ] {
+        assert!(native_options.iter().any(|(key, value)| key.as_str() == name
+            && matches!(value, NativeOption::Integer(Dimension::Literal(id)) if *id == expected)));
+    }
+    unread(&result);
+}

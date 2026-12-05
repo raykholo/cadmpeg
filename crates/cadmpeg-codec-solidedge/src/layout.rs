@@ -418,3 +418,17 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §13.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `helix_options` record.
+///
+/// Spec §6.5. Record length 524 B.
+///
+/// ```text
+/// Offsets are relative to the end of the function name.
+/// ```
+pub(crate) mod helix_options {
+    /// Offset of `first_limit` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const FIRST_LIMIT: usize = 296;
+    /// Offset of `second_limit` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const SECOND_LIMIT: usize = 324;
+}

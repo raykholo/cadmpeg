@@ -471,6 +471,8 @@ these object identifiers after the end of its function name (§4.2):
 | 212 | `Double Value Object` pitch |
 | 240 | `Double Value Object` revolution count |
 | 268 | `Double Value Object` hand |
+| 296 | `ReferencePlaneObject` first limit |
+| 324 | `ReferencePlaneObject` second limit |
 | 352 | `Double Value Object` taper angle |
 | 408 | `Double Value Object` end pitch |
 | 436 | `Double Value Object` pitch increment |
@@ -485,7 +487,8 @@ the angle taper; a zero angle gives a constant radius. The end pitch and
 pitch increment are lengths in metres.
 
 The extent kind is `13` for a finite helix and `15` for a helix limited
-by two planes.
+by two planes. The limiting objects are 1012 bytes long. Each slot names
+the plane object directly.
 
 The helix starts at the profile and turns about the axis. The profile is
 the swept section. The start-end value `29` advances the helix along the axis
