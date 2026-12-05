@@ -31,7 +31,7 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A26a', 'A26b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
@@ -39,7 +39,7 @@ NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
                 'A20c': 'Mirror',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23b': 'virtual',
-                'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
+                'A24a': 'flexible', 'A24b': 'flexible'}
 
 
 class Recorder(Application):
@@ -1108,6 +1108,34 @@ class LinkedSourceTest(unittest.TestCase):
             self.assertEqual(row['status'], 'failed')
             self.assertEqual(len(bodies(client, 'instances')), 0 if endpoint == 'version' else 2)
 
+class ConfiguredPartInstances(unittest.TestCase):
+    def test_a26_configuration_encoding_and_read_back(self):
+        for recipe, active in [('A26a', 'Tall'), ('A26b', 'Default')]:
+            row, client, log = build(recipe)
+            self.assertEqual(row['status'], 'ok', log)
+            self.assertEqual(bodies(client, 'configurationencodings'), [
+                {'parameters': [{'parameterId': 'ConfigInput', 'parameterValue': active}]}])
+            inserted = bodies(client, 'instances')[0]
+            self.assertEqual(inserted['configuration'], 'ConfigInput%3D' + active)
+            self.assertEqual(top_instances(client)[0]['configuration'], inserted['configuration'])
+
+    def test_encoding_failure_inserts_nothing(self):
+        client = mock_for(['A26a'])
+        client.fail('configurationencodings', 400)
+        row, client, log = build('A26a', client)
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(bodies(client, 'instances'), [])
+
+    def test_read_back_must_keep_configuration(self):
+        class MissingConfiguration(Recorder):
+            def assembly_definition(self, eid):
+                result = super().assembly_definition(eid)
+                for instance in result['rootAssembly']['instances']:
+                    instance.pop('configuration', None)
+                return result
+        row, client, log = build('A26a', MissingConfiguration(ROWS['A26a']))
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('configuration read-back mismatch', log)
 
 def setUpModule():
     from unittest.mock import patch

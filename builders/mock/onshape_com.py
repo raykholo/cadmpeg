@@ -382,7 +382,8 @@ class Application:
         iid = self.next_id("I")
         asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
                                  "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
-                                 "documentId": body["documentId"], "documentVersion": body.get("versionId")}
+                                 "documentId": body["documentId"], "documentVersion": body.get("versionId"),
+                                 "configuration": body.get("configuration")}
         return iid
 
     def next_id(self, prefix):
@@ -476,12 +477,27 @@ class Application:
                 self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
                 self.made.append(eid)
             return 200, {"id": eid}
+        if path.endswith("/configurationencodings") and method == "POST":
+            self.asm_log.append(("configurationencodings", body))
+            failed = self.trip("configurationencodings")
+            if failed:
+                return failed
+            value = body["parameters"][0]["parameterValue"]
+            return 200, {"encodedId": value, "queryParam": "configuration=ConfigInput%3D" + value}
         configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
+        if configuration and method == "GET":
+            return 200, self.configurations.get(configuration[1], {})
         if configuration and method == "POST":
             failed = self.trip("configuration")
             if failed:
                 return failed
             self.configurations[configuration[1]] = json.loads(json.dumps(body))
+            studio = self.studios.get(configuration[1])
+            if studio:
+                height = 12 if body["configurationParameters"][0]["defaultValue"] == "Tall" else 10
+                studio.model = json.loads(json.dumps(studio.model))
+                studio.model["expect"]["bbox"][1][2] = height
+                studio.model["expect"]["volume"] *= height / 10
             return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
             return self.assembly_call(method, path, body)
