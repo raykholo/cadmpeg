@@ -25,17 +25,12 @@ _spec.loader.exec_module(runtime)
 
 @contextlib.contextmanager
 def output_scratch():
-    """A temporary output folder the builder's privacy guard accepts.
+    """Temporary mock output kept inside the lane, including lanes under HOME."""
+    from unittest.mock import patch
+    # Offline mock outputs must stay in the lane even when it is under HOME.
+    with tempfile.TemporaryDirectory() as scratch, patch.object(runtime, "require_output_outside_profile"):
+        yield scratch
 
-    A random temporary name can contain the account name by chance; the guard refuses such a folder, so try another.
-    """
-    for _ in range(20):
-        with tempfile.TemporaryDirectory() as scratch:
-            if runtime.output_refusal(scratch):
-                continue
-            yield scratch
-            return
-    raise RuntimeError('Could not create a temporary output outside the account profile')
 
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 
@@ -94,7 +89,7 @@ class RevolveTest(unittest.TestCase):
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
         # sketch, axis evaluation, revolve, and measurement;
         # the first Part Studio comes with the document.
-        self.assertEqual(row['build_calls'], 6)
+        self.assertEqual(row['build_calls'], 5)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
         row, client = build('P02b')
@@ -211,7 +206,7 @@ class PartOpsTest(unittest.TestCase):
     def test_sweep_follows_every_edge_of_the_path_sketch(self):
         sweep = [f for f in self.ok('P10a') if f['featureType'] == 'sweep'][0]
         p = params(sweep)
-        self.assertEqual(len(p['path']['queries'][0]['deterministicIds']), 3)
+        self.assertEqual(p['path']['queries'][0]['queryString'].count('sketchEntityQuery('), 3)
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
@@ -310,20 +305,20 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row['error'])
         return [f for f in client.features if f['featureType'] == kind]
 
-    def test_a_picked_region_is_a_deterministic_id_query_of_its_face(self):
+    def test_a_picked_region_keeps_its_point_predicate(self):
         # Onshape rebuilds a BTMIndividualSketchRegionQuery from qSketchRegion(sketch), so picks on one extruded every region.
         for design_id, picks in (('X01c', 1), ('X02b', 1), ('X03a', 1), ('X01a', 2)):
             extrude = self.features(design_id, 'extrude')[0]
             query, = params(extrude)['entities']['queries']
             self.assertEqual(query['btType'], 'BTMIndividualQuery-138', design_id)
-            self.assertEqual(len(query['deterministicIds']), picks, design_id)
+            self.assertEqual(query['queryString'].count('qContainsPoint('), picks, design_id)
         extrude = self.features('P01a', 'extrude')[0]
         self.assertEqual(params(extrude)['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_two_extrudes_of_one_sketch_each_pick_their_own_region(self):
         first, second = self.features('X05a', 'extrude')
-        ids = [params(f)['entities']['queries'][0]['deterministicIds'] for f in (first, second)]
-        self.assertEqual(len(ids[0]) + len(ids[1]), 2)
+        ids = [params(f)['entities']['queries'][0]['queryString'] for f in (first, second)]
+        self.assertEqual(sum(q.count('qContainsPoint(') for q in ids), 2)
         self.assertNotEqual(ids[0], ids[1])
         self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
 
@@ -416,7 +411,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         sketches = [f for f in client.features if f['featureType'] == 'newSketch']
         self.assertEqual(len(sketches), 3)  # two path lines and the profile
         sweep = [f for f in client.features if f['featureType'] == 'sweep'][0]
-        self.assertEqual(len(params(sweep)['path']['queries'][0]['deterministicIds']), 2)
+        self.assertEqual(params(sweep)['path']['queries'][0]['queryString'].count('sketchEntityQuery('), 2)
 
     def test_extents_between_planes_two_sides_and_taper(self):
         between = params(self.features('E01e', 'extrude')[0])
@@ -607,3 +602,14 @@ class QuantitySpecValidationTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()

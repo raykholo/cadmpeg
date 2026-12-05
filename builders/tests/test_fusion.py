@@ -154,7 +154,7 @@ class FusionTests(unittest.TestCase):
         # F45 adds the planar and cross-component curved To Object designs.
         expected = set("""F01a F01b F02a F02b F03a F03b F03c F03d F04a F04b F04c F04d F04e
             F05a F05b F06a F06b F07a F07b F07c F08a F08b F08c F08d F08e F08f F08g F08h F09a F10a F10b F10c F10d F10e F10f F10g F10h
-            F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l
+            F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l F13a F13b
             F15a F15b F15c F15d F15e F15f F16a F16b F16c F16d F16e F16f F16h
             F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
             F20a F20b F20c F20d F22a F22c F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
@@ -181,7 +181,9 @@ class FusionTests(unittest.TestCase):
         api_names = {'Extrude':'extrude','Revolve':'revolve','Hole':'hole','Fillet':'fillet',
                      'Chamfer':'chamfer','Pattern_rect':'rectangularPattern','Pattern_circ':'circularPattern',
                      'Thread':'thread','Shell':'shell','Joint':'joint','JointOrigin':'jointOrigin',
-                     'MoveBody':'move'}
+                     'MoveBody':'move',
+                     # Coils are built as a sweep along a helix wire.
+                     'Coil':'sweep'}
         def native_sequence(features):
             result = []
             for feature in features:

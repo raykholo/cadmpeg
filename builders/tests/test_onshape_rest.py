@@ -74,3 +74,35 @@ class RestTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'matched 0'):
             b.resolve([('face', {'contains': [15, 5, 0], 'normal': 'Z'})])
         self.assertEqual(c.featurescript_calls, 0)
+
+
+    def test_feature_queries_preserve_selector_predicates(self):
+        b, c = self.builder()
+        selectors = [('sketch_edge', ('sk1', 'e2')),
+                     ('region', ('sk1', [1, 2, 3])),
+                     ('created', ('sweep1', 'EDGE'))]
+        rows = b.resolve(selectors)
+        queries = [runtime.ids_query(r['ids'])['queryString'] for r in rows]
+        self.assertEqual(queries[0], 'query=sketchEntityQuery(makeId("sk1"), EntityType.EDGE, "e2");')
+        self.assertEqual(queries[1], 'query=qContainsPoint(qSketchRegion(makeId("sk1")), vector(1.0, 2.0, 3.0) * millimeter);')
+        self.assertEqual(queries[2], 'query=qCreatedBy(makeId("sweep1"), EntityType.EDGE);')
+        self.assertEqual(c.featurescript_calls, 0)
+
+    def test_bounds_select_only_solid_parts(self):
+        b, c = self.builder({'bodydetails': {'bodies': [
+            {'id': 'solid', 'type': 'SOLID'}, {'id': 'flat', 'type': 'SHEET'}]}})
+        result, _ = b.measure()
+        self.assertFalse(result['tight'])
+        paths = [path for _, path in c.log if path.endswith('/boundingboxes')]
+        self.assertEqual(paths, ['/parts/d/d/w/w/e/e/partid/solid/boundingboxes'])
+
+    def test_circle_axis_uses_rest_direction_and_original_tolerances(self):
+        b, c = self.builder({'bodydetails': {'bodies': [{
+            'id': 'solid', 'type': 'SOLID', 'edges': [
+                {'id': 'circle', 'curve': {'type': 'CIRCLE',
+                 'direction': [0, 0, 1], 'origin': [0, 0, .01]}}]}]}})
+        row, = b.resolve([('circle_axis', ([0, 0, 0], [0, 0, 1]))])
+        self.assertEqual(row['ids'], ['circle'])
+        self.assertEqual(c.featurescript_calls, 0)
+        row, = b.resolve([('circle_axis', ([1, 0, 0], [0, 0, 1]))])
+        self.assertEqual(row['ids'], [])

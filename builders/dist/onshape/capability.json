@@ -148,16 +148,16 @@
   "why_not": ""
  },
  "A16a": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16b": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16c": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A17a": {
   "scripted": true,
@@ -260,12 +260,12 @@
   "why_not": ""
  },
  "A26a": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "A26b": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "D13a": {
   "scripted": true,
@@ -544,6 +544,10 @@
   "why_not": ""
  },
  "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P18a": {
   "scripted": true,
   "why_not": ""
  },

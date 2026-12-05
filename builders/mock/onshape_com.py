@@ -370,6 +370,22 @@ class Application:
             entry[1] -= 1
         return entry[0], {"message": "mock failure of %s" % name, "status": entry[0]}
 
+    def insert_instance(self, asm, body):
+        """Add one instance as Onshape inserts it, at the identity; None when its element does not exist."""
+        source = body["elementId"]
+        if source in self.assemblies:
+            kind = "Assembly"
+        elif source in self.studios and body.get("isWholePartStudio"):
+            kind = "Part Studio"
+        else:
+            return None
+        iid = self.next_id("I")
+        asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                 "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
+                                 "documentId": body["documentId"], "documentVersion": body.get("versionId"),
+                                 "configuration": body.get("configuration")}
+        return iid
+
     def next_id(self, prefix):
         self.ids += 1
         return "%s%d" % (prefix, self.ids)
@@ -417,22 +433,28 @@ class Application:
             if path.endswith("/latestdocumentreferences"):
                 latest = next(reversed(self.versions))
                 for instance in self.assemblies[eid]["instances"].values():
-                    if instance.get("versionId"):
-                        instance["versionId"] = latest
+                    if instance.get("documentVersion"):
+                        instance["documentVersion"] = latest
             for update in body.get("referenceUpdates", []):
                 for iid in update["idsToUpdate"]:
-                    self.assemblies[eid]["instances"][iid].update(update["toReference"])
+                    # The definition names an instance's version documentVersion; a reference names it versionId.
+                    to = dict(update["toReference"])
+                    if "versionId" in to:
+                        to["documentVersion"] = to.pop("versionId")
+                    self.assemblies[eid]["instances"][iid].update(to)
             return 200, {}
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
+            assert body.get("isPublic") is False
+            assert body.get("ownerType", 0) == 0
             self.document_count = getattr(self, "document_count", 0) + 1
             did = "d" * 24 if self.document_count == 1 else self.next_id("D")
             return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
-        snapshot = re.match(r"/partstudios/d/\w+/v/(\w+)/e/(\w+)/", path)
+        snapshot = re.match(r"/(?:partstudios|parts)/d/\w+/v/(\w+)/e/(\w+)/", path)
         if snapshot:
             return self.versions[snapshot[1]][snapshot[2]].call(method, path.replace("/v/" + snapshot[1], "/w/" + "w" * 24), query, body)
-        studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
+        studio = re.match(r"/(?:partstudios|parts)/d/\w+/w/\w+/e/(\w+)/", path)
         if studio and studio[1] in self.studios:
             child = self.studios[studio[1]]
             if method == "POST" and path.endswith("/features") and body["feature"].get("featureType") == "extrude":
@@ -455,12 +477,27 @@ class Application:
                 self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
                 self.made.append(eid)
             return 200, {"id": eid}
+        if path.endswith("/configurationencodings") and method == "POST":
+            self.asm_log.append(("configurationencodings", body))
+            failed = self.trip("configurationencodings")
+            if failed:
+                return failed
+            value = body["parameters"][0]["parameterValue"]
+            return 200, {"encodedId": value, "queryParam": "configuration=ConfigInput%3D" + value}
         configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
+        if configuration and method == "GET":
+            return 200, self.configurations.get(configuration[1], {})
         if configuration and method == "POST":
             failed = self.trip("configuration")
             if failed:
                 return failed
             self.configurations[configuration[1]] = json.loads(json.dumps(body))
+            studio = self.studios.get(configuration[1])
+            if studio:
+                height = 12 if body["configurationParameters"][0]["defaultValue"] == "Tall" else 10
+                studio.model = json.loads(json.dumps(studio.model))
+                studio.model["expect"]["bbox"][1][2] = height
+                studio.model["expect"]["volume"] *= height / 10
             return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
             return self.assembly_call(method, path, body)
@@ -469,6 +506,7 @@ class Application:
                 self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
         if path.endswith("/features") and method == "POST":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("F"))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
@@ -539,41 +577,45 @@ class Application:
             return failed or (200, self.assembly_definition(match[1]))
         if method != "POST":
             raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+        if suffix == "/transformedinstances":
+            self.asm_log.append(("transformedinstances", body))
+            failed = self.trip("instances")
+            if failed:
+                return failed
+            for group in body["transformGroups"]:
+                for instance in group["instances"]:
+                    iid = self.insert_instance(asm, instance)
+                    if iid is None:
+                        return 404, {"message": "no element %s to insert" % instance["elementId"]}
+                    asm["instances"][iid]["transform"] = list(group["transform"])
+            return 200, ""
         if suffix == "/instances":
             self.asm_log.append(("instances", body))
             failed = self.trip("instances")
             if failed:
                 return failed
-            source = body["elementId"]
-            if source in self.assemblies:
-                kind = "Assembly"
-            elif source in self.studios and body.get("isWholePartStudio"):
-                kind = "Part Studio"
-            else:
-                return 404, {"message": "no element %s to insert" % source}
-            iid = self.next_id("I")
-            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
-                                     "fixed": False, "hidden": False, "transform": IDENTITY_16,
-                                     "documentId": body["documentId"], "versionId": body.get("versionId")}
+            if self.insert_instance(asm, body) is None:
+                return 404, {"message": "no element %s to insert" % body["elementId"]}
             return 200, ""
-        if suffix in ("/occurrencetransforms", "/occurrences"):
-            name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
-            self.asm_log.append((name, body))
-            failed = self.trip(name)
+        if suffix == "/occurrences":
+            return 404, {"message": "unknown endpoint"}
+        if suffix == "/modify":
+            self.asm_log.append(("modify", body))
+            for iid, state in body["suppressionStates"].items():
+                asm["instances"][iid]["suppressed"] = state["value"] == "true"
+            return 200, {}
+        if suffix == "/occurrencetransforms":
+            self.asm_log.append(("transforms", body))
+            failed = self.trip("transforms")
             if failed:
                 return failed
+            if any(asm["instances"][occ["path"][0]].get("fixed") for occ in body["occurrences"]):
+                return 400, {"message": "Attempt to transform a fixed instance(s) failed.", "code": 9999, "status": 400}
             for occ in body["occurrences"]:
-                if len(occ["path"]) != 1 or occ["path"][0] not in asm["instances"]:
-                    return 404, {"message": "no occurrence %s" % occ["path"]}
-                inst = asm["instances"][occ["path"][0]]
-                if name == "transforms":
-                    inst["transform"] = list(body["transform"])
-                else:
-                    for field in ("fixed", "hidden", "suppressed"):
-                        if field in body:
-                            inst[field] = body[field]
-            return 200, {}
+                asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
+            return 200, ""
         if suffix == "/features":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("M"))
             name = "connector" if feat["featureType"] == "mateConnector" else "mate"
             self.asm_log.append((name, body))
@@ -653,7 +695,12 @@ class Application:
 
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
-        solid fails: every face of the slab becomes a wall and the walls collide."""
+        solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
+        Onshape does over REST."""
+        if feat.get("featureType") == "newSketch" and any(
+                str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+                for e in feat.get("entities") or []):
+            return "WARNING"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
