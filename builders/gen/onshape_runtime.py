@@ -1775,15 +1775,16 @@ class Builder:
                 _, ids, _ = self.construction_plane("YZ", x)
                 bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
                            qlist(prefix + "BoundingEntity", [ids_query(ids)])]
-        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
-        # bend position, never the height measurement datum requested by S02d.
+        # Bend position: default = SolidWorks material inside = Onshape OUTER;
+        # alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        # This is a bend position, never the height measurement datum requested by S02d.
         # oppositeDirection is relative to the selected edge, so measure and
         # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
@@ -3753,7 +3754,12 @@ def parse_assembly(ops, built=()):
             plan["mirrors"].append(mirror)
         elif "pattern" in op:
             pattern = op["pattern"]
-            if not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
+            if "circular" in pattern:
+                c = pattern["circular"]
+                seed = known(pattern.get("component"))
+                if c.get("axis") != "Z" or not c.get("rotate") or c.get("angle") != 360 or not seed["grounded"] or seed["kind"] != "sub" or seed["R"] != IDENTITY:
+                    raise NotScripted("circular assembly builder requires a grounded unturned subassembly and a full rotating world-Z pattern")
+            elif not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
                 raise NotScripted("assembly Pattern feature: a single linear X, Y or Z direction is required")
             known(pattern.get("component"))
             plan["patterns"].append(pattern)
@@ -3823,14 +3829,19 @@ def derive_key(plan):
             at = [a + b for a, b in zip(mat_vec(rot, ins["t"]), t)]
             if ins["kind"] == "sub":
                 pattern = next((v for v in p["patterns"] if v["component"] == ins["name"]), None)
-                count = pattern["dir1"]["count"] if pattern else 1
+                count = pattern.get("circular", pattern.get("dir1"))["count"] if pattern else 1
                 for n in range(count):
                     offset = [0.0, 0.0, 0.0]
-                    if pattern:
+                    if pattern and "circular" not in pattern:
                         offset["XYZ".index(pattern["dir1"]["axis"])] = n * pattern["dir1"]["spacing"]
                     copy_at = [a + b for a, b in zip(at, mat_vec(rot, offset))]
                     name = ins["name"] + ("#%d" % (n + 1) if pattern else "")
-                    walk(subs[ins["ref"]], prefix + name + "/", r, copy_at)
+                    copy_r = r
+                    if pattern and "circular" in pattern:
+                        turn = axis_turn("Z", n * pattern["circular"]["angle"] / count)
+                        copy_at = mat_vec(turn, at)
+                        copy_r = mat_mul(turn, r)
+                    walk(subs[ins["ref"]], prefix + name + "/", copy_r, copy_at)
                 continue
             free = not prefix and ins["name"] in moved and not ins["grounded"]
             item = {"path": prefix + ins["name"], "part": ins["ref"], "t": at, "R": r, "suppressed": ins["suppressed"],
@@ -3903,7 +3914,7 @@ def placement_problems(key, paths, occurrences, instances):
 
 def occurrence_parameter(pid, path, ids):
     return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
-            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-643", "path": list(path),
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
                          "deterministicIds": list(ids)}]}
 
 
@@ -4202,7 +4213,8 @@ class AssemblyRun:
             comp = pattern["component"]
             # A subassembly seed remains a single root occurrence. Resolve direction
             # geometry on its first leaf, retaining the complete occurrence path.
-            direction_comp = plan["inserts"][0]["name"]
+            circular = pattern.get("circular")
+            direction_comp = comp if circular else plan["inserts"][0]["name"]
             leaf = next(k for k in info.leaves if k == direction_comp or k.startswith(direction_comp + "/"))
             path = info.leaves[leaf]
             recipe = info.recipes[direction_comp]
@@ -4212,18 +4224,32 @@ class AssemblyRun:
                 recipe = sub_plan["inserts"][0]["ref"]
             builder = self.studios[recipe][0]
             lo, hi = self.components[recipe]["expect"]["bbox"]
-            axis = pattern["dir1"]["axis"]
+            axis = "Z" if circular else pattern["dir1"]["axis"]
             point = [(a + b) / 2 for a, b in zip(lo, hi)]
             point["XYZ".index(axis)] = hi["XYZ".index(axis)]
             row = builder.resolve([("face", {"contains": point, "normal": "+" + axis})])[0]
-            direction = occurrence_parameter("direction", path, row["ids"])
             seed = occurrence_parameter("seeds", [info.ids[comp]], [])
-            d = pattern["dir1"]
+            d = circular or pattern["dir1"]
             before = {i["id"] for i in self.definition(info).get("instances") or []}
+            if circular:
+                seed_insert = next(i for i in plan["inserts"] if i["name"] == comp)
+                # The +Z face centroid is in the unturned seed's coordinates.
+                offset = [-seed_insert["t"][i] - point[i] for i in range(3)]
+                connector = self.feature(info, connector_feature(
+                    "Circular pattern axis", "face", path, row["ids"], offset, 0.0, False))
+                axis_query = {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "axis",
+                              "queries": [{"btType": "BTMIndividualQuery-138", "queryString":
+                                  'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector}]}
+                parameters = [enum("patternType", "Pattern type", "CIRCULAR"), seed, axis_query,
+                              qty("angle", "%s deg" % d["angle"]), boolean("equalSpacing", True),
+                              qty("instanceCount", str(d["count"]))]
+            else:
+                parameters = [enum("patternType", "Pattern type", "LINEAR"), seed,
+                              occurrence_parameter("direction", path, row["ids"]),
+                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
+                              boolean("equalSpacing", False), boolean("flipPrimary", False)]
             self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
-                               "parameters": [enum("patternType", "Pattern type", "LINEAR"), seed, direction,
-                                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
-                                              boolean("equalSpacing", False), boolean("flipPrimary", False)]})
+                               "parameters": parameters})
             if info.recipes[comp] is not None:
                 # Part patterns retain the existing unnumbered seed placement check.
                 continue
@@ -4236,7 +4262,8 @@ class AssemblyRun:
                                    (comp, d["count"] - 1, len(added)))
             poses = {o["path"][0]: o["transform"] for o in root.get("occurrences") or [] if len(o["path"]) == 1}
             axis_index = "XYZ".index(axis)
-            copies = sorted(added, key=lambda iid: poses[iid][4 * axis_index + 3])
+            copies = sorted(added, key=lambda iid: (math.atan2(poses[iid][4], poses[iid][0]) % (2 * math.pi))
+                            if circular else poses[iid][4 * axis_index + 3])
             leaves = [(name[len(comp):], ids[1:]) for name, ids in info.leaves.items()
                       if name == comp or name.startswith(comp + "/")]
             for n, iid in enumerate([info.ids[comp]] + copies, 1):
@@ -4479,6 +4506,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        if (design.get("expect") or {}).get("note"):
+            # what the answer key records as not applied for this app (S02i: the bend transition), whatever the outcome
+            row["answer_key_note"] = design["expect"]["note"]
         results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:
