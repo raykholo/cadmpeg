@@ -656,12 +656,12 @@
   "why_not": ""
  },
  "F13a": {
-  "scripted": false,
-  "why_not": "Coil settings are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F13b": {
-  "scripted": false,
-  "why_not": "Coil settings are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F14a": {
   "scripted": false,
