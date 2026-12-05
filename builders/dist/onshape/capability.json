@@ -148,16 +148,16 @@
   "why_not": ""
  },
  "A16a": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16b": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A16c": {
-  "scripted": false,
-  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+  "scripted": true,
+  "why_not": ""
  },
  "A17a": {
   "scripted": true,
@@ -192,16 +192,16 @@
   "why_not": ""
  },
  "A20a": {
-  "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "scripted": true,
+  "why_not": ""
  },
  "A20b": {
-  "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "scripted": true,
+  "why_not": ""
  },
  "A20c": {
   "scripted": false,
-  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "assembly Mirror: this builder does not create and reference a new mirrored Part Studio"
  },
  "A21a": {
   "scripted": true,
@@ -216,12 +216,12 @@
   "why_not": ""
  },
  "A22a": {
-  "scripted": false,
-  "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+  "scripted": true,
+  "why_not": ""
  },
  "A22b": {
-  "scripted": false,
-  "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+  "scripted": true,
+  "why_not": ""
  },
  "A23a": {
   "scripted": true,
@@ -260,12 +260,12 @@
   "why_not": ""
  },
  "A26a": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "A26b": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "D13a": {
   "scripted": true,
@@ -544,6 +544,10 @@
   "why_not": ""
  },
  "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P18a": {
   "scripted": true,
   "why_not": ""
  },

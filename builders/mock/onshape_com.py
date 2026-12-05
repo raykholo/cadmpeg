@@ -370,6 +370,22 @@ class Application:
             entry[1] -= 1
         return entry[0], {"message": "mock failure of %s" % name, "status": entry[0]}
 
+    def insert_instance(self, asm, body):
+        """Add one instance as Onshape inserts it, at the identity; None when its element does not exist."""
+        source = body["elementId"]
+        if source in self.assemblies:
+            kind = "Assembly"
+        elif source in self.studios and body.get("isWholePartStudio"):
+            kind = "Part Studio"
+        else:
+            return None
+        iid = self.next_id("I")
+        asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                 "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
+                                 "documentId": body["documentId"], "documentVersion": body.get("versionId"),
+                                 "configuration": body.get("configuration")}
+        return iid
+
     def next_id(self, prefix):
         self.ids += 1
         return "%s%d" % (prefix, self.ids)
@@ -417,22 +433,28 @@ class Application:
             if path.endswith("/latestdocumentreferences"):
                 latest = next(reversed(self.versions))
                 for instance in self.assemblies[eid]["instances"].values():
-                    if instance.get("versionId"):
-                        instance["versionId"] = latest
+                    if instance.get("documentVersion"):
+                        instance["documentVersion"] = latest
             for update in body.get("referenceUpdates", []):
                 for iid in update["idsToUpdate"]:
-                    self.assemblies[eid]["instances"][iid].update(update["toReference"])
+                    # The definition names an instance's version documentVersion; a reference names it versionId.
+                    to = dict(update["toReference"])
+                    if "versionId" in to:
+                        to["documentVersion"] = to.pop("versionId")
+                    self.assemblies[eid]["instances"][iid].update(to)
             return 200, {}
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
+            assert body.get("isPublic") is False
+            assert body.get("ownerType", 0) == 0
             self.document_count = getattr(self, "document_count", 0) + 1
             did = "d" * 24 if self.document_count == 1 else self.next_id("D")
             return 200, {"id": did, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
-        snapshot = re.match(r"/partstudios/d/\w+/v/(\w+)/e/(\w+)/", path)
+        snapshot = re.match(r"/(?:partstudios|parts)/d/\w+/v/(\w+)/e/(\w+)/", path)
         if snapshot:
             return self.versions[snapshot[1]][snapshot[2]].call(method, path.replace("/v/" + snapshot[1], "/w/" + "w" * 24), query, body)
-        studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
+        studio = re.match(r"/(?:partstudios|parts)/d/\w+/w/\w+/e/(\w+)/", path)
         if studio and studio[1] in self.studios:
             child = self.studios[studio[1]]
             if method == "POST" and path.endswith("/features") and body["feature"].get("featureType") == "extrude":
@@ -455,12 +477,27 @@ class Application:
                 self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
                 self.made.append(eid)
             return 200, {"id": eid}
+        if path.endswith("/configurationencodings") and method == "POST":
+            self.asm_log.append(("configurationencodings", body))
+            failed = self.trip("configurationencodings")
+            if failed:
+                return failed
+            value = body["parameters"][0]["parameterValue"]
+            return 200, {"encodedId": value, "queryParam": "configuration=ConfigInput%3D" + value}
         configuration = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)/configuration", path)
+        if configuration and method == "GET":
+            return 200, self.configurations.get(configuration[1], {})
         if configuration and method == "POST":
             failed = self.trip("configuration")
             if failed:
                 return failed
             self.configurations[configuration[1]] = json.loads(json.dumps(body))
+            studio = self.studios.get(configuration[1])
+            if studio:
+                height = 12 if body["configurationParameters"][0]["defaultValue"] == "Tall" else 10
+                studio.model = json.loads(json.dumps(studio.model))
+                studio.model["expect"]["bbox"][1][2] = height
+                studio.model["expect"]["volume"] *= height / 10
             return 200, json.loads(json.dumps(body))
         if path.startswith(("/assemblies/", "/elements/")):
             return self.assembly_call(method, path, body)
@@ -469,6 +506,7 @@ class Application:
                 self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
         if path.endswith("/features") and method == "POST":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("F"))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
@@ -492,8 +530,12 @@ class Application:
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
-            volume = self.evaluate("evVolume")["volume"] / 1e9
-            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume]}}}
+            measured = self.evaluate("evVolume")
+            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9
+            centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
+            if self.thicken and "sheetMetalFlange" not in self.feature_types.values():
+                centroid[2] = (-1 if self.thicken["down"] else 1) * self.thicken["t"] / 2000
+            return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
             return 200, self.model.get("bodydetails", {"bodies": [
@@ -535,41 +577,45 @@ class Application:
             return failed or (200, self.assembly_definition(match[1]))
         if method != "POST":
             raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+        if suffix == "/transformedinstances":
+            self.asm_log.append(("transformedinstances", body))
+            failed = self.trip("instances")
+            if failed:
+                return failed
+            for group in body["transformGroups"]:
+                for instance in group["instances"]:
+                    iid = self.insert_instance(asm, instance)
+                    if iid is None:
+                        return 404, {"message": "no element %s to insert" % instance["elementId"]}
+                    asm["instances"][iid]["transform"] = list(group["transform"])
+            return 200, ""
         if suffix == "/instances":
             self.asm_log.append(("instances", body))
             failed = self.trip("instances")
             if failed:
                 return failed
-            source = body["elementId"]
-            if source in self.assemblies:
-                kind = "Assembly"
-            elif source in self.studios and body.get("isWholePartStudio"):
-                kind = "Part Studio"
-            else:
-                return 404, {"message": "no element %s to insert" % source}
-            iid = self.next_id("I")
-            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
-                                     "fixed": False, "hidden": False, "transform": IDENTITY_16,
-                                     "documentId": body["documentId"], "versionId": body.get("versionId")}
+            if self.insert_instance(asm, body) is None:
+                return 404, {"message": "no element %s to insert" % body["elementId"]}
             return 200, ""
-        if suffix in ("/occurrencetransforms", "/occurrences"):
-            name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
-            self.asm_log.append((name, body))
-            failed = self.trip(name)
+        if suffix == "/occurrences":
+            return 404, {"message": "unknown endpoint"}
+        if suffix == "/modify":
+            self.asm_log.append(("modify", body))
+            for iid, state in body["suppressionStates"].items():
+                asm["instances"][iid]["suppressed"] = state["value"] == "true"
+            return 200, {}
+        if suffix == "/occurrencetransforms":
+            self.asm_log.append(("transforms", body))
+            failed = self.trip("transforms")
             if failed:
                 return failed
+            if any(asm["instances"][occ["path"][0]].get("fixed") for occ in body["occurrences"]):
+                return 400, {"message": "Attempt to transform a fixed instance(s) failed.", "code": 9999, "status": 400}
             for occ in body["occurrences"]:
-                if len(occ["path"]) != 1 or occ["path"][0] not in asm["instances"]:
-                    return 404, {"message": "no occurrence %s" % occ["path"]}
-                inst = asm["instances"][occ["path"][0]]
-                if name == "transforms":
-                    inst["transform"] = list(body["transform"])
-                else:
-                    for field in ("fixed", "hidden", "suppressed"):
-                        if field in body:
-                            inst[field] = body[field]
-            return 200, {}
+                asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
+            return 200, ""
         if suffix == "/features":
+            assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = dict(body["feature"], featureId=self.next_id("M"))
             name = "connector" if feat["featureType"] == "mateConnector" else "mate"
             self.asm_log.append((name, body))
@@ -578,29 +624,79 @@ class Application:
                 return failed
             if name == "connector":
                 path = feat["parameters"][1]["queries"][0]["path"]
-                if len(path) != 1 or path[0] not in asm["instances"]:
+                if not path or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
             elif feat["featureType"] == "mate":
                 for q in feat["parameters"][0]["queries"]:
                     if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
                         return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+            if feat["featureType"] == "assemblyMirror":
+                params = {p["parameterId"]: p for p in feat["parameters"]}
+                strategy = {p["parameterId"]: p for p in params["actionTypeArray"]["items"][0]["parameters"]}
+                if strategy["actionType"]["value"] != "COPY_AND_TRANSFORM":
+                    return 400, {"message": "mock supports instance mirrors only"}
+                seed = asm["instances"][params["seedInstances"]["queries"][0]["path"][0]]
+                query = params["mirrorPlane"]["queries"][0]["queryString"]
+                connector = next(f for fid, f in asm["features"].items() if 'makeId("%s")' % fid in query)
+                cp = {p["parameterId"]: p for p in connector["parameters"]}
+                face_id = cp["originQuery"]["queries"][0]["deterministicIds"][0]
+                face = self.studios[seed["elementId"]].id_planes[face_id]
+                axis = max(range(3), key=lambda i: abs(face["normal"][i]))
+                # Assume COPY_AND_TRANSFORM exposes an improper occurrence transform.
+                # The connector's local Z follows the selected positive face normal.
+                offset = face["origin"][axis] + float(cp.get("translationZ", {"expression": "0 mm"})["expression"].split()[0])
+                transform = list(seed["transform"])
+                for j in range(4):
+                    transform[4 * axis + j] *= -1
+                transform[4 * axis + 3] += 2 * offset / 1000
+                iid = self.next_id("I")
+                asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             if feat["featureType"] == "pattern" and asm["instances"][
                     feat["parameters"][1]["queries"][0]["path"][0]]["type"] == "Assembly":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
                 seed = asm["instances"][params["seeds"]["queries"][0]["path"][0]]
-                # The direction query selects the positive normal of a source face.
-                query = params["direction"]["queries"][0]
-                source = asm["instances"][query["path"][0]]
-                for iid in query["path"][1:]:
-                    source = self.assemblies[source["elementId"]]["instances"][iid]
-                studio = self.studios[source["elementId"]]
-                face = studio.id_planes[query["deterministicIds"][0]]
-                axis = max(range(3), key=lambda i: abs(face["normal"][i]))
-                spacing = float(params["distance"]["expression"].split()[0]) / 1000
+                circular = params["patternType"]["value"] == "CIRCULAR"
+                if circular:
+                    angle = float(params["angle"]["expression"].split()[0])
+                    query = params["axis"]["queries"][0]["queryString"]
+                    connector = next(f for fid, f in asm["features"].items()
+                                     if f["featureType"] == "mateConnector" and 'makeId("%s")' % fid in query)
+                    cp = {p["parameterId"]: p for p in connector["parameters"]}
+                    origin_query = cp["originQuery"]["queries"][0]
+                    source = asm["instances"][origin_query["path"][0]]
+                    world = source["transform"]
+                    for child in origin_query["path"][1:]:
+                        source = self.assemblies[source["elementId"]]["instances"][child]
+                        world = compose(world, source["transform"])
+                    studio = self.studios[source["elementId"]]
+                    lo, hi = studio.model["expect"]["bbox"]
+                    center = [(a + b) / 2 for a, b in zip(lo, hi)]
+                    center[2] = hi[2]  # supported connector: positive Z face centroid
+                    center = [(v + float(cp.get("translation" + axis, {}).get("expression", "0").split()[0])) / 1000
+                              for axis, v in zip("XYZ", center)]
+                    pivot = [world[4*i+3] + sum(world[4*i+j] * center[j] for j in range(3)) for i in range(3)]
+                else:
+                    # The direction query selects the positive normal of a source face.
+                    query = params["direction"]["queries"][0]
+                    source = asm["instances"][query["path"][0]]
+                    for iid in query["path"][1:]:
+                        source = self.assemblies[source["elementId"]]["instances"][iid]
+                    studio = self.studios[source["elementId"]]
+                    face = studio.id_planes[query["deterministicIds"][0]]
+                    axis = max(range(3), key=lambda i: abs(face["normal"][i]))
+                    spacing = float(params["distance"]["expression"].split()[0]) / 1000
                 for n in range(1, int(params["instanceCount"]["expression"])):
                     iid = self.next_id("I")
                     transform = list(seed["transform"])
-                    transform[4 * axis + 3] += n * spacing
+                    if circular:
+                        theta = math.radians(n * angle / int(params["instanceCount"]["expression"]))
+                        c, sn = math.cos(theta), math.sin(theta)
+                        turn = [c, -sn, 0, pivot[0] - c*pivot[0] + sn*pivot[1],
+                                sn, c, 0, pivot[1] - sn*pivot[0] - c*pivot[1],
+                                0, 0, 1, 0, 0, 0, 0, 1]
+                        transform = compose(turn, transform)
+                    else:
+                        transform[4 * axis + 3] += n * spacing
                     asm["instances"][iid] = dict(seed, id=iid, name=iid, transform=transform, fixed=False)
             asm["features"][feat["featureId"]] = feat
             return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
@@ -628,7 +724,12 @@ class Application:
 
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
-        solid fails: every face of the slab becomes a wall and the walls collide."""
+        solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
+        Onshape does over REST."""
+        if feat.get("featureType") == "newSketch" and any(
+                str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+                for e in feat.get("entities") or []):
+            return "WARNING"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
