@@ -411,6 +411,10 @@
   "scripted": true,
   "why_not": ""
  },
+ "P18a": {
+  "scripted": false,
+  "why_not": "Only a new body extruded a distance in the positive sketch normal direction is made."
+ },
  "S01a": {
   "scripted": false,
   "why_not": "Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation."

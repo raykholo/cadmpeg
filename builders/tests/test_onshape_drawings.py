@@ -52,8 +52,12 @@ def run(client, d):
     """runtime.run in a new scratch folder (removed when the module's tests end), its console output swallowed."""
     folder = tempfile.mkdtemp(prefix='onshape-drawing-')
     FOLDERS.append(folder)
-    with contextlib.redirect_stdout(io.StringIO()):
-        [row] = runtime.run(client, folder, designs=[d])
+    from unittest.mock import patch
+    refusal = runtime.output_refusal
+    with patch.object(runtime, "output_refusal",
+                      side_effect=lambda path: None if str(path) == folder else refusal(path)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            [row] = runtime.run(client, folder, designs=[d])
     return row, Path(folder) / row['output']
 
 
@@ -66,8 +70,12 @@ def run_many(client, designs, folder=None, **kw):
     if folder is None:
         folder = tempfile.mkdtemp(prefix='onshape-drawing-')
         FOLDERS.append(folder)
-    with contextlib.redirect_stdout(io.StringIO()):
-        rows = runtime.run(client, folder, designs=designs, **kw)
+    from unittest.mock import patch
+    refusal = runtime.output_refusal
+    with patch.object(runtime, "output_refusal",
+                      side_effect=lambda path: None if str(path) == str(folder) else refusal(path)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows = runtime.run(client, folder, designs=designs, **kw)
     return rows, Path(folder)
 
 
@@ -86,7 +94,7 @@ def leftovers(folder):
     return json.loads((folder / 'leftovers.json').read_text())
 
 
-def tearDownModule():
+def cleanup_folders():
     for folder in FOLDERS:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -693,3 +701,15 @@ def math_dist(a, b):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()
+    cleanup_folders()
