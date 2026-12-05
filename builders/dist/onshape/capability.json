@@ -216,12 +216,12 @@
   "why_not": ""
  },
  "A22a": {
-  "scripted": false,
-  "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+  "scripted": true,
+  "why_not": ""
  },
  "A22b": {
-  "scripted": false,
-  "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+  "scripted": true,
+  "why_not": ""
  },
  "A23a": {
   "scripted": true,
