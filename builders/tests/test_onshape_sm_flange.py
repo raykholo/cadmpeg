@@ -57,11 +57,15 @@ class FirstFlangeRuleTest(unittest.TestCase):
                 self.assertEqual(p['defaultBendReliefDepthScale']['expression'], '2.0')
                 self.assertEqual(spec_errors(start['parameters'], SPECS['sheetMetalStart'], recipe), [])
 
-    def test_alternative_bend_position_is_explicitly_outer(self):
-        row, client = build('S02e')
-        self.assertEqual(row['status'], 'ok', row['error'])
-        flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
-        self.assertEqual(params(flange)['flangeAlignment']['value'], 'OUTER')
+    def test_bend_position_maps_to_solidworks_material_side(self):
+        # Default = SolidWorks material inside (outer face on the edge) = Onshape OUTER;
+        # the alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        for recipe, alignment in (('S02a', 'OUTER'), ('S02b', 'OUTER'), ('S02e', 'INNER')):
+            with self.subTest(recipe=recipe):
+                row, client = build(recipe)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
+                self.assertEqual(params(flange)['flangeAlignment']['value'], alignment)
 
 
 class FlangeAlignmentPayloadTest(unittest.TestCase):

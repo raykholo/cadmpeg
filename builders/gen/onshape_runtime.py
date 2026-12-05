@@ -1766,15 +1766,16 @@ class Builder:
                 _, ids, _ = self.construction_plane("YZ", x)
                 bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
                            qlist(prefix + "BoundingEntity", [ids_query(ids)])]
-        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
-        # bend position, never the height measurement datum requested by S02d.
+        # Bend position: default = SolidWorks material inside = Onshape OUTER;
+        # alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        # This is a bend position, never the height measurement datum requested by S02d.
         # oppositeDirection is relative to the selected edge, so measure and
         # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
