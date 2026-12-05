@@ -637,6 +637,11 @@ and the section curve are independent of the extrusion depth. The `sweep` and
 the dimensions set the radius fields of the section curve and of the far end
 curve. Of the geometry nodes, the depth sets only the location of the far end
 plane and the centre of the far end curve.
+A reversed extrusion side changes the sign
+bit of each of the three `sweep` components and keeps the `section` reference
+and the section curve. The lateral swept surface stores a null `scale` also
+in a copy of the part at a uniform scale factor; after the equality mask the
+swept record of such a copy is identical to that of the control.
 
 An intersection record references two support surfaces, a chart, and start
 and end limits. A chart carries a counted array of model-space points, a
