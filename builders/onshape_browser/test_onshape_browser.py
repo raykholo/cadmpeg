@@ -154,7 +154,17 @@ class SittingTest(unittest.TestCase):
             ob.select(["P01a", "Z99z"])
 
 
-class BuildTest(unittest.TestCase):
+class MockOutputTest(unittest.TestCase):
+    def setUp(self):
+        # Mock fixture outputs stay in the caller's TMPDIR, including lane worktrees.
+        # Profile-path enforcement is covered by the builder's own tests.
+        from unittest.mock import patch
+        guard = patch.object(ob.runtime, "require_output_outside_profile")
+        guard.start()
+        self.addCleanup(guard.stop)
+
+
+class BuildTest(MockOutputTest):
     def run_build(self, page, fetch=True):
         clock = Clock()
         original = ob.BrowserClient.__init__
@@ -240,7 +250,7 @@ class SignInTest(unittest.TestCase):
         self.assertTrue(ob.signed_in(P(ob.ORIGIN + "/documents", {"status": 200, "home": False}), quiet))
         self.assertTrue(ob.signed_in(P(ob.ORIGIN + "/documents?x=1", {"status": 204, "home": True}), quiet))
 
-class PublicTest(unittest.TestCase):
+class PublicTest(MockOutputTest):
     def public_page(self):
         page = FakePage(p01a())
         answer = page.answer
@@ -523,7 +533,9 @@ class StepBackfillTest(unittest.TestCase):
 class AllrunTest(unittest.TestCase):
     def test_recipes_come_from_repository_dist(self):
         import allrun
-        ids, version = allrun.recipe_ids()
+        from unittest.mock import patch
+        with patch.object(allrun, "D", Path(__file__).resolve().parents[1] / "dist" / "onshape"):
+            ids, version = allrun.recipe_ids()
         self.assertEqual(ids, [d["id"] for d in ob.runtime.DESIGNS])
         self.assertEqual(version, ob.runtime.BUILDER_VERSION)
 
@@ -560,7 +572,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class BucketIsolationTest(unittest.TestCase):
+class BucketIsolationTest(MockOutputTest):
     def test_spent_bucket_skips_known_recipe_but_builds_unknown_recipe(self):
         from unittest.mock import patch
         import allrun
