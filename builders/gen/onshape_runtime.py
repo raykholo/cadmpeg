@@ -3904,7 +3904,7 @@ def placement_problems(key, paths, occurrences, instances):
 
 def occurrence_parameter(pid, path, ids):
     return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
-            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-643", "path": list(path),
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
                          "deterministicIds": list(ids)}]}
 
 
