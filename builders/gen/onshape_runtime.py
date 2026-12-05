@@ -4470,6 +4470,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        if (design.get("expect") or {}).get("note"):
+            # what the answer key records as not applied for this app (S02i: the bend transition), whatever the outcome
+            row["answer_key_note"] = design["expect"]["note"]
         results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:
