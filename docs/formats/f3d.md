@@ -448,6 +448,8 @@ A document scope spans the definitions reached by its occurrence walk under CADI
 
 A member definition owns its nested member occurrences once, in one tree below the definition. The first placement of the definition gives each nested occurrence its base values. A placement whose nested values differ holds each difference as a nested override on its top-level occurrence. Each matrix maps into the direct parent's frame. For a definition body, `W(body) = W(occurrence path) * body-in-definition`. Occurrence placement does not change a definition body's own transform. The root document's bodies retain their existing frames and ownership.
 
+Each document scope reads its stored timeline states from its own member BREP histories. The root uses its local identities. Member state records and evaluations use the member document prefix.
+
 ---
 
 ## 2. B-rep streams

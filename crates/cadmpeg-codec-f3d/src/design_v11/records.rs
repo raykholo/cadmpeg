@@ -39,7 +39,7 @@ macro_rules! declare_records {
 
         impl Records {
             /// The records of a merged archive.
-            pub(super) fn load(
+            pub(crate) fn load(
                 ctx: &DecodeContext<'_>,
                 namespace: &NativeNamespace,
             ) -> Result<Self, CodecError> {

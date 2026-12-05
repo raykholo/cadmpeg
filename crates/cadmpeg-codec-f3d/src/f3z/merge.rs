@@ -21,6 +21,9 @@ use crate::loss::F3dLossCode;
 use crate::records::xref::XrefReference;
 use crate::xref::{self, XrefTable};
 
+pub(super) type Histories =
+    std::collections::BTreeMap<String, (String, super::session::HistorySources)>;
+
 /// Merges the root document's recursively reachable members in archive scope.
 pub(super) fn merge_archive(
     ctx: &DecodeContext<'_>,
@@ -30,7 +33,7 @@ pub(super) fn merge_archive(
     ir: &mut cadmpeg_ir::CadIr,
     report: &mut cadmpeg_ir::codec::DecodeBody,
     fidelity: &mut cadmpeg_ir::SourceFidelity,
-) -> Result<(usize, InstanceScopes, RootOperands), CodecError> {
+) -> Result<(usize, InstanceScopes, RootOperands, Histories), CodecError> {
     let (operation_poses, scene_sources) = placement;
     let scan = &session.scan;
     let table = xref_table_from_ir(ctx, ir)?;
@@ -52,10 +55,11 @@ pub(super) fn merge_archive(
         component_path_tables: Vec::new(),
         instance_scopes: &mut instance_scopes,
         joint_roots: RootOperands::new(),
+        histories: Histories::new(),
     };
     let merged = merger.merge(ir, report, fidelity, &table)?;
     let joint_roots = merger.joint_roots;
-    Ok((merged, instance_scopes, joint_roots))
+    Ok((merged, instance_scopes, joint_roots, merger.histories))
 }
 
 /// The identity scope of the member instance each merged occurrence places.
@@ -168,6 +172,7 @@ struct MergeSession<'r, 'a> {
     component_path_tables: Vec<(cadmpeg_ir::ids::OccurrenceId, XrefTable)>,
     instance_scopes: &'r mut InstanceScopes,
     joint_roots: RootOperands,
+    histories: Histories,
 }
 
 impl MergeSession<'_, '_> {
@@ -387,7 +392,11 @@ impl MergeSession<'_, '_> {
                     reference.relative_path.as_str(),
                     self.decoded,
                 ) {
-                    Ok((component, component_poses, component_sources)) => {
+                    Ok((component, component_poses, component_sources, history)) => {
+                        self.histories.insert(
+                            format!("{occurrence}@"),
+                            (reference.relative_path.as_str().to_owned(), history),
+                        );
                         for (key, pair) in component_sources {
                             let key = rescope(&key, &occurrence).ok_or_else(|| {
                                 CodecError::malformed("invalid F3Z scene source identity")
@@ -2328,7 +2337,7 @@ impl std::fmt::Display for EscapedOccurrenceComponent<'_> {
 /// placement scope until `member_keys` gives the member its definition key.
 /// The member's own root definition becomes its `File` definition, a record
 /// of the file that places it.
-fn rescope(text: &str, occurrence: &str) -> Option<String> {
+pub(super) fn rescope(text: &str, occurrence: &str) -> Option<String> {
     if text == crate::ids::ARCHIVE_PRODUCT_DEFINITION_ID {
         let placing = occurrence.rsplit_once("/xref/").map(|(placing, _)| placing);
         return crate::ids::member_definition_id(placing, occurrence)

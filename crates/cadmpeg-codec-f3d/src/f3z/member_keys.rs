@@ -126,6 +126,11 @@ impl MemberKeys {
         Some(format!("{SCHEME_PREFIX}{key}@{alone}"))
     }
 
+    pub(super) fn map_prefix(&self, prefix: &str) -> Option<String> {
+        let scope = prefix.strip_suffix('@')?;
+        self.keys.get(scope).map(|key| format!("{key}@"))
+    }
+
     /// `text` with each id read from a member, and each member's `File`
     /// definition id, as [`Self::map`] states it.
     fn rekey_text(&self, text: &str) -> Option<String> {
