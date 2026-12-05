@@ -120,6 +120,34 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_diffuse_asset_is_cast_before_value_access(self):
+        module = generated(SAMPLE)
+        for did in ('P15a', 'P15b'):
+            with self.subTest(recipe=did):
+                generic = object()
+                concrete = types.SimpleNamespace()
+                asset = types.SimpleNamespace(Item=lambda name: generic)
+                candidate = types.SimpleNamespace(Item=lambda name: generic,
+                                                  CopyTo=lambda doc, replace: asset)
+                collection = types.SimpleNamespace(Count=1, Item=lambda index: candidate)
+                libraries = types.SimpleNamespace(Count=1, Item=lambda index:
+                                                 types.SimpleNamespace(AppearanceAssets=collection))
+                app = types.SimpleNamespace(AssetLibraries=libraries, TransientGeometry=None,
+                    TransientObjects=types.SimpleNamespace(CreateColor=lambda *rgb: rgb))
+                doc = types.SimpleNamespace(ComponentDefinition=None,
+                    AppearanceAssets=types.SimpleNamespace(Count=0))
+                casts = []
+                def cast(value, interface):
+                    self.assertIs(value, generic)
+                    self.assertEqual(interface, 'ColorAssetValue')
+                    casts.append(interface)
+                    return concrete
+                module.typed_object = cast
+                builder = module.Builder(app, doc)
+                self.assertIs(builder.appearance_asset('red'), asset)
+                self.assertEqual(concrete.Value, module.COLORS['red'])
+                self.assertEqual(casts, ['ColorAssetValue'])
+
     def test_sheetmetal_reacquires_and_casts_definition_after_subtype_switch(self):
         module = generated(SAMPLE)
         events = []
@@ -468,10 +496,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 226)  # P17 r2 adds six thread designs.
+        self.assertEqual(len(module.DESIGNS), 227)  # P17 r2 adds six thread designs.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 222)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 223)  # the three before A11, A23b; the ten drawing recipes are scripted now; P18a
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

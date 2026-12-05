@@ -309,7 +309,7 @@ class NXParts(unittest.TestCase):
             self.assertIn('part 2 of 3', z.read('FixtureBuilder.log').decode())
         _, _, first, _ = self.run_nx({'FIXTURE_PART': '1', 'FIXTURE_PART_SIZE': '10'})
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len(first), 145 - 20)                                       # 10 built and every declined design
+        self.assertEqual(len(first), 146 - 20)                                       # 10 built and every declined design
         self.assertEqual(sum(r['status'] == 'ok' for r in first), 10)
 
     def test_a_whole_run_adds_no_part_keys_and_a_part_past_the_end_stops(self):

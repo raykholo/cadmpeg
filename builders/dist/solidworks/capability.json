@@ -503,29 +503,9 @@
   "scripted": true,
   "why_not": ""
  },
- "P17a": {
-  "scripted": false,
-  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
- },
- "P17b": {
-  "scripted": false,
-  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
- },
- "P17c": {
-  "scripted": false,
-  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
- },
- "P17d": {
-  "scripted": false,
-  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
- },
- "P17e": {
-  "scripted": false,
-  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
- },
- "P17f": {
-  "scripted": false,
-  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ "P18a": {
+  "scripted": true,
+  "why_not": ""
  },
  "S01a": {
   "scripted": true,

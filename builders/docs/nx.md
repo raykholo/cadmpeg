@@ -8,8 +8,7 @@ When it finishes, NX's Information window and a message box show the result and 
 
 ## What it makes
 
-<!-- P17 r2 adds six declined thread designs. -->
-30 scripted and 115 not expressible, out of 145 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
+30 scripted and 116 not expressible, out of 146 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
 
 - Parts: P01a/b, P02a/b (revolve about Z), P04a to P04c (constant radius edge blend), P05a to P05c (symmetric and two-distance chamfer), P06a/b (shell, top face removed), P10a/b (sweep along a guide), P11a/b (loft), P13a/b, P16a.
 - Assemblies: components placed by position and turn only, in A01a, A11a to A11c, A12a, A12c, A13a, A13b, A20a, A20b and A23a. A subassembly is saved as its own `.prt` named after the design (for example `A12a-A12-sub.prt`). No constraints are made, so the first part is not fixed in place: the journal records placement, not degrees of freedom.
@@ -18,7 +17,7 @@ Every recipe measures the actual solid volume and bounding box (minimum XYZ foll
 
 ## NOT EXPRESSIBLE
 
-The other 115 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made (a cut extrude is not a Hole, a copy placed by hand is not a pattern). The reasons name NX Open members I could not confirm in the public Siemens NX Open documentation; where that is the reason, the feature may well be scriptable by someone who has the NX Open reference for their release.
+The other 116 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made (a cut extrude is not a Hole, a copy placed by hand is not a pattern). The reasons name NX Open members I could not confirm in the public Siemens NX Open documentation; where that is the reason, the feature may well be scriptable by someone who has the NX Open reference for their release.
 
 - Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature.
   *7:* P03a P03b P07a P07b P08a P08b P17c
@@ -28,6 +27,8 @@ The other 115 designs are written to `results.json` as `not_scripted` with their
   *3:* P05d P05e P05f
 - Sketches on a model face need face selection; only datum planes are made.
   *2:* P09a P09b
+- Only a new body extruded a distance in the positive sketch normal direction is made.
+  *1:* P18a
 - A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only.
   *3:* P12a P12b P17f
 - 3D sketches (curve-based paths in space) are not covered by this journal.

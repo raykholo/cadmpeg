@@ -23,7 +23,7 @@ except ImportError:
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
 BUILDER_VERSION = '2026.12.04.2'
-LAST_PUBLISHED='2026.12.02.1'
+LAST_PUBLISHED='2026.12.04.1'
 
 
 def next_version(last_published=None, today=None):
@@ -178,6 +178,12 @@ def reason(design):
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
     if any(o['type'] == 'thread' for o in ops_of(design)):
         return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
+    ops = ops_of(design)
+    for index, op in enumerate(ops):
+        if op['type'] == 'extrude' and op.get('op') == 'cut' and sum(
+                previous['type'] == 'extrude' and previous.get('op') == 'new'
+                for previous in ops[:index]) > 1:
+            return "Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it has not been run on our Solid Edge test PC yet, so a cut and its feature pattern aimed at an earlier body after a second new body are refused rather than built unchecked"
     seen_extrude=False;seen_before=False
     if any(o['type']=='drawing' for o in design['ops']):return draft_reason(design)
     for index,o in enumerate(ops_of(design)):

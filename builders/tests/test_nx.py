@@ -85,7 +85,7 @@ class NXTests(unittest.TestCase):
         ok = [r['id'] for r in self.rows if r['status'] == 'ok']
         self.assertEqual(sorted(ok), sorted(SCRIPTED))
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len(self.rows), 145)
+        self.assertEqual(len(self.rows), 146)
         for row in self.rows:
             if row['status'] == 'not_scripted':
                 self.assertTrue(row['error'].strip(), row['id'])
@@ -194,7 +194,7 @@ class NXTests(unittest.TestCase):
         self.assertIn('NOT EXPRESSIBLE', doc)
         reasons = {d['not_scripted'] for d in self.designs.values() if 'not_scripted' in d}
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 145 - len(SCRIPTED))
+        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 146 - len(SCRIPTED))
         for why in reasons:
             self.assertNotIn('\n', why)
             self.assertIn(why, doc)
@@ -203,7 +203,7 @@ class NXTests(unittest.TestCase):
                 self.assertRegex(doc, r'\b%s\b' % ident)
         self.assertIn('%d scripted' % len(SCRIPTED), doc)
         # P17 r2 adds six declined thread designs.
-        self.assertIn('%d not expressible' % (145 - len(SCRIPTED)), doc)
+        self.assertIn('%d not expressible' % (146 - len(SCRIPTED)), doc)
 
     def test_no_stand_in_features(self):
         """A design with a hole, pattern, thread or sheet-metal step is declined, never built from other features."""

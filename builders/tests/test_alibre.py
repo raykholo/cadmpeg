@@ -108,7 +108,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertFalse((ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').exists())
 
     def test_every_design_is_scripted_or_has_a_reason(self):
-        self.assertEqual(len(DESIGNS), 147)  # P17 r2 adds six shared thread designs.
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
@@ -153,7 +153,7 @@ class AlibreBuilderTest(unittest.TestCase):
     def test_all_non_sheet_metal_gaps_keep_the_exact_recipe_blocker(self):
         groups = {
             ('P06a', 'P06b'): ('AddShellFeature', 'VALUE_NEGATIVE', 'LOP_OFF_BAD_OFFSET'),
-            ('P07a', 'P07b', 'P08a', 'P08b'): ('IADPartFeatures', 'different model tree'),
+            ('P07a', 'P07b', 'P08a', 'P08b', 'P18a'): ('IADPartFeatures', 'different model tree'),
             ('P09a', 'P09b'): ('IADPartFeatures', 'no mirror-feature call'),
             ('P15b',): ('IADFace.Color', 'read-only'),
             tuple('P17' + v for v in 'abcdef'): ('standard-table Thread', 'AlibreX'),
@@ -166,7 +166,7 @@ class AlibreBuilderTest(unittest.TestCase):
         audited = {i for ids in groups for i in ids}
         self.assertEqual(audited, {i for i, d in DESIGNS.items()
                                    if not i.startswith('S') and 'not_scripted' in d})
-        self.assertEqual(len(audited), 29)  # P17 r2 adds six thread blockers.
+        self.assertEqual(len(audited), 30)  # +1: P18a; P17 r2 adds six thread blockers.
         for ids, facts in groups.items():
             for i in ids:
                 for fact in facts:
@@ -1072,7 +1072,7 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         self.assertFalse(set(MATES) & set(DESIGNS))
         self.assertEqual([i for i, d in MATES.items() if 'not_scripted' in d], ['M05b'])
         # the booklet's own list is untouched: the fixtures are built after every booklet design
-        self.assertEqual(len(DESIGNS), 147)  # P17 r2 adds six shared thread designs.
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
         self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES) + list(SELECTION))
         self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
@@ -1148,7 +1148,7 @@ class AlibreSelectionFixtureTest(unittest.TestCase):
         self.assertEqual(list(SELECTION), ['T01a', 'T02a', 'T03a', 'T03b', 'T04a', 'T04b', 'T05a', 'T05b', 'T05c'])
         self.assertFalse(set(SELECTION) & (set(DESIGNS) | set(MATES)))
         self.assertEqual([i for i, d in SELECTION.items() if 'not_scripted' in d], [])
-        self.assertEqual(len(DESIGNS), 147)  # P17 r2 adds six shared thread designs.
+        self.assertEqual(len(DESIGNS), 148)   # the booklet's own list is untouched; P17 r2 adds six shared thread designs.
 
     def picks(self, i):
         return SELECTION[i]['expect']['selections']

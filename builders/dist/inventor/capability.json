@@ -537,27 +537,7 @@
   "scripted": true,
   "why_not": ""
  },
- "P17a": {
-  "scripted": true,
-  "why_not": ""
- },
- "P17b": {
-  "scripted": false,
-  "why_not": "Inventor ThreadFeatures.Add creates cosmetic threads; no modeled thread option in StandardThreadInfo."
- },
- "P17c": {
-  "scripted": true,
-  "why_not": ""
- },
- "P17d": {
-  "scripted": false,
-  "why_not": "Inventor ThreadFeatures.Add creates cosmetic threads; modeled threads are not supported"
- },
- "P17e": {
-  "scripted": true,
-  "why_not": ""
- },
- "P17f": {
+ "P18a": {
   "scripted": true,
   "why_not": ""
  },
