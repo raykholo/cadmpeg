@@ -48,6 +48,8 @@ pub async fn remeasure(
     dry_run: bool,
 ) -> Result<Vec<String>, AppError> {
     let content = st.content();
+    let recipe = recipe.map(|id| content.booklet.typed_id(id));
+    let recipe = recipe.as_deref();
     let volunteers = db::volunteers(&*st.conn()?)?;
     let mut lines = Vec::new();
     let mut fresh = HashMap::new();
