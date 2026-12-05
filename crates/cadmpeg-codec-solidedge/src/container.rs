@@ -9,6 +9,10 @@ use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::codec::Confidence;
 use cadmpeg_ir::{ContainerKind, ContainerSummary};
+use cadmpeg_parasolid::records::node_type;
+use cadmpeg_parasolid::records::primary::Node;
+
+use std::collections::BTreeMap;
 
 use crate::dialect;
 use crate::loss::SolidEdgeLossCode;
@@ -130,6 +134,8 @@ fn structure(
         else {
             continue;
         };
+        let index: BTreeMap<u32, Node<'_>> =
+            records.nodes().map(|node| (node.index(), node)).collect();
         for node in records.nodes() {
             let range = node.range();
             notes.push(format!(
@@ -145,10 +151,15 @@ fn structure(
                     Some(false) => 1,
                     None => 2,
                 };
+                let sweep = SweepStructure::of(&index, node);
                 notes.push(format!(
-                    "structure sweep {} {} {state}",
+                    "structure sweep {} {} {state} {} {} {} {}",
                     entry.path(),
-                    origin + range.start
+                    origin + range.start,
+                    sweep.signs,
+                    sweep.section_kind,
+                    sweep.pcurve_span as u8,
+                    sweep.edge_span as u8
                 ));
             }
         }
@@ -175,4 +186,189 @@ fn structure(
         }
     }
     Ok(notes)
+}
+
+/// Agreement of a stored parameter span with the displacement along the sweep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+enum SpanAgreement {
+    Differs = 0,
+    Equal = 1,
+    Absent = 2,
+}
+
+/// Structure flags of one swept surface: the sign bit of each sweep
+/// component, the node type of its section, and whether the parameter spans
+/// on its faces equal the displacement along the sweep.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SweepStructure {
+    signs: String,
+    section_kind: u16,
+    pcurve_span: SpanAgreement,
+    edge_span: SpanAgreement,
+}
+
+const EPS_SWEEP_SPAN_M: f64 = 1.0e-9;
+
+impl SweepStructure {
+    fn of(index: &BTreeMap<u32, Node<'_>>, swept: Node<'_>) -> Self {
+        let sweep = swept.vector("sweep");
+        let signs = sweep.map_or_else(
+            || "???".to_owned(),
+            |sweep| {
+                sweep
+                    .iter()
+                    .map(|value| if value.is_sign_negative() { '-' } else { '+' })
+                    .collect()
+            },
+        );
+        let section_kind = swept
+            .pointer("section")
+            .and_then(|at| index.get(&at))
+            .map_or(0, Node::kind);
+        let unit = sweep.and_then(|sweep| {
+            let length = dot(sweep, sweep).sqrt();
+            (length > 0.0).then(|| sweep.map(|value| value / length))
+        });
+        let mut along = Vec::new();
+        let mut pcurve_v = Vec::new();
+        let mut edge_span = SpanAgreement::Absent;
+        for curve in face_curves(index, swept.index()) {
+            match curve.kind() {
+                node_type::SP_CURVE => pcurve_v.extend(pcurve_v_values(index, curve)),
+                node_type::TRIMMED_CURVE => {
+                    let (Some(unit), Some(start), Some(end), Some(p1), Some(p2)) = (
+                        unit,
+                        curve.vector("point_1"),
+                        curve.vector("point_2"),
+                        curve.real("parm_1"),
+                        curve.real("parm_2"),
+                    ) else {
+                        continue;
+                    };
+                    let displacement = dot(sub(end, start), unit).abs();
+                    let agrees = ((p2 - p1).abs() - displacement).abs() <= EPS_SWEEP_SPAN_M;
+                    edge_span = match (edge_span, agrees) {
+                        (SpanAgreement::Differs, _) | (_, false) => SpanAgreement::Differs,
+                        _ => SpanAgreement::Equal,
+                    };
+                }
+                _ => {}
+            }
+            if let (Some(unit), Some(centre)) = (unit, curve.vector("centre")) {
+                along.push(dot(centre, unit));
+            }
+        }
+        let pcurve_span = match (spread(&pcurve_v), spread(&along)) {
+            (Some(span), Some(displacement)) if span > 0.0 => {
+                if (span - displacement).abs() <= EPS_SWEEP_SPAN_M {
+                    SpanAgreement::Equal
+                } else {
+                    SpanAgreement::Differs
+                }
+            }
+            _ => SpanAgreement::Absent,
+        };
+        Self {
+            signs,
+            section_kind,
+            pcurve_span,
+            edge_span,
+        }
+    }
+}
+
+/// The edge and fin curves of every face on `surface`.
+fn face_curves<'r>(index: &BTreeMap<u32, Node<'r>>, surface: u32) -> Vec<Node<'r>> {
+    let mut curves = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut add = |at: Option<u32>, curves: &mut Vec<Node<'r>>| {
+        if let Some(node) = at
+            .filter(|at| seen.insert(*at))
+            .and_then(|at| index.get(&at))
+        {
+            curves.push(*node);
+        }
+    };
+    for face in index
+        .values()
+        .filter(|node| node.kind() == node_type::FACE && node.pointer("surface") == Some(surface))
+    {
+        let mut visited_loops = std::collections::BTreeSet::new();
+        let mut next_loop = face.pointer("loop");
+        while let Some(loop_at) = next_loop.filter(|at| visited_loops.insert(*at)) {
+            let Some(face_loop) = index.get(&loop_at) else {
+                break;
+            };
+            let first = face_loop.pointer("halfedge");
+            let mut visited_fins = std::collections::BTreeSet::new();
+            let mut fin_at = first;
+            while let Some(at) = fin_at.filter(|at| visited_fins.insert(*at)) {
+                let Some(fin) = index.get(&at) else {
+                    break;
+                };
+                add(fin.pointer("curve"), &mut curves);
+                let edge_curve = fin
+                    .pointer("edge")
+                    .and_then(|edge| index.get(&edge))
+                    .and_then(|edge| edge.pointer("curve"));
+                add(edge_curve, &mut curves);
+                fin_at = fin.pointer("forward");
+            }
+            next_loop = face_loop.pointer("next");
+        }
+    }
+    curves
+}
+
+/// The surface `v` value of each control point of an `SP_CURVE`.
+fn pcurve_v_values(index: &BTreeMap<u32, Node<'_>>, curve: Node<'_>) -> Vec<f64> {
+    let nurbs = curve
+        .pointer("b_curve")
+        .and_then(|at| index.get(&at))
+        .and_then(|b_curve| b_curve.pointer("nurbs"))
+        .and_then(|at| index.get(&at));
+    let Some(nurbs) = nurbs else {
+        return Vec::new();
+    };
+    let (Some(dimension), Some(rational)) = (nurbs.short("vertex_dim"), nurbs.logical("rational"))
+    else {
+        return Vec::new();
+    };
+    let Some(vertices) = nurbs
+        .pointer("bspline_vertices")
+        .and_then(|at| index.get(&at))
+        .and_then(|vertices| vertices.reals("vertices"))
+    else {
+        return Vec::new();
+    };
+    let dimension = usize::from(dimension);
+    if dimension < 2 + usize::from(rational) {
+        return Vec::new();
+    }
+    vertices
+        .chunks_exact(dimension)
+        .filter_map(|row| {
+            if rational {
+                let weight = row[dimension - 1];
+                (weight.abs() > 0.0).then(|| row[1] / weight)
+            } else {
+                Some(row[1])
+            }
+        })
+        .collect()
+}
+
+fn spread(values: &[f64]) -> Option<f64> {
+    let low = values.iter().copied().reduce(f64::min)?;
+    let high = values.iter().copied().reduce(f64::max)?;
+    Some(high - low)
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }

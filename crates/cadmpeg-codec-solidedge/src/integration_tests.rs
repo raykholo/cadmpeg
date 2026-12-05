@@ -1511,8 +1511,12 @@ fn full_decode_states_folder_members_as_features_and_reports_the_folder() {
 
 #[test]
 fn inspection_locates_swept_records_and_classifies_scale_presence() {
-    for (scale, state) in [(NULL_REAL, 0), (0.25, 1)] {
-        let partition = test_support::swept_ring_partition(scale);
+    for (sweep, scale, state, signs) in [
+        ([0.0, 0.0, 1.0], NULL_REAL, 0, "+++"),
+        ([0.0, 0.0, 1.0], 0.25, 1, "+++"),
+        ([-0.0, -0.0, -1.0], NULL_REAL, 0, "---"),
+    ] {
+        let partition = test_support::swept_ring_partition_along(sweep, scale);
         let records = cadmpeg_parasolid::records::PrimaryRecords::read(&partition)
             .unwrap()
             .unwrap();
@@ -1527,10 +1531,12 @@ fn inspection_locates_swept_records_and_classifies_scale_presence() {
             range.start,
             range.len()
         ))));
+        // The ring section is a circle (type 31); its only edge carries
+        // neither a pcurve nor a trimmed curve, so both span flags are absent.
         assert!(summary
             .notes
             .iter()
             .any(|note| note.starts_with("structure sweep ")
-                && note.ends_with(&format!(" {} {state}", range.start))));
+                && note.ends_with(&format!(" {} {state} {signs} 31 2 2", range.start))));
     }
 }
