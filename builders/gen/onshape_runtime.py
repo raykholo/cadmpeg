@@ -624,7 +624,7 @@ BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measure
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
-    "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
+    "appearance": "an appearance is object metadata set through the part metadata endpoint, not a Part Studio feature (the "
                   "feature specs list none)",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
@@ -638,12 +638,18 @@ APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
                      "green": {"red": 0, "green": 255, "blue": 0}}
 
 
+FACE_APPEARANCE_LIMIT = ("this builder sets appearance through the part metadata endpoint, which addresses parts only "
+                         "(iden p/pi); it writes no face appearance")
+
+
 def appearance_checks(params):
     target = params.get("target")
     if params.get("color") not in APPEARANCE_COLORS:
         raise NotScripted("appearance color is not scripted")
-    if target != "part" and not (isinstance(target, dict) and "face" in target):
-        raise NotScripted("appearance target must be a part or a face selector")
+    if isinstance(target, dict) and "face" in target:
+        raise NotScripted("face appearance: " + FACE_APPEARANCE_LIMIT)
+    if target != "part":
+        raise NotScripted("appearance target must be a part")
 
 
 def parse_plane(plane):
@@ -1294,16 +1300,11 @@ class Builder:
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
         target = params["target"]
-        if target == "part":
-            ids = self.resolve([("bodies", None)])[0]["ids"]
-            if len(ids) != 1:
-                raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
-            path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
-            body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
-        else:
-            ids = self.resolve([("face", target["face"])])[0]["ids"]
-            path = self.base + "/face/appearances"
-            body = {"faceIds": ids, "appearance": appearance}
+        ids = self.resolve([("bodies", None)])[0]["ids"]
+        if len(ids) != 1:
+            raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
+        path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
+        body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
         status, out = self.client.call("POST", path, body=body)
         if status != 200:
             raise RuntimeError("setting appearance failed (%s): %s" % (status, str(out)[:300]))
@@ -2078,6 +2079,68 @@ def snap_candidates(edges, uv, direction):
     return best
 
 
+def edge_distance(edge, uv):
+    """How far (meters) the view point uv is from an edge of a view's geometry, or None when its data has no shape read here."""
+    data = edge.get("data") or {}
+    a, b = edge_points(edge)
+    if edge.get("type") == "line" and a and b:
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        length2 = ex * ex + ey * ey
+        t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((uv[0] - a[0]) * ex + (uv[1] - a[1]) * ey) / length2))
+        return math.hypot(a[0] + t * ex - uv[0], a[1] + t * ey - uv[1])
+    if data.get("center") and data.get("radius") is not None:
+        c = data["center"]
+        return abs(math.hypot(c[0] - uv[0], c[1] - uv[1]) - data["radius"])
+    ends = [p for p in (a, b) if p]
+    return min(math.hypot(p[0] - uv[0], p[1] - uv[1]) for p in ends) if ends else None
+
+
+def view_frame(info):
+    """The frame a view's geometry is read in, and where it lands on the sheet, for an error message."""
+    if info.get("matrix"):
+        frame = "viewToPaperMatrix %s" % [round(v, 6) for v in info["matrix"]]
+    else:
+        frame = "sheet position %s in, scale %s" % (tuple(info.get("position") or ()), info.get("scale"))
+    return "view %s %s, geometry read in view meters from the model origin (u = x, v = z), %s" % (
+        info.get("name"), info.get("viewId"), frame)
+
+
+def section_miss(edges, want, x, info):
+    """The error for a section cut point no visible line edge of the Front view crosses: the frame used, the nearest edges."""
+    def mm(p):
+        return "(%.4f, %.4f)" % (p[0] * 1000.0, p[1] * 1000.0)
+
+    if info.get("matrix"):
+        paper = view_to_paper([want[0], want[1], 0.0], info["matrix"])
+    elif info.get("position") and info.get("scale"):
+        paper = [info["position"][0] * INCH_M + want[0] * info["scale"], info["position"][1] * INCH_M + want[1] * info["scale"]]
+    else:
+        paper = None
+    kinds = {}
+    for edge in edges:
+        key = "%s%s" % (edge.get("type"), " hidden" if edge.get("visible") is False else "")
+        kinds[key] = kinds.get(key, 0) + 1
+    near = []
+    for edge in edges:
+        d = edge_distance(edge, want)
+        if d is not None:
+            near.append((d, edge))
+    near.sort(key=lambda pair: pair[0])
+    shown = []
+    for d, edge in near[:2]:
+        a, b = edge_points(edge)
+        data = edge.get("data") or {}
+        shape = ("from %s to %s" % (mm(a), mm(b)) if a and b else
+                 "center %s radius %.4f" % (mm(data["center"]), data["radius"] * 1000.0) if data.get("center") else str(data)[:120])
+        shown.append("%s %s%s %s, %.4f mm away" % (edge.get("type"), edge.get("uniqueId"),
+                                                 " (hidden)" if edge.get("visible") is False else "", shape, d * 1000.0))
+    return ("section A-A: no edge of the Front view crosses x = %s at z = %s mm; frame: %s; point %s mm in the view%s; "
+            "nearest: %s; edges: %s" % (
+                x, want[1] * 1000.0, view_frame(info), mm(want),
+                ", %s mm on the sheet" % mm(paper) if paper else "",
+                "; ".join(shown) or "none", ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items())) or "none"))
+
+
 def reference_point(edge, uv, mode, view_id):
     return {"type": "Onshape::Reference::Point", "coordinate": [uv[0], uv[1], 0.0], "uniqueId": edge["uniqueId"],
             "viewId": view_id, "snapPointType": mode}
@@ -2309,7 +2372,7 @@ class Drawing:
                     across = edge
                     break
             if across is None:
-                raise RuntimeError("section A-A: no edge of the Front view crosses x = %s at z = %s mm" % (x, want[1] * 1000.0))
+                raise RuntimeError(section_miss(edges, want, x, views[base_id]))
             attachments.append(reference_point(across, want, "ModeNear", base_id))
         pos = VIEW_POSITION["section"]
         self.positions["section"] = pos
@@ -3608,11 +3671,14 @@ NO_ASM_OP = {
                    "scripts no step that updates references after the source is edited",
 }
 NO_ASM_APP = {
-    "model_state": "model states require configured suppression of assembly instances (ring in second); "
-                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
-                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
-                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
-                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
+    "model_state": "model states need a configured suppression on an assembly instance (ring suppressed in second); this builder "
+                   "posts the Model state list input as a BTMConfigurationParameterEnum-105 table on the assembly element, but "
+                   "the only instance suppression it writes is POST /modify suppressionStates, which carries a plain true/false "
+                   "value per instance id and no configured value. The public API schema gives BTMSuppressionStateConfigured-2598 "
+                   "(configurationParameterId, values of BTMConfiguredValueByEnum-1923) as the suppressionState of an assembly "
+                   "tree instance, but no endpoint this builder drives writes an instance's suppressionState, and no stored read "
+                   "shows that field on a Model state assembly. Read an assembly whose instance suppression is configured "
+                   "by Model state (GET /assemblies/d/{did}/w/{wid}/e/{eid} and its /features) to ground the field and its shape",
     "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
                            "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
                            "REST write availability is unverified; this is not evidence that Onshape lacks it",
@@ -3749,7 +3815,8 @@ def solve_joint(j, fixed, moving):
 def model_state_configuration(ops):
     """Configuration input plus suppression intent; intent is not an API suppression payload.
 
-    Keep recipes refused until the configured instance suppression wire format is grounded.
+    Keep recipes refused until the assembly-instance field that holds a BTMSuppressionStateConfigured, and that
+    type's fields, are grounded by a stored read.
     An enum table alone must never make a model-state recipe count as scripted.
     """
     states = {"master": []}

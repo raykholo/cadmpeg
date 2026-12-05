@@ -43,6 +43,8 @@ def check_version_date(version=None, today=None, last_published=None):
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside. An assembly design carries its `components`."""
+    if any(o['type'] == 'thread' for o in design['ops']):
+        return 'No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe.'
     return _runtime().static_reason(design['ops'], design.get('components'))
 
 

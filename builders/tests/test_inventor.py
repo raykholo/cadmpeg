@@ -13,12 +13,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+# emit_inventor imports version_guard by bare name when it is loaded from its file.
+sys.path.insert(0, str(ROOT / 'builders' / 'gen'))
 LANE_TMP = Path(os.environ['TMPDIR'])
 LANE_TMP.mkdir(parents=True, exist_ok=True)
 
@@ -117,6 +120,56 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_rpc_restarts_retry_once_and_continue_with_the_next_recipe(self):
+        from unittest import mock as patching
+        for code, crashes, on_close in ((-2147023174, 1, False),
+                                        (-2147023170, 2, False),
+                                        (0x800706BA, 1, True)):
+            with self.subTest(code=code, crashes=crashes, on_close=on_close):
+                module, first = self.real_design('P01a')
+                second = copy.deepcopy(first)
+                second['id'] = 'NEXT'
+                apps = [mock.Application(first, major=30) for _ in range(crashes + 1)]
+                remaining = [crashes]
+                armed = [False]
+                original = module.Builder.run
+                closed = mock.Document.Close
+                def fail():
+                    if remaining[0]:
+                        remaining[0] -= 1
+                        raise RuntimeError(code, 'RPC disconnected')
+                def run(builder, op):
+                    armed[0] = True
+                    if not on_close:
+                        fail()
+                    return original(builder, op)
+                def close(doc, *args):
+                    if on_close and armed[0]:
+                        fail()
+                    return closed(doc, *args)
+                with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+                    mock.prepare_design(apps[0], first, directory, module)
+                    with patching.patch.object(module, 'start_inventor', side_effect=apps[1:]) as restart, \
+                         patching.patch.object(module.Builder, 'run', run), \
+                         patching.patch.object(mock.Document, 'Close', close):
+                        rows = module.run_recipes(apps[0], directory, [first, second], shared=True)
+                    self.assertEqual(restart.call_count, crashes)
+                    self.assertEqual([r['id'] for r in rows], ['P01a', 'NEXT'])
+                    self.assertEqual(rows[1]['status'], 'ok', rows[1]['error'])
+                    self.assertEqual(rows[0]['status'], 'failed' if crashes == 2 else 'ok')
+                    self.assertEqual(len(rows[0]['failed_attempts']), crashes)
+                    self.assertEqual(rows[0]['failed_attempts'][0]['error'],
+                                     'Inventor stopped responding during P01a')
+                    log = (Path(directory) / 'run.log').read_text()
+                    self.assertEqual(log.count('Inventor restarted after P01a'), crashes)
+                    self.assertEqual(log.count('RETRY P01a'), 1)
+
+    def test_rpc_hresult_detection_ignores_other_com_failures(self):
+        module, _ = self.real_design('P01a')
+        self.assertTrue(module.rpc_disconnected(RuntimeError(-2147352567, 'Exception',
+                                                            (None, None, None, None, None, 0x800706BE))))
+        self.assertFalse(module.rpc_disconnected(RuntimeError(-2147467259, 'Unspecified error')))
+
     def test_diffuse_asset_is_cast_before_value_access(self):
         module = generated(SAMPLE)
         for did in ('P15a', 'P15b'):
@@ -493,8 +546,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 221)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 219)  # the three before A11, A23b; the ten drawing recipes are scripted now; P18a
+        self.assertEqual(len(module.DESIGNS), 227)  # P17 r2 adds six thread designs.
+        # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
+        # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 223)  # the three before A11, A23b; the ten drawing recipes are scripted now; P18a
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
