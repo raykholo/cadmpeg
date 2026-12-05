@@ -80,6 +80,12 @@ their mapping loss. Unreadable STEP exports retain readable
 history with `onshape/step.unreadable` and missing final geometry. Session
 expansion, retained-byte and entity budgets remain decode errors. A bundle
 with empty history and unreadable final geometry remains a decode error.
+A STEP export that is not UTF-8 text keeps its final geometry and carries
+`onshape/step.source-text-unavailable`. An unsupported schema, a manifest
+with `"consistent": false`, an archive over its directory bound, a manifest
+over its admission bound, and a Part
+Studio with no history and no STEP export are refused as an unsupported
+dialect. Bytes that break the bundle form are refused as malformed.
 Each model decode states one root product definition, including a decode
 that retains history after a STEP member failure.
 
