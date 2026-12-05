@@ -32,7 +32,7 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.12.01.1'
-BUILDER_VERSION = '2026.12.05.1'
+BUILDER_VERSION = '2026.12.05.2'
 LAST_PUBLISHED = '2026.11.26.3'
 PROBE_LAST_PUBLISHED = '2026.11.26.2'
 GEN = Path(__file__).resolve().parent
@@ -165,7 +165,16 @@ def recipe_blocker(row):
         return ('native assembly recipe not implemented: ' + operations +
                 '; component creation and constraint read-back are required')
     return ('native ' + row['kind'] + ' features required: ' + operations +
-            '; free Creo.JS CreateFeature is not implemented; no scripted feature-tree or UDF route is supplied')
+            '; make this file by hand from its steps, then run the builder again')
+
+
+# Original candidate command strings: ALL are guesses; the first Creo probe confirms them.
+# Keep command corrections here so a recorded command can replace a candidate in one line.
+MAPKEYS = {
+    'sketch': '~ Command `ProCmdSketDatumCurve` ;~ Select `main_dlg_cur` `PHTLeft.AssyTree` 1 `node0:FRONT`;~ Activate `Odui_Dlg_01` `stdbtn_1`;',
+    'rectangle': '~ Command `ProCmdSketRectangle` ;~ Input `main_dlg_cur` `IP_MESSAGE` `-10,-15`;~ Input `main_dlg_cur` `IP_MESSAGE` `10,15`;~ Command `ProCmdSketDimension` ;~ Input `main_dlg_cur` `IP_MESSAGE` `20`;~ Input `main_dlg_cur` `IP_MESSAGE` `30`;~ Command `ProCmdSketDone` ;',
+    'extrude': '~ Command `ProCmdFtExtrude` ;~ Input `main_dlg_cur` `maindashInst0.def_depth` `{depth}`;~ Activate `main_dlg_cur` `dashInst0.Done`;',
+}
 
 
 UNPROBED = {'Item', 'Append', 'Set', 'GetTransform', 'TransformPoint', 'TransformVector', 'GetEnvironmentVariable', 'GetFileName'}
@@ -272,7 +281,7 @@ def emit(spec=None):
             or builder.count(PACK_MARKER) != 1:
         raise ValueError('creo builder page lost a marker')
     # The kit goes into the page as a JSON literal; "</" is escaped so no string can close the script element.
-    builder = builder.replace('__BUILDER_VERSION__', BUILDER_VERSION).replace(
+    builder = builder.replace('__MAPKEYS__', json.dumps(MAPKEYS)).replace('__BUILDER_VERSION__', BUILDER_VERSION).replace(
         '__KIT__', json.dumps(data, sort_keys=True, ensure_ascii=False).replace('</', '<\\/')).replace(
         '__PARTS__', json.dumps(data['parts'])).replace(PACK_MARKER, _read(GEN/'creo_pack.js').rstrip('\n'))
     if '</script' in _read(GEN/'creo_pack.js'):
