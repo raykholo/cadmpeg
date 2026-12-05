@@ -331,8 +331,9 @@ class FeatureFamiliesTest(unittest.TestCase):
             self.assertEqual(cut['endBound']['value'], 'THROUGH_ALL')
             self.assertEqual(cut['defaultScope']['value'], twin == 'a')
             if twin == 'b':
+                # The cut names only the second body (sketch F1, "first" F2, sketch F3, "second" F4).
                 query, = cut['booleanScope']['queries']
-                self.assertEqual(len(query['deterministicIds']), 1)
+                self.assertEqual(query['queryString'], 'query=qCreatedBy(makeId("F4"), EntityType.BODY);')
             else:
                 self.assertNotIn('booleanScope', cut)
 
