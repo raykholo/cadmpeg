@@ -32,7 +32,7 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.12.01.1'
-BUILDER_VERSION = '2026.12.04.2'
+BUILDER_VERSION = '2026.12.05.1'
 LAST_PUBLISHED = '2026.11.26.3'
 PROBE_LAST_PUBLISHED = '2026.11.26.2'
 GEN = Path(__file__).resolve().parent
@@ -221,6 +221,8 @@ def recipes_file(rows):
             lines += ['  // Template route, as an example: a block you made once by hand and saved as template_block.prt in this',
                       '  // folder (20 x 30 x 10, the extrude depth its only 10 mm dimension), copied and edited to the recipe.',
                       "  // P01a: (ctx) => ctx.fromTemplate('template_block.prt', [[10, 10]]),"]
+        elif any(op['type'] == 'thread' for op in row['ops']):
+            lines.append("  // %s: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder')," % row['id'])
         else:
             lines.append("  // %s: (ctx) => ctx.notScripted('not written yet')," % row['id'])
     lines.append('};')

@@ -547,6 +547,30 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
  "P18a": {
   "scripted": true,
   "why_not": ""

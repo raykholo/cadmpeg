@@ -73,3 +73,12 @@ Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharin
 **API members to verify.** These calls were written from Inventor's documentation and were not measured on an install (the builder treats a failure of any of them as "cannot tell" and carries on): `Application.InstallPath`, `ApplicationAddIn.Activated` and `Activate`, `ApplicationAddIns.ItemById` for the STEP and PDF translator class ids, `DesignProject.TemplatesPath`, `FileManager.GetTemplateFile` with the metric system of measure, `Documents.Add` with an empty template name for a blank document. The iLogic rule loads `System.Windows.Forms.OpenFileDialog` by name for the template picker.
 
 **Privacy.** No user or computer name is written to any file, log or zip. The only real path a person sees is the Desktop path in their own end box.
+
+P17e makes a cosmetic #10-32 UNF thread on a Ø4.826 mm rod. P17f creates a
+standalone `thread_len = 8 mm` user parameter and passes `thread_len` as the
+ThreadLength expression. We preserve this dependency in both front ends.
+[ThreadFeatures.Add](https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/ThreadFeatures_Add.htm)
+accepts either a numeric database-unit length or a string expression for
+ThreadLength; we pass the parameter name as a string. P17d requires modeled
+helical faces, which this cosmetic feature cannot create, so we report it as
+not yet supported.

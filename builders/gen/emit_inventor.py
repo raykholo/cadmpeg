@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.05.3'
+BUILDER_VERSION = '2026.12.05.5'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -326,6 +326,8 @@ def check(design):
     surfaces = set()
     for op in design["ops"]:
         kind = op["type"]
+        if kind == "thread" and op.get("spec", {}).get("modeled", False):
+            raise NotScripted("Inventor ThreadFeatures.Add creates cosmetic threads; modeled threads are not supported")
         if kind == "drawing":
             drawing_check(op)
             continue
@@ -2053,7 +2055,7 @@ class Builder:
             info = f.ThreadFeatures.CreateStandardThreadInfo(spec.get("internal", False), spec.get("right_handed", True), spec["family"], spec["designation"], spec.get("class", "6g"))
             if "start_edge" not in spec:
                 raise NotScripted("thread.spec.start_edge geometric selector is required")
-            result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length", 0)/10, spec.get("offset", 0)/10)
+            result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length_expression", spec.get("length", 0)/10), spec.get("offset", 0)/10)
         else:
             raise NotScripted(kind + ": native adapter not implemented")
         return self.remember(op, result)
@@ -7365,7 +7367,7 @@ Sub BuildOp(o As Object)
                 Throw New NotSupportedException("thread.spec.start_edge geometric selector is required")
             End If
             Dim thread_info As Object = f.ThreadFeatures.CreateStandardThreadInfo(CBool(G(thread_spec, "internal", False)), CBool(G(thread_spec, "right_handed", True)), thread_spec("family"), thread_spec("designation"), G(thread_spec, "class", "6g"))
-            result = f.ThreadFeatures.Add(SelectGeometry(o("face")), SelectGeometry(thread_spec("start_edge")), thread_info, CBool(G(thread_spec, "reversed", False)), CBool(G(thread_spec, "full_length", True)), CDbl(G(thread_spec, "length", 0))/10, CDbl(G(thread_spec, "offset", 0))/10)
+            result = f.ThreadFeatures.Add(SelectGeometry(o("face")), SelectGeometry(thread_spec("start_edge")), thread_info, CBool(G(thread_spec, "reversed", False)), CBool(G(thread_spec, "full_length", True)), If(thread_spec.ContainsKey("length_expression"), G(thread_spec, "length_expression", ""), CType(CDbl(G(thread_spec, "length", 0))/10, Object)), CDbl(G(thread_spec, "offset", 0))/10)
         Case Else
             Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
     End Select
