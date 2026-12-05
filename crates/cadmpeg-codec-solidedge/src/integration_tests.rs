@@ -1502,7 +1502,7 @@ fn inspection_locates_swept_records_and_classifies_scale_presence() {
             .unwrap();
         let swept = records.nodes().find(|node| node.kind() == 67).unwrap();
         let range = swept.range();
-        let bytes = test_support::with_partitions(&[partition.clone()]);
+        let bytes = test_support::with_partitions(std::slice::from_ref(&partition));
         let summary = SolidEdgeCodec
             .inspect(&mut Cursor::new(bytes), &InspectOptions::default())
             .unwrap();
