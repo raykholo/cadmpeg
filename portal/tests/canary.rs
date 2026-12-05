@@ -51,7 +51,10 @@ fn cam_public_guidance_and_batch_wake_validators_agree() {
         serde_json::from_str(include_str!("../cam-recipes.json")).unwrap();
     let naming = data["naming"].as_str().unwrap();
     assert!(include_str!("../agents.txt").contains(naming));
-    let html = include_str!("../../recipes.html")
+    // Compare visible wording; ID styling must not change the public naming contract.
+    let html = regex::Regex::new(r"<[^>]*>")
+        .unwrap()
+        .replace_all(include_str!("../../recipes.html"), "")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&amp;", "&");
