@@ -1,6 +1,6 @@
 {
  "app": "Creo",
- "builder": "2026.12.03.2",
+ "builder": "2026.12.04.2",
  "creo_tools": [
   [
    "Planes XY · XZ · YZ (coordinates as written)",
@@ -2994,6 +2994,128 @@
    "steps": "Pin: cylinder Ø5 × 20 (for the assembly recipes). Reference drawing (PNG)How: Sketch on XY, circle, Extrude.",
    "template": "mmns_part_solid_abs",
    "title": "Pin: cylinder Ø5 × 20 (for the assembly recipes)."
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      90,
+      40,
+      10
+     ]
+    ],
+    "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10).",
+    "volume": 12811.5
+   },
+   "file": "p18a.prt",
+   "id": "P18a",
+   "kind": "part",
+   "ops": [
+    {
+     "dims": true,
+     "entities": [
+      {
+       "p1": [
+        0,
+        0,
+        0
+       ],
+       "p2": [
+        60,
+        40,
+        0
+       ],
+       "type": "rect_2pt"
+      }
+     ],
+     "plane": "XY",
+     "type": "sketch"
+    },
+    {
+     "direction": "+",
+     "distance": 5,
+     "extent": "distance",
+     "name": "plate",
+     "op": "new",
+     "profile": "last",
+     "type": "extrude"
+    },
+    {
+     "dims": true,
+     "entities": [
+      {
+       "p1": [
+        80,
+        0,
+        0
+       ],
+       "p2": [
+        90,
+        10,
+        0
+       ],
+       "type": "rect_2pt"
+      }
+     ],
+     "plane": "XY",
+     "type": "sketch"
+    },
+    {
+     "direction": "+",
+     "distance": 10,
+     "extent": "distance",
+     "name": "block",
+     "op": "new",
+     "profile": "last",
+     "type": "extrude"
+    },
+    {
+     "dims": true,
+     "entities": [
+      {
+       "c": [
+        5,
+        5,
+        5
+       ],
+       "r": 2,
+       "type": "circle"
+      }
+     ],
+     "plane": {
+      "base": "XY",
+      "offset": 5
+     },
+     "type": "sketch"
+    },
+    {
+     "direction": "-",
+     "distance": 5,
+     "extent": "distance",
+     "name": "seed_cut",
+     "op": "cut",
+     "profile": "last",
+     "type": "extrude"
+    },
+    {
+     "dir1": {
+      "axis": "X",
+      "count": 3,
+      "spacing": 10
+     },
+     "feature": "seed_cut",
+     "type": "pattern_rect"
+    }
+   ],
+   "step": "p18a.step",
+   "steps": "Earlier-body feature pattern. In one part, make body A: a fully constrained XY rectangle x 0…60, y 0…40, extruded +Z by 5. Next make body B with a separate New Body extrude: XY rectangle x 80…90, y 0…10, extruded +Z by 10; do not join the bodies. Only after B exists, sketch a Ø4 circle at (5, 5, 5) on A’s top face and cut 5 downward through A. Name this cut seed_cut. Then linear feature-pattern seed_cut along +X, 3 total instances including the seed, spacing 10; use a feature pattern, not a body or sketch pattern. Hole centers are (5,5), (15,5), (25,5). Keep B unchanged. Save as P18a. We expect two solids, 15 faces (9 on A, 6 on B), volume 13000 − 60π = 12811.50 mm³, and bounding box (0,0,0)…(90,40,10).",
+   "template": "mmns_part_solid_abs",
+   "title": "Feature pattern with its seed on an earlier body"
   },
   {
    "expect": {
@@ -16964,7 +17086,8 @@
    "P14b",
    "P15a",
    "P15b",
-   "P16a"
+   "P16a",
+   "P18a"
   ],
   [
    "S01a",

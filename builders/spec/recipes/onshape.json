@@ -2004,6 +2004,135 @@
       "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
     },
     {
+      "id": "P18",
+      "rev": 1,
+      "app": "onshape",
+      "title": "Feature pattern with its seed on an earlier body",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    60,
+                    40,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "plate"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    80,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    90,
+                    10,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "-",
+              "op": "cut",
+              "extent": "distance",
+              "name": "seed_cut"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "seed_cut",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 10
+              }
+            }
+          ],
+          "source_text": "Earlier-body feature pattern. In one part, make body A: a fully constrained XY rectangle x 0\u202660, y 0\u202640, extruded +Z by 5. Next make body B with a separate New Body extrude: XY rectangle x 80\u202690, y 0\u202610, extruded +Z by 10; do not join the bodies. Only after B exists, sketch a \u00d84 circle at (5, 5, 5) on A\u2019s top face and cut 5 downward through A. Name this cut seed_cut. Then linear feature-pattern seed_cut along +X, 3 total instances including the seed, spacing 10; use a feature pattern, not a body or sketch pattern. Hole centers are (5,5), (15,5), (25,5). Keep B unchanged. Save as P18a. We expect two solids, 15 faces (9 on A, 6 on B), volume 13000 \u2212 60\u03c0 = 12811.50 mm\u00b3, and bounding box (0,0,0)\u2026(90,40,10)."
+        }
+      },
+      "source_text": "Earlier-body feature pattern. In one part, make body A: a fully constrained XY rectangle x 0\u202660, y 0\u202640, extruded +Z by 5. Next make body B with a separate New Body extrude: XY rectangle x 80\u202690, y 0\u202610, extruded +Z by 10; do not join the bodies. Only after B exists, sketch a \u00d84 circle at (5, 5, 5) on A\u2019s top face and cut 5 downward through A. Name this cut seed_cut. Then linear feature-pattern seed_cut along +X, 3 total instances including the seed, spacing 10; use a feature pattern, not a body or sketch pattern. Hole centers are (5,5), (15,5), (25,5). Keep B unchanged. Save as P18a. We expect two solids, 15 faces (9 on A, 6 on B), volume 13000 \u2212 60\u03c0 = 12811.50 mm\u00b3, and bounding box (0,0,0)\u2026(90,40,10).",
+      "expect": {
+        "a": {
+          "volume": 12811.5,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              90,
+              40,
+              10
+            ]
+          ],
+          "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10)."
+        }
+      },
+      "scripted": true
+    },
+    {
       "base": null,
       "variants": {
         "a": {
