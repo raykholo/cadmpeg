@@ -596,8 +596,9 @@ class Application:
             measured = self.evaluate("evVolume")
             volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9
             centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
-            if self.thicken and "sheetMetalFlange" not in self.feature_types.values():
-                centroid[2] = (-1 if self.thicken["down"] else 1) * self.thicken["t"] / 2000
+            if any(kind.startswith("sheetMetal") for kind in self.feature_types.values()):
+                # Live: a sheet metal Part Studio's massproperties answered its centroid as the origin.
+                centroid = [0.0] * 3 + [-1e-06] * 3 + [1e-06] * 3
             return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
