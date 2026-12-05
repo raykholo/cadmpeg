@@ -34,7 +34,6 @@ fn with_reader<T>(bytes: &[u8], read: impl FnOnce(&Reader<'_>) -> T) -> T {
     let reader = Reader::new(&ctx, bytes, 0, HashMap::new(), 0, None);
     read(&reader)
 }
-
 #[test]
 fn a_turn_block_holds_a_reverse_byte_and_a_word() {
     for reverse in [0, 1] {
@@ -1997,3 +1996,4 @@ fn a_detail_cabinet_link_tail_keeps_the_selector_option() {
     assert!(result.is_ok());
     assert_eq!(end, expected_end);
 }
+mod shell_forms;

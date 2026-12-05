@@ -18394,3 +18394,41 @@ offset = 24
 type = "bytes[8]"
 source = "spec"
 anchor = "20 zero bytes, a little-endian u32 flag `1`, and eight zero bytes"
+
+[[record]]
+name = "shell_feature"
+kind = "slot"
+section = "In-context references"
+anchor = "A `moShell_c` writes a feature"
+parsed_by = "crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs"
+
+[[record.field]]
+name = "feature"
+type = "subrecord"
+source = "spec"
+anchor = "A `moShell_c` writes a feature"
+
+[[record.field]]
+name = "native_cells"
+type = "bytes[58]"
+endianness = "n/a"
+source = "spec"
+anchor = "58 bytes and a `moPMarkRecord_c`"
+
+[[record.field]]
+name = "mark"
+type = "subrecord"
+source = "spec"
+anchor = "58 bytes and a `moPMarkRecord_c`"
+
+[[record.field]]
+name = "selection_and_thickness"
+type = "subrecord"
+source = "spec"
+anchor = "a `moLengthParameter_c` thickness dimension"
+
+[[record.field]]
+name = "placement_and_faces"
+type = "subrecord"
+source = "spec"
+anchor = "a second `suObList` of faces and u16 `0`"

@@ -5398,6 +5398,21 @@ Parsed by:
 | 20 | 4 | `flag` | `u32` | little | spec | 20 zero bytes, a little-endian u32 flag `1`, and eight zero bytes · value `1` |
 | 24 | 8 | `trailing_zeros` | `bytes[8]` | little | spec | 20 zero bytes, a little-endian u32 flag `1`, and eight zero bytes |
 
+## `shell_feature`
+
+Spec §In-context references · layout: ordered slots (no stated byte offsets) · size: not stated
+
+Parsed by:
+- `crates/cadmpeg-codec-sldprt/src/carchive/rules/feature.rs`
+
+| # | Slot | Type | Endian | Src | Meaning |
+| -: | ---- | ---- | ------ | --- | ------- |
+| 0 | `feature` | `subrecord` | — | spec | A `moShell_c` writes a feature |
+| 1 | `native_cells` | `bytes[58]` | n/a | spec | 58 bytes and a `moPMarkRecord_c` |
+| 2 | `mark` | `subrecord` | — | spec | 58 bytes and a `moPMarkRecord_c` |
+| 3 | `selection_and_thickness` | `subrecord` | — | spec | a `moLengthParameter_c` thickness dimension |
+| 4 | `placement_and_faces` | `subrecord` | — | spec | a second `suObList` of faces and u16 `0` |
+
 ## Not tabulated
 
 | Area | Spec | Reason |
