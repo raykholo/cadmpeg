@@ -120,6 +120,56 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_rpc_restarts_retry_once_and_continue_with_the_next_recipe(self):
+        from unittest import mock as patching
+        for code, crashes, on_close in ((-2147023174, 1, False),
+                                        (-2147023170, 2, False),
+                                        (0x800706BA, 1, True)):
+            with self.subTest(code=code, crashes=crashes, on_close=on_close):
+                module, first = self.real_design('P01a')
+                second = copy.deepcopy(first)
+                second['id'] = 'NEXT'
+                apps = [mock.Application(first, major=30) for _ in range(crashes + 1)]
+                remaining = [crashes]
+                armed = [False]
+                original = module.Builder.run
+                closed = mock.Document.Close
+                def fail():
+                    if remaining[0]:
+                        remaining[0] -= 1
+                        raise RuntimeError(code, 'RPC disconnected')
+                def run(builder, op):
+                    armed[0] = True
+                    if not on_close:
+                        fail()
+                    return original(builder, op)
+                def close(doc, *args):
+                    if on_close and armed[0]:
+                        fail()
+                    return closed(doc, *args)
+                with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+                    mock.prepare_design(apps[0], first, directory, module)
+                    with patching.patch.object(module, 'start_inventor', side_effect=apps[1:]) as restart, \
+                         patching.patch.object(module.Builder, 'run', run), \
+                         patching.patch.object(mock.Document, 'Close', close):
+                        rows = module.run_recipes(apps[0], directory, [first, second], shared=True)
+                    self.assertEqual(restart.call_count, crashes)
+                    self.assertEqual([r['id'] for r in rows], ['P01a', 'NEXT'])
+                    self.assertEqual(rows[1]['status'], 'ok', rows[1]['error'])
+                    self.assertEqual(rows[0]['status'], 'failed' if crashes == 2 else 'ok')
+                    self.assertEqual(len(rows[0]['failed_attempts']), crashes)
+                    self.assertEqual(rows[0]['failed_attempts'][0]['error'],
+                                     'Inventor stopped responding during P01a')
+                    log = (Path(directory) / 'run.log').read_text()
+                    self.assertEqual(log.count('Inventor restarted after P01a'), crashes)
+                    self.assertEqual(log.count('RETRY P01a'), 1)
+
+    def test_rpc_hresult_detection_ignores_other_com_failures(self):
+        module, _ = self.real_design('P01a')
+        self.assertTrue(module.rpc_disconnected(RuntimeError(-2147352567, 'Exception',
+                                                            (None, None, None, None, None, 0x800706BE))))
+        self.assertFalse(module.rpc_disconnected(RuntimeError(-2147467259, 'Unspecified error')))
+
     def test_diffuse_asset_is_cast_before_value_access(self):
         module = generated(SAMPLE)
         for did in ('P15a', 'P15b'):
