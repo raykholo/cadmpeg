@@ -4115,7 +4115,7 @@ class AssemblyRun:
             if status != 200:
                 raise RuntimeError("updating references failed")
             instances = self.definition(info).get("instances", [])
-            if any(not any(i["id"] == iid and i.get("versionId") == updated and i.get("documentId") == source.did
+            if any(not any(i["id"] == iid and i.get("documentVersion") == updated and i.get("documentId") == source.did
                            for i in instances) for iid in ids):
                 raise RuntimeError("reference version read-back failed")
             linked = Builder(self.client, source.did, source.wid, builder.eid, self.log)

@@ -1097,7 +1097,7 @@ class LinkedSourceTest(unittest.TestCase):
                 update = bodies(client, 'update_references')[0]['referenceUpdates'][0]
                 self.assertEqual(update['fromReference']['versionId'], inserts[0]['versionId'])
                 block = next(i for i in top_instances(client) if i['id'] in update['idsToUpdate'])
-                self.assertEqual(block['versionId'], update['toReference']['versionId'])
+                self.assertEqual(block['documentVersion'], update['toReference']['versionId'])
                 self.assertEqual(block['documentId'], inserts[0]['documentId'])
 
     def test_version_and_reference_failures_stop_the_build(self):
