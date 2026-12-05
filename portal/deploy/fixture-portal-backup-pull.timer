@@ -1,4 +1,4 @@
-# On aurora (user unit). The VM writes its backup at 03:30 (fixture-portal-backup.timer); pull after it.
+# On the backup host (user unit). The VM writes its backup at 03:30 (fixture-portal-backup.timer); pull after it.
 [Unit]
 Description=Daily pull of the fixture portal backups
 

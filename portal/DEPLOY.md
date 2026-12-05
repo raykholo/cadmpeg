@@ -206,7 +206,7 @@ active (the activity page shows who is).
 The VM can't reach the NAS, so aurora pulls them: `portal/deploy/pull-backup.sh fixtures-vm` (a
 daily user timer on aurora) copies them to `~/Backups/fixture-portal`, which aurora's restic backup
 carries off.
-On aurora: install `pull-backup.sh` as `~/.local/bin/fixture-portal-pull-backup`, make
+On the machine that pulls: install `pull-backup.sh` as `~/.local/bin/fixture-portal-pull-backup`, make
 `~/Backups/fixture-portal` (mode 700), copy `fixture-portal-backup-pull.service` and `.timer` to
 `~/.config/systemd/user/`, then `systemctl --user enable --now fixture-portal-backup-pull.timer`. (It was
 documented but not installed until 2026-12-05; after any reinstall, check the timer and a recent `restic
