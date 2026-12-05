@@ -1740,7 +1740,8 @@ class Builder:
                 self.sheet = app
                 return fid
             self.remove(fid)
-        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s); base z %.4f, measured %s" % (
+            app["direction"], z0, json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_flange(self, op, app):
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
@@ -1765,15 +1766,16 @@ class Builder:
                 _, ids, _ = self.construction_plane("YZ", x)
                 bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
                            qlist(prefix + "BoundingEntity", [ids_query(ids)])]
-        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
-        # bend position, never the height measurement datum requested by S02d.
+        # Bend position: default = SolidWorks material inside = Onshape OUTER;
+        # alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        # This is a bend position, never the height measurement datum requested by S02d.
         # oppositeDirection is relative to the selected edge, so measure and
         # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
                 enum("flangeAlignment", "SMFlangeAlignment",
-                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                     "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
                 qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
@@ -1784,7 +1786,8 @@ class Builder:
             if (up and went_up) or (not up and went_down):
                 return fid
             self.remove(fid)
-        raise RuntimeError("the flange went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the flange went neither up nor down as the recipe states (%s); measured %s" % (
+            app["direction"], json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
@@ -1835,6 +1838,7 @@ class Builder:
     def measure(self):
         if self.measured is None:
             mass = self.rest("massproperties", {"massAsGroup": True})["bodies"]
+            self.mass_seen = {k: {"volume": v.get("volume"), "centroid": v.get("centroid")} for k, v in mass.items()}
             volume = sum(v["volume"][0] for v in mass.values())
             centroid = [sum(v["volume"][0] * v["centroid"][i] for v in mass.values()) / volume * 1000
                         if volume else 0.0 for i in range(3)]
@@ -3472,12 +3476,6 @@ NO_ASM_OP = {
                     "and breaking that link is not a step it posts",
     "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
                    "scripts no step that updates references after the source is edited",
-    "part_configuration": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 "
-                          "describes extrude.depth as a quantity but contains no assembly instance configuration field "
-                          "or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression "
-                          "alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} "
-                          "on an assembly containing the Tall Part Studio configuration to establish the instance "
-                          "configuration field and encoded value",
 }
 NO_ASM_APP = {
     "model_state": "model states require configured suppression of assembly instances (ring in second); "
@@ -3492,7 +3490,6 @@ NO_ASM_APP = {
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
                 "it scripts no linked-file state",
-    "config": NO_ASM_OP["part_configuration"],
 }
 NO_ASM_CONSTRAINT = {
     "angle": "Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json "
@@ -3646,12 +3643,7 @@ def model_state_configuration(ops):
 
 
 def part_configuration(ops):
-    """Offline Part Studio configuration proposal; not an assembly insertion payload.
-
-    The existing enum table helper supplies the input. The depth quantity reads it
-    through a FeatureScript expression. Keep assembly execution refused until the
-    instance configuration field and encoding are established by a live read.
-    """
+    """List input and configured extrude depth for the block Part Studio."""
     config, = [op["part_configuration"] for op in ops if "part_configuration" in op]
     if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
         raise ValueError("unsupported part configuration")
@@ -3698,9 +3690,12 @@ def parse_assembly(ops, built=()):
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
             raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
+        if "part_configuration" in op:
+            plan["configuration"] = part_configuration(ops)
+            continue
         if "insert" in op:
             ins = op["insert"]
-            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external"})
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external", "config"})
             if extra:
                 raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
             if ("recipe" in ins) == ("assembly" in ins):
@@ -3713,7 +3708,7 @@ def parse_assembly(ops, built=()):
                 raise NotScripted("two components are named %s" % name)
             names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
                            "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
-                           "hidden": False, "suppressed": False, "external": ins.get("external", False)}
+                           "hidden": False, "suppressed": False, "external": ins.get("external", False), "configuration": ins.get("config")}
             plan["inserts"].append(names[name])
         elif "subassembly" in op:
             sa = op["subassembly"]
@@ -3750,7 +3745,12 @@ def parse_assembly(ops, built=()):
             plan["mirrors"].append(mirror)
         elif "pattern" in op:
             pattern = op["pattern"]
-            if not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
+            if "circular" in pattern:
+                c = pattern["circular"]
+                seed = known(pattern.get("component"))
+                if c.get("axis") != "Z" or not c.get("rotate") or c.get("angle") != 360 or not seed["grounded"] or seed["kind"] != "sub" or seed["R"] != IDENTITY:
+                    raise NotScripted("circular assembly builder requires a grounded unturned subassembly and a full rotating world-Z pattern")
+            elif not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
                 raise NotScripted("assembly Pattern feature: a single linear X, Y or Z direction is required")
             known(pattern.get("component"))
             plan["patterns"].append(pattern)
@@ -3820,14 +3820,19 @@ def derive_key(plan):
             at = [a + b for a, b in zip(mat_vec(rot, ins["t"]), t)]
             if ins["kind"] == "sub":
                 pattern = next((v for v in p["patterns"] if v["component"] == ins["name"]), None)
-                count = pattern["dir1"]["count"] if pattern else 1
+                count = pattern.get("circular", pattern.get("dir1"))["count"] if pattern else 1
                 for n in range(count):
                     offset = [0.0, 0.0, 0.0]
-                    if pattern:
+                    if pattern and "circular" not in pattern:
                         offset["XYZ".index(pattern["dir1"]["axis"])] = n * pattern["dir1"]["spacing"]
                     copy_at = [a + b for a, b in zip(at, mat_vec(rot, offset))]
                     name = ins["name"] + ("#%d" % (n + 1) if pattern else "")
-                    walk(subs[ins["ref"]], prefix + name + "/", r, copy_at)
+                    copy_r = r
+                    if pattern and "circular" in pattern:
+                        turn = axis_turn("Z", n * pattern["circular"]["angle"] / count)
+                        copy_at = mat_vec(turn, at)
+                        copy_r = mat_mul(turn, r)
+                    walk(subs[ins["ref"]], prefix + name + "/", copy_r, copy_at)
                 continue
             free = not prefix and ins["name"] in moved and not ins["grounded"]
             item = {"path": prefix + ins["name"], "part": ins["ref"], "t": at, "R": r, "suppressed": ins["suppressed"],
@@ -3900,14 +3905,14 @@ def placement_problems(key, paths, occurrences, instances):
 
 def occurrence_parameter(pid, path, ids):
     return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
-            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-643", "path": list(path),
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
                          "deterministicIds": list(ids)}]}
 
 
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
-    params = [enum("originType", "MateConnectorOriginType", CONNECTOR_ORIGIN),
+    params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    "deterministicIds": list(ids)}]},
@@ -3962,7 +3967,10 @@ class AssemblyRun:
     def __init__(self, client, did, wid, design, shared, log, elements):
         self.client, self.did, self.wid, self.design, self.log, self.elements = client, did, wid, design, log, elements
         self.components = design.get("components") or {}
-        self.studios = shared.setdefault("studios", {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
+        self.configuration = design.get("part_configuration")
+        if self.configuration:
+            self.studios_key = design["id"]
+        self.studios = shared.setdefault("studios" + getattr(self, "studios_key", ""), {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
 
     def call(self, method, path, body=None):
         status, out = self.client.call(method, path, body=body)
@@ -3988,12 +3996,27 @@ class AssemblyRun:
             if why:
                 raise NotScripted("component %s: %s" % (recipe, why))
             builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", recipe), self.log)
+            configured = self.configuration and self.configuration["recipe"] == recipe
+            if configured:
+                post_configuration(self.client, self.did, self.wid, builder.eid, self.configuration["payload"])
+                status, table = self.call("GET", "/elements/d/%s/w/%s/e/%s/configuration" % (self.did, self.wid, builder.eid))
+                if status != 200 or table.get("configurationParameters") != self.configuration["payload"]["configurationParameters"]:
+                    raise RuntimeError("configuration table read-back failed")
             ops = comp["ops"]
             for i, op in enumerate(ops):
+                if configured and op.get("type") == "extrude":
+                    op = dict(op, distance_expression=self.configuration["depth_parameter"]["expression"])
+
                 builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                 builder.run(op)
             measured, library = builder.measure()
-            check_expect(comp.get("expect"), measured)
+            expected = comp.get("expect")
+            if configured:
+                expected = json.loads(json.dumps(expected))
+                height = self.configuration["values_mm"][self.configuration["payload"]["configurationParameters"][0]["defaultValue"]]
+                expected["volume"] *= height / 10
+                expected["bbox"][1][2] = height
+            check_expect(expected, measured)
             self.studios[recipe] = (builder, str(library))
         return self.studios[recipe][0]
 
@@ -4067,6 +4090,12 @@ class AssemblyRun:
                 owner = source if ins.get("external") else self
                 builder = owner.part_studio(ins["ref"])
                 body = {"documentId": owner.did, "elementId": builder.eid, "isWholePartStudio": True}
+                if ins.get("configuration"):
+                    status, encoded = self.call("POST", "/elements/d/%s/e/%s/configurationencodings" % (owner.did, builder.eid),
+                                                {"parameters": [{"parameterId": "ConfigInput", "parameterValue": ins["configuration"]}]})
+                    if status != 200 or not encoded.get("queryParam", "").startswith("configuration="):
+                        raise RuntimeError("encoding part configuration failed (%s)" % status)
+                    body["configuration"] = encoded["queryParam"].split("=", 1)[1]
                 if ins.get("external"):
                     body["versionId"] = version
             else:
@@ -4088,6 +4117,10 @@ class AssemblyRun:
                 if len(added) != 1:
                     raise RuntimeError("inserting %s: expected exactly one new rootAssembly.instances id, found %d" % (ins["name"], len(added)))
                 iid = added.pop()
+            if ins.get("configuration"):
+                actual = next((i for i in self.definition(info).get("instances", []) if i["id"] == iid), {})
+                if actual.get("configuration") != body["configuration"]:
+                    raise RuntimeError("instance configuration read-back mismatch")
             info.ids[ins["name"]], info.recipes[ins["name"]] = iid, ins["ref"] if ins["kind"] == "part" else None
             if ins["kind"] == "part":
                 info.leaves[ins["name"]] = [iid]
@@ -4171,7 +4204,8 @@ class AssemblyRun:
             comp = pattern["component"]
             # A subassembly seed remains a single root occurrence. Resolve direction
             # geometry on its first leaf, retaining the complete occurrence path.
-            direction_comp = plan["inserts"][0]["name"]
+            circular = pattern.get("circular")
+            direction_comp = comp if circular else plan["inserts"][0]["name"]
             leaf = next(k for k in info.leaves if k == direction_comp or k.startswith(direction_comp + "/"))
             path = info.leaves[leaf]
             recipe = info.recipes[direction_comp]
@@ -4181,18 +4215,32 @@ class AssemblyRun:
                 recipe = sub_plan["inserts"][0]["ref"]
             builder = self.studios[recipe][0]
             lo, hi = self.components[recipe]["expect"]["bbox"]
-            axis = pattern["dir1"]["axis"]
+            axis = "Z" if circular else pattern["dir1"]["axis"]
             point = [(a + b) / 2 for a, b in zip(lo, hi)]
             point["XYZ".index(axis)] = hi["XYZ".index(axis)]
             row = builder.resolve([("face", {"contains": point, "normal": "+" + axis})])[0]
-            direction = occurrence_parameter("direction", path, row["ids"])
             seed = occurrence_parameter("seeds", [info.ids[comp]], [])
-            d = pattern["dir1"]
+            d = circular or pattern["dir1"]
             before = {i["id"] for i in self.definition(info).get("instances") or []}
+            if circular:
+                seed_insert = next(i for i in plan["inserts"] if i["name"] == comp)
+                # The +Z face centroid is in the unturned seed's coordinates.
+                offset = [-seed_insert["t"][i] - point[i] for i in range(3)]
+                connector = self.feature(info, connector_feature(
+                    "Circular pattern axis", "face", path, row["ids"], offset, 0.0, False))
+                axis_query = {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "axis",
+                              "queries": [{"btType": "BTMIndividualQuery-138", "queryString":
+                                  'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector}]}
+                parameters = [enum("patternType", "Pattern type", "CIRCULAR"), seed, axis_query,
+                              qty("angle", "%s deg" % d["angle"]), boolean("equalSpacing", True),
+                              qty("instanceCount", str(d["count"]))]
+            else:
+                parameters = [enum("patternType", "Pattern type", "LINEAR"), seed,
+                              occurrence_parameter("direction", path, row["ids"]),
+                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
+                              boolean("equalSpacing", False), boolean("flipPrimary", False)]
             self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
-                               "parameters": [enum("patternType", "Pattern type", "LINEAR"), seed, direction,
-                                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
-                                              boolean("equalSpacing", False), boolean("flipPrimary", False)]})
+                               "parameters": parameters})
             if info.recipes[comp] is not None:
                 # Part patterns retain the existing unnumbered seed placement check.
                 continue
@@ -4205,7 +4253,8 @@ class AssemblyRun:
                                    (comp, d["count"] - 1, len(added)))
             poses = {o["path"][0]: o["transform"] for o in root.get("occurrences") or [] if len(o["path"]) == 1}
             axis_index = "XYZ".index(axis)
-            copies = sorted(added, key=lambda iid: poses[iid][4 * axis_index + 3])
+            copies = sorted(added, key=lambda iid: (math.atan2(poses[iid][4], poses[iid][0]) % (2 * math.pi))
+                            if circular else poses[iid][4 * axis_index + 3])
             leaves = [(name[len(comp):], ids[1:]) for name, ids in info.leaves.items()
                       if name == comp or name.startswith(comp + "/")]
             for n, iid in enumerate([info.ids[comp]] + copies, 1):
@@ -4448,6 +4497,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        if (design.get("expect") or {}).get("note"):
+            # what the answer key records as not applied for this app (S02i: the bend transition), whatever the outcome
+            row["answer_key_note"] = design["expect"]["note"]
         results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:

@@ -216,12 +216,12 @@
   "why_not": ""
  },
  "A22a": {
-  "scripted": false,
-  "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+  "scripted": true,
+  "why_not": ""
  },
  "A22b": {
-  "scripted": false,
-  "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+  "scripted": true,
+  "why_not": ""
  },
  "A23a": {
   "scripted": true,
@@ -260,12 +260,12 @@
   "why_not": ""
  },
  "A26a": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "A26b": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "D13a": {
   "scripted": true,
@@ -616,8 +616,8 @@
   "why_not": "Onshape sheetMetalStart defaultBendReliefDepthScale accepts 1.0 to 5.0 times the sheet thickness (library 3132); the recipe needs 0.5"
  },
  "S02i": {
-  "scripted": false,
-  "why_not": "Onshape cached sheetMetalFlange and sheetMetalStart specs expose no Arc/Straight Line bend-transition parameter; flangeAlignment controls alignment, not transition."
+  "scripted": true,
+  "why_not": ""
  },
  "S03a": {
   "scripted": true,
