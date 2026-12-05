@@ -28,8 +28,24 @@ pub(super) fn resolve(
         allow_assumptions,
         false,
     )?;
-    if selected.is_some() || !allow_assumptions {
+    if selected.is_some() {
+        crate::design::profile_probe::emit(
+            &sketch.id,
+            Some(profile.record_index),
+            "counted-prior-bound",
+            &[],
+        );
         return Ok(selected);
+    }
+    crate::design::profile_probe::emit(
+        &sketch.id,
+        Some(profile.record_index),
+        "counted-prior-unbound",
+        &[],
+    );
+    let exact = resolve_exact_faces(stream, profile, sketch, curves, entities, resolution)?;
+    if exact.is_some() || !allow_assumptions {
+        return Ok(exact);
     }
     resolve_with_members(
         stream,
@@ -41,6 +57,101 @@ pub(super) fn resolve(
         allow_assumptions,
         true,
     )
+}
+
+fn resolve_exact_faces(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let Some(selection) = profile.planar_region_selection() else {
+        return Ok(None);
+    };
+    let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
+        return Ok(None);
+    };
+    let work = crate::design::geometry::ProfileGeometryWork::new();
+    let result = (|| {
+        let mut found = Vec::new();
+        let mut joined = false;
+        for selected in selection.selected_regions() {
+            let Some(groups) = selected.resolution() else {
+                crate::design::profile_probe::emit(
+                    &sketch.id,
+                    Some(profile.record_index),
+                    "counted-region-coverage-failed",
+                    &[],
+                );
+                return Ok(None);
+            };
+            for loops in groups {
+                let mut rings = Vec::new();
+                for ring in loops {
+                    let mut members = Vec::new();
+                    for member in &ring.members {
+                        if member.incidence_values.map(u32::from) != [1, 1] {
+                            crate::design::profile_probe::emit(
+                                &sketch.id,
+                                Some(profile.record_index),
+                                "counted-exact-piece-words",
+                                &[("members", ring.members.len())],
+                            );
+                            return Ok(None);
+                        }
+                        let Some(entity) = sketch_profile_member_entity(
+                            stream, owner, member, sketch, curves, entities,
+                        ) else {
+                            crate::design::profile_probe::emit(
+                                &sketch.id,
+                                Some(profile.record_index),
+                                "counted-exact-identity-missing",
+                                &[],
+                            );
+                            return Ok(None);
+                        };
+                        members.push(SketchEntityUse {
+                            entity: entity.clone(),
+                            reversed: member.incidence_flag,
+                        });
+                    }
+                    rings.push((ring.hole, members));
+                }
+                crate::design::profile_probe::emit(
+                    &sketch.id,
+                    Some(profile.record_index),
+                    "counted-exact-start",
+                    &[("rings", rings.len())],
+                );
+                let Some((region, face_joined)) =
+                    crate::design::geometry::cached_profiles::exact_member_face(
+                        sketch,
+                        entities,
+                        &rings,
+                        resolution.linear_tolerance,
+                        &work,
+                        resolution.ctx,
+                    )?
+                else {
+                    return Ok(None);
+                };
+                joined |= face_joined;
+                if found.contains(&region) {
+                    return Ok(None);
+                }
+                found.push(region);
+            }
+        }
+        let selected = PlanarProfileRef::sketch_regions(sketch.id.clone(), found).ok();
+        if selected.is_some() && joined {
+            resolution.profile_work.note_piece_partition_assumed();
+        }
+        Ok(selected)
+    })();
+    resolution.profile_work.inherit_search_caps(&work);
+    result
 }
 
 fn resolve_with_members(

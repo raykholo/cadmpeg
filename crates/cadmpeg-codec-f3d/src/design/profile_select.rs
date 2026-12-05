@@ -5803,7 +5803,7 @@ pub(crate) fn resolved_sketch_profile_regions(
     sketch_entities: &[crate::design::sketches::SketchEntity],
     whole: bool,
 ) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
-    resolved_sketch_profile_loop_regions(
+    let selected = resolved_sketch_profile_loop_regions(
         stream,
         profile,
         sketch,
@@ -5820,7 +5820,18 @@ pub(crate) fn resolved_sketch_profile_regions(
             sketch_entities,
             whole,
         )
-    })
+    });
+    crate::design::profile_probe::emit(
+        &sketch.id,
+        Some(profile.record_index),
+        if selected.is_some() {
+            "counted-loop-cache-bound"
+        } else {
+            "counted-loop-cache-unbound"
+        },
+        &[("regions", selected.as_ref().map_or(0, Vec::len))],
+    );
+    selected
 }
 
 fn resolved_sketch_profile_cached_regions(

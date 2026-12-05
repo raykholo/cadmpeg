@@ -233,15 +233,46 @@ pub(in crate::design) fn exact_member_face(
     ctx: &DecodeContext<'_>,
 ) -> Result<Option<(SketchProfileRegion, bool)>, CodecError> {
     let Some(faces) = curve_arrangement_faces(sketch, entities, tolerance, work, ctx, true)? else {
+        crate::design::profile_probe::emit(&sketch.id, None, "exact-arrangement-unavailable", &[]);
         return Ok(None);
     };
+    crate::design::profile_probe::emit(
+        &sketch.id,
+        None,
+        "exact-arrangement",
+        &[("faces", faces.len()), ("rings", rings.len())],
+    );
     let mut selected = None;
-    for face in faces {
+    for (face_ordinal, face) in faces.into_iter().enumerate() {
         if face.excluded_island != ExcludedIsland::Absent {
+            crate::design::profile_probe::emit(
+                &sketch.id,
+                None,
+                "exact-island-unclassified",
+                &[("face", face_ordinal + 1)],
+            );
             continue;
         }
-        let Some(holes) = &face.holes else { continue };
+        let Some(holes) = &face.holes else {
+            crate::design::profile_probe::emit(
+                &sketch.id,
+                None,
+                "exact-holes-unresolved",
+                &[("face", face_ordinal + 1)],
+            );
+            continue;
+        };
         if rings.iter().filter(|(hole, _)| !hole).count() != 1 || rings.len() != holes.len() + 1 {
+            crate::design::profile_probe::emit(
+                &sketch.id,
+                None,
+                "exact-ring-count-mismatch",
+                &[
+                    ("face", face_ordinal + 1),
+                    ("holes", holes.len()),
+                    ("source_rings", rings.len()),
+                ],
+            );
             continue;
         }
         let mut used = HashSet::new();
@@ -262,6 +293,7 @@ pub(in crate::design) fn exact_member_face(
                     .is_some_and(|count| work.arrangement.charge_by(count));
                 if !charged {
                     work.arrangement_skipped.set(true);
+                    crate::design::profile_probe::emit(&sketch.id, None, "exact-work-cap", &[]);
                     return Ok(None);
                 }
                 let direct = ring.matches_members(members);
@@ -280,9 +312,29 @@ pub(in crate::design) fn exact_member_face(
                 } else {
                     false
                 };
+                crate::design::profile_probe::emit(
+                    &sketch.id,
+                    None,
+                    "exact-ring",
+                    &[
+                        ("face", face_ordinal + 1),
+                        ("hole", usize::from(*hole)),
+                        ("members", members.len()),
+                        ("boundary_curves", ring.curves().count()),
+                        ("identity", usize::from(ring.has_curves(members))),
+                        ("direction", usize::from(direct)),
+                        ("joined", usize::from(joined)),
+                    ],
+                );
                 if direct || joined {
                     joined_face |= joined;
                     if found.replace(index).is_some() {
+                        crate::design::profile_probe::emit(
+                            &sketch.id,
+                            None,
+                            "exact-ring-ambiguous",
+                            &[],
+                        );
                         return Ok(None);
                     }
                 }
@@ -303,9 +355,26 @@ pub(in crate::design) fn exact_member_face(
                 return Ok(None);
             };
             if selected.replace((region, joined_face)).is_some() {
+                crate::design::profile_probe::emit(&sketch.id, None, "exact-face-ambiguous", &[]);
                 return Ok(None);
             }
+            crate::design::profile_probe::emit(
+                &sketch.id,
+                None,
+                "exact-face-matched",
+                &[("face", face_ordinal + 1)],
+            );
         }
     }
+    crate::design::profile_probe::emit(
+        &sketch.id,
+        None,
+        if selected.is_some() {
+            "exact-selected"
+        } else {
+            "exact-no-face"
+        },
+        &[],
+    );
     Ok(selected)
 }

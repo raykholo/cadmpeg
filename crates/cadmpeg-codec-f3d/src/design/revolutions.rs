@@ -59,7 +59,17 @@ pub(crate) fn read<'a>(
         Some(Revolution {
             scope,
             stored,
-            group: sole(DesignOperandRole::PROFILE)?.id.clone(),
+            group: if sources.groups.iter().any(|group| {
+                native_stream(&group.id) == native_stream(&scope.id)
+                    && group.scope_record_index == scope.record_index
+                    && group.role() == DesignOperandRole::PROFILE
+            }) {
+                sole(DesignOperandRole::PROFILE)?
+            } else {
+                sole(DesignOperandRole::ROLE_0X43)?
+            }
+            .id
+            .clone(),
             profile: None,
             inferred: false,
             axis: sole(DesignOperandRole::ROLE_0X21).and_then(|group| axis(scope, group, sources)),

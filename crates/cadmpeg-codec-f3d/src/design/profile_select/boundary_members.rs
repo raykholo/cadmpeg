@@ -29,7 +29,7 @@ pub(super) fn ignorable(
     });
     let Some(curve) = matching.next() else {
         let point = crate::ids::neutral_sketch_point_id(&sketch.id, primary);
-        return Ok(secondary == 0
+        let is_point = secondary == 0
             && entities.iter().any(|entity| {
                 entity.sketch == sketch.id
                     && entity.id() == &point
@@ -37,12 +37,30 @@ pub(super) fn ignorable(
                         entity.geometry,
                         SketchGeometry::Curve(PlanarCurve::Point(_))
                     )
-            }));
+            });
+        crate::design::profile_probe::emit(
+            &sketch.id,
+            None,
+            if is_point {
+                "omission-point-confirmed"
+            } else {
+                "omission-identity-unknown"
+            },
+            &[],
+        );
+        return Ok(is_point);
     };
     if matching.next().is_some() {
+        crate::design::profile_probe::emit(&sketch.id, None, "omission-identity-ambiguous", &[]);
         return Ok(false);
     }
     if curve.construction == Some(true) {
+        crate::design::profile_probe::emit(
+            &sketch.id,
+            None,
+            "omission-construction-confirmed",
+            &[],
+        );
         return Ok(true);
     }
     let id =
@@ -51,6 +69,7 @@ pub(super) fn ignorable(
         .iter()
         .find(|entity| entity.sketch == sketch.id && entity.id() == &id)
     else {
+        crate::design::profile_probe::emit(&sketch.id, None, "omission-curve-not-projected", &[]);
         return Ok(false);
     };
     crate::design::geometry::cached_profiles::prove_non_boundary_curve(

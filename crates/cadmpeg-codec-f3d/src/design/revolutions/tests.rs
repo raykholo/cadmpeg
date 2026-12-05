@@ -145,3 +145,43 @@ fn a_full_turn_keeps_the_axis_of_its_record() {
         assert_eq!(oriented(&scope, u), Some(axis_value(1.0)));
     }
 }
+
+#[test]
+fn role_43_supplies_the_profile_when_no_profile_role_is_present() {
+    let scope = scope(DesignExtrudeOperation::NewBody, PositiveAngle::FULL_TURN);
+    let fallback = group(
+        12,
+        100,
+        &[101],
+        DesignConstructionOperandRole::Other(DesignOperandRole::ROLE_0X43),
+    );
+    let primary = profile_group(12, 110);
+    let run = |groups: &[DesignConstructionOperandGroup]| {
+        let sources = Sources {
+            groups,
+            faces: &[],
+            axes: AxisSources {
+                edges: &[],
+                entities: &[],
+                placements: &[],
+                curves: &[],
+                foot_origin: &BTreeSet::new(),
+                types: &[],
+            },
+            body: (&[], &[]),
+        };
+        read(std::slice::from_ref(&scope), &sources)
+            .into_iter()
+            .map(|revolve| revolve.group)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        run(std::slice::from_ref(&fallback)),
+        vec![fallback.id.clone()]
+    );
+    assert_eq!(
+        run(&[fallback.clone(), primary.clone()]),
+        vec![primary.id.clone()]
+    );
+    assert!(run(&[fallback, primary.clone(), primary]).is_empty());
+}

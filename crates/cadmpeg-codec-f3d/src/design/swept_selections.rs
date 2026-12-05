@@ -344,7 +344,13 @@ fn regions<'a>(
                 outer_boundary,
                 hole_boundaries,
             } => {
-                let arrangement = arrangements.get(entities, &sketch.id).ok()?;
+                let arrangement = match arrangements.get(entities,&sketch.id) {
+                    Ok(arrangement) => arrangement,
+                    Err(reason) => {
+                        crate::design::profile_probe::emit(&sketch.id,None,"swept-arrangement-rejected",&[("unsupported_curve",usize::from(reason.contains("not a line, arc, or circle"))),("curve_cap",usize::from(reason.contains("more curves")))]);
+                        return None;
+                    }
+                };
                 let holes = hole_boundaries
                     .iter()
                     .map(|hole| {
@@ -377,7 +383,13 @@ fn regions<'a>(
                         }
                     })
                     .collect::<Vec<_>>();
-                arrangement.region(outer_boundary, &holes).ok()
+                match arrangement.region(outer_boundary,&holes) {
+                    Ok(region) => Some(region),
+                    Err(reason) => {
+                        crate::design::profile_probe::emit(&sketch.id,None,"swept-region-rejected",&[("cut_points",usize::from(reason.contains("cut points"))),("ring_gap",usize::from(reason.contains("does not close"))),("zero_area",usize::from(reason.contains("no area"))),("entity_mapping",usize::from(reason.contains("entity")))]);
+                        None
+                    }
+                }
             }
         })
         .collect()
