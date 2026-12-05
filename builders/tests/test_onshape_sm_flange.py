@@ -57,11 +57,15 @@ class FirstFlangeRuleTest(unittest.TestCase):
                 self.assertEqual(p['defaultBendReliefDepthScale']['expression'], '2.0')
                 self.assertEqual(spec_errors(start['parameters'], SPECS['sheetMetalStart'], recipe), [])
 
-    def test_alternative_bend_position_is_explicitly_outer(self):
-        row, client = build('S02e')
-        self.assertEqual(row['status'], 'ok', row['error'])
-        flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
-        self.assertEqual(params(flange)['flangeAlignment']['value'], 'OUTER')
+    def test_bend_position_maps_to_solidworks_material_side(self):
+        # Default = SolidWorks material inside (outer face on the edge) = Onshape OUTER;
+        # the alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        for recipe, alignment in (('S02a', 'OUTER'), ('S02b', 'OUTER'), ('S02e', 'INNER')):
+            with self.subTest(recipe=recipe):
+                row, client = build(recipe)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
+                self.assertEqual(params(flange)['flangeAlignment']['value'], alignment)
 
 
 class FlangeAlignmentPayloadTest(unittest.TestCase):
@@ -165,13 +169,73 @@ class RemainingFlangeOptionsTest(unittest.TestCase):
 
     def test_unresolved_recipes_have_onshape_spec_evidence(self):
         from test_onshape import design
-        for recipe, evidence in (('S02i', 'sheetMetalStart'),
-                                 ('S04c', 'STRAIGHT, ROLLED and TEAR_DROP')):
+        for recipe, evidence in (('S04c', 'STRAIGHT, ROLLED and TEAR_DROP'),):
             with self.subTest(recipe=recipe):
                 self.assertIn(evidence, design(recipe)['not_scripted'])
         self.assertEqual(SPECS['sheetMetalHem']['hemType']['options'], ['STRAIGHT', 'ROLLED', 'TEAR_DROP'])
         for name in ('sheetMetalStart', 'sheetMetalFlange'):
             self.assertFalse(any('transition' in key.lower() for key in SPECS[name]))
+
+
+class BendTransitionAnswerKeyTest(unittest.TestCase):
+    """S02i: no transition parameter in the flange feature specs, so it is built as S02a and its answer key says so."""
+
+    def test_s02i_is_scripted_as_s02a_without_a_transition(self):
+        from test_onshape import design
+        s02a, s02i = design('S02a'), design('S02i')
+        self.assertNotIn('not_scripted', s02i)
+        self.assertEqual(s02i['ops'], s02a['ops'])
+        self.assertNotIn('bend_transition', json.dumps(s02i['ops']))
+        # S02a's geometry, plus the note on what was not applied
+        self.assertEqual({k: v for k, v in s02i['expect'].items() if k != 'note'}, s02a['expect'])
+        self.assertIn('volume', s02i['expect'])
+        self.assertIn('bbox', s02i['expect'])
+        self.assertNotIn('note', s02a['expect'])
+
+    def test_s02i_posts_exactly_s02a_flange_parameters(self):
+        posted = {}
+        for recipe in ('S02a', 'S02i'):
+            row, client = build(recipe)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
+            p = params(flange)
+            p['edges']['queries'][0]['deterministicIds'] = ['selected-edge']
+            self.assertFalse(any('transition' in key.lower() for key in p))
+            self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], recipe), [])
+            posted[recipe] = (p, [f['featureType'] for f in client.features])
+        self.assertEqual(posted['S02i'], posted['S02a'])
+        from test_onshape import ROOT
+        pinned = json.loads((ROOT / 'tests' / 'fixtures_onshape_flange_alignment.json').read_text())
+        self.assertEqual(posted['S02i'][0], pinned['S02a'])
+
+    def test_results_row_carries_the_answer_key_note(self):
+        from test_onshape import Recorder, design, output_scratch, runtime
+        import contextlib
+        import io
+        d = design('S02i')
+        with output_scratch() as out, contextlib.redirect_stdout(io.StringIO()):
+            [row] = runtime.run(Recorder(d), out, designs=[d])
+            written = json.loads((Path(out) / row['output'] / 'results.json').read_text())
+        self.assertEqual(row['status'], 'ok', row['error'])
+        [saved] = [r for r in written if r['id'] == 'S02i']
+        for note in (row['answer_key_note'], saved['answer_key_note']):
+            self.assertIn('bend transition: builder default (no transition parameter in the flange feature spec)', note)
+            self.assertIn('requested Arc/Straight Line not applied', note)
+        a_row, _ = build('S02a')
+        self.assertNotIn('answer_key_note', a_row)
+
+    def test_answer_key_is_the_single_s02i_exception(self):
+        import copy
+        import core
+        from test_onshape import SPEC
+        rows = [(r['id'] + letter) for r in SPEC['recipes'] for letter, v in r['variants'].items() if 'answer_key' in v]
+        self.assertEqual(rows, ['S02i'])
+        self.assertEqual(core.ANSWER_KEY_EXCEPTIONS, {('onshape', 'S02i')})
+        spec = copy.deepcopy(SPEC)
+        s02 = next(r for r in spec['recipes'] if r['id'] == 'S02')
+        s02['variants']['b']['answer_key'] = dict(s02['variants']['i']['answer_key'])
+        with self.assertRaisesRegex(ValueError, 'answer_key is allowed only on onshape S02i'):
+            core.validate_spec(spec)
 
 
 class PartialFlangeTest(unittest.TestCase):

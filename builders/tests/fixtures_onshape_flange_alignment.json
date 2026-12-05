@@ -4,7 +4,7 @@
       "btType": "BTMParameterEnum-145",
       "parameterId": "flangeAlignment",
       "enumName": "SMFlangeAlignment",
-      "value": "INNER"
+      "value": "OUTER"
     },
     "limitType": {
       "btType": "BTMParameterEnum-145",
@@ -71,7 +71,7 @@
       "btType": "BTMParameterEnum-145",
       "parameterId": "flangeAlignment",
       "enumName": "SMFlangeAlignment",
-      "value": "INNER"
+      "value": "OUTER"
     },
     "limitType": {
       "btType": "BTMParameterEnum-145",
@@ -138,7 +138,7 @@
       "btType": "BTMParameterEnum-145",
       "parameterId": "flangeAlignment",
       "enumName": "SMFlangeAlignment",
-      "value": "INNER"
+      "value": "OUTER"
     },
     "limitType": {
       "btType": "BTMParameterEnum-145",
@@ -272,7 +272,7 @@
       "btType": "BTMParameterEnum-145",
       "parameterId": "flangeAlignment",
       "enumName": "SMFlangeAlignment",
-      "value": "OUTER"
+      "value": "INNER"
     },
     "limitType": {
       "btType": "BTMParameterEnum-145",

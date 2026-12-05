@@ -14,6 +14,12 @@ including defaults and manual observations. They are provenance, not executable 
 expectations are omitted. `scripted: false` requires `why_not` and is reserved for
 requirements outside the vocabulary, not missing emitter implementations.
 
+A variant's optional `answer_key` is a per-app answer-key exception, allowed only on
+Onshape S02i: `{geometry_of, not_applied, note}`. The emitter drops the op keys named in
+`not_applied` (the builder then makes its default), holds the design to the answer key of
+twin `geometry_of`, and adds `note` to that key; the builder copies the note into the
+design's `results.json` row as `answer_key_note`. The recipe's `expect` stays verbatim.
+
 Ops use a `type` discriminator: sketch, extrude, revolve, hole, fillet,
 fillet_variable, chamfer, pattern_rect, pattern_circ, shell, loft, sweep, thread,
 sheetmetal, assembly, drawing, app_specific. Hole subtype uses `hole_type` because `type` discriminates the operation.
