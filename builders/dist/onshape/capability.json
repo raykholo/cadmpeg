@@ -69,11 +69,11 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features on an assembly with instance suppression configured by Model state to establish the serialized suppression shape"
+  "why_not": "model_state: model states need a configured suppression on an assembly instance (ring suppressed in second); this builder posts the Model state list input as a BTMConfigurationParameterEnum-105 table on the assembly element, but the only instance suppression it writes is POST /modify suppressionStates, which carries a plain true/false value per instance id and no configured value. The public API schema gives BTMSuppressionStateConfigured-2598 (configurationParameterId, values of BTMConfiguredValueByEnum-1923) as the suppressionState of an assembly tree instance, but no endpoint this builder drives writes an instance's suppressionState, and no stored read shows that field on a Model state assembly. Read an assembly whose instance suppression is configured by Model state (GET /assemblies/d/{did}/w/{wid}/e/{eid} and its /features) to ground the field and its shape"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "model_state: model states require configured suppression of assembly instances (ring in second); the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features on an assembly with instance suppression configured by Model state to establish the serialized suppression shape"
+  "why_not": "model_state: model states need a configured suppression on an assembly instance (ring suppressed in second); this builder posts the Model state list input as a BTMConfigurationParameterEnum-105 table on the assembly element, but the only instance suppression it writes is POST /modify suppressionStates, which carries a plain true/false value per instance id and no configured value. The public API schema gives BTMSuppressionStateConfigured-2598 (configurationParameterId, values of BTMConfiguredValueByEnum-1923) as the suppressionState of an assembly tree instance, but no endpoint this builder drives writes an instance's suppressionState, and no stored read shows that field on a Model state assembly. Read an assembly whose instance suppression is configured by Model state (GET /assemblies/d/{did}/w/{wid}/e/{eid} and its /features) to ground the field and its shape"
  },
  "A09a": {
   "scripted": false,
@@ -540,8 +540,8 @@
   "why_not": ""
  },
  "P15b": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "face appearance: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/pi); it writes no face appearance"
  },
  "P16a": {
   "scripted": true,

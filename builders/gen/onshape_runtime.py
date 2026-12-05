@@ -566,7 +566,7 @@ BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measure
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
-    "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
+    "appearance": "an appearance is object metadata set through the part metadata endpoint, not a Part Studio feature (the "
                   "feature specs list none)",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
@@ -580,12 +580,18 @@ APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
                      "green": {"red": 0, "green": 255, "blue": 0}}
 
 
+FACE_APPEARANCE_LIMIT = ("this builder sets appearance through the part metadata endpoint, which addresses parts only "
+                         "(iden p/pi); it writes no face appearance")
+
+
 def appearance_checks(params):
     target = params.get("target")
     if params.get("color") not in APPEARANCE_COLORS:
         raise NotScripted("appearance color is not scripted")
-    if target != "part" and not (isinstance(target, dict) and "face" in target):
-        raise NotScripted("appearance target must be a part or a face selector")
+    if isinstance(target, dict) and "face" in target:
+        raise NotScripted("face appearance: " + FACE_APPEARANCE_LIMIT)
+    if target != "part":
+        raise NotScripted("appearance target must be a part")
 
 
 def parse_plane(plane):
@@ -1232,16 +1238,11 @@ class Builder:
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
         target = params["target"]
-        if target == "part":
-            ids = self.resolve([("bodies", None)])[0]["ids"]
-            if len(ids) != 1:
-                raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
-            path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
-            body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
-        else:
-            ids = self.resolve([("face", target["face"])])[0]["ids"]
-            path = self.base + "/face/appearances"
-            body = {"faceIds": ids, "appearance": appearance}
+        ids = self.resolve([("bodies", None)])[0]["ids"]
+        if len(ids) != 1:
+            raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
+        path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
+        body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
         status, out = self.client.call("POST", path, body=body)
         if status != 200:
             raise RuntimeError("setting appearance failed (%s): %s" % (status, str(out)[:300]))
@@ -3528,11 +3529,14 @@ NO_ASM_OP = {
                    "scripts no step that updates references after the source is edited",
 }
 NO_ASM_APP = {
-    "model_state": "model states require configured suppression of assembly instances (ring in second); "
-                   "the cached onshape_featurespecs.json library 3132 contains feature parameter ids but no "
-                   "suppressionConfigured or BTMSuppressionStateConfigured schema. The enum configuration table "
-                   "can be posted, but does not suppress instances. Read GET /assemblies/d/{did}/w/{wid}/e/{eid}/features "
-                   "on an assembly with instance suppression configured by Model state to establish the serialized suppression shape",
+    "model_state": "model states need a configured suppression on an assembly instance (ring suppressed in second); this builder "
+                   "posts the Model state list input as a BTMConfigurationParameterEnum-105 table on the assembly element, but "
+                   "the only instance suppression it writes is POST /modify suppressionStates, which carries a plain true/false "
+                   "value per instance id and no configured value. The public API schema gives BTMSuppressionStateConfigured-2598 "
+                   "(configurationParameterId, values of BTMConfiguredValueByEnum-1923) as the suppressionState of an assembly "
+                   "tree instance, but no endpoint this builder drives writes an instance's suppressionState, and no stored read "
+                   "shows that field on a Model state assembly. Read an assembly whose instance suppression is configured "
+                   "by Model state (GET /assemblies/d/{did}/w/{wid}/e/{eid} and its /features) to ground the field and its shape",
     "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
                            "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
                            "REST write availability is unverified; this is not evidence that Onshape lacks it",
@@ -3669,7 +3673,8 @@ def solve_joint(j, fixed, moving):
 def model_state_configuration(ops):
     """Configuration input plus suppression intent; intent is not an API suppression payload.
 
-    Keep recipes refused until the configured instance suppression wire format is grounded.
+    Keep recipes refused until the assembly-instance field that holds a BTMSuppressionStateConfigured, and that
+    type's fields, are grounded by a stored read.
     An enum table alone must never make a model-state recipe count as scripted.
     """
     states = {"master": []}

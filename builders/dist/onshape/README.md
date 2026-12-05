@@ -49,7 +49,7 @@ Every feature's parameter ids, kinds and enum values are checked by the tests ag
 
 Onshape's offset-and-angle chamfer and its flange name no reference face or direction. The builder measures (the reference face area, the model's bounding box) and deletes and rebuilds the feature flipped when the first try went the other way.
 
-Part and face appearance overrides (P15a/P15b) are posted after geometry exists: part Appearance metadata and face appearances, with the top face selected by its recipe point and normal. These requests have offline payload coverage; the endpoint contract and rendered colors still need a live check. They add no modeling features.
+The part appearance override (P15a) is posted after geometry exists as part Appearance metadata through the part metadata endpoint. It has offline payload coverage; the rendered color still needs a live check. It adds no modeling features. The face appearance override (P15b) is not scripted: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/pi), so it writes no face appearance.
 
 Not scripted, each with its reason in `results.json`: a spline sketch entity, a flat spiral coil, the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle constraints, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
 
