@@ -26,6 +26,8 @@ pub(crate) struct HelixSpec {
     pub(crate) taper_angle: f64,
     pub(crate) radii: [f64; 2],
     pub(crate) pitch_options: [f64; 2],
+    /// The `Double Value Object` the taper-side field names, if any.
+    pub(crate) taper_side: Option<f64>,
 }
 
 impl Default for HelixSpec {
@@ -42,6 +44,7 @@ impl Default for HelixSpec {
             taper_angle: 0.0,
             radii: [0.0; 2],
             pitch_options: [0.0; 2],
+            taper_side: None,
         }
     }
 }
@@ -84,6 +87,7 @@ pub(crate) fn helix_document(
         (240, Slot::Double(spec.turns)),
         (268, Slot::Double(spec.hand)),
         (352, Slot::Double(spec.taper_angle)),
+        (380, spec.taper_side.map_or(Slot::Empty, Slot::Double)),
         (408, Slot::Double(spec.pitch_options[0])),
         (436, Slot::Double(spec.pitch_options[1])),
         (464, Slot::Double(spec.radii[0])),

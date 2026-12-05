@@ -307,3 +307,49 @@ fn plane_limits_keep_the_direct_plane_references() {
     }
     unread(&result);
 }
+
+fn taper_side_of(result: &DecodeResult) -> Option<f64> {
+    sweep_of(result)
+        .native_options
+        .iter()
+        .find(|(key, _)| key.as_str() == "solidedge:taper_side")
+        .map(|(_, value)| match value {
+            NativeOption::Real(Dimension::Literal(value)) => value.get(),
+            other => panic!("expected a real taper side, found {other:?}"),
+        })
+}
+
+#[test]
+fn a_taper_side_with_a_radius_taper_names_the_side_assumption() {
+    let result = helix(&HelixSpec {
+        radii: [0.012, 0.009],
+        taper_side: Some(4.0),
+        ..HelixSpec::default()
+    });
+    assert!(matches!(
+        sweep_of(&result).helix.shape,
+        HelixShape::Helix { taper: Some(_), .. }
+    ));
+    assert!((taper_side_of(&result).unwrap() - 4.0).abs() <= EPS_VALUE);
+    assert!(codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
+}
+
+#[test]
+fn a_taper_side_without_a_taper_stays_native_without_a_loss() {
+    let result = helix(&HelixSpec {
+        taper_side: Some(1.0),
+        ..HelixSpec::default()
+    });
+    assert!((taper_side_of(&result).unwrap() - 1.0).abs() <= EPS_VALUE);
+    assert!(!codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
+}
+
+#[test]
+fn an_empty_taper_side_field_states_nothing() {
+    let result = helix(&HelixSpec {
+        taper_angle: 0.12,
+        ..HelixSpec::default()
+    });
+    assert_eq!(taper_side_of(&result), None);
+    assert!(!codes(&result).contains(&"feature.helix-taper-side-assumed".to_owned()));
+}

@@ -136,7 +136,7 @@ fn helix(
     object: &Object<'_>,
     end: usize,
     profile: &Profile,
-) -> Result<FeatureOperation, String> {
+) -> Result<(FeatureOperation, bool), String> {
     let kind = double_slot(cluster, types, object, end, KIND_AFTER_NAME, "extent kind")?;
     if !is(kind, KIND_FINITE) {
         return Err(format!("the extent kind {kind} of a helix is not 13"));
@@ -192,7 +192,12 @@ fn helix(
     let start_radius = double_slot(cluster, types, object, end, 464, "start radius").unwrap_or(0.0);
     let end_radius = double_slot(cluster, types, object, end, 492, "end radius").unwrap_or(0.0);
     let taper = taper(angle, start_radius, end_radius)?;
-    Ok(FeatureOperation::HelicalSweep(Box::new(HelicalSweep {
+    let taper_side = taper_side(cluster, types, object, end);
+    let side_assumed = taper.is_some() && taper_side.is_some();
+    if let Some(value) = taper_side {
+        insert(&mut native_options, "taper_side", value);
+    }
+    let operation = FeatureOperation::HelicalSweep(Box::new(HelicalSweep {
         section: HelicalSection::Profile(profile_selection(&profile.id)?),
         helix: Helix {
             placement: Construction::<kinds::Frame> {
@@ -212,7 +217,27 @@ fn helix(
         output: output(false),
         native_options,
         source_settings: BTreeMap::new(),
-    })))
+    }));
+    Ok((operation, side_assumed))
+}
+
+/// The taper side (§6.5): the value of the `Double Value Object` its field
+/// names, or else the stored field. `0` states nothing.
+fn taper_side(
+    cluster: &Cluster<'_>,
+    types: &TypeTable,
+    object: &Object<'_>,
+    end: usize,
+) -> Option<NativeOption> {
+    let after = crate::layout::helix_options::TAPER_SIDE;
+    let stored = slot(object, end, after).ok().filter(|id| *id != 0)?;
+    if let Some(value) = double_slot(cluster, types, object, end, after, "taper side")
+        .ok()
+        .and_then(FiniteReal::new)
+    {
+        return Some(NativeOption::Real(Dimension::Literal(value)));
+    }
+    Some(NativeOption::Integer(Dimension::Literal(i64::from(stored))))
 }
 
 fn taper(angle: f64, start_radius: f64, end_radius: f64) -> Result<Option<HelixTaper>, String> {
@@ -301,7 +326,12 @@ pub(crate) fn project(
             None => Err("the profile is not a stated sketch".to_owned()),
         };
         match read {
-            Ok(operation) => {
+            Ok((operation, side_assumed)) => {
+                if side_assumed {
+                    losses.push(SolidEdgeLossCode::FeatureHelixTaperSideAssumed.note(
+                        "The helix taper applies without a side; the stored taper side remains the native option taper_side.",
+                    ));
+                }
                 let variable_pitch = [408, 436].into_iter().any(|after| {
                     double_slot(cluster, types, &object, end, after, "pitch option")
                         .is_ok_and(|value| value != 0.0)

@@ -528,6 +528,7 @@ Parsed by:
 | 296 | 4 | `first_limit` | `u32` | little | spec | \| 296 \| `ReferencePlaneObject` first limit \| |
 | 324 | 4 | `second_limit` | `u32` | little | spec | \| 324 \| `ReferencePlaneObject` second limit \| |
 | 352 | 4 | `taper_angle` | `u32` | little | spec | \| 352 \| `Double Value Object` |
+| 380 | 4 | `taper_side` | `u32` | little | spec | \| 380 \| taper side \| |
 | 408 | 4 | `end_pitch` | `u32` | little | spec | \| 408 \| `Double Value Object` |
 | 436 | 4 | `pitch_increment` | `u32` | little | spec | \| 436 \| `Double Value Object` |
 | 464 | 4 | `start_radius` | `u32` | little | spec | \| 464 \| `Double Value Object` |
@@ -539,7 +540,8 @@ Unstated regions:
 - `0..296` (296 B): Other feature fields.
 - `300..324` (24 B): Other feature fields.
 - `328..352` (24 B): Other feature fields.
-- `356..408` (52 B): Other feature fields.
+- `356..380` (24 B): Other feature fields.
+- `384..408` (24 B): Other feature fields.
 - `412..436` (24 B): Other feature fields.
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.

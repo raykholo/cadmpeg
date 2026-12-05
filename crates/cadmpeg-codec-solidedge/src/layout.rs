@@ -431,4 +431,6 @@ pub(crate) mod helix_options {
     pub(crate) const FIRST_LIMIT: usize = 296;
     /// Offset of `second_limit` (`u32`, little-endian). Spec §6.5.
     pub(crate) const SECOND_LIMIT: usize = 324;
+    /// Offset of `taper_side` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const TAPER_SIDE: usize = 380;
 }
