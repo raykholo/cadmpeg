@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.04.4"
+BUILDER_VERSION = "2026.12.05.3"
 RECIPE_SECONDS = 120
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -3870,6 +3870,33 @@ def finish_cleanup(state):
         print("This run stopped before it finished. The folder was cleaned but holds no zip: do not send it.")
 
 
+def rpc_disconnected(exc):
+    """Recognize signed or unsigned HRESULTs, including a COM exception's nested details."""
+    codes = {0x800706BA, 0x800706BE}
+    def contains(value):
+        if isinstance(value, int):
+            return value & 0xFFFFFFFF in codes
+        if isinstance(value, (tuple, list)):
+            return any(contains(item) for item in value)
+        return False
+    return contains(getattr(exc, "hresult", None)) or contains(exc.args)
+
+
+def start_inventor():
+    """Use the same COM activation and visibility policy initially and after a disconnect."""
+    import win32com.client
+    started_here = False
+    try:
+        application = win32com.client.GetActiveObject("Inventor.Application")
+    except Exception:
+        application = win32com.client.Dispatch("Inventor.Application")
+        started_here = True
+    application = win32com.client.gencache.EnsureDispatch(application)
+    if started_here:
+        application.Visible = not unattended(shared_folder_from_env())
+    return application
+
+
 def run_recipes(app, output, designs=None, only=None, shared=None):
     state = {"root": None, "rows": [], "swept": False, "stuck": []}
     try:
@@ -3931,67 +3958,103 @@ def run_recipes_inner(app, output, designs, only, shared, state):
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " START " + design["id"] + "\n")  # heartbeat: an outside watcher sees where a run stopped
         row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor", version=version, build=build, output_folder=root.name)
-        doc = None
-        try:
-            if not re.fullmatch(r"[A-Za-z0-9_-]+", design["id"]):
-                raise ValueError("Invalid recipe identifier")
-            if major < 20:
-                raise NotScripted("needs Inventor 2016+")
-            check(design)
-            if major < 26 and any(op.get("op") == "model_state" for op in design["ops"]):
-                raise NotScripted("needs Inventor 2022+; app_specific model_state: model states do not exist before 2022")
-            if any(op["type"] == "drawing" for op in design["ops"]):
-                names, notes = build_drawing(app, design, root)
-                row.update(status="ok", files=names, notes=list(dict.fromkeys(notes)))
-            else:
-                is_assembly = any(op["type"] == "assembly" for op in design["ops"])
-                doc_type = 12291 if is_assembly else 12290
-                template_notes = []
-                doc = typed_document(add_template_document(app, doc_type, True, template_notes), is_assembly)
-                if is_assembly:
-                    activate_master_lod(doc, major)
-                builder = Builder(app, doc, root, sheetmetal=any(op["type"] == "sheetmetal" for op in design["ops"]))
-                builder.notes += template_notes
-                builder.open_path_sketches = design.get("open_path_sketches", [])
-                builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
-                for position, op in enumerate(design["ops"], 1):
+        failed_attempts = []
+        for attempt in range(2):
+            doc = None
+            disconnected = False
+            try:
+                if not re.fullmatch(r"[A-Za-z0-9_-]+", design["id"]):
+                    raise ValueError("Invalid recipe identifier")
+                if major < 20:
+                    raise NotScripted("needs Inventor 2016+")
+                check(design)
+                if major < 26 and any(op.get("op") == "model_state" for op in design["ops"]):
+                    raise NotScripted("needs Inventor 2022+; app_specific model_state: model states do not exist before 2022")
+                if any(op["type"] == "drawing" for op in design["ops"]):
+                    names, notes = build_drawing(app, design, root)
+                    row.update(status="ok", files=names, notes=list(dict.fromkeys(notes)))
+                else:
+                    is_assembly = any(op["type"] == "assembly" for op in design["ops"])
+                    doc_type = 12291 if is_assembly else 12290
+                    template_notes = []
+                    doc = typed_document(add_template_document(app, doc_type, True, template_notes), is_assembly)
+                    if is_assembly:
+                        activate_master_lod(doc, major)
+                    builder = Builder(app, doc, root, sheetmetal=any(op["type"] == "sheetmetal" for op in design["ops"]))
+                    builder.notes += template_notes
+                    builder.open_path_sketches = design.get("open_path_sketches", [])
+                    builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
+                    for position, op in enumerate(design["ops"], 1):
+                        try:
+                            builder.run(op)
+                        except NotScripted:
+                            raise
+                        except Exception:
+                            # run.log names the failing step; the error text stays exactly the application's.
+                            name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
+                            with log_path.open("a", encoding="utf-8") as log:
+                                log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))
+                            raise
+                    if not doc.Update2(False):
+                        raise RuntimeError("Inventor document update failed")
+                    blank_properties(doc)
+                    if is_assembly:
+                        activate_master_lod(doc, major)
+                    native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
+                    doc.SaveAs(str(root / native), False)
+                    export_step(app, doc, root / step)
+                    extra = [name for position, name in enumerate(builder.files) if name not in builder.files[:position]]
+                    row.update(status="ok", files=[native, step] + extra)
+                    if builder.notes:
+                        row["notes"] = list(dict.fromkeys(builder.notes))
+            except NotScripted as exc:
+                row.update(status="not_scripted", error=error_text(exc, root))
+            except TemplateFailure as exc:
+                raise PreflightStop(template_stop_message(exc.doc_type))   # the first recipe decides: one message, not a failure per recipe
+            except RecipeBudget as exc:
+                row.update(status="failed", error=error_text(exc, root), skipped=True)
+            except Exception as exc:
+                disconnected = rpc_disconnected(exc)
+                row.update(status="failed", error=error_text(exc, root))
+            finally:
+                if doc is not None and not disconnected:
                     try:
-                        builder.run(op)
-                    except NotScripted:
-                        raise
-                    except Exception:
-                        # run.log names the failing step; the error text stays exactly the application's.
-                        name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
-                        with log_path.open("a", encoding="utf-8") as log:
-                            log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))
-                        raise
-                if not doc.Update2(False):
-                    raise RuntimeError("Inventor document update failed")
-                blank_properties(doc)
-                if is_assembly:
-                    activate_master_lod(doc, major)
-                native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
-                doc.SaveAs(str(root / native), False)
-                export_step(app, doc, root / step)
-                extra = [name for position, name in enumerate(builder.files) if name not in builder.files[:position]]
-                row.update(status="ok", files=[native, step] + extra)
-                if builder.notes:
-                    row["notes"] = list(dict.fromkeys(builder.notes))
-        except NotScripted as exc:
-            row.update(status="not_scripted", error=error_text(exc, root))
-        except TemplateFailure as exc:
-            raise PreflightStop(template_stop_message(exc.doc_type))   # the first recipe decides: one message, not a failure per recipe
-        except RecipeBudget as exc:
-            row.update(status="failed", error=error_text(exc, root), skipped=True)
-        except Exception as exc:
-            row.update(status="failed", error=error_text(exc, root))
-        finally:
-            if doc is not None:
-                try:
-                    doc.Close(True)
-                except Exception as exc:
-                    if row["status"] == "ok":
-                        row.update(status="failed", error=error_text(exc, root))
+                        doc.Close(True)
+                    except Exception as exc:
+                        disconnected = rpc_disconnected(exc)
+                        if row["status"] == "ok":
+                            row.update(status="failed", error=error_text(exc, root))
+            if not disconnected:
+                break
+            reason = "Inventor stopped responding during " + design["id"]
+            row.update(status="failed", error=reason, files=[])
+            failed_attempts.append(dict(status="failed", error=reason, attempt=attempt + 1))
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(stamp() + " " + reason + "; restarting Inventor\n")
+            # Drop all document-bound objects before using the replacement application.
+            doc = None
+            builder = None
+            TEMPLATES.clear()
+            WRITTEN_THIS_RUN.clear()
+            try:
+                app = start_inventor()
+            except Exception as exc:
+                row["failed_attempts"] = failed_attempts
+                row["seconds"] = round(time.monotonic() - started, 4)
+                results.append(row)
+                (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
+                with log_path.open("a", encoding="utf-8") as log:
+                    log.write(stamp() + " Inventor restart failed: " + error_text(exc, root) + "\n")
+                raise PreflightStop("Could not restart Inventor after " + design["id"] + ": " + error_text(exc, root))
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(stamp() + " Inventor restarted after " + design["id"] + "\n")
+            if attempt == 0:
+                with log_path.open("a", encoding="utf-8") as log:
+                    log.write(stamp() + " RETRY " + design["id"] + " (once only)\n")
+                row = dict(id=design["id"], status="failed", error="", files=[], app="Inventor",
+                           version=version, build=build, output_folder=root.name)
+        if failed_attempts:
+            row["failed_attempts"] = failed_attempts
         privacy_check_row(root, row)
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
@@ -4035,17 +4098,7 @@ def run_recipes_inner(app, output, designs, only, shared, state):
 
 
 if __name__ == "__main__":
-    import win32com.client
-    started_here = False
-    try:
-        application = win32com.client.GetActiveObject("Inventor.Application")
-    except Exception:
-        application = win32com.client.Dispatch("Inventor.Application")
-        started_here = True
-    application = win32com.client.gencache.EnsureDispatch(application)
-    if started_here:
-        # Only an Inventor this script started is shown or hidden; a running one is never touched.
-        application.Visible = not unattended(shared_folder_from_env())
+    application = start_inventor()
     chosen = sys.argv[1] if len(sys.argv) > 1 else (PUBLIC_OUTPUT if sys.platform == "win32" else str(Path.cwd() / "inventor-fixtures"))
     try:
         refuse_private_output(chosen)

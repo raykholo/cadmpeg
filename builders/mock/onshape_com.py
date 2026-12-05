@@ -50,6 +50,69 @@ def perpendicular(n):
     return [c / length for c in x]
 
 
+def is_fit_spline(entity):
+    return str((entity.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+
+
+def region_sketches(feat):
+    """The sketch feature ids a feature's sketch-region queries select."""
+    return [q["featureId"] for p in feat.get("parameters") or [] for q in p.get("queries") or []
+            if str(q.get("btType", "")).startswith("BTMIndividualSketchRegionQuery") and q.get("featureId")]
+
+
+def curve_ends(entity):
+    """(start, end) in metres of a bounded sketch curve, None for a closed one (a circle) or a closed fit spline, and
+    "unknown" for a geometry this check does not model. A fit spline closes on itself only when it is periodic AND its
+    last fit point repeats its first; a periodic spline whose points stay open forms no region in Onshape."""
+    g = entity.get("geometry") or {}
+    t = str(g.get("btType", ""))
+    if is_fit_spline(entity):
+        p = g.get("interpolationPoints") or []
+        start, end = tuple(p[:2]), tuple(p[-2:])
+        if g.get("isPeriodic") and len(p) >= 6 and math.dist(start, end) <= 1e-9:
+            return None
+        return start, end
+    if t.startswith("BTCurveGeometryLine"):
+        s, e = entity["startParam"], entity["endParam"]
+        return ((g["pntX"] + g["dirX"] * s, g["pntY"] + g["dirY"] * s), (g["pntX"] + g["dirX"] * e, g["pntY"] + g["dirY"] * e))
+    if t.startswith("BTCurveGeometryCircle"):
+        if "startParam" not in entity:
+            return None
+        return tuple((g["xCenter"] + g["radius"] * math.cos(a), g["yCenter"] + g["radius"] * math.sin(a))
+                     for a in (entity["startParam"], entity["endParam"]))
+    return "unknown"
+
+
+def has_closed_loop(entities, tol=1e-7):
+    """Whether a sketch's curves bound a region: a closed curve, or bounded curves whose ends meet in a cycle."""
+    vertices, parent = [], []
+
+    def vertex(p):
+        for i, v in enumerate(vertices):
+            if math.dist(p, v) <= tol:
+                return i
+        vertices.append(p)
+        parent.append(len(parent))
+        return len(vertices) - 1
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    for e in entities:
+        if e.get("isConstruction") or not e.get("geometry"):
+            continue
+        ends = curve_ends(e)
+        if ends is None or ends == "unknown":
+            return True
+        a, b = root(vertex(ends[0])), root(vertex(ends[1]))
+        if a == b:
+            return True  # the curve ends on itself or on a chain already joined to its start
+        parent[a] = b
+    return False
+
+
 # The model-to-view convention the runtime posts dimensions with: view -> ((axis, sign) of u, (axis, sign) of v).
 VIEW_AXES = {"front": ((0, 1), (2, 1)), "top": ((0, 1), (1, 1)), "right": ((1, 1), (2, 1))}
 VIEW_NAMES = {"base": "front", "top": "top", "right": "right", "iso": "isometric", "section": "section"}
@@ -377,14 +440,49 @@ class Application:
             kind = "Assembly"
         elif source in self.studios and body.get("isWholePartStudio"):
             kind = "Part Studio"
+        elif source in self.studios and body.get("isWholePartStudio") is False and \
+                body.get("partId") == (getattr(self.studios[source], "mirrored", None) or {}).get("body"):
+            kind = "Part"  # one part of a Part Studio: the mock knows only the body a Part Studio Mirror made
         else:
             return None
         iid = self.next_id("I")
         asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
+                                 "partId": body.get("partId"),
                                  "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
                                  "documentId": body["documentId"], "documentVersion": body.get("versionId"),
                                  "configuration": body.get("configuration")}
         return iid
+
+    def mirrored_seed(self, name):
+        """The part recipe a new mirrored part named `name` is mirrored from (assembly mirror mode new_part), else None."""
+        recipes = {}
+
+        def walk(value):
+            if isinstance(value, dict):
+                insert = value.get("insert")
+                if isinstance(insert, dict) and insert.get("recipe"):
+                    recipes[insert.get("name") or insert["recipe"]] = insert["recipe"]
+                mirror = value.get("mirror")
+                if isinstance(mirror, dict) and mirror.get("mode") == "new_part" and mirror.get("part") == name:
+                    found.append(mirror["component"])
+                for child in value.values():
+                    walk(child)
+            elif isinstance(value, list):
+                for child in value:
+                    walk(child)
+        found = []
+        walk(self.design.get("ops") or [])
+        return recipes.get(found[0]) if found else None
+
+    def plane_normal(self, pid):
+        """The normal of a default or construction plane id this Part Studio, or another Part Studio of the run, resolved."""
+        if pid in self.plane_normals:
+            return self.plane_normals[pid]
+        parent = getattr(self, "parent", None)
+        for studio in (parent.studios.values() if parent else ()):
+            if pid in studio.plane_normals:
+                return studio.plane_normals[pid]
+        return None
 
     def next_id(self, prefix):
         self.ids += 1
@@ -469,8 +567,13 @@ class Application:
                 return failed
             eid = self.next_id("E")
             component = (self.design.get("components") or {}).get(body.get("name"))
+            seed = self.mirrored_seed(body.get("name"))
+            if component is None and seed:
+                # A new mirrored part's Part Studio: the seed's features, then a Part Studio Mirror.
+                component = self.design["components"][seed]
             if component:
                 self.studios[eid] = Application(dict(component, id=body["name"]))
+                self.studios[eid].parent = self
                 if not hasattr(self, "studio_documents"):
                     self.studio_documents = {}
                 self.studio_documents[eid] = path.split("/d/")[1].split("/")[0]
@@ -518,6 +621,14 @@ class Application:
                     self.thicken = {"id": feat["featureId"], "down": not q["oppositeDirection"]["value"],
                                     "t": float(q["thickness"]["expression"].split()[0])}
             self.feature_types[feat["featureId"]] = feat.get("featureType")
+            if feat.get("featureType") == "mirror" and \
+                    {x["parameterId"]: x for x in feat["parameters"]}["patternType"]["value"] == "PART":
+                p = {x["parameterId"]: x for x in feat["parameters"]}
+                normal = self.plane_normal(p["mirrorPlane"]["queries"][0]["deterministicIds"][0])
+                if normal is None or p["operationType"]["value"] != "NEW" or self.bodies != 1:
+                    return 400, {"message": "mock: a part mirror of the one body across a known plane, as a new body"}
+                self.bodies += 1
+                self.mirrored = {"body": "body%d" % (self.bodies - 1), "axis": max(range(3), key=lambda i: abs(normal[i]))}
             if feat.get("featureType") == "splitPart":
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
@@ -525,15 +636,22 @@ class Application:
             return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
         if method == "GET" and path.endswith("/boundingboxes"):
             measured = self.evaluate("evVolume")
+            mirrored = getattr(self, "mirrored", None)
+            if mirrored and "/partid/%s/" % mirrored["body"] in path:
+                # The mirrored body: the seed reflected across the plane through the origin.
+                axis = mirrored["axis"]
+                measured = dict(measured, min=list(measured["min"]), max=list(measured["max"]))
+                measured["min"][axis], measured["max"][axis] = -measured["max"][axis], -measured["min"][axis]
             return 200, {prefix + axis: measured[key][i] / 1000.0
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
             measured = self.evaluate("evVolume")
-            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9
+            volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9 * (2 if getattr(self, "mirrored", None) else 1)
             centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
-            if self.thicken and "sheetMetalFlange" not in self.feature_types.values():
-                centroid[2] = (-1 if self.thicken["down"] else 1) * self.thicken["t"] / 2000
+            if any(kind.startswith("sheetMetal") for kind in self.feature_types.values()):
+                # Live: a sheet metal Part Studio's massproperties answered its centroid as the origin.
+                centroid = [0.0] * 3 + [-1e-06] * 3 + [1e-06] * 3
             return 200, {"bodies": {"-all-": {"volume": [volume, volume, volume], "centroid": centroid}}}
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
@@ -724,11 +842,13 @@ class Application:
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide. A fit-point spline sketch answers WARNING, as
-        Onshape does over REST."""
-        if feat.get("featureType") == "newSketch" and any(
-                str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
-                for e in feat.get("entities") or []):
+        Onshape does over REST; a feature that selects the region of a spline sketch with no closed loop answers ERROR."""
+        if feat.get("featureType") == "newSketch" and any(is_fit_spline(e) for e in feat.get("entities") or []):
             return "WARNING"
+        for fid in region_sketches(feat):
+            entities = (self.sketches.get(fid) or {}).get("entities") or []
+            if any(is_fit_spline(e) for e in entities) and not has_closed_loop(entities):
+                return "ERROR"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
