@@ -417,11 +417,15 @@ class Application:
             if path.endswith("/latestdocumentreferences"):
                 latest = next(reversed(self.versions))
                 for instance in self.assemblies[eid]["instances"].values():
-                    if instance.get("versionId"):
-                        instance["versionId"] = latest
+                    if instance.get("documentVersion"):
+                        instance["documentVersion"] = latest
             for update in body.get("referenceUpdates", []):
                 for iid in update["idsToUpdate"]:
-                    self.assemblies[eid]["instances"][iid].update(update["toReference"])
+                    # The definition names an instance's version documentVersion; a reference names it versionId.
+                    to = dict(update["toReference"])
+                    if "versionId" in to:
+                        to["documentVersion"] = to.pop("versionId")
+                    self.assemblies[eid]["instances"][iid].update(to)
             return 200, {}
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
@@ -557,7 +561,7 @@ class Application:
             iid = self.next_id("I")
             asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": body.get("isSuppressed", False),
                                      "fixed": body.get("isFixed", False), "hidden": body.get("isHidden", False), "transform": IDENTITY_16,
-                                     "documentId": body["documentId"], "versionId": body.get("versionId")}
+                                     "documentId": body["documentId"], "documentVersion": body.get("versionId")}
             return 200, ""
         if suffix == "/occurrences":
             return 404, {"message": "unknown endpoint"}
