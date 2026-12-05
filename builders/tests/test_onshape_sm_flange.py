@@ -82,14 +82,36 @@ class FlangeAlignmentPayloadTest(unittest.TestCase):
                 self.assertEqual(actual, expected)
                 self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], recipe), [])
 
-    def test_s02d_is_a_height_datum_change_not_flange_alignment(self):
+    def test_s02d_inner_face_datum_is_posted_as_the_converted_blind_distance(self):
+        # S02d measures 20 from the inner face of a 2 mm sheet; the BLIND distance is
+        # measured from the outer virtual sharp: 20 + 2 * tan(90 / 2) = 22, material inside.
         from test_onshape import design
-        reason = design('S02d')['not_scripted']
-        self.assertIn('no height measurement datum', reason)
-        self.assertIn('BLIND exposes distance only', reason)
+        self.assertFalse(design('S02d').get('not_scripted'))
         row, client = build('S02d')
-        self.assertEqual(row['status'], 'not_scripted')
-        self.assertFalse(client.features)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
+        p = params(flange)
+        self.assertEqual(p['distance']['expression'], '22.0 mm')
+        self.assertEqual(p['flangeAlignment']['value'], 'OUTER')
+        self.assertEqual(p['limitType']['value'], 'BLIND')
+        self.assertEqual(p['bendAngle']['expression'], '90.0 deg')
+        self.assertIs(p['useDefaultRadius']['value'], True)
+        self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], 'S02d'), [])
+
+    def test_height_datum_conversion_and_refusals(self):
+        from test_onshape import runtime
+        base = {'height': 20, 'angle': 90, 'height_datum': 'alternative_default_record_option', 'bend_position': 'default'}
+        self.assertEqual(runtime.flange_distance(dict(base, height_datum='default'), 2), 20.0)
+        self.assertEqual(runtime.flange_distance(base, 2), 22.0)
+        self.assertAlmostEqual(runtime.flange_distance(dict(base, angle=60), 2), 20 + 2 * 3 ** -0.5, places=6)
+        for app, text in ((dict(base, height_datum='tangent_bend'), 'no height measurement datum'),
+                          (dict(base, bend_position='alternative_default_record_option'), 'no height measurement datum'),
+                          (dict(base, angle=180), 'bend angle')):
+            with self.subTest(app=app):
+                with self.assertRaises(runtime.NotScripted) as caught:
+                    runtime.flange_distance(app, 2)
+                self.assertIn(text, str(caught.exception))
+                self.assertNotIn('Onshape has no', str(caught.exception))
 
     def test_direction_retries_only_the_bend_direction_boolean(self):
         from test_onshape import runtime, design
@@ -143,7 +165,7 @@ class RemainingFlangeOptionsTest(unittest.TestCase):
 
     def test_unresolved_recipes_have_onshape_spec_evidence(self):
         from test_onshape import design
-        for recipe, evidence in (('S02d', 'height measurement datum'), ('S02i', 'sheetMetalStart'),
+        for recipe, evidence in (('S02i', 'sheetMetalStart'),
                                  ('S04c', 'STRAIGHT, ROLLED and TEAR_DROP')):
             with self.subTest(recipe=recipe):
                 self.assertIn(evidence, design(recipe)['not_scripted'])

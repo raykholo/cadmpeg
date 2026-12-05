@@ -871,11 +871,7 @@ def analyse(ops, components=None):
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default":
-                    raise NotScripted("Onshape sheetMetalFlange spec (library 3132) has no height measurement datum: "
-                                      "flangeAlignment (INNER/OUTER/MIDDLE/BEND) positions the flange against its edge; "
-                                      "BLIND exposes distance only, while limitEntity/offset require an up-to-entity end type. "
-                                      "None changes only the face from which the same 20 mm height is measured (S02d).")
+                flange_distance(app, sheet["thickness"])  # refuses a height datum the builder does not convert
                 if app.get("bend_position") not in ("default", "alternative_default_record_option"):
                     raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
                                       "this recipe bend position has no exact mapping")
@@ -934,6 +930,39 @@ def array(pid, rows):
 
 
 # ---------- the builder ----------
+def flange_distance(app, thickness):
+    """The BLIND distance sheetMetalFlange is posted with for a recipe flange height.
+
+    The builder's BLIND distance is measured along the flange from the outer
+    virtual sharp: the corner where the base's outer face (z 0 for a sheet
+    thickened up) meets the flange's outer face (S02a: 20 gives a top at z 20).
+    The recipes' alternative height datum (S02d) measures the same height from
+    the inner virtual sharp instead, the corner of the two inner faces. With
+    the base's inner face at the thickness t and the flange turned by the bend
+    angle a, the inner sharp lies t along the flange's inward normal plus
+    t*tan(a/2) along the flange from the outer one, so the outer-sharp distance
+    is height + t*tan(a/2) (90 degrees: height + t). Virtual sharps do not
+    depend on the bend radius. The conversion assumes material inside, which
+    the builder posts as flangeAlignment OUTER, so a moved bend position is
+    refused with it."""
+    height = float(app["height"])
+    datum = app.get("height_datum", "default")
+    if datum == "default":
+        return height
+    if datum != "alternative_default_record_option":
+        raise NotScripted("sheetMetalFlange spec (library 3132) has no height measurement datum and the builder "
+                          "converts only the inner-face datum into its BLIND distance; height datum %s is not mapped"
+                          % json.dumps(datum))
+    if app.get("bend_position", "default") != "default":
+        raise NotScripted("the builder converts the inner-face height datum into a BLIND distance for material inside "
+                          "(flangeAlignment OUTER) only; the sheetMetalFlange spec (library 3132) has no height "
+                          "measurement datum to combine it with a moved bend position")
+    angle = float(app.get("angle", 90))
+    if not 0 < angle < 180:
+        raise NotScripted("the inner-face height datum conversion needs a bend angle between 0 and 180 degrees, not %g" % angle)
+    return round(height + float(thickness) * math.tan(math.radians(angle) / 2.0), 6)
+
+
 class Builder:
     def __init__(self, client, did, wid, eid, log):
         self.client, self.did, self.wid, self.eid, self.log = client, did, wid, eid, log
@@ -1744,6 +1773,11 @@ class Builder:
             app["direction"], z0, json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_flange(self, op, app):
+        if app.get("height_datum", "default") != "default":
+            # The converted distance is derived for material inside (OUTER): send it explicitly.
+            alignment = "OUTER"
+        else:
+            alignment = "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
@@ -1766,16 +1800,15 @@ class Builder:
                 _, ids, _ = self.construction_plane("YZ", x)
                 bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
                            qlist(prefix + "BoundingEntity", [ids_query(ids)])]
-        # Library 3132 defaults to INNER. S02e chooses OUTER; this is a
-        # bend position, never the height measurement datum requested by S02d.
+        # Library 3132 defaults to INNER. S02e chooses OUTER as its bend position;
+        # S02d's height datum is converted into the BLIND distance (flange_distance).
         # oppositeDirection is relative to the selected edge, so measure and
         # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
-                enum("flangeAlignment", "SMFlangeAlignment",
-                     "OUTER" if app.get("bend_position") == "alternative_default_record_option" else "INNER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
-                qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
+                enum("flangeAlignment", "SMFlangeAlignment", alignment), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                qty("distance", mm(flange_distance(app, thickness))), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
                 boolean("useDefaultRadius", True), boolean("autoMiter", True),
                 boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
