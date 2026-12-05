@@ -634,16 +634,19 @@ fn restate(
                 constraint.id
             )));
             }
+            let id = if index == 0 {
+                constraint.id.clone()
+            } else {
+                let Ok(id) = cadmpeg_ir::design::ids::SketchConstraintId::mint(format!(
+                    "{}:measurement:{index}",
+                    constraint.id
+                )) else {
+                    continue;
+                };
+                id
+            };
             out.constraints.push(SketchConstraint {
-                id: if index == 0 {
-                    constraint.id.clone()
-                } else {
-                    cadmpeg_ir::design::ids::SketchConstraintId::mint(format!(
-                        "{}:measurement:{index}",
-                        constraint.id
-                    ))
-                    .expect("a measurement suffix preserves the constraint identity")
-                },
+                id,
                 sketch: record.id.clone(),
                 relation,
                 name: None,

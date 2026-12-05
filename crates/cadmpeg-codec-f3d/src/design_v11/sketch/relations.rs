@@ -473,7 +473,7 @@ pub(super) fn repeated(
                 let value = match value {
                     Dimension::Parameter(parameter) => Value::Parameter(parameter.clone()),
                     Dimension::Literal(length) => Value::Stored(FiniteReal::new(length.get())?),
-                    _ => return None,
+                    Dimension::Negated(_) => return None,
                 };
                 dimension(&kind, &value, points)
             })
