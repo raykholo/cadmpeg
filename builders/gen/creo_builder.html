@@ -396,6 +396,7 @@ function obtain(ctx, design, opts) {
   }
   if (change && base) throw new NotScripted('its base ' + base + ' is not built: run ' + base + ' first (it is in an earlier part, or ' +
                                             'failed), in this same folder');
+  if (design.why_not) throw new NotScripted(design.why_not);
   throw new NotScripted('no Creo.JS function for this design yet: write ' + design.id + ' in creo_recipes.creojs, or make ' +
                         design.file + ' by hand from its steps and run the builder again');
 }

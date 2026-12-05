@@ -128,6 +128,16 @@ class CreoKitTest(unittest.TestCase):
         self.assertIsNone(emit_creo.single_change([{'a': 1, 'b': 2}], [{'a': 2, 'b': 3}]))
         self.assertIsNone(emit_creo.single_change([{'t': 'x'}], [{'t': 'y'}]))
 
+    def test_missing_native_routes_have_specific_blockers(self):
+        rows = {d['id']: d for d in emit_creo.designs()}
+        self.assertIn('sketch, extrude', rows['P01a']['why_not'])
+        self.assertIn('revolve', rows['P02a']['why_not'])
+        self.assertIn('hole', rows['P03a']['why_not'])
+        for row in rows.values():
+            self.assertTrue(row['why_not'])
+            self.assertNotIn('no Creo.JS function', row['why_not'])
+        self.assertIn('design.why_not', BUILDER)
+
     def test_recipes_file_has_one_entry_per_design(self):
         text = (DIST / 'creo_recipes.creojs').read_text(encoding='utf-8')
         for i in DESIGNS:

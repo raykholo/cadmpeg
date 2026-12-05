@@ -32,7 +32,7 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.12.01.1'
-BUILDER_VERSION = '2026.12.04.2'
+BUILDER_VERSION = '2026.12.05.1'
 LAST_PUBLISHED = '2026.11.26.3'
 PROBE_LAST_PUBLISHED = '2026.11.26.2'
 GEN = Path(__file__).resolve().parent
@@ -151,8 +151,21 @@ def designs(spec=None):
         if d['id'] in skips:
             row['creo_skip'] = skips[d['id']]
         row['ops'] = copy.deepcopy(d['ops'])
+        row['why_not'] = recipe_blocker(row)
         rows.append(row)
     return rows
+
+
+def recipe_blocker(row):
+    """State the missing native creation route, without promising a guessed API."""
+    if row.get('creo_skip'):
+        return row['creo_skip']
+    operations = ', '.join(dict.fromkeys(op['type'] for op in row['ops']))
+    if row['kind'] == 'assembly':
+        return ('native assembly recipe not implemented: ' + operations +
+                '; component creation and constraint read-back are required')
+    return ('native ' + row['kind'] + ' features required: ' + operations +
+            '; free Creo.JS CreateFeature is not implemented; no scripted feature-tree or UDF route is supplied')
 
 
 UNPROBED = {'Item', 'Append', 'Set', 'GetTransform', 'TransformPoint', 'TransformVector', 'GetEnvironmentVariable', 'GetFileName'}
