@@ -2282,7 +2282,7 @@ The same two-edge ambiguity can remain after the candidate-boundary, deletion, a
 
 **Conflict.** None.
 
-**Note.** None.
+**Note.** The companion prefix identifies its owner and timestamp; it supplies no geometric operand or dimension scalar. A payload interval without decoded locus or recipe fields cannot settle this binding. Repeated length and radial relations with settled operands bind their governed parameter separately from this question.
 
 ### DR-240. Presentation frame whose label states another value
 

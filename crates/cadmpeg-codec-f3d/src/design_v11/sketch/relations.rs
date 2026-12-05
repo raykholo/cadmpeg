@@ -76,7 +76,14 @@ pub(super) fn measure(
         | Kind::HorizontalDistance { parameter, .. }
         | Kind::VerticalDistance { parameter, .. }
         | Kind::Radius { parameter, .. }
-        | Kind::Diameter { parameter, .. } => Measure::Parameter(parameter, Quantity::LENGTH),
+        | Kind::Diameter { parameter, .. }
+        | Kind::RepeatedDistance { parameter, .. }
+        | Kind::RepeatedLength { parameter, .. }
+        | Kind::RepeatedRadius { parameter, .. }
+        | Kind::RepeatedDiameter { parameter, .. }
+        | Kind::ParallelLineSetDistance { parameter, .. } => {
+            Measure::Parameter(parameter, Quantity::LENGTH)
+        }
         Kind::Angle { parameter, .. } => Measure::Parameter(parameter, Quantity::ANGLE),
         Kind::Native {
             parameter: Some(parameter),
@@ -84,13 +91,7 @@ pub(super) fn measure(
         } => native(parameter).map_or(Measure::Unread, |quantity| {
             Measure::Parameter(parameter, quantity)
         }),
-        Kind::Offset { .. }
-        | Kind::RepeatedDistance { .. }
-        | Kind::RepeatedLength { .. }
-        | Kind::ParallelLineSetDistance { .. }
-        | Kind::AngleToAxis { .. }
-        | Kind::RepeatedRadius { .. }
-        | Kind::RepeatedDiameter { .. } => Measure::Unread,
+        Kind::Offset { .. } | Kind::AngleToAxis { .. } => Measure::Unread,
         Kind::Coincident { .. }
         | Kind::CoincidentLoci { .. }
         | Kind::Midpoint { .. }
@@ -393,6 +394,93 @@ pub(super) fn dimension(
         }),
         _ => None,
     }
+}
+
+/// Each measurement of a repeated dimension, in source operand order.
+pub(super) fn repeated(
+    kind: &Kind,
+    values: &[ScalarDimension],
+    points: &Points<'_>,
+) -> Option<Vec<SketchRelation<Planar>>> {
+    let [ScalarDimension::Length(value)] = values else {
+        return None;
+    };
+    let relations = match kind {
+        Kind::RepeatedLength { entities, .. } => entities
+            .iter()
+            .map(|entity| SketchRelation::Length {
+                of: vec![entity.clone()],
+                value: value.clone(),
+            })
+            .collect(),
+        Kind::RepeatedRadius { entities, .. } | Kind::RepeatedDiameter { entities, .. } => {
+            let measure = if matches!(kind, Kind::RepeatedRadius { .. }) {
+                RadialMeasure::Radius
+            } else {
+                RadialMeasure::Diameter
+            };
+            entities
+                .iter()
+                .map(|entity| SketchRelation::Radial {
+                    of: entity.clone(),
+                    measure,
+                    value: value.clone(),
+                })
+                .collect()
+        }
+        Kind::ParallelLineSetDistance { first, second, .. } => {
+            let (a, b) = (first.first()?, second.first()?);
+            first
+                .iter()
+                .map(|member| (member, b))
+                .chain(second.iter().skip(1).map(|member| (a, member)))
+                .map(|(a, b)| SketchRelation::Distance {
+                    a: points.entity(a),
+                    b: points.entity(b),
+                    along: Some(DistanceAxis::Aligned),
+                    doubled: None,
+                    value: value.clone(),
+                })
+                .collect()
+        }
+        Kind::RepeatedDistance {
+            measurements,
+            parameter,
+        } => measurements
+            .iter()
+            .map(|measurement| {
+                let kind = match measurement {
+                    SketchDistanceMeasurement::Distance { first, second } => Kind::DistanceLoci {
+                        first: first.clone(),
+                        second: second.clone(),
+                        parameter: parameter.clone(),
+                    },
+                    SketchDistanceMeasurement::Horizontal { first, second } => {
+                        Kind::HorizontalDistance {
+                            first: first.clone(),
+                            second: second.clone(),
+                            parameter: parameter.clone(),
+                        }
+                    }
+                    SketchDistanceMeasurement::Vertical { first, second } => {
+                        Kind::VerticalDistance {
+                            first: first.clone(),
+                            second: second.clone(),
+                            parameter: parameter.clone(),
+                        }
+                    }
+                };
+                let value = match value {
+                    Dimension::Parameter(parameter) => Value::Parameter(parameter.clone()),
+                    Dimension::Literal(length) => Value::Stored(FiniteReal::new(length.get())?),
+                    _ => return None,
+                };
+                dimension(&kind, &value, points)
+            })
+            .collect::<Option<Vec<_>>>()?,
+        _ => return None,
+    };
+    Some(relations)
 }
 
 /// The relation that states `kind` by its name, on `operands` and with

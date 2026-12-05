@@ -1376,3 +1376,152 @@ fn a_group_of_curves_states_its_members() {
             && *operands == [Operand::Entity(eid("line")), Operand::Entity(eid("circle"))]
     ));
 }
+
+#[test]
+fn repeated_dimensions_state_each_measurement_with_the_governed_value() {
+    use crate::design::sketches::SketchDistanceMeasurement;
+
+    let lines = vec![eid("line"), eid("other_line")];
+    let circles = vec![eid("circle"), eid("other_circle")];
+    let cases = [
+        SketchConstraintDefinition::RepeatedLength {
+            entities: lines.clone(),
+            parameter: bind("width"),
+        },
+        SketchConstraintDefinition::RepeatedRadius {
+            entities: circles.clone(),
+            parameter: bind("radius"),
+        },
+        SketchConstraintDefinition::RepeatedDiameter {
+            entities: circles.clone(),
+            parameter: bind("radius"),
+        },
+        SketchConstraintDefinition::RepeatedDistance {
+            measurements: vec![
+                SketchDistanceMeasurement::Distance {
+                    first: at("p0"),
+                    second: at("p1"),
+                },
+                SketchDistanceMeasurement::Horizontal {
+                    first: at("p1"),
+                    second: at("p0"),
+                },
+            ],
+            parameter: bind("width"),
+        },
+        SketchConstraintDefinition::ParallelLineSetDistance {
+            first: lines.clone(),
+            second: vec![eid("side")],
+            parameter: bind("width"),
+        },
+    ];
+    for (case, definition) in cases.into_iter().enumerate() {
+        for bound in [false, true] {
+            let mut model = model();
+            model.entities.push(drawn("other_line", line_to(30.0)));
+            model.entities.push(drawn(
+                "side",
+                SketchGeometry::line(Point2::new(0.0, 30.0), Point2::new(30.0, 30.0)),
+            ));
+            if case == 2 {
+                model
+                    .entities
+                    .retain(|entity| entity.id() != &eid("circle"));
+                model.entities.push(drawn(
+                    "circle",
+                    SketchGeometry::circle(Point2::new(15.0, 10.0), Length::new(2.5).unwrap()),
+                ));
+            }
+            model.entities.push(drawn(
+                "other_circle",
+                SketchGeometry::circle(
+                    Point2::new(25.0, 10.0),
+                    Length::new(if case == 2 { 2.5 } else { 5.0 }).unwrap(),
+                ),
+            ));
+            model.constraints = vec![related("repeated", definition.clone())];
+            let parameters = in_scope(if bound { &["width", "radius"] } else { &[] });
+            let parameters = parameters.iter().collect::<Vec<_>>();
+            let mut features = [unresolved_sketch(OWNER)];
+            let mut out = super::Sketches::default();
+            let mut losses = Vec::new();
+            super::project(
+                &scope(&model, &BTreeSet::new(), &parameters),
+                &mut features,
+                &mut out,
+                &mut losses,
+            )
+            .unwrap();
+            let radial = matches!(case, 1 | 2);
+            let value = if bound {
+                Dimension::Parameter(bind(if radial { "radius" } else { "width" }))
+            } else {
+                Dimension::Literal(Length::new(if radial { 5.0 } else { 30.0 }).unwrap())
+            };
+            let expected = match case {
+                0 => lines
+                    .iter()
+                    .map(|entity| SketchRelation::Length {
+                        of: vec![entity.clone()],
+                        value: value.clone(),
+                    })
+                    .collect::<Vec<_>>(),
+                1 | 2 => circles
+                    .iter()
+                    .map(|entity| SketchRelation::Radial {
+                        of: entity.clone(),
+                        measure: if case == 1 {
+                            RadialMeasure::Radius
+                        } else {
+                            RadialMeasure::Diameter
+                        },
+                        value: value.clone(),
+                    })
+                    .collect(),
+                3 => [DistanceAxis::Aligned, DistanceAxis::Horizontal]
+                    .into_iter()
+                    .map(|along| SketchRelation::Distance {
+                        a: Operand::Entity(eid("p0")),
+                        b: Operand::Entity(eid("p1")),
+                        along: Some(along),
+                        doubled: None,
+                        value: value.clone(),
+                    })
+                    .collect(),
+                _ => lines
+                    .iter()
+                    .map(|entity| SketchRelation::Distance {
+                        a: Operand::Entity(entity.clone()),
+                        b: Operand::Entity(eid("side")),
+                        along: Some(DistanceAxis::Aligned),
+                        doubled: None,
+                        value: value.clone(),
+                    })
+                    .collect(),
+            };
+            assert_eq!(
+                out.constraints
+                    .iter()
+                    .map(|constraint| &constraint.relation)
+                    .collect::<Vec<_>>(),
+                expected.iter().collect::<Vec<_>>()
+            );
+            assert_eq!(out.constraints[0].id.as_str(), constraint("repeated"));
+            assert_eq!(
+                out.constraints[1].id.as_str(),
+                format!("{}:measurement:1", constraint("repeated"))
+            );
+            assert!(!losses
+                .iter()
+                .any(|loss| loss.code == F3dLossCode::DesignSketchRelationNative.kind()));
+            assert_eq!(
+                names(
+                    &losses,
+                    F3dLossCode::DesignSketchDimensionUnbound,
+                    &constraint("repeated")
+                ),
+                !bound
+            );
+        }
+    }
+}

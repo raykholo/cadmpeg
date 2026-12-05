@@ -9937,6 +9937,8 @@ source = "spec"
 anchor = "a u32 equal to the epoch, a same-segment reference to `N+2`"
 
 [[record]]
+# The prefix stores owner identity and timestamp, not operands or a scalar.
+# The owner links the parameter; payload bounds alone give no operand binding.
 name = "indexed_companion_record_prefix"
 kind = "byte"
 section = "3.1"

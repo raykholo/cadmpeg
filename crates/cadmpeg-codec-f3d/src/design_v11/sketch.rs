@@ -593,47 +593,66 @@ fn restate(
     out.entities.extend(points.minted(&record.id));
     for constraint in &held.constraints {
         let (relation, unbound) = relation(constraint, owner, scope, &points, &anchor, out);
-        if let SketchRelation::Coincident {
-            a: Operand::Entity(a),
-            b: Operand::Entity(b),
-        } = &relation
+        let relations = if let SketchRelation::Native { values, .. } = &relation {
+            relations::repeated(&constraint.definition, values, &points)
+        } else {
+            None
+        };
+        for (index, relation) in relations
+            .unwrap_or_else(|| vec![relation])
+            .into_iter()
+            .enumerate()
         {
-            if a == b {
-                losses.push(F3dLossCode::DesignSketchRelationSinglePoint.note(format!(
+            if let SketchRelation::Coincident {
+                a: Operand::Entity(a),
+                b: Operand::Entity(b),
+            } = &relation
+            {
+                if a == b {
+                    losses.push(F3dLossCode::DesignSketchRelationSinglePoint.note(format!(
                     "sketch relation {} names the point entity {a} for both operands; the point states the coincidence, and the design holds no relation record for it",
                     constraint.id
                 )));
-                continue;
+                    continue;
+                }
             }
-        }
-        if matches!(relation, SketchRelation::Native { .. }) {
-            losses.push(F3dLossCode::DesignSketchRelationNative.note(format!(
+            if matches!(relation, SketchRelation::Native { .. }) {
+                losses.push(F3dLossCode::DesignSketchRelationNative.note(format!(
                 "sketch relation {} has no typed relation of its operands and value; it states its native kind",
                 constraint.id
             )));
-        }
-        if unbound {
-            losses.push(F3dLossCode::DesignSketchDimensionUnbound.note(format!(
+            }
+            if index == 0 && unbound {
+                losses.push(F3dLossCode::DesignSketchDimensionUnbound.note(format!(
                 "sketch dimension {} binds no design parameter of its scope; it states the value its parameter record stores, or no value",
                 constraint.id
             )));
-        }
-        if points.unplaced(&relations::operands(&constraint.definition).1) {
-            losses.push(F3dLossCode::DesignSketchLocusUnplaced.note(format!(
+            }
+            if index == 0 && points.unplaced(&relations::operands(&constraint.definition).1) {
+                losses.push(F3dLossCode::DesignSketchLocusUnplaced.note(format!(
                 "sketch relation {} names an end of a closed or unbounded curve, the center of a curve that has none, or a point whose minted id another entity holds; it states the curve",
                 constraint.id
             )));
+            }
+            out.constraints.push(SketchConstraint {
+                id: if index == 0 {
+                    constraint.id.clone()
+                } else {
+                    cadmpeg_ir::design::ids::SketchConstraintId::mint(format!(
+                        "{}:measurement:{index}",
+                        constraint.id
+                    ))
+                    .expect("a measurement suffix preserves the constraint identity")
+                },
+                sketch: record.id.clone(),
+                relation,
+                name: None,
+                active: None,
+                native_options: relations::native_options(&constraint.definition),
+                source_settings: NativeOptions::new(),
+                native_ref: constraint.native_ref.clone().and_then(native_record_id),
+            });
         }
-        out.constraints.push(SketchConstraint {
-            id: constraint.id.clone(),
-            sketch: record.id.clone(),
-            relation,
-            name: None,
-            active: None,
-            native_options: relations::native_options(&constraint.definition),
-            source_settings: NativeOptions::new(),
-            native_ref: constraint.native_ref.clone().and_then(native_record_id),
-        });
     }
     out.records.push(Sketch {
         id: record.id.clone(),
