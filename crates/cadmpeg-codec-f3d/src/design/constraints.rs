@@ -3,8 +3,8 @@
 //! Project sketch constraint relations.
 
 use crate::design::sketches::{
-    NativeOperandField, SketchCircularPattern, SketchCircularPatternInstance, SketchConstraint,
-    SketchGeometry, SketchNativeOperand,
+    NativeOperandField, SketchCircularPattern, SketchCircularPatternInstance, SketchCircularSpread,
+    SketchConstraint, SketchGeometry, SketchNativeOperand,
 };
 use cadmpeg_core::convert::f64_from_index;
 use cadmpeg_ir::design::ops::sketch::PlanarCurve;
@@ -731,7 +731,18 @@ fn exact_circular_pattern(
         let second_divisor = (evaluated_count.get() > 1)
             .then(|| f64::from(evaluated_count.get() - 1))
             .filter(|second| !scalar_close(first_divisor, *second));
-        for divisor in [Some(first_divisor), second_divisor].into_iter().flatten() {
+        let first_spread = if scalar_close(evaluated_angle.get().abs(), std::f64::consts::TAU) {
+            SketchCircularSpread::Turn
+        } else {
+            SketchCircularSpread::Steps
+        };
+        for (divisor, spread) in [
+            Some((first_divisor, first_spread)),
+            second_divisor.map(|divisor| (divisor, SketchCircularSpread::Span)),
+        ]
+        .into_iter()
+        .flatten()
+        {
             // The seed is the first chunk; it is not an instance, and the
             // instances carry only their nonzero rotations.
             let mut instances = Vec::new();
@@ -764,7 +775,7 @@ fn exact_circular_pattern(
             if valid {
                 let seed_entities: Vec<_> = seed.iter().map(|entity| entity.id().clone()).collect();
                 let center = center.id().clone();
-                candidates.push((center, seed_entities, instances));
+                candidates.push((center, seed_entities, instances, spread));
             }
         }
     }
@@ -772,11 +783,12 @@ fn exact_circular_pattern(
     if candidates.len() != 1 {
         return None;
     }
-    let (center, seed_entities, instances) = candidates.pop()?;
+    let (center, seed_entities, instances, spread) = candidates.pop()?;
     Definition::CircularPattern {
         pattern: SketchCircularPattern {
             center,
             angle,
+            spread,
             angle_parameter: angle_parameter.map(crate::ids::neutral_parameter_id),
             count_parameter: count_parameter.map(crate::ids::neutral_parameter_id),
             seed: seed_entities,

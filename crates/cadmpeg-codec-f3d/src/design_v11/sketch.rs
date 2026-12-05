@@ -699,6 +699,15 @@ fn relation(
     if let Some(relation) = relations::geometric(kind, points) {
         return (relation, false);
     }
+    let binds = |parameter: &ParameterId, of: &ValueKind| {
+        scope
+            .parameters
+            .iter()
+            .any(|candidate| &candidate.id == parameter && candidate.kind.as_ref() == Some(of))
+    };
+    if let Some(constructed) = relations::constructed(kind, points, at, &binds) {
+        return constructed;
+    }
     let measure = relations::measure(kind, |parameter| {
         scope
             .parameters

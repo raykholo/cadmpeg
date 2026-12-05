@@ -1,24 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The relations and the dimensions of a planar sketch (§6.1).
 
+use std::collections::HashSet;
+
 use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::ScalarDimension;
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::ids::ParameterId;
 use cadmpeg_ir::design::ids::SketchEntityId;
-use cadmpeg_ir::design::names::{CodecName, NativeName, NativeNameValue};
+use cadmpeg_ir::design::names::{CodecName, InstanceIndex, NativeName, NativeNameValue};
+use cadmpeg_ir::design::ops::shared::{RunSides, Spacing};
 use cadmpeg_ir::design::ops::sketch::{
-    AngleOperands, DistanceAxis, Operand, Planar, RadialMeasure, SketchRelation, SketchSpace,
+    AngleOperands, DistanceAxis, Operand, Planar, RadialMeasure, SketchOffset, SketchPattern,
+    SketchPatternAxis, SketchPatternDirection, SketchPatternInstance, SketchPatternLayout,
+    SketchRelation, SketchSpace,
 };
 use cadmpeg_ir::design::options::{BlankText, NativeOption, NativeOptions};
 use cadmpeg_ir::design::selection::{Anchor, PickTarget, Picked, Selection};
-use cadmpeg_ir::design::units::Quantity;
+use cadmpeg_ir::design::units::{Quantity, ValueKind};
+use cadmpeg_ir::math::portable::Portable;
 use cadmpeg_ir::scalar::{Angle, FiniteReal, Length};
 
 use super::points::{named, Named, Points};
 use crate::design::sketches::{
-    SketchAxis, SketchConstraintDefinition as Kind, SketchDistanceMeasurement, SketchLocus,
-    SketchNativeOperand,
+    OffsetParameter, SketchAxis, SketchCircularPattern, SketchCircularSpread,
+    SketchConstraintDefinition as Kind, SketchDistanceMeasurement, SketchLocus,
+    SketchNativeOperand, SketchOffsetPair, SketchPatternDistance, SketchRectangularPattern,
 };
 use crate::design_v11::selections;
 
@@ -84,10 +91,12 @@ pub(super) fn measure(
         } => native(parameter).map_or(Measure::Unread, |quantity| {
             Measure::Parameter(parameter, quantity)
         }),
+        Kind::ParallelLineSetDistance { parameter, .. } => {
+            Measure::Parameter(parameter, Quantity::LENGTH)
+        }
         Kind::Offset { .. }
         | Kind::RepeatedDistance { .. }
         | Kind::RepeatedLength { .. }
-        | Kind::ParallelLineSetDistance { .. }
         | Kind::AngleToAxis { .. }
         | Kind::RepeatedRadius { .. }
         | Kind::RepeatedDiameter { .. } => Measure::Unread,
@@ -322,6 +331,267 @@ pub(super) fn geometric(kind: &Kind, points: &Points<'_>) -> Option<SketchRelati
         },
         _ => return None,
     })
+}
+
+/// Whether a design parameter of the scope binds a parameter id as a value of
+/// a kind.
+pub(super) type Binds<'a> = &'a dyn Fn(&ParameterId, &ValueKind) -> bool;
+
+/// The relation that states the offset or the pattern `kind`, and whether it
+/// names a parameter that no design parameter of the scope binds. An offset
+/// whose pairs lie on both sides of their sources states its native kind with
+/// its distance (§6.1).
+pub(super) fn constructed(
+    kind: &Kind,
+    points: &Points<'_>,
+    at: &Anchor,
+    binds: Binds<'_>,
+) -> Option<(SketchRelation<Planar>, bool)> {
+    match kind {
+        Kind::Offset {
+            pairs,
+            distance,
+            parameter,
+        } => Some(
+            offset(pairs, *distance, parameter.as_ref(), binds).unwrap_or_else(|| {
+                let (value, unbound) = match parameter {
+                    Some(parameter) => measured(&parameter.id, Quantity::LENGTH, *distance, binds),
+                    None => (Dimension::Literal(*distance), false),
+                };
+                let values = vec![ScalarDimension::Length(value)];
+                (native(kind, values, points, at), unbound)
+            }),
+        ),
+        Kind::RectangularPattern { pattern } => rectangular(pattern, points, binds),
+        Kind::CircularPattern { pattern } => circular(pattern, points, binds),
+        _ => None,
+    }
+}
+
+/// The offset of `pairs` at `distance` from their sources, where every result
+/// lies on one side of its source and no result is a source. The signed
+/// distance is negative where the results lie on the right of their sources;
+/// a parameter of the opposite sign binds it negated.
+fn offset(
+    pairs: &[SketchOffsetPair],
+    distance: Length,
+    parameter: Option<&OffsetParameter>,
+    binds: Binds<'_>,
+) -> Option<(SketchRelation<Planar>, bool)> {
+    let reversed = pairs.first()?.source_reversed;
+    let sources = pairs
+        .iter()
+        .map(|pair| &pair.source)
+        .collect::<HashSet<_>>();
+    if pairs
+        .iter()
+        .any(|pair| pair.source_reversed != reversed || sources.contains(&pair.result))
+    {
+        return None;
+    }
+    let signed = Length::new(if reversed {
+        -distance.get()
+    } else {
+        distance.get()
+    })?;
+    let (distance, unbound) = match parameter {
+        Some(parameter) if binds(&parameter.id, &ValueKind::Quantity(Quantity::LENGTH)) => {
+            let id = parameter.id.clone();
+            let value = if parameter.negated == reversed {
+                Dimension::Parameter(id)
+            } else {
+                Dimension::Negated(id)
+            };
+            (value, false)
+        }
+        parameter => (Dimension::Literal(signed), parameter.is_some()),
+    };
+    let pairs = pairs
+        .iter()
+        .map(|pair| [pair.source.clone(), pair.result.clone()])
+        .collect();
+    Some((
+        SketchRelation::Offset(SketchOffset { pairs, distance }),
+        unbound,
+    ))
+}
+
+/// `parameter` where a design parameter of the scope of `quantity` binds it,
+/// else `value`, and whether no design parameter binds it.
+fn measured<T>(
+    parameter: &ParameterId,
+    quantity: Quantity,
+    value: T,
+    binds: Binds<'_>,
+) -> (Dimension<T>, bool) {
+    if binds(parameter, &ValueKind::Quantity(quantity)) {
+        (Dimension::Parameter(parameter.clone()), false)
+    } else {
+        (Dimension::Literal(value), true)
+    }
+}
+
+/// The count `parameter` where an integer design parameter of the scope binds
+/// it, else `count`, and whether a named parameter is not bound.
+fn counted(
+    parameter: Option<&ParameterId>,
+    count: u32,
+    binds: Binds<'_>,
+) -> (Dimension<u32>, bool) {
+    match parameter {
+        Some(parameter) if binds(parameter, &ValueKind::Integer) => {
+            (Dimension::Parameter(parameter.clone()), false)
+        }
+        parameter => (Dimension::Literal(count), parameter.is_some()),
+    }
+}
+
+/// `ids` where each is a sketch entity and none the sketch origin.
+fn members(ids: &[SketchEntityId], points: &Points<'_>) -> Option<Vec<SketchEntityId>> {
+    ids.iter()
+        .all(|id| matches!(points.entity(id), Operand::Entity(_)))
+        .then(|| ids.to_vec())
+}
+
+/// The rectangular pattern of `pattern`. Each direction states its angle from
+/// the sketch x axis, its count, and its adjacent spacing, or the span from
+/// the seed to its last instance where a parameter binds that span. The first
+/// direction runs to one side of the seed. Instance `(i, j)` is at index `i`
+/// of the first direction and `j` of the second.
+fn rectangular(
+    pattern: &SketchRectangularPattern,
+    points: &Points<'_>,
+    binds: Binds<'_>,
+) -> Option<(SketchRelation<Planar>, bool)> {
+    let counts = [pattern.rows.len(), pattern.rows.first()?.len()];
+    let mut unbound = false;
+    let mut directions = Vec::new();
+    for (axis, (direction, count)) in pattern.directions.iter().zip(counts).enumerate() {
+        let count = u32::try_from(count).ok()?;
+        let (count_value, count_unbound) =
+            counted(direction.count_parameter.as_ref(), count, binds);
+        let pitch = direction.spacing;
+        let (spacing, spacing_unbound) = match &direction.distance {
+            Some(SketchPatternDistance::Span { parameter }) => {
+                let span = Length::new(pitch.get() * f64::from(count.checked_sub(1)?))?;
+                let (span, unbound) = measured(parameter, Quantity::LENGTH, span, binds);
+                let spacing = Spacing::Span {
+                    count: Some(count_value),
+                    span: Some(span),
+                };
+                (spacing, unbound)
+            }
+            Some(SketchPatternDistance::Spacing { parameter }) => {
+                let (pitch, unbound) = measured(parameter, Quantity::LENGTH, pitch, binds);
+                let spacing = Spacing::Pitch {
+                    count: Some(count_value),
+                    pitch: Some(pitch),
+                };
+                (spacing, unbound)
+            }
+            None => {
+                let spacing = Spacing::Pitch {
+                    count: Some(count_value),
+                    pitch: Some(Dimension::Literal(pitch)),
+                };
+                (spacing, false)
+            }
+        };
+        unbound |= count_unbound || spacing_unbound;
+        let [u, v] = direction.direction.get();
+        directions.push(SketchPatternAxis {
+            direction: Some(SketchPatternDirection::Angle(Dimension::Literal(
+                Angle::new(v.portable_atan2(u))?,
+            ))),
+            spacing,
+            sides: (axis == 0).then_some(RunSides::One),
+        });
+    }
+    let seeds = members(pattern.rows.first()?.first()?, points)?;
+    let mut instances = Vec::new();
+    for second in 0..counts[1] {
+        for first in 0..counts[0] {
+            if first == 0 && second == 0 {
+                continue;
+            }
+            let entities = pattern.rows.get(first)?.get(second)?;
+            instances.push(SketchPatternInstance {
+                index: InstanceIndex(vec![
+                    i32::try_from(first).ok()?,
+                    i32::try_from(second).ok()?,
+                ]),
+                entities: members(entities, points)?,
+                suppressed: None,
+            });
+        }
+    }
+    let pattern = SketchPattern {
+        seeds,
+        layout: SketchPatternLayout::Linear { directions },
+        instances,
+    };
+    Some((SketchRelation::Pattern(Box::new(pattern)), unbound))
+}
+
+/// The circular pattern of `pattern` about its center. A pattern that spans
+/// its angle from the seed to its last instance states that span; one that
+/// divides a full turn fits its count to the turn, counterclockwise, so the
+/// instance at a clockwise step `k` of `n` is at index `n − k`. A pattern that
+/// divides an angle that is not a full turn has no typed relation.
+fn circular(
+    pattern: &SketchCircularPattern,
+    points: &Points<'_>,
+    binds: Binds<'_>,
+) -> Option<(SketchRelation<Planar>, bool)> {
+    let count = u32::try_from(pattern.instances.len())
+        .ok()?
+        .checked_add(1)?;
+    let (count_value, mut unbound) = counted(pattern.count_parameter.as_ref(), count, binds);
+    let (spacing, sides, clockwise) = match pattern.spread {
+        SketchCircularSpread::Span => {
+            let (span, span_unbound) = match &pattern.angle_parameter {
+                Some(parameter) => measured(parameter, Quantity::ANGLE, pattern.angle, binds),
+                None => (Dimension::Literal(pattern.angle), false),
+            };
+            unbound |= span_unbound;
+            let spacing = Spacing::Span {
+                count: Some(count_value),
+                span: Some(span),
+            };
+            (spacing, Some(RunSides::One), false)
+        }
+        SketchCircularSpread::Turn => {
+            unbound |= pattern.angle_parameter.is_some();
+            let spacing = Spacing::Fit {
+                count: Some(count_value),
+            };
+            (spacing, None, pattern.angle.get() < 0.0)
+        }
+        SketchCircularSpread::Steps => return None,
+    };
+    let instances = pattern
+        .instances
+        .iter()
+        .zip(1..count)
+        .map(|(instance, step)| {
+            let index = if clockwise { count - step } else { step };
+            Some(SketchPatternInstance {
+                index: InstanceIndex(vec![i32::try_from(index).ok()?]),
+                entities: members(&instance.entities, points)?,
+                suppressed: None,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let pattern = SketchPattern {
+        seeds: members(&pattern.seed, points)?,
+        layout: SketchPatternLayout::Circular {
+            center: points.entity(&pattern.center),
+            spacing,
+            sides,
+        },
+        instances,
+    };
+    Some((SketchRelation::Pattern(Box::new(pattern)), unbound))
 }
 
 /// The dimension that states `kind` with `value`. A horizontal or a vertical

@@ -29,7 +29,7 @@ use cadmpeg_ir::units::{OrthonormalFrame3, UnitVector3};
 use super::relations::{native_operands, qualified, stored_options, Value};
 use super::{Records, Scope, Sketches, SpatialRecords as Stored};
 use crate::design::sketches::{
-    SpatialSketchConstraintDefinition as Kind, SpatialSketchEntity,
+    SketchAxis, SpatialSketchConstraintDefinition as Kind, SpatialSketchEntity,
     SpatialSketchGeometry as Geometry,
 };
 use crate::design::unique;
@@ -358,9 +358,17 @@ fn native(
             values.extend(components(normal));
             ("offset", sources.iter().chain(results).collect())
         }
-        Kind::ParallelToDirection { entity, direction } => {
+        Kind::ParallelToDirection {
+            entity,
+            direction,
+            axis,
+        } => {
             values.extend(components(direction));
-            ("parallel_to_direction", vec![entity])
+            let name = match axis {
+                SketchAxis::Horizontal => "horizontal",
+                SketchAxis::Vertical => "vertical",
+            };
+            (name, vec![entity])
         }
         Kind::SplineGroup { entities } => ("spline_group", entities.iter().collect()),
     };

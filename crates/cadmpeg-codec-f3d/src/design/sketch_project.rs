@@ -1141,6 +1141,11 @@ pub(crate) fn project_spatial_sketch_constraints(
                     Definition::ParallelToDirection {
                         entity: entity.id().clone(),
                         direction: cadmpeg_ir::units::UnitVector3::new(direction)?,
+                        axis: if kind == SketchConstraintKind::Vertical {
+                            crate::design::sketches::SketchAxis::Vertical
+                        } else {
+                            crate::design::sketches::SketchAxis::Horizontal
+                        },
                     }
                 }
                 _ => return None,

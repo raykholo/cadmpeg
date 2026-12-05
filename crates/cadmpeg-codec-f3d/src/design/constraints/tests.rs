@@ -662,6 +662,10 @@ fn circular_pattern_resolves_full_and_partial_instance_distributions() {
     };
     assert_eq!(&pattern.center, center.id());
     assert_eq!(pattern.angle.get(), std::f64::consts::PI);
+    assert_eq!(
+        pattern.spread,
+        crate::design::sketches::SketchCircularSpread::Span
+    );
     assert_eq!((pattern.instances.len() + 1), 3);
     // The seed is not an instance, so the instance list carries only the
     // rotations after it.
@@ -689,6 +693,7 @@ fn circular_pattern_resolves_full_and_partial_instance_distributions() {
         exact_circular_pattern(&relation(std::f64::consts::TAU), "native", &[], &full_members, &full_returned),
         Some(SketchConstraintDefinition::CircularPattern { ref pattern })
             if scalar_close(pattern.instances[0].angle.get(), std::f64::consts::TAU / 3.0)
+                && pattern.spread == crate::design::sketches::SketchCircularSpread::Turn
     ));
 }
 

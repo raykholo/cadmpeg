@@ -15,9 +15,11 @@ use cadmpeg_ir::design::ids::{
     SketchConstraintId, SketchEntityId, SketchId, SpatialSketchEntityId, SpatialSketchId,
 };
 use cadmpeg_ir::design::names::NativeNameValue;
+use cadmpeg_ir::design::ops::shared::{RunSides, Spacing};
 use cadmpeg_ir::design::ops::sketch::{
-    DefiningRole, DistanceAxis, EntityDefinition, EntityForm, EntityRole, Operand, RadialMeasure,
-    SketchPlane, SketchRelation,
+    DefiningRole, DistanceAxis, EntityDefinition, EntityForm, EntityRole, Operand, Planar,
+    RadialMeasure, SketchOffset, SketchPattern, SketchPatternAxis, SketchPatternDirection,
+    SketchPatternLayout, SketchPlane, SketchRelation,
 };
 use cadmpeg_ir::design::parameter::{ParameterDefinition, ParameterOwner, ParameterValue};
 use cadmpeg_ir::design::refs::Member;
@@ -29,8 +31,10 @@ use cadmpeg_ir::scalar::{Angle, Length};
 use crate::design::features::Feature as Stored;
 use crate::design::parameters::Parameter;
 use crate::design::sketches::{
-    NativeOperandField, Sketch, SketchAxis, SketchConstraint, SketchConstraintDefinition,
-    SketchEntity, SketchGeometry, SketchLocus, SketchNativeOperand, Sketches, SpatialSketch,
+    NativeOperandField, OffsetParameter, Sketch, SketchAxis, SketchCircularPattern,
+    SketchCircularPatternInstance, SketchCircularSpread, SketchConstraint,
+    SketchConstraintDefinition, SketchEntity, SketchGeometry, SketchLocus, SketchNativeOperand,
+    SketchOffsetPair, SketchPatternDistance, SketchRectangularPattern, Sketches, SpatialSketch,
     SpatialSketchConstraint, SpatialSketchConstraintDefinition, SpatialSketchEntity,
     SpatialSketchGeometry,
 };
@@ -1375,4 +1379,543 @@ fn a_group_of_curves_states_its_members() {
         SketchRelation::Native { kind, operands, .. } if kind.as_str() == "f3d:spline_group"
             && *operands == [Operand::Entity(eid("line")), Operand::Entity(eid("circle"))]
     ));
+}
+
+/// The sketch of [`model`] with `entities` added and `constraints` alone,
+/// restated with the design parameters `keys` in its scope.
+fn constructed(
+    entities: Vec<SketchEntity>,
+    constraints: Vec<SketchConstraint>,
+    keys: &[&str],
+) -> (super::Sketches, Vec<LossNote>) {
+    let mut model = model();
+    model.entities.extend(entities);
+    model.constraints = constraints;
+    let parameters = in_scope(keys);
+    let parameters = parameters.iter().collect::<Vec<_>>();
+    let mut features = [unresolved_sketch(OWNER)];
+    let mut out = super::Sketches::default();
+    let mut losses = Vec::new();
+    super::project(
+        &scope(&model, &BTreeSet::new(), &parameters),
+        &mut features,
+        &mut out,
+        &mut losses,
+    )
+    .expect("the session admits the evaluation");
+    (out, losses)
+}
+
+fn relation_of<'a>(out: &'a super::Sketches, key: &str) -> &'a SketchRelation<Planar> {
+    &out.constraints
+        .iter()
+        .find(|candidate| candidate.id.as_str() == constraint(key))
+        .unwrap()
+        .relation
+}
+
+/// The line from `(0, v)` to `(10, v)`.
+fn level(key: &str, v: f64) -> SketchEntity {
+    drawn(
+        key,
+        SketchGeometry::line(Point2::new(0.0, v), Point2::new(10.0, v)),
+    )
+}
+
+fn offset_pair(source: &str, result: &str, source_reversed: bool) -> SketchOffsetPair {
+    SketchOffsetPair {
+        source: eid(source),
+        result: eid(result),
+        source_reversed,
+    }
+}
+
+fn offset(
+    pairs: Vec<SketchOffsetPair>,
+    parameter: Option<(&str, bool)>,
+) -> SketchConstraintDefinition {
+    SketchConstraintDefinition::Offset {
+        pairs,
+        distance: Length::new(7.0).unwrap(),
+        parameter: parameter.map(|(key, negated)| OffsetParameter {
+            id: bind(key),
+            negated,
+        }),
+    }
+}
+
+#[test]
+fn an_offset_states_its_pairs_at_the_signed_distance_along_the_left_normal_of_its_sources() {
+    let entities = vec![
+        level("base", 0.0),
+        level("above", 7.0),
+        level("below", -7.0),
+        level("upper", 14.0),
+    ];
+    let constraints = vec![
+        related(
+            "left",
+            offset(
+                vec![offset_pair("base", "above", false)],
+                Some(("gap", false)),
+            ),
+        ),
+        related(
+            "right",
+            offset(
+                vec![offset_pair("base", "below", true)],
+                Some(("gap", false)),
+            ),
+        ),
+        related(
+            "negated",
+            offset(
+                vec![offset_pair("base", "below", true)],
+                Some(("gap", true)),
+            ),
+        ),
+        related(
+            "unbound",
+            offset(
+                vec![offset_pair("base", "below", true)],
+                Some(("absent", false)),
+            ),
+        ),
+        related(
+            "literal",
+            offset(vec![offset_pair("above", "upper", false)], None),
+        ),
+        related(
+            "sides",
+            offset(
+                vec![
+                    offset_pair("above", "upper", false),
+                    offset_pair("base", "below", true),
+                ],
+                None,
+            ),
+        ),
+    ];
+    let (out, losses) = constructed(entities, constraints, &["gap"]);
+    let gap = bind("gap");
+    let expected = |pairs: [[&str; 2]; 1], distance| {
+        SketchRelation::Offset(SketchOffset {
+            pairs: pairs.iter().map(|[a, b]| [eid(a), eid(b)]).collect(),
+            distance,
+        })
+    };
+    assert_eq!(
+        relation_of(&out, "left"),
+        &expected([["base", "above"]], Dimension::Parameter(gap.clone()))
+    );
+    assert_eq!(
+        relation_of(&out, "right"),
+        &expected([["base", "below"]], Dimension::Negated(gap.clone()))
+    );
+    assert_eq!(
+        relation_of(&out, "negated"),
+        &expected([["base", "below"]], Dimension::Parameter(gap))
+    );
+    assert_eq!(
+        relation_of(&out, "unbound"),
+        &expected(
+            [["base", "below"]],
+            Dimension::Literal(Length::new(-7.0).unwrap())
+        )
+    );
+    assert_eq!(
+        relation_of(&out, "literal"),
+        &expected(
+            [["above", "upper"]],
+            Dimension::Literal(Length::new(7.0).unwrap())
+        )
+    );
+    for key in ["left", "right", "negated", "literal"] {
+        assert!(!names(
+            &losses,
+            F3dLossCode::DesignSketchRelationNative,
+            &constraint(key)
+        ));
+        assert!(!names(
+            &losses,
+            F3dLossCode::DesignSketchDimensionUnbound,
+            &constraint(key)
+        ));
+    }
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchDimensionUnbound,
+        &constraint("unbound")
+    ));
+    assert!(
+        matches!(relation_of(&out, "sides"), SketchRelation::Native { kind, values, .. }
+            if kind.as_str() == "f3d:offset"
+                && *values == [ScalarDimension::Length(Dimension::Literal(Length::new(7.0).unwrap()))]),
+        "{:#?}",
+        relation_of(&out, "sides")
+    );
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchRelationNative,
+        &constraint("sides")
+    ));
+}
+
+/// The circle of radius 1 about `(u, v)`.
+fn dot(key: &str, u: f64, v: f64) -> SketchEntity {
+    drawn(
+        key,
+        SketchGeometry::circle(Point2::new(u, v), Length::new(1.0).unwrap()),
+    )
+}
+
+#[test]
+fn a_rectangular_pattern_states_its_directions_counts_spacings_and_instance_indices() {
+    let entities = vec![
+        dot("c00", 0.0, 0.0),
+        dot("c10", 5.0, 0.0),
+        dot("c01", 0.0, 4.0),
+        dot("c11", 5.0, 4.0),
+    ];
+    let direction = |direction: [f64; 2], spacing: f64, distance, count_parameter| {
+        crate::design::sketches::SketchPatternDirection {
+            direction: cadmpeg_ir::units::UnitVector2::new(direction).unwrap(),
+            spacing: Length::new(spacing).unwrap(),
+            distance,
+            count_parameter,
+        }
+    };
+    let pattern = SketchRectangularPattern {
+        directions: [
+            direction([1.0, 0.0], 5.0, None, Some(bind("absent"))),
+            direction(
+                [0.0, 1.0],
+                4.0,
+                Some(SketchPatternDistance::Span {
+                    parameter: bind("width"),
+                }),
+                None,
+            ),
+        ],
+        rows: vec![
+            vec![vec![eid("c00")], vec![eid("c01")]],
+            vec![vec![eid("c10")], vec![eid("c11")]],
+        ],
+    };
+    let constraints = vec![related(
+        "grid",
+        SketchConstraintDefinition::RectangularPattern { pattern },
+    )];
+    let (out, losses) = constructed(entities, constraints, &["width"]);
+    let SketchRelation::Pattern(pattern) = relation_of(&out, "grid") else {
+        panic!("a pattern: {:#?}", relation_of(&out, "grid"));
+    };
+    assert_eq!(pattern.seeds, [eid("c00")]);
+    let SketchPatternLayout::Linear { directions } = &pattern.layout else {
+        panic!("a linear layout: {:#?}", pattern.layout);
+    };
+    let [first, second] = directions.as_slice() else {
+        panic!("two directions: {directions:#?}");
+    };
+    let angle = |axis: &SketchPatternAxis<Planar>| match &axis.direction {
+        Some(SketchPatternDirection::Angle(Dimension::Literal(angle))) => angle.get(),
+        other => panic!("an angle from the sketch x axis: {other:#?}"),
+    };
+    assert!(angle(first).abs() <= 1e-12);
+    assert!((angle(second) - std::f64::consts::FRAC_PI_2).abs() <= 1e-12);
+    assert_eq!(
+        first.spacing,
+        Spacing::Pitch {
+            count: Some(Dimension::Literal(2)),
+            pitch: Some(Dimension::Literal(Length::new(5.0).unwrap())),
+        }
+    );
+    assert_eq!(first.sides, Some(RunSides::One));
+    assert_eq!(
+        second.spacing,
+        Spacing::Span {
+            count: Some(Dimension::Literal(2)),
+            span: Some(Dimension::Parameter(bind("width"))),
+        }
+    );
+    assert_eq!(second.sides, None);
+    let instances = pattern
+        .instances
+        .iter()
+        .map(|instance| (instance.index.0.clone(), instance.entities.clone()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        instances,
+        [
+            (vec![1, 0], vec![eid("c10")]),
+            (vec![0, 1], vec![eid("c01")]),
+            (vec![1, 1], vec![eid("c11")]),
+        ]
+    );
+    assert!(!names(
+        &losses,
+        F3dLossCode::DesignSketchRelationNative,
+        &constraint("grid")
+    ));
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchDimensionUnbound,
+        &constraint("grid")
+    ));
+}
+
+fn turned(
+    angle: f64,
+    spread: SketchCircularSpread,
+    instances: &[(&str, f64)],
+) -> SketchConstraintDefinition {
+    SketchConstraintDefinition::CircularPattern {
+        pattern: SketchCircularPattern {
+            center: eid("pivot"),
+            angle: Angle::new(angle).unwrap(),
+            spread,
+            angle_parameter: None,
+            count_parameter: None,
+            seed: vec![eid("seed")],
+            instances: instances
+                .iter()
+                .map(|(key, angle)| SketchCircularPatternInstance {
+                    angle: cadmpeg_ir::scalar::NonZeroAngle::new(*angle).unwrap(),
+                    entities: vec![eid(key)],
+                })
+                .collect(),
+        },
+    }
+}
+
+#[test]
+fn a_circular_pattern_states_its_span_or_fits_its_count_to_the_turn() {
+    use std::f64::consts::{PI, TAU};
+
+    let rise = 2.5 * 3.0_f64.sqrt();
+    let entities = vec![
+        drawn("pivot", SketchGeometry::point(Point2::new(0.0, 0.0))),
+        dot("seed", 5.0, 0.0),
+        dot("quarter", 0.0, 5.0),
+        dot("half", -5.0, 0.0),
+        dot("third", -2.5, -rise),
+        dot("two_thirds", -2.5, rise),
+        dot("sixth", 2.5, rise),
+    ];
+    let constraints = vec![
+        related(
+            "span",
+            turned(
+                PI,
+                SketchCircularSpread::Span,
+                &[("quarter", PI / 2.0), ("half", PI)],
+            ),
+        ),
+        related(
+            "turn",
+            turned(
+                -TAU,
+                SketchCircularSpread::Turn,
+                &[("third", -TAU / 3.0), ("two_thirds", -2.0 * TAU / 3.0)],
+            ),
+        ),
+        related(
+            "steps",
+            turned(
+                PI,
+                SketchCircularSpread::Steps,
+                &[("sixth", PI / 3.0), ("two_thirds", 2.0 * PI / 3.0)],
+            ),
+        ),
+    ];
+    let (out, losses) = constructed(entities, constraints, &[]);
+    let pattern = |key: &str| match relation_of(&out, key) {
+        SketchRelation::Pattern(pattern) => pattern.as_ref().clone(),
+        other => panic!("a pattern: {other:#?}"),
+    };
+    let indices = |pattern: &SketchPattern<Planar>| {
+        pattern
+            .instances
+            .iter()
+            .map(|instance| (instance.index.0.clone(), instance.entities.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let span = pattern("span");
+    assert_eq!(span.seeds, [eid("seed")]);
+    assert_eq!(
+        span.layout,
+        SketchPatternLayout::Circular {
+            center: Operand::Entity(eid("pivot")),
+            spacing: Spacing::Span {
+                count: Some(Dimension::Literal(3)),
+                span: Some(Dimension::Literal(Angle::new(PI).unwrap())),
+            },
+            sides: Some(RunSides::One),
+        }
+    );
+    assert_eq!(
+        indices(&span),
+        [
+            (vec![1], vec![eid("quarter")]),
+            (vec![2], vec![eid("half")]),
+        ]
+    );
+
+    let turn = pattern("turn");
+    assert_eq!(
+        turn.layout,
+        SketchPatternLayout::Circular {
+            center: Operand::Entity(eid("pivot")),
+            spacing: Spacing::Fit {
+                count: Some(Dimension::Literal(3)),
+            },
+            sides: None,
+        }
+    );
+    assert_eq!(
+        indices(&turn),
+        [
+            (vec![2], vec![eid("third")]),
+            (vec![1], vec![eid("two_thirds")]),
+        ]
+    );
+    for key in ["span", "turn"] {
+        assert!(!names(
+            &losses,
+            F3dLossCode::DesignSketchRelationNative,
+            &constraint(key)
+        ));
+        assert!(!names(
+            &losses,
+            F3dLossCode::DesignSketchDimensionUnbound,
+            &constraint(key)
+        ));
+    }
+
+    assert!(
+        matches!(relation_of(&out, "steps"), SketchRelation::Native { kind, .. }
+            if kind.as_str() == "f3d:circular_pattern"),
+        "{:#?}",
+        relation_of(&out, "steps")
+    );
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchRelationNative,
+        &constraint("steps")
+    ));
+}
+
+#[test]
+fn a_parallel_line_set_distance_states_its_native_kind_with_its_parameter() {
+    let entities = vec![
+        level("near", 0.0),
+        level("far", 30.0),
+        level("beyond", 30.0),
+    ];
+    let constraints = vec![related(
+        "set",
+        SketchConstraintDefinition::ParallelLineSetDistance {
+            first: vec![eid("near")],
+            second: vec![eid("far"), eid("beyond")],
+            parameter: bind("width"),
+        },
+    )];
+    let (out, losses) = constructed(entities, constraints, &["width"]);
+    assert!(
+        matches!(relation_of(&out, "set"), SketchRelation::Native { kind, values, .. }
+            if kind.as_str() == "f3d:parallel_line_set_distance"
+                && *values == [ScalarDimension::Length(Dimension::Parameter(bind("width")))]),
+        "{:#?}",
+        relation_of(&out, "set")
+    );
+    assert!(names(
+        &losses,
+        F3dLossCode::DesignSketchRelationNative,
+        &constraint("set")
+    ));
+    assert!(!names(
+        &losses,
+        F3dLossCode::DesignSketchDimensionUnbound,
+        &constraint("set")
+    ));
+}
+
+#[test]
+fn a_spatial_horizontal_or_vertical_relation_states_its_source_kind_and_its_axis() {
+    let mut model = model();
+    model.planar.clear();
+    model.entities.clear();
+    model.constraints.clear();
+    let sketch = SpatialSketchId::mint(SPATIAL).unwrap();
+    let id = |key: &str| {
+        SpatialSketchEntityId::mint(format!("f3d:model:spatial-sketch-entity#20:{key}")).unwrap()
+    };
+    model.spatial = vec![SpatialSketch {
+        id: sketch.clone(),
+        name: Some("Path".to_owned()),
+        visible: None,
+        profiles: Vec::new(),
+        native_ref: None,
+    }];
+    model.spatial_entities = vec![SpatialSketchEntity::new(
+        id("rise"),
+        sketch.clone(),
+        SpatialSketchGeometry::line(Point3::new(0.0, 0.0, 0.0), Point3::new(0.0, 0.0, 2.0))
+            .unwrap(),
+    )];
+    let axis =
+        cadmpeg_ir::units::UnitVector3::new(cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0)).unwrap();
+    model.spatial_constraints = [
+        ("along_u", crate::design::sketches::SketchAxis::Horizontal),
+        ("along_v", crate::design::sketches::SketchAxis::Vertical),
+    ]
+    .into_iter()
+    .map(|(key, kind)| SpatialSketchConstraint {
+        id: SketchConstraintId::mint(constraint(key)).unwrap(),
+        sketch: sketch.clone(),
+        definition: SpatialSketchConstraintDefinition::ParallelToDirection {
+            entity: id("rise"),
+            direction: axis,
+            axis: kind,
+        },
+        native_ref: None,
+    })
+    .collect();
+    let mut features = [unresolved_sketch(OWNER)];
+    let mut out = super::Sketches::default();
+    let mut losses = Vec::new();
+    super::project(
+        &scope(&model, &BTreeSet::new(), &[]),
+        &mut features,
+        &mut out,
+        &mut losses,
+    )
+    .expect("the session admits the evaluation");
+    let components = ScalarDimension::Components {
+        x: Dimension::Literal(cadmpeg_ir::scalar::FiniteReal::new(0.0).unwrap()),
+        y: Dimension::Literal(cadmpeg_ir::scalar::FiniteReal::new(0.0).unwrap()),
+        z: Dimension::Literal(cadmpeg_ir::scalar::FiniteReal::new(1.0).unwrap()),
+    };
+    for (key, name) in [("along_u", "f3d:horizontal"), ("along_v", "f3d:vertical")] {
+        let relation = &out
+            .spatial_constraints
+            .iter()
+            .find(|candidate| candidate.id.as_str() == constraint(key))
+            .unwrap()
+            .relation;
+        assert_eq!(
+            relation,
+            &SketchRelation::Native {
+                kind: cadmpeg_core::text::NonBlankString::new(name).unwrap(),
+                operands: vec![Operand::Entity(id("rise"))],
+                values: vec![components.clone()],
+            }
+        );
+        assert!(names(
+            &losses,
+            F3dLossCode::DesignSketchRelationNative,
+            &constraint(key)
+        ));
+    }
 }

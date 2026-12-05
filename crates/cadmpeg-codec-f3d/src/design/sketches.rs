@@ -309,11 +309,25 @@ pub(crate) struct SketchCircularPatternInstance {
     pub(crate) entities: Vec<SketchEntityId>,
 }
 
+/// How the instances of a circular pattern divide its total angle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SketchCircularSpread {
+    /// One full turn, in as many equal steps as there are instances.
+    Turn,
+    /// From the seed to the last instance, in one step fewer than there are
+    /// instances.
+    Span,
+    /// An angle that is not a full turn, in as many equal steps as there are
+    /// instances.
+    Steps,
+}
+
 /// A circular pattern: its seed, and its instances without the seed.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct SketchCircularPattern {
     pub(crate) center: SketchEntityId,
     pub(crate) angle: Angle,
+    pub(crate) spread: SketchCircularSpread,
     pub(crate) angle_parameter: Option<ParameterId>,
     pub(crate) count_parameter: Option<ParameterId>,
     pub(crate) seed: Vec<SketchEntityId>,
@@ -823,9 +837,12 @@ pub(crate) enum SpatialSketchConstraintDefinition {
         first: SpatialSketchEntityId,
         second: SpatialSketchEntityId,
     },
+    /// A horizontal or a vertical relation: the line parallel to the axis of
+    /// the sketch placement that `axis` names, along `direction`.
     ParallelToDirection {
         entity: SpatialSketchEntityId,
         direction: UnitVector3,
+        axis: SketchAxis,
     },
     SplineGroup {
         entities: Vec<SpatialSketchEntityId>,

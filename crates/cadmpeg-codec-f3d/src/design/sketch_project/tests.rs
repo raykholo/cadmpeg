@@ -1304,6 +1304,7 @@ fn nonplanar_sketch_curves_project_in_model_space() {
         constraints.get(3).map(|constraint| &constraint.definition), Some(crate::design::sketches::SpatialSketchConstraintDefinition::ParallelToDirection {
                 entity,
                 direction,
+                axis: crate::design::sketches::SketchAxis::Horizontal,
             }) if entity == &crate::ids::neutral_spatial_sketch_curve_id(
             &sketches[0].id,
             7,
