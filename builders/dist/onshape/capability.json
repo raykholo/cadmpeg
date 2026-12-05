@@ -260,12 +260,12 @@
   "why_not": ""
  },
  "A26a": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "A26b": {
-  "scripted": false,
-  "why_not": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 describes extrude.depth as a quantity but contains no assembly instance configuration field or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} on an assembly containing the Tall Part Studio configuration to establish the instance configuration field and encoded value"
+  "scripted": true,
+  "why_not": ""
  },
  "D13a": {
   "scripted": true,

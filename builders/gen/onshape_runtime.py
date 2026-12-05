@@ -1746,7 +1746,8 @@ class Builder:
                 self.sheet = app
                 return fid
             self.remove(fid)
-        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s); base z %.4f, measured %s" % (
+            app["direction"], z0, json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_flange(self, op, app):
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
@@ -1790,7 +1791,8 @@ class Builder:
             if (up and went_up) or (not up and went_down):
                 return fid
             self.remove(fid)
-        raise RuntimeError("the flange went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the flange went neither up nor down as the recipe states (%s); measured %s" % (
+            app["direction"], json.dumps(getattr(self, "mass_seen", None))[:300]))
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
@@ -1841,6 +1843,7 @@ class Builder:
     def measure(self):
         if self.measured is None:
             mass = self.rest("massproperties", {"massAsGroup": True})["bodies"]
+            self.mass_seen = {k: {"volume": v.get("volume"), "centroid": v.get("centroid")} for k, v in mass.items()}
             volume = sum(v["volume"][0] for v in mass.values())
             centroid = [sum(v["volume"][0] * v["centroid"][i] for v in mass.values()) / volume * 1000
                         if volume else 0.0 for i in range(3)]
@@ -3444,6 +3447,7 @@ class OutputFolderError(Exception):
 ASM_NEW = "/assemblies/d/%s/w/%s"  # POST {name} -> {id}
 ASM_BASE = "/assemblies/d/%s/w/%s/e/%s"  # GET -> rootAssembly.instances and rootAssembly.occurrences (path, transform, fixed, hidden)
 ASM_INSTANCES = "/instances"  # POST {documentId, elementId, isWholePartStudio | isAssembly}
+ASM_TRANSFORMED = "/transformedinstances"  # POST {transformGroups: [{instances: [instance params], transform: 16 numbers}]}
 ASM_INSTANCE_ID = ("instanceId", "id")  # sitting: the field of the insert response that holds the new instance id
 ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in meters, isRelative: false}
 ASM_MODIFY = "/modify"  # BTAssemblyModificationParams
@@ -3477,12 +3481,6 @@ NO_ASM_OP = {
                     "and breaking that link is not a step it posts",
     "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
                    "scripts no step that updates references after the source is edited",
-    "part_configuration": "part configuration insertion is not grounded: cached onshape_featurespecs.json library 3132 "
-                          "describes extrude.depth as a quantity but contains no assembly instance configuration field "
-                          "or its encoding. Default is 10 mm and Tall is 12 mm; a configuration input and depth expression "
-                          "alone do not select the inserted configuration. Read GET /assemblies/d/{did}/w/{wid}/e/{eid} "
-                          "on an assembly containing the Tall Part Studio configuration to establish the instance "
-                          "configuration field and encoded value",
 }
 NO_ASM_APP = {
     "model_state": "model states require configured suppression of assembly instances (ring in second); "
@@ -3497,7 +3495,6 @@ NO_ASM_APP = {
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
                 "it scripts no linked-file state",
-    "config": NO_ASM_OP["part_configuration"],
 }
 NO_ASM_CONSTRAINT = {
     "angle": "Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json "
@@ -3651,12 +3648,7 @@ def model_state_configuration(ops):
 
 
 def part_configuration(ops):
-    """Offline Part Studio configuration proposal; not an assembly insertion payload.
-
-    The existing enum table helper supplies the input. The depth quantity reads it
-    through a FeatureScript expression. Keep assembly execution refused until the
-    instance configuration field and encoding are established by a live read.
-    """
+    """List input and configured extrude depth for the block Part Studio."""
     config, = [op["part_configuration"] for op in ops if "part_configuration" in op]
     if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
         raise ValueError("unsupported part configuration")
@@ -3703,9 +3695,12 @@ def parse_assembly(ops, built=()):
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
             raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
+        if "part_configuration" in op:
+            plan["configuration"] = part_configuration(ops)
+            continue
         if "insert" in op:
             ins = op["insert"]
-            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external"})
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external", "config"})
             if extra:
                 raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
             if ("recipe" in ins) == ("assembly" in ins):
@@ -3718,7 +3713,7 @@ def parse_assembly(ops, built=()):
                 raise NotScripted("two components are named %s" % name)
             names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
                            "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
-                           "hidden": False, "suppressed": False, "external": ins.get("external", False)}
+                           "hidden": False, "suppressed": False, "external": ins.get("external", False), "configuration": ins.get("config")}
             plan["inserts"].append(names[name])
         elif "subassembly" in op:
             sa = op["subassembly"]
@@ -3912,7 +3907,7 @@ def occurrence_parameter(pid, path, ids):
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
-    params = [enum("originType", "MateConnectorOriginType", CONNECTOR_ORIGIN),
+    params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    "deterministicIds": list(ids)}]},
@@ -3967,7 +3962,10 @@ class AssemblyRun:
     def __init__(self, client, did, wid, design, shared, log, elements):
         self.client, self.did, self.wid, self.design, self.log, self.elements = client, did, wid, design, log, elements
         self.components = design.get("components") or {}
-        self.studios = shared.setdefault("studios", {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
+        self.configuration = design.get("part_configuration")
+        if self.configuration:
+            self.studios_key = design["id"]
+        self.studios = shared.setdefault("studios" + getattr(self, "studios_key", ""), {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
 
     def call(self, method, path, body=None):
         status, out = self.client.call(method, path, body=body)
@@ -3993,19 +3991,34 @@ class AssemblyRun:
             if why:
                 raise NotScripted("component %s: %s" % (recipe, why))
             builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", recipe), self.log)
+            configured = self.configuration and self.configuration["recipe"] == recipe
+            if configured:
+                post_configuration(self.client, self.did, self.wid, builder.eid, self.configuration["payload"])
+                status, table = self.call("GET", "/elements/d/%s/w/%s/e/%s/configuration" % (self.did, self.wid, builder.eid))
+                if status != 200 or table.get("configurationParameters") != self.configuration["payload"]["configurationParameters"]:
+                    raise RuntimeError("configuration table read-back failed")
             ops = comp["ops"]
             for i, op in enumerate(ops):
+                if configured and op.get("type") == "extrude":
+                    op = dict(op, distance_expression=self.configuration["depth_parameter"]["expression"])
+
                 builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                 builder.run(op)
             measured, library = builder.measure()
-            check_expect(comp.get("expect"), measured)
+            expected = comp.get("expect")
+            if configured:
+                expected = json.loads(json.dumps(expected))
+                height = self.configuration["values_mm"][self.configuration["payload"]["configurationParameters"][0]["defaultValue"]]
+                expected["volume"] *= height / 10
+                expected["bbox"][1][2] = height
+            check_expect(expected, measured)
             self.studios[recipe] = (builder, str(library))
         return self.studios[recipe][0]
 
     def post(self, info, suffix, body, what):
         status, out = self.call("POST", ASM_BASE % (self.did, self.wid, info.eid) + suffix, body)
         self.log.append({"element": info.eid, "call": suffix, "what": what, "status": status, "posted": body, "response": out})
-        if status != 200 or not (isinstance(out, dict) or (suffix in (ASM_INSTANCES, ASM_TRANSFORMS) and out in (None, "", b""))):
+        if status != 200 or not (isinstance(out, dict) or (suffix in (ASM_INSTANCES, ASM_TRANSFORMED, ASM_TRANSFORMS) and out in (None, "", b""))):
             feat = body.get("feature")
             sent = sorted(feat) + ["parameters=" + ",".join(p["parameterId"] for p in feat.get("parameters") or [])] if feat else sorted(body)
             raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, scrub_ids(str(out))[:300], sent))
@@ -4066,18 +4079,32 @@ class AssemblyRun:
                 source.part_studio(ins["ref"])
             version = source.version("initial")
         info = AsmInfo(self.new_element("Assembly", label), label)
+        placed = set()
         for ins in plan["inserts"]:
             if ins["kind"] == "part":
                 owner = source if ins.get("external") else self
                 builder = owner.part_studio(ins["ref"])
                 body = {"documentId": owner.did, "elementId": builder.eid, "isWholePartStudio": True}
+                if ins.get("configuration"):
+                    status, encoded = self.call("POST", "/elements/d/%s/e/%s/configurationencodings" % (owner.did, builder.eid),
+                                                {"parameters": [{"parameterId": "ConfigInput", "parameterValue": ins["configuration"]}]})
+                    if status != 200 or not encoded.get("queryParam", "").startswith("configuration="):
+                        raise RuntimeError("encoding part configuration failed (%s)" % status)
+                    body["configuration"] = encoded["queryParam"].split("=", 1)[1]
                 if ins.get("external"):
                     body["versionId"] = version
             else:
                 body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
             body.update(isFixed=ins["grounded"], isHidden=ins["hidden"], isSuppressed=ins["suppressed"])
             before = {i["id"] for i in self.definition(info).get("instances") or []}
-            out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
+            rot, t = ins.get("home") or (ins["R"], ins["t"])
+            if ins["grounded"] and not is_identity(rot, t):
+                # Onshape refuses to transform a fixed instance: insert it at its pose.
+                out = self.post(info, ASM_TRANSFORMED, {"transformGroups": [{"instances": [body], "transform": transform_16(rot, t)}]},
+                                "inserting %s" % ins["name"])
+                placed.add(ins["name"])
+            else:
+                out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
             after = {i["id"] for i in self.definition(info).get("instances") or []}
             iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None) if isinstance(out, dict) else None
             if iid is None:
@@ -4085,6 +4112,10 @@ class AssemblyRun:
                 if len(added) != 1:
                     raise RuntimeError("inserting %s: expected exactly one new rootAssembly.instances id, found %d" % (ins["name"], len(added)))
                 iid = added.pop()
+            if ins.get("configuration"):
+                actual = next((i for i in self.definition(info).get("instances", []) if i["id"] == iid), {})
+                if actual.get("configuration") != body["configuration"]:
+                    raise RuntimeError("instance configuration read-back mismatch")
             info.ids[ins["name"]], info.recipes[ins["name"]] = iid, ins["ref"] if ins["kind"] == "part" else None
             if ins["kind"] == "part":
                 info.leaves[ins["name"]] = [iid]
@@ -4112,14 +4143,14 @@ class AssemblyRun:
             if status != 200:
                 raise RuntimeError("updating references failed")
             instances = self.definition(info).get("instances", [])
-            if any(not any(i["id"] == iid and i.get("versionId") == updated and i.get("documentId") == source.did
+            if any(not any(i["id"] == iid and i.get("documentVersion") == updated and i.get("documentId") == source.did
                            for i in instances) for iid in ids):
                 raise RuntimeError("reference version read-back failed")
             linked = Builder(self.client, source.did, source.wid, builder.eid, self.log)
             linked.version_id = updated
             measured, _ = linked.measure()
             check_expect(self.components[edit["becomes"]].get("expect"), measured)
-        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
+        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed})
         for mirror in plan["mirrors"]:
             comp = mirror["component"]
             axis = "XYZ".index(mirror["plane"]["normal"])

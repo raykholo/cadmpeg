@@ -31,7 +31,7 @@ SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encodin
 KEYS = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 ROWS = {d['id']: d for d in designs(SPEC)}
 
-SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
+SCRIPTED = ['A16a', 'A16b', 'A16c', 'A20a', 'A20b', 'A26a', 'A26b', 'A21a', 'A21b', 'A21c', 'A23a', 'A23c', 'A06a', 'A06b', 'A07a', 'A07b', 'A10a', 'A10b', 'A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A05a', 'A05b', 'A11a', 'A11b', 'A11c', 'A12a',
             'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A17a', 'A17b', 'A18a', 'A18b', 'A18c',
             'A19a', 'A19b', 'A19c', 'A25a', 'A25b', 'A25c', 'A25d']
 # design id -> a phrase of the reason it is not scripted
@@ -39,7 +39,7 @@ NOT_SCRIPTED = {'A04a': 'angle', 'A04b': 'angle',
                 'A08a': 'model states', 'A08b': 'model states', 'A09a': 'view representations', 'A09b': 'view representations',
                 'A20c': 'Mirror',
                 'A22a': 'Pattern', 'A22b': 'Pattern', 'A23b': 'virtual',
-                'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configuration', 'A26b': 'configuration'}
+                'A24a': 'flexible', 'A24b': 'flexible'}
 
 
 class Recorder(Application):
@@ -315,6 +315,47 @@ class SpecTest(unittest.TestCase):
         self.assertNotIn('components', ROWS['P01a'])
 
 
+class FixedPlacementTest(unittest.TestCase):
+    def test_a_grounded_instance_away_from_the_origin_is_inserted_at_its_pose(self):
+        """Onshape refuses to transform a fixed instance, so a grounded instance with a placement is inserted placed."""
+        moved = [d for d in SCRIPTED if any(i['grounded'] and not runtime.is_identity(*(i.get('home') or (i['R'], i['t'])))
+                                            for i in runtime.parse_assembly(ROWS[d]['ops'])['inserts'])]
+        self.assertTrue(moved)
+        for design_id in moved:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            groups = [g for b in bodies(client, 'transformedinstances') for g in b['transformGroups']]
+            self.assertTrue(groups, design_id)
+            for group in groups:
+                self.assertEqual(len(group['transform']), 16)
+                self.assertTrue(all(i['isFixed'] for i in group['instances']), design_id)
+
+
+class AssemblyEnumNameTest(unittest.TestCase):
+    def test_every_posted_assembly_enum_uses_the_spec_enum_name(self):
+        """Onshape refuses an enum whose enumName differs from the feature spec's (live: mate connector originType)."""
+        cache = json.loads((ROOT / 'tests/onshape_assembly_featurespecs.json').read_text())
+        names = {(f['featureType'], p['parameterId']): (p.get('defaultValue') or {}).get('enumName')
+                 for f in cache['featureSpecs'] for p in f['parameters']}
+        checked = 0
+
+        def walk(feature_type, params):
+            nonlocal checked
+            for param in params:
+                if param.get('btType', '').startswith('BTMParameterEnum') and (feature_type, param['parameterId']) in names:
+                    self.assertEqual(param['enumName'], names[(feature_type, param['parameterId'])], (feature_type, param['parameterId']))
+                    checked += 1
+                for item in param.get('items') or []:
+                    walk(feature_type, item.get('parameters') or [])
+
+        for design_id in SCRIPTED:
+            _, client, _ = build(design_id)
+            for kind, body in client.asm_log:
+                if isinstance(body, dict) and 'feature' in body:
+                    walk(body['feature']['featureType'], body['feature']['parameters'])
+        self.assertGreater(checked, 0)
+
+
 class RotationTest(unittest.TestCase):
     def test_placements_the_recipe_states_are_the_answer_keys(self):
         """The turn convention (R = R(last) ... R(first), counter-clockwise about the world axes) and the nesting of a subassembly
@@ -454,11 +495,12 @@ class PlacementTest(unittest.TestCase):
 
     def test_a_subassembly_is_an_assembly_element_inserted_as_an_instance(self):
         row, client, _ = build('A12a')
-        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',  # A12-sub
+        # A12-sub: its grounded pin sits away from the origin, so it is inserted at its pose and never transformed.
+        self.assertEqual(kinds(client), ['create_assembly', 'read', 'instances', 'read', 'read', 'transformedinstances', 'read',
                                          'create_assembly', 'read', 'instances', 'read', 'read', 'instances', 'read', 'transforms',
                                          'read'])
         inserts = bodies(client, 'instances')
-        self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
+        self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, True])
         self.assertEqual(inserts[-1]['elementId'], client.made[0])  # the subassembly is the first element made
         self.assertEqual(row['placements'], 'pass (3 read back, 0 not compared)')
 
@@ -1080,7 +1122,7 @@ class LinkedSourceTest(unittest.TestCase):
                 update = bodies(client, 'update_references')[0]['referenceUpdates'][0]
                 self.assertEqual(update['fromReference']['versionId'], inserts[0]['versionId'])
                 block = next(i for i in top_instances(client) if i['id'] in update['idsToUpdate'])
-                self.assertEqual(block['versionId'], update['toReference']['versionId'])
+                self.assertEqual(block['documentVersion'], update['toReference']['versionId'])
                 self.assertEqual(block['documentId'], inserts[0]['documentId'])
 
     def test_version_and_reference_failures_stop_the_build(self):
@@ -1091,6 +1133,34 @@ class LinkedSourceTest(unittest.TestCase):
             self.assertEqual(row['status'], 'failed')
             self.assertEqual(len(bodies(client, 'instances')), 0 if endpoint == 'version' else 2)
 
+class ConfiguredPartInstances(unittest.TestCase):
+    def test_a26_configuration_encoding_and_read_back(self):
+        for recipe, active in [('A26a', 'Tall'), ('A26b', 'Default')]:
+            row, client, log = build(recipe)
+            self.assertEqual(row['status'], 'ok', log)
+            self.assertEqual(bodies(client, 'configurationencodings'), [
+                {'parameters': [{'parameterId': 'ConfigInput', 'parameterValue': active}]}])
+            inserted = bodies(client, 'instances')[0]
+            self.assertEqual(inserted['configuration'], 'ConfigInput%3D' + active)
+            self.assertEqual(top_instances(client)[0]['configuration'], inserted['configuration'])
+
+    def test_encoding_failure_inserts_nothing(self):
+        client = mock_for(['A26a'])
+        client.fail('configurationencodings', 400)
+        row, client, log = build('A26a', client)
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(bodies(client, 'instances'), [])
+
+    def test_read_back_must_keep_configuration(self):
+        class MissingConfiguration(Recorder):
+            def assembly_definition(self, eid):
+                result = super().assembly_definition(eid)
+                for instance in result['rootAssembly']['instances']:
+                    instance.pop('configuration', None)
+                return result
+        row, client, log = build('A26a', MissingConfiguration(ROWS['A26a']))
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('configuration read-back mismatch', log)
 
 def setUpModule():
     from unittest.mock import patch
