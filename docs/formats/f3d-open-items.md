@@ -20,6 +20,22 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1200. Profile chain across Design streams
+
+**Question.** Which stored relation binds a profile chain to a Sketch in another Design stream when no same-stream placement matches its scope, container reference and owner text?
+
+**Known.** A profile chain references a Sketch scope. Its scope frame can hold a typed local reference to a Sketch container. Each member stores decimal owner text. A typed-reference member names the Sketch entity suffix; a compact member can name the Sketch container record index. Scope records, container record indices and curve identities are local to one Design stream. The reader retains a native selection when those local joins name no unique planar Sketch.
+
+**Need.** A save with a projected Sketch in a second component and an Extrude or Revolve that selects it, with the profile chain and component-reference records of both streams.
+
+### DR-1201. Non-boundary member in a profile ring
+
+**Question.** Can a profile member name a sketch point, construction curve or open analytic curve that supplies no span to the selected boundary?
+
+**Known.** A counted member stores a primary curve identity, an optional secondary identity, a traversal flag and two nonzero incidence words. A compact curve entry stores the same identity pair and three operands. The reader can identify a point or construction curve, or prove that a decoded analytic curve supplies no span to any bounded face. When the other members state complete, unique boundaries, it omits one such member and charges `f3d/feature.profile-non-boundary-member-assumed`. A member with no decoded identity keeps the selection native.
+
+**Need.** A save of an Extrude with a selected face next to an open branch, saved before and after conversion of the branch to construction geometry, with the complete region member lists.
+
 ### DR-1198. Sketch profile incidence within the linear tolerance
 
 **Question.** Does Fusion join distinct sketch curve endpoints, or an endpoint and another curve, that lie within the document linear tolerance but share no stated point or coincident relation, when it forms profile faces?

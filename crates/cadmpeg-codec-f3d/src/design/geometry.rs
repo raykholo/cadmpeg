@@ -81,6 +81,7 @@ pub(crate) struct ProfileGeometryWork {
     crossing_loop_skipped_selections: Cell<usize>,
     crossing_loop_assumed: Cell<bool>,
     crossing_loop_assumed_selections: Cell<usize>,
+    non_boundary_member_skipped_selections: Cell<usize>,
     loop_flags_assumed: Cell<bool>,
     loop_flags_assumed_selections: Cell<usize>,
     coincident_direction_assumed: Cell<bool>,
@@ -181,6 +182,7 @@ impl ProfileGeometryWork {
             crossing_loop_skipped_selections: Cell::new(0),
             crossing_loop_assumed: Cell::new(false),
             crossing_loop_assumed_selections: Cell::new(0),
+            non_boundary_member_skipped_selections: Cell::new(0),
             loop_flags_assumed: Cell::new(false),
             loop_flags_assumed_selections: Cell::new(0),
             coincident_direction_assumed: Cell::new(false),
@@ -461,6 +463,7 @@ impl ProfileGeometryWork {
     /// The number of assumptions that the closed selections made.
     pub(crate) fn assumptions(&self) -> usize {
         [
+            &self.non_boundary_member_skipped_selections,
             &self.crossing_runs_assumed_selections,
             &self.crossing_loop_assumed_selections,
             &self.coincident_direction_assumed_selections,
@@ -576,6 +579,20 @@ impl ProfileGeometryWork {
         self.crossing_loop_assumed.set(true);
     }
 
+    pub(crate) fn inherit_search_caps(&self, other: &Self) {
+        self.arrangement_skipped
+            .set(self.arrangement_skipped.get() || other.arrangement_skipped.get());
+        self.densification_skipped
+            .set(self.densification_skipped.get() || other.densification_skipped.get());
+        self.crossing_run_skipped
+            .set(self.crossing_run_skipped.get() || other.crossing_run_skipped.get());
+    }
+
+    pub(crate) fn note_non_boundary_member_skipped(&self) {
+        self.non_boundary_member_skipped_selections
+            .set(self.non_boundary_member_skipped_selections.get() + 1);
+    }
+
     pub(crate) fn note_crossing_runs_assumed(&self) {
         self.crossing_runs_assumed.set(true);
     }
@@ -651,6 +668,12 @@ impl ProfileGeometryWork {
     /// One loss for each cap that made a closed selection skip a search.
     pub(crate) fn losses(&self) -> Vec<LossNote> {
         let mut losses = Vec::new();
+        let skipped = self.non_boundary_member_skipped_selections.get();
+        if skipped != 0 {
+            losses.push(F3dLossCode::FeatureProfileNonBoundaryMemberAssumed.note(format!(
+                "{skipped} profile matching operation(s) omit one member proven to be a point, construction curve, or analytic curve outside every bounded-face boundary; the remaining members identify the complete selected boundaries."
+            )));
+        }
         if let Some(limit) = self.join_envelope_limit.get() {
             losses.push(F3dLossCode::FeatureProfileJoinEnvelopeCapped.note(format!(
                 "Join profile envelope searches exceeded MAX_JOIN_ENVELOPE_COMPARISONS ({limit}); their selections retain native identities.",

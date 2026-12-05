@@ -42,6 +42,7 @@ use cadmpeg_core::CodecError;
 use cadmpeg_ir::math::{Point2, Point3, Vector3};
 use std::collections::{HashMap, HashSet};
 
+mod boundary_members;
 mod cap_regions;
 mod compact_members;
 pub(crate) mod face_profile_sets;
@@ -4946,13 +4947,17 @@ fn resolve_profile_curve_arrangement_regions_with_policy(
     scoped: ScopedExtrudeProfileResolution<'_>,
     allow_assumptions: bool,
 ) -> Result<Option<crate::design::profiles::ProfileRef>, CodecError> {
-    resolve_profile_curve_arrangement_regions_with_unions(
+    let selected = resolve_profile_curve_arrangement_regions_with_unions(
         group,
         resolution,
         scoped,
         allow_assumptions,
         true,
-    )
+    )?;
+    if selected.is_some() {
+        return Ok(selected);
+    }
+    boundary_members::resolve(group, resolution, scoped, allow_assumptions)
 }
 
 fn resolve_profile_curve_arrangement_regions_with_unions(
@@ -5288,14 +5293,20 @@ fn resolve_profile_curve_path(
     PathCurves::sketch(sketch, curves).ok()
 }
 
-/// The Sketch placements that a typed profile selection names through the
-/// record its chain record references.
-///
-/// A placement whose Sketch scope is that record carries the selection. When
-/// no placement in the stream carries it, the record is not a Sketch scope of
-/// any sketch. The selection then names the one scope-less placement whose
-/// Sketch container the record references through a typed local reference and
-/// whose entity suffix equals the owner text of every member selection.
+fn selection_owner_matches(
+    placement: &DesignSketchPlacement,
+    selection: &crate::records::topology::entity_selection::DesignProfileCurveSelection,
+) -> bool {
+    let Ok(owner) = selection.owner_text.parse::<u64>() else {
+        return false;
+    };
+    owner == placement.entity_id.suffix()
+        || selection.compact_references() && owner == u64::from(placement.record_index)
+}
+
+/// Join a typed profile chain to a same-stream placement by its scope and
+/// owner, then its explicit container record and owner. The suffix form
+/// remains available for a placement without an owning scope.
 fn selection_placements<'a>(
     placements: &'a [DesignSketchPlacement],
     stream: &str,
@@ -5304,28 +5315,64 @@ fn selection_placements<'a>(
 ) -> Vec<&'a DesignSketchPlacement> {
     let in_stream =
         |placement: &&DesignSketchPlacement| native_stream(&placement.id) == Some(stream);
+    let owner_matches = |placement: &&DesignSketchPlacement| {
+        selections
+            .iter()
+            .all(|selection| selection_owner_matches(placement, selection))
+    };
     let scoped: Vec<_> = placements
         .iter()
         .filter(in_stream)
         .filter(|placement| placement.scope_record_index == Some(sketch_scope))
+        .filter(owner_matches)
         .collect();
     if !scoped.is_empty() || selections.is_empty() {
         return scoped;
     }
-    placements
+    let legacy: Vec<_> = placements
         .iter()
         .filter(in_stream)
-        .filter(|placement| placement.scope_record_index.is_none())
         .filter(|placement| {
-            let Ok(suffix) = u32::try_from(placement.entity_id.suffix()) else {
-                return false;
-            };
             selections.iter().all(|selection| {
-                selection.owner_text.parse::<u32>() == Ok(suffix)
-                    && selection.scope_sketch_containers.contains(&suffix)
+                selection.owner_text.parse::<u64>().ok() == Some(placement.entity_id.suffix())
             })
         })
-        .collect()
+        .filter(|placement| placement.scope_record_index.is_none())
+        .filter(|placement| {
+            u32::try_from(placement.entity_id.suffix()).is_ok_and(|suffix| {
+                selections
+                    .iter()
+                    .all(|selection| selection.scope_sketch_containers.contains(&suffix))
+            })
+        })
+        .collect();
+    let scope_absent = !placements
+        .iter()
+        .filter(in_stream)
+        .any(|placement| placement.scope_record_index == Some(sketch_scope));
+    if scope_absent && legacy.len() == 1 {
+        return legacy;
+    }
+    let referenced: Vec<_> = placements
+        .iter()
+        .filter(in_stream)
+        .filter(owner_matches)
+        .filter(|placement| {
+            selections.iter().all(|selection| {
+                selection
+                    .scope_sketch_containers
+                    .contains(&placement.record_index)
+            })
+        })
+        .collect();
+    if !referenced.is_empty() {
+        return referenced;
+    }
+    if scope_absent {
+        legacy
+    } else {
+        Vec::new()
+    }
 }
 
 /// Whether a profile loop is the boundary that the selected entries name:
@@ -5403,7 +5450,9 @@ fn profile_curve_selection_candidates(
         selection_placements(resolution.placements, stream, sketch_scope, &selections).into_iter();
     let placement = available!(matching_placements.next());
     if matching_placements.next().is_some()
-        || owner_text != Some(placement.entity_id.suffix().to_string().as_str())
+        || !selections
+            .iter()
+            .all(|selection| selection_owner_matches(placement, selection))
     {
         return None;
     }
@@ -5467,16 +5516,18 @@ fn profile_curve_selection_candidates(
         }
         curves.extend(candidates);
     }
-    if curves.iter().flatten().any(|curve| {
-        !resolution.sketch_entities.iter().any(|entity| {
-            entity.sketch == sketch
-                && entity.id() == curve
-                && !matches!(
-                    entity.geometry,
-                    SketchGeometry::Curve(PlanarCurve::Point(_))
-                )
+    if !allow_missing
+        && curves.iter().flatten().any(|curve| {
+            !resolution.sketch_entities.iter().any(|entity| {
+                entity.sketch == sketch
+                    && entity.id() == curve
+                    && !matches!(
+                        entity.geometry,
+                        SketchGeometry::Curve(PlanarCurve::Point(_))
+                    )
+            })
         })
-    }) {
+    {
         return None;
     }
     Some((sketch, curves))
@@ -6134,8 +6185,7 @@ fn native_revolve_profile(
                         &[selection],
                     )
                     .contains(placement)
-                        && selection.owner_text.parse::<u64>().ok()
-                            == Some(placement.entity_id.suffix())
+                        && selection_owner_matches(placement, selection)
                 }
                 _ => false,
             }
@@ -6197,27 +6247,40 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
         matches!(
             group.role(),
             DesignOperandRole::PROFILE | DesignOperandRole::ROLE_0X43
-        ) && group.members().len() == 1
+        ) && !group.members().is_empty()
+            && (group.members().len() == 1
+                || resolution.profile_curves.iter().any(|selection| {
+                    native_stream(&selection.id) == native_stream(&group.id)
+                        && selection.scope_record_index == group.scope_record_index
+                        && selection.group_record_index == group.record_index
+                }))
             && requested_revolve_profiles.contains(group.id.as_str())
     }) {
         let Some(stream) = native_stream(&group.id) else {
             continue;
         };
-        let Some(entry) = scan.design_stream_entry_for_scope(ContainerRole::Bulkstream, stream)
-        else {
-            continue;
+        let profile = if group.members().len() == 1 {
+            if let Some(entry) =
+                scan.design_stream_entry_for_scope(ContainerRole::Bulkstream, stream)
+            {
+                let bytes = scan.entry_bytes(&entry.name)?;
+                header_index
+                    .get(&(stream, group.members()[0].value))
+                    .and_then(|header| {
+                        parse_sketch_profile(
+                            bytes,
+                            stream,
+                            group.scope_reference_ordinal,
+                            header,
+                            resolution.entities,
+                        )
+                    })
+            } else {
+                None
+            }
+        } else {
+            None
         };
-        let bytes = scan.entry_bytes(&entry.name)?;
-        let Some(header) = header_index.get(&(stream, group.members()[0].value)) else {
-            continue;
-        };
-        let profile = parse_sketch_profile(
-            bytes,
-            stream,
-            group.scope_reference_ordinal,
-            header,
-            resolution.entities,
-        );
         if resolution.profile_curves.iter().any(|selection| {
             native_stream(&selection.id) == Some(stream)
                 && selection.scope_record_index == group.scope_record_index

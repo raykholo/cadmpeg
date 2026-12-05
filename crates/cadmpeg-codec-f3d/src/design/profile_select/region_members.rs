@@ -18,6 +18,41 @@ pub(super) fn resolve(
     resolution: ScopedExtrudeProfileResolution<'_>,
     allow_assumptions: bool,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
+    let selected = resolve_with_members(
+        stream,
+        profile,
+        sketch,
+        curves,
+        entities,
+        resolution,
+        allow_assumptions,
+        false,
+    )?;
+    if selected.is_some() || !allow_assumptions {
+        return Ok(selected);
+    }
+    resolve_with_members(
+        stream,
+        profile,
+        sketch,
+        curves,
+        entities,
+        resolution,
+        allow_assumptions,
+        true,
+    )
+}
+
+fn resolve_with_members(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    allow_assumptions: bool,
+    skip_non_boundary: bool,
+) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some(selection) = profile.planar_region_selection() else {
         return Ok(None);
     };
@@ -28,9 +63,30 @@ pub(super) fn resolve(
         return Ok(None);
     };
     let mut rings = Vec::new();
+    let mut skipped = 0usize;
     for region in regions {
         let mut members = Vec::new();
         for member in &region.members {
+            if skip_non_boundary
+                && super::boundary_members::ignorable(
+                    stream,
+                    owner,
+                    u64::from(member.curve_primary_id.get()),
+                    member
+                        .curve_secondary_id
+                        .map_or(0, |id| u64::from(id.get())),
+                    sketch,
+                    curves,
+                    entities,
+                    resolution,
+                )?
+            {
+                if !allow_assumptions || skipped != 0 {
+                    return Ok(None);
+                }
+                skipped += 1;
+                continue;
+            }
             let Some(entity) =
                 sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
             else {
@@ -44,6 +100,9 @@ pub(super) fn resolve(
                 member.incidence_values.map(u32::from),
             ));
         }
+        if members.is_empty() {
+            return Ok(None);
+        }
         rings.push(members);
     }
     let Some(selected) = crate::design::geometry::arrangement_regions_matching_counted_rings(
@@ -56,7 +115,10 @@ pub(super) fn resolve(
         resolution.ctx,
     )?
     else {
-        return Ok(crate::design::geometry::member_loop_union::resolve_rings(
+        if skipped != 0 {
+            return Ok(None);
+        }
+        let profile = crate::design::geometry::member_loop_union::resolve_rings(
             sketch,
             entities,
             &rings,
@@ -64,7 +126,8 @@ pub(super) fn resolve(
             resolution.profile_work,
             resolution.ctx,
         )?
-        .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok()));
+        .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok());
+        return Ok(profile);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
     if !allow_assumptions
@@ -76,6 +139,12 @@ pub(super) fn resolve(
     }
     let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok();
     if profile.is_some() {
+        if skipped != 0 {
+            if !selected.identity_unique || selected.island_absence || crossing_runs_assumed {
+                return Ok(None);
+            }
+            resolution.profile_work.note_non_boundary_member_skipped();
+        }
         if crossing_runs_assumed {
             resolution.profile_work.note_crossing_runs_assumed();
         }

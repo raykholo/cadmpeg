@@ -108,3 +108,204 @@ fn holds(
 
 #[cfg(test)]
 mod tests;
+
+fn may_be_non_boundary(sketch: &Sketch, entity: &SketchEntity, entities: &[SketchEntity]) -> bool {
+    if entity.construction
+        || matches!(
+            entity.geometry,
+            SketchGeometry::Curve(PlanarCurve::Point(_))
+        )
+    {
+        return true;
+    }
+    let Some(tolerance) = sketch.profile_tolerance else {
+        return false;
+    };
+    if sketch.regions.is_empty() {
+        return false;
+    }
+    let segment = |entity: &SketchEntity| match entity.geometry {
+        SketchGeometry::Curve(PlanarCurve::Circle { center, radius }) => {
+            Some(ProfileBoundarySegment::Arc {
+                center: center.get(),
+                radius,
+                start_angle: 0.0,
+                end_angle: std::f64::consts::TAU,
+            })
+        }
+        _ => profile_use_segment(entity, false),
+    };
+    let Some(left) = segment(entity) else {
+        return false;
+    };
+    for region in &sketch.regions {
+        let SketchProfileRegion::Trimmed {
+            outer_boundary,
+            hole_boundaries,
+        } = region
+        else {
+            return false;
+        };
+        for usage in outer_boundary
+            .iter()
+            .chain(hole_boundaries.iter().flatten())
+        {
+            if &usage.entity == entity.id() {
+                return false;
+            }
+            let Some(other) = entities.iter().find(|other| other.id() == &usage.entity) else {
+                return false;
+            };
+            let Some(right) = segment(other) else {
+                return false;
+            };
+            if collinear_line_segments(&left, &right, tolerance)
+                .is_some_and(|overlap| overlap > tolerance)
+            {
+                return false;
+            }
+            if let (
+                ProfileBoundarySegment::Arc {
+                    center: a,
+                    radius: r,
+                    ..
+                },
+                ProfileBoundarySegment::Arc {
+                    center: b,
+                    radius: s,
+                    ..
+                },
+            ) = (left, right)
+            {
+                if point_distance(a, b) <= tolerance && (r.get() - s.get()).abs() <= tolerance {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+pub(in crate::design) fn prove_non_boundary_curve(
+    sketch: &Sketch,
+    entity: &SketchEntity,
+    entities: &[SketchEntity],
+    tolerance: f64,
+    parent_work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<bool, CodecError> {
+    if entity.construction
+        || matches!(
+            entity.geometry,
+            SketchGeometry::Curve(PlanarCurve::Point(_))
+        )
+    {
+        return Ok(true);
+    }
+    if !may_be_non_boundary(sketch, entity, entities) {
+        return Ok(false);
+    }
+    let work = ProfileGeometryWork::new();
+    let faces = curve_arrangement_faces(sketch, entities, tolerance, &work, ctx, true);
+    parent_work.inherit_search_caps(&work);
+    let Some(faces) = faces? else {
+        return Ok(false);
+    };
+    Ok(!faces
+        .iter()
+        .flat_map(|face| std::iter::once(&face.ring).chain(face.holes.iter().flatten()))
+        .flat_map(|ring| ring.fragments.iter())
+        .any(|fragment| {
+            &fragment.curve.entity == entity.id()
+                || fragment
+                    .coincident
+                    .iter()
+                    .any(|other| &other.entity == entity.id())
+        }))
+}
+
+pub(in crate::design) fn exact_member_face(
+    sketch: &Sketch,
+    entities: &[SketchEntity],
+    rings: &[(bool, Vec<SketchEntityUse>)],
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<(SketchProfileRegion, bool)>, CodecError> {
+    let Some(faces) = curve_arrangement_faces(sketch, entities, tolerance, work, ctx, true)? else {
+        return Ok(None);
+    };
+    let mut selected = None;
+    for face in faces {
+        if face.excluded_island != ExcludedIsland::Absent {
+            continue;
+        }
+        let Some(holes) = &face.holes else { continue };
+        if rings.iter().filter(|(hole, _)| !hole).count() != 1 || rings.len() != holes.len() + 1 {
+            continue;
+        }
+        let mut used = HashSet::new();
+        let mut matches = true;
+        let mut joined_face = false;
+        for (hole, members) in rings {
+            let candidates = if *hole {
+                holes.iter().enumerate().collect::<Vec<_>>()
+            } else {
+                vec![(0, &face.ring)]
+            };
+            let mut found = None;
+            for (index, ring) in candidates {
+                let charged = members
+                    .len()
+                    .checked_mul(members.len())
+                    .and_then(|count| count.checked_mul(ring.shared_fragments().checked_add(2)?))
+                    .is_some_and(|count| work.arrangement.charge_by(count));
+                if !charged {
+                    work.arrangement_skipped.set(true);
+                    return Ok(None);
+                }
+                let direct = ring.matches_members(members);
+                let joined = if direct {
+                    false
+                } else if let Some(joined) = ring.joined_at_foreign_nodes() {
+                    let counted = members
+                        .iter()
+                        .cloned()
+                        .map(|usage| (usage, [1, 1]))
+                        .collect::<Vec<_>>();
+                    joined.matches_members(members)
+                        && counted_incidence::ring_holds(
+                            &joined, &counted, entities, tolerance, work,
+                        )?
+                } else {
+                    false
+                };
+                if direct || joined {
+                    joined_face |= joined;
+                    if found.replace(index).is_some() {
+                        return Ok(None);
+                    }
+                }
+            }
+            match found {
+                Some(index) if !*hole || used.insert(index) => {}
+                _ => {
+                    matches = false;
+                    break;
+                }
+            }
+        }
+        if matches {
+            let Ok(region) = SketchProfileRegion::trimmed(
+                face.ring.boundary.clone(),
+                holes.iter().map(|ring| ring.boundary.clone()).collect(),
+            ) else {
+                return Ok(None);
+            };
+            if selected.replace((region, joined_face)).is_some() {
+                return Ok(None);
+            }
+        }
+    }
+    Ok(selected)
+}

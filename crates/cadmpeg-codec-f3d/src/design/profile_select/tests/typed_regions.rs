@@ -493,3 +493,77 @@ fn typed_profile_regions_omit_members_whose_profile_reference_is_lost() {
     assert!(live.group.members().is_empty());
     assert_eq!(live.lost_members, [10, 11]);
 }
+
+#[test]
+fn typed_container_record_reference_reaches_a_sketch_with_another_scope() {
+    let mut placed = placement();
+    placed.scope_record_index = Some(99);
+    let mut member = selection(10, 0, 11, true);
+    member.scope_sketch_containers = vec![placed.record_index];
+    let placements = [placed];
+    let found = super::super::selection_placements(&placements, "stream", 7, &[&member]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].record_index, 20);
+    assert!(
+        super::super::selection_placements(&placements, "other-stream", 7, &[&member]).is_empty()
+    );
+}
+
+#[test]
+fn scoped_placement_candidates_are_filtered_by_the_selection_owner() {
+    let correct = placement();
+    let mut other = correct.clone();
+    other.id = "stream:other-placement".into();
+    other.entity_id = "Sketch_99".to_owned().try_into().unwrap();
+    let member = selection(10, 0, 11, true);
+    let placements = [correct, other];
+    let found = super::super::selection_placements(&placements, "stream", 7, &[&member]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].entity_id.suffix(), 42);
+}
+
+#[test]
+fn compact_owner_text_can_name_the_container_record_instead_of_its_entity_suffix() {
+    let placements = [placement()];
+    let mut member = selection(10, 0, 11, true);
+    let reference_width_difference = u64::try_from(
+        crate::layout::typed_reference_profile_identity_record::REGION_GROUP_COUNT
+            - crate::layout::compact_reference_profile_identity_record::REGION_GROUP_COUNT,
+    )
+    .unwrap();
+    member.groups[0].region[0].entries[0].primary_id_offset -= reference_width_difference;
+    member.identity_end_offset = member.lists_end().unwrap();
+    member.owner_text = "20".into();
+    assert!(member.compact_references());
+    let found = super::super::selection_placements(&placements, "stream", 7, &[&member]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].entity_id.suffix(), 42);
+    member.groups[0].region[0].entries[0].primary_id_offset += reference_width_difference;
+    member.identity_end_offset = member.lists_end().unwrap();
+    assert!(!member.compact_references());
+    assert!(super::super::selection_placements(&placements, "stream", 7, &[&member]).is_empty());
+}
+
+#[test]
+fn an_existing_unscoped_suffix_join_keeps_its_binding() {
+    let mut old = placement();
+    old.scope_record_index = None;
+    let mut other = old.clone();
+    other.id = "stream:other-container".into();
+    other.record_index = 42;
+    other.entity_id = "Sketch_99".to_owned().try_into().unwrap();
+    other.scope_record_index = Some(99);
+    let mut member = selection(10, 0, 11, true);
+    let reference_width_difference = u64::try_from(
+        crate::layout::typed_reference_profile_identity_record::REGION_GROUP_COUNT
+            - crate::layout::compact_reference_profile_identity_record::REGION_GROUP_COUNT,
+    )
+    .unwrap();
+    member.groups[0].region[0].entries[0].primary_id_offset -= reference_width_difference;
+    member.identity_end_offset = member.lists_end().unwrap();
+    member.scope_sketch_containers = vec![42];
+    let placements = [old, other];
+    let found = super::super::selection_placements(&placements, "stream", 7, &[&member]);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].record_index, 20);
+}
