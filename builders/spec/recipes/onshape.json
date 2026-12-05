@@ -9211,9 +9211,8 @@
       "title": "A circular pattern of a subassembly.",
       "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbors (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
       "expect": {},
-      "scripted": false,
-      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "Assembly Pattern CIRCULAR in builders/tests/onshape_assembly_featurespecs.json has axis (an occurrence query filtered to mate connectors, lines, circles, arcs, cylinders, cones or tori), angle and equalSpacing, but its axis filter does not admit assemblyOrigin. These recipes require the world Z origin axis, not the offset seed pin axis; the cached spec supplies no world-origin axis query payload. A connector construction and its created-entity query must be grounded before this form is scripted."
+      "scripted": true,
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
     },
     {
       "base": null,
