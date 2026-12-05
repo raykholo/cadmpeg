@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.04.5'
+BUILDER_VERSION = '2026.12.05.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -176,6 +176,8 @@ def ops_of(design):
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    if any(o['type'] == 'thread' for o in ops_of(design)):
+        return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
     ops = ops_of(design)
     for index, op in enumerate(ops):
         if op['type'] == 'extrude' and op.get('op') == 'cut' and sum(

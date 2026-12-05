@@ -851,6 +851,30 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
  "P18a": {
   "scripted": true,
   "why_not": ""

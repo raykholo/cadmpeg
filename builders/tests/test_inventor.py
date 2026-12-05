@@ -13,12 +13,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+# emit_inventor imports version_guard by bare name when it is loaded from its file.
+sys.path.insert(0, str(ROOT / 'builders' / 'gen'))
 LANE_TMP = Path(os.environ['TMPDIR'])
 LANE_TMP.mkdir(parents=True, exist_ok=True)
 
@@ -543,8 +546,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 221)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 219)  # the three before A11, A23b; the ten drawing recipes are scripted now; P18a
+        self.assertEqual(len(module.DESIGNS), 227)  # P17 r2 adds six thread designs.
+        # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
+        # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 223)  # the three before A11, A23b; the ten drawing recipes are scripted now; P18a
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

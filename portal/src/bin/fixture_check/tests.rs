@@ -858,7 +858,14 @@ async fn preview_child_has_its_own_budget_and_failures_are_optional() {
         renderer,
         scratch: scratch.0.clone(),
         state: scratch.0.clone(),
-        timeout: Duration::from_secs(2),
+        // This is a budget/optional-failure test, not a deadline test (covered by
+        // child_limits_output_and_deadlines). The converter only checks its arguments
+        // and address-space limit, then copies a fixed 16-byte fixture. Even this
+        // finite work needs scheduling time: child() lowers its priority and waits
+        // for both exit and pipe EOF. A two-second wall deadline can expire under
+        // build load; settled() only retries spawn I/O errors, never timeouts.
+        // The renderer independently gets snapshot()'s 120-second budget.
+        timeout: Duration::from_secs(30),
         memory: 1200 * 1024 * 1024,
         cap: 20,
         recheck: false,

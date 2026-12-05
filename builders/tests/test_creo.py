@@ -103,7 +103,7 @@ class CreoKitTest(unittest.TestCase):
         alibre_common = {i: ops for i, ops in alibre.items() if i in solidedge and shared(i)}
         self.assertEqual(alibre_common, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
         self.assertEqual(list(DESIGNS), list(alibre))
-        self.assertEqual(len(DESIGNS), 142)
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A'})
 
     def test_each_design_has_what_a_contributor_needs(self):

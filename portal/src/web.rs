@@ -872,7 +872,7 @@ fn native_notice(app: &str) -> String {
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
 /// The manual fallback on the front page and the builders index: the nine programs volunteers use by hand.
 /// FreeCAD is not one of them; we generate the FreeCAD sets ourselves.
-const HAND_PROGRAMS: &str = r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Programs you use by hand</h2><p>No script for your program or version? You can still make files by hand in any of these programs. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p><ul><li>Fusion</li><li>Inventor</li><li>SolidWorks</li><li>Creo</li><li>CATIA</li><li>NX</li><li>Solid Edge</li><li>Alibre Design</li><li>Onshape</li></ul><p>We generate the FreeCAD sets ourselves, so you never need to make them.</p></aside>"#;
+const HAND_PROGRAMS: &str = r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Programs you use by hand</h2><p>No script for your program or version? You can still make files by hand in any of these programs. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p><ul><li>Fusion</li><li>Inventor</li><li>SolidWorks</li><li>Creo</li><li>CATIA</li><li>NX</li><li>Solid Edge</li><li>Alibre Design</li></ul><p>We generate the FreeCAD and Onshape sets ourselves, so you never need to make them.</p></aside>"#;
 
 fn builder_cards() -> String {
     let mut cards = String::from("<div class=\"builder-grid\">");
@@ -1195,6 +1195,7 @@ async fn builder_subfolder_file(
 
 async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
     let (id, ext) = file.rsplit_once('.').ok_or_else(not_found)?;
+    let id = st.content().booklet.typed_id(id).into_owned();
     if id.len() != 4
         || !id.as_bytes()[0].is_ascii_uppercase()
         || !id.as_bytes()[1..3].iter().all(u8::is_ascii_digit)
@@ -1203,6 +1204,7 @@ async fn reference_drawing(State(st): St, Path(file): Path<String>) -> R {
     {
         return Err(not_found());
     }
+    let file = format!("{id}.{ext}");
     let path = st
         .booklet_path
         .parent()
@@ -2022,6 +2024,7 @@ impl Progress {
     /// True if the plan asks for this file: every file in the main flow, only the core files in
     /// the others. Without a plan, every file.
     fn wanted(&self, s: &Step) -> bool {
+        if s.app.kind == Kind::Onshape { return self.latest.contains_key(&s.key()); }
         match &self.plan {
             None => true,
             Some(pl) => s.app.key() == pl.main || pl.core.contains(&s.file_id()),
@@ -2038,6 +2041,7 @@ impl Progress {
 
     /// The next file to do in this app's flow, starting after `current`.
     fn next_after(&self, app: App, current: Option<&str>) -> Option<&Step> {
+        if app.kind == Kind::Onshape { return None; }
         let steps = self.app_steps(app);
         let start = current
             .and_then(|k| steps.iter().position(|s| s.key() == k))
@@ -2337,6 +2341,11 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     }
     body.push_str(&redo_panel(&p, &v));
     for app in steps::parse_apps(&v.apps) {
+        if app.kind == Kind::Onshape {
+            body.push_str(&onshape_own_designs(&v));
+            body.push_str(&format!("<p>{} previously submitted recipe files done.</p>", p.app_done(app)));
+            continue;
+        }
         let total = p.app_wanted(app).len();
         let done = p.app_done(app);
         let pct = (done * 100).checked_div(total).unwrap_or(0);
@@ -2507,11 +2516,16 @@ pub fn baseline_for(c: &Connection, kind: Kind) -> Vec<String> {
 
 /// "Your plan": the main flow in full first, then the core files in each other flow, with
 /// where to go next. None without a plan.
+fn onshape_own_designs(v: &Volunteer) -> String {
+    format!(r#"<div class="panel"><h2>Onshape: send your own design</h2><p>Our builder makes all the Onshape fixtures (O, P and X), so you don't need to draw them. What helps most is an <span class="mono">.onshape-bundle</span> of one of your own designs that Dutchman doesn't convert properly.</p><p>In Dutchman, choose the Onshape option, paste the Part Studio tab's address (<span class="mono">cad.onshape.com/documents/.../w/.../e/...</span>), and connect Onshape the first time. Dutchman saves the bundle beside the design. CAD Lifeboat can also make the bundle. Your keys stay on your computer; never upload them or paste them into the portal.</p><p><a class="btn" href="{}">Upload your own design bundle</a></p><p>Previously submitted recipe files still count and remain in your upload history.</p></div>"#, vurl(v, "/files"))
+}
+
 fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
     let pl = p.plan.as_ref()?;
     let apps = steps::parse_apps(&v.apps);
     let main = apps.iter().copied().find(|a| a.key() == pl.main)?;
-    let others: Vec<App> = apps.iter().copied().filter(|a| *a != main).collect();
+    if main.kind == Kind::Onshape { return Some(onshape_own_designs(v)); }
+    let others: Vec<App> = apps.iter().copied().filter(|a| *a != main && a.kind != Kind::Onshape).collect();
     let (done, total) = (p.app_done(main), p.app_wanted(main).len());
     let chip = |s: &Step| p.chip(v, s);
     let main_next = p.next_after(main, None);
@@ -2583,6 +2597,7 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
         rows.push_str(&format!("<ul>{focus}</ul>"));
     }
     for app in steps::parse_apps(&v.apps) {
+        if app.kind == Kind::Onshape { continue; }
         rows.push_str(&format!("<h3>{}</h3><ol class=\"plan\">", app.label()));
         let mut current = false;
         // Needed files come as whole groups, each started from its first file.
@@ -2668,6 +2683,7 @@ fn set_rows<'a>(
             .iter()
             .filter(|s| {
                 s.recipe == r.id
+                    && s.app.kind != Kind::Onshape
                     && !matches!(
                         p.of(s),
                         Status::Done | Status::Unchecked | Status::NotNeeded
@@ -2709,7 +2725,7 @@ fn set_rows<'a>(
 
 /// "We'd like these again": the open redo requests, each with its reason, and where to start.
 fn redo_panel(p: &Progress, v: &Volunteer) -> String {
-    let open = p.open_redos(None);
+    let open: Vec<_> = p.open_redos(None).into_iter().filter(|(s, _)| s.app.kind != Kind::Onshape).collect();
     if open.is_empty() {
         return String::new();
     }
@@ -3243,7 +3259,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             // Fusion and Onshape: one flow, no years.
             let (detail_label, placeholder) = if kind == Kind::Onshape {
                 (
-                    r#"Onshape plan <span class="muted">(optional; Onshape runs in the browser and updates itself, so there's no version)</span>"#,
+                    r#"Onshape plan <span class="muted">(optional; send bundles of your own problem designs; our builder makes the fixtures)</span>"#,
                     "e.g. Free, Standard, or Education",
                 )
             } else {
@@ -3688,7 +3704,9 @@ async fn vol_flow_version(
 }
 
 fn step_of(content: &Content, key: &str) -> Result<Step, AppError> {
-    let s = Step::parse(key).ok_or_else(not_found)?;
+    let (app, id) = key.split_once(':').ok_or_else(not_found)?;
+    let key = format!("{app}:{}", content.booklet.typed_id(id));
+    let s = Step::parse(&key).ok_or_else(not_found)?;
     if !steps::is_valid(&content.booklet, &s) {
         return Err(not_found());
     }
@@ -3820,6 +3838,7 @@ fn expect_line(e: Option<&Expect>, kind: Kind) -> Option<String> {
 
 /// The goal line and the numbered steps for one file, as HTML (from the trusted booklet).
 fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
+    if s.app.kind == Kind::Onshape { return ("Our builder now makes this Onshape fixture. Your previous submissions still count.".into(), vec![]); }
     let b = &p.booklet;
     let Some(r) = b.recipe(&s.recipe) else {
         return (String::new(), vec![]);
@@ -4587,6 +4606,9 @@ const TOC_LEGEND: &str = r#"<p class="tlegend"><span class="tfile done"><span cl
 async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R {
     let v = st.volunteer(&token)?;
     let app = app_of(&v, &app)?;
+    if app.kind == Kind::Onshape {
+        return Ok(Html(page("Onshape", &top_right(&v), &onshape_own_designs(&v))).into_response());
+    }
     let content = st.content();
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
@@ -4624,6 +4646,16 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
     let s = step_of(&content, &key)?;
     let c = st.conn()?;
     let p = progress(&c, &content, &v)?;
+    if s.app.kind == Kind::Onshape {
+        let mut body = onshape_own_designs(&v);
+        body.push_str(&format!("<h2>{}: previous submissions</h2>", esc(&s.file_id())));
+        for u in db::uploads_for(&c, v.id)?.iter().filter(|u| u.step == s.key()) {
+            if let Ok(o) = serde_json::from_str::<Outcome>(&u.outcome) {
+                body.push_str(&outcome_html(u, &o, &v, &s, &content));
+            }
+        }
+        return Ok(Html(page("Onshape", &top_right(&v), &body)).into_response());
+    }
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
     let samples = db::uploads_for(&c, v.id)?;
     drop(c);
@@ -4690,6 +4722,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
         next = next.unwrap_or_default(),
     );
 
+    if s.app.kind == Kind::Onshape { body.push_str(&onshape_own_designs(&v)); }
     // Column 1: the goal and numbered steps.
     let (mut goal, items) = step_items(&p, &s, &folder);
     let how_note = twin_how(b, &s)
@@ -4977,6 +5010,17 @@ async fn vol_thread(State(st): St, Path((token, key)): Path<(String, String)>) -
 
 /// Whether an uploaded file's name is `want`, ignoring case, spaces, dashes, and underscores
 /// ("p04c v2.ipt" is "P04c-v2.ipt").
+/// Redo names retain the existing case-insensitive comparison and version suffix rules.
+fn same_recipe_name(booklet: &crate::booklet::Booklet, got: &str, want: &str) -> bool {
+    let (prefix, suffix) = match got.get(..4) {
+        Some(prefix) => (prefix, &got[4..]),
+        None => ("", got),
+    };
+    let prefix = prefix.to_ascii_lowercase();
+    let typed = format!("{}{suffix}", booklet.typed_id(&prefix));
+    same_name(&typed, want)
+}
+
 fn same_name(got: &str, want: &str) -> bool {
     let norm = |n: &str| {
         save_number(n)
@@ -5199,7 +5243,7 @@ async fn save_step_file(
         if !auxiliary && p.redos.contains_key(&s.key()) {
             // A redo saved under the old name has replaced their first file (and, for a part,
             // changed every assembly that uses it). Ask for the new name.
-            if !same_name(&orig, &p.name(&s)) {
+            if !same_recipe_name(&content.booklet, &orig, &p.name(&s)) {
                 return Err(bad(&format!(
                     "Save the redo as {} (a new name), so your {} stays as it is, then drop that file.",
                     p.name(&s),
@@ -5423,7 +5467,7 @@ pub(crate) async fn import_files(
     plan: &ImportPlan<'_>,
 ) -> Result<Vec<Imported>, String> {
     let content = st.content();
-    let by_step = import_names(files.keys());
+    let by_step = import_names(&content.booklet, files.keys());
     let mut out = Vec::new();
     let mut used = std::collections::HashSet::new();
     for s in steps::steps_for(&content.booklet, &plan.apps) {
@@ -5569,7 +5613,7 @@ pub(crate) async fn import_files(
 /// For a folder of file names (matched without case), which one to import for each "id.ext": a redo saved as
 /// "S03a-v2.ipt" counts as S03a, and the highest version wins over the plain name. Creo's
 /// numbered saves ("p01a.prt.3") count too, the newest save winning within a version.
-fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
+fn import_names<'a>(booklet: &crate::booklet::Booklet, names: impl Iterator<Item = &'a String>) -> HashMap<String, String> {
     let mut best: HashMap<String, ((u32, u32), String)> = HashMap::new();
     for n in names {
         let lower = n.to_ascii_lowercase();
@@ -5583,6 +5627,7 @@ fn import_names<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, 
             }
             _ => (stem, 1),
         };
+        let id = booklet.typed_id(id).to_ascii_lowercase();
         let key = format!("{id}.{ext}");
         if best.get(&key).is_none_or(|(v, _)| (ver, save) > *v) {
             best.insert(key, ((ver, save), n.clone()));
@@ -6867,7 +6912,7 @@ async fn admin_vol(State(st): St, Path((atoken, handle)): Path<(String, String)>
             activity_table(&st, &db::events(&c, Some(v.id), 50)?, std::slice::from_ref(&v), false)
         ));
     }
-    let open = p.open_redos(None);
+    let open: Vec<_> = p.open_redos(None).into_iter().filter(|(s, _)| s.app.kind != Kind::Onshape).collect();
     body.push_str(&format!("<h2>Redos asked ({})</h2>", open.len()));
     if open.is_empty() {
         body.push_str(r#"<p class="muted">None open. Ask for one from a file's row below.</p>"#);
@@ -7050,9 +7095,7 @@ pub fn ask_redo(
     if reason.is_empty() {
         return Err("give a reason; the volunteer sees it".into());
     }
-    let s = Step::parse(key)
-        .filter(|s| steps::is_valid(&content.booklet, s))
-        .ok_or_else(|| format!("no file {key}"))?;
+    let s = step_of(content, key).map_err(|_| format!("no file {key}"))?;
     if !steps::parse_apps(&v.apps).contains(&s.app) {
         return Err(format!("{} doesn't do {}", v.handle, s.app.label()));
     }
@@ -7539,8 +7582,10 @@ fn ask_suggested(
 /// A step key from "inventor:A01a", or a bare "A01a" when only one of the volunteer's apps has it.
 pub fn resolve_step(content: &Content, v: &Volunteer, file: &str) -> Result<String, String> {
     if file.contains(':') {
-        return Ok(file.to_string());
+        let (app, id) = file.split_once(':').unwrap();
+        return Ok(format!("{app}:{}", content.booklet.typed_id(id)));
     }
+    let file = content.booklet.typed_id(file);
     let hits: Vec<String> = steps::parse_apps(&v.apps)
         .into_iter()
         .map(|a| format!("{}:{file}", a.key()))
@@ -7735,6 +7780,11 @@ async fn admin_file(State(st): St, Path((atoken, uid)): Path<(String, i64)>) -> 
 
 #[cfg(test)]
 mod tests {
+    fn test_booklet() -> &'static crate::booklet::Booklet {
+        static BOOKLET: std::sync::OnceLock<crate::booklet::Booklet> = std::sync::OnceLock::new();
+        BOOKLET.get_or_init(|| crate::booklet::parse(include_str!("../../recipes.html")).unwrap())
+    }
+
     #[test]
     fn nested_archive_answer_loads_with_booklet_revision() {
         let content = load_content(
@@ -16712,7 +16762,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(html.matches("<tr>").count(), 31);
-        assert!(html.contains("../M01a.f3d"));
+        assert!(crate::html::strip_tags(&html).contains("../M01a.f3d"));
         let post_path = format!("/v/{}/bundles/{batch}/3", v.token);
         let post = get(post_path, "application/octet-stream").await.unwrap();
         assert_eq!(post.status(), StatusCode::OK);
@@ -17845,7 +17895,7 @@ esac
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let m = import_names(names.iter());
+        let m = import_names(test_booklet(), names.iter());
         assert_eq!(m["s03a.ipt"], "s03a-v2.ipt");
         assert_eq!(m["s03b.ipt"], "s03b-v3.ipt");
         assert_eq!(m["s01a.ipt"], "s01a.ipt");
@@ -17884,7 +17934,7 @@ esac
         .into_iter()
         .map(str::to_string)
         .collect();
-        let m = import_names(names.iter());
+        let m = import_names(test_booklet(), names.iter());
         assert_eq!(m["p01a.catpart"], "p01a-V2.catpart");
         assert_eq!(m["a02a.catproduct"], "A02a-v3.cAtPrOdUcT");
         assert_eq!(m["a02a.prt"], "A02a-v2.PRT");
@@ -17928,26 +17978,25 @@ esac
     }
 
     #[test]
-    fn onshape_is_on_the_picker_and_its_steps_send_a_bundle() {
+    fn onshape_is_on_the_picker_and_requests_own_problem_designs() {
         let st = bot_state(Some("secret"));
         let v = bot_volunteer(&st, "onshape-helper", None, "onshape");
         let content = st.content();
         let c = st.conn().unwrap();
         let p = progress(&c, &content, &v).unwrap();
         let app = App::from_key("onshape").unwrap();
-        // The flow lists the P files its builder makes and its nine O recipes; the first step offered
-        // is still O01a, because the starting set (`baseline_for`) is Onshape's own recipes.
-        assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
-        // The P and X files listed in portal/src/onshape-files.txt plus its nine O recipes.
-        let listed = include_str!("onshape-files.txt").lines().filter(|l| !l.trim().is_empty()).count();
-        assert!(p.app_wanted(app).len() > 9 && p.app_wanted(app).len() <= listed + 9, "{}", p.app_wanted(app).len());
+        assert!(p.next_after(app, None).is_none());
+        assert!(p.next_after(app, Some("onshape:O01a")).is_none());
+        assert!(p.app_wanted(app).is_empty());
+        assert!(p.app_steps(app).len() > 9); // Historical recipe identities remain valid.
         let step = Step::parse("onshape:O09a").unwrap();
         let (goal, items) = step_items(&p, &step, "fixtures");
-        let text = items.join(" ");
-        assert!(goal.contains("L-bracket"));
-        assert!(text.contains("new Onshape document") && text.contains("Symmetric"));
-        assert!(text.contains("O09a.onshape-bundle") && text.contains("Dutchman"));
-        assert!(!text.contains("Save as"), "{text}");
+        assert!(goal.contains("previous submissions still count"));
+        assert!(items.is_empty());
+        let text = onshape_own_designs(&v);
+        for expected in ["Our builder", ".onshape-bundle", "CAD Lifeboat", "cad.onshape.com/documents/.../w/.../e/...", "keys stay on your computer", &vurl(&v, "/files")] {
+            assert!(text.contains(expected), "{expected}");
+        }
         let html = apps_page(&v, "");
         assert!(html.contains(r#"name="onshape" value="yes" checked"#));
         assert!(html.contains("Onshape plan") && !html.contains("name=\"onshape-"));
@@ -17960,6 +18009,24 @@ esac
             .contains("Mass properties"));
         assert_eq!(baseline_for(&c, Kind::Onshape)[0], "O01a");
         assert!(content.expect.contains_key("O09a"));
+        fake_upload(&c, v.id, "onshape:O09a");
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.app_done(app), 1);
+        assert_eq!(p.done_count(), 1);
+        assert!(p.next_after(app, None).is_none());
+        assert!(priority_panel(&p, &v).find("/step/onshape:").is_none());
+    }
+
+    #[tokio::test]
+    async fn old_onshape_step_explains_the_change_without_recipe_controls() {
+        let st = bot_state(Some("secret"));
+        let v = bot_volunteer(&st, "onshape-old-link", None, "onshape");
+        let response = vol_step(State(st), Path((v.token.clone(), "onshape:O09a".into()))).await.unwrap();
+        let html = owner_text(response).await;
+        assert!(html.contains("Our builder makes all the Onshape fixtures"));
+        assert!(html.contains(&vurl(&v, "/files")));
+        assert!(!html.contains("Skip for now"));
+        assert!(!html.contains("Symmetric"));
     }
 
     #[test]
@@ -18228,16 +18295,38 @@ esac
     }
 
     #[test]
+    fn builder_result_ids_accept_only_published_zero_aliases() {
+        let booklet = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            let rows = serde_json::json!([{"id":input,"status":"ok","app":"Onshape","version":"2026"}]);
+            let run = builder::read_run(&booklet, &serde_json::to_vec(&rows).unwrap(), None, Some("onshape"), Some("1"), None).unwrap();
+            assert_eq!(run.rows[0].id, expected);
+            assert_eq!(builder::inferred_id(&booklet, input).as_deref(), Some(expected));
+        }
+        assert!(builder::inferred_id(&booklet, "001z").is_none());
+        let duplicates = br#"[{"id":"001a","status":"ok","app":"Onshape"},{"id":"O01a","status":"ok","app":"Onshape"}]"#;
+        assert!(builder::read_run(&booklet, duplicates, None, Some("onshape"), Some("1"), None).err().unwrap().contains("twice"));
+        let rows = br#"[{"id":"001z","status":"ok","app":"Onshape"}]"#;
+        assert!(builder::read_run(&booklet, rows, None, Some("onshape"), Some("1"), None).is_err());
+    }
+
+    #[test]
     fn drawing_companion_names_are_recognised_only_as_drawings() {
         use builder::drawing_file_id;
+        let booklet = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            assert_eq!(drawing_file_id(&booklet, &format!("{input}-drawing.pdf")).as_deref(), Some(expected));
+        }
+        assert!(drawing_file_id(&booklet, "001z-drawing.pdf").is_none());
+
         for ext in ["slddrw", "idw", "dwg", "dft", "f2d", "pdf", "dxf", "SLDDRW"] {
             assert_eq!(
-                drawing_file_id(&format!("P03a-drawing.{ext}")).as_deref(),
+                drawing_file_id(test_booklet(), &format!("P03a-drawing.{ext}")).as_deref(),
                 Some("P03a"),
                 "{ext}"
             );
         }
-        assert_eq!(drawing_file_id("p03a-drawing.pdf").as_deref(), Some("P03a"));
+        assert_eq!(drawing_file_id(test_booklet(), "p03a-drawing.pdf").as_deref(), Some("P03a"));
         for name in [
             "P03a.sldprt",
             "P03a.pdf",
@@ -18247,7 +18336,7 @@ esac
             "P03a-drawing",
             "xP03a-drawing.pdf",
         ] {
-            assert_eq!(drawing_file_id(name), None, "{name}");
+            assert_eq!(drawing_file_id(test_booklet(), name), None, "{name}");
         }
     }
 
@@ -18321,6 +18410,28 @@ esac
 
     /// A zip of drawings only (FixtureDrawings-<Program>-<ver>.zip) is accepted like a builder zip, with
     /// the run's consent, its rows keeping their kind, and sent again it is the same batch.
+    #[tokio::test]
+    async fn builder_zip_keeps_zero_alias_files_and_refuses_missing_variants() {
+        let st = pair_state();
+        for (n, input, expected) in [(0, "001a", "O01a"), (1, "O01a", "O01a"), (2, "P01a", "P01a"), (3, "S01a", "S01a")] {
+            let v = bot_volunteer(&st, &format!("zero-zip-{n}"), None, "solidworks-2026");
+            let rows = serde_json::json!([drawing_row(input, "ok")]).to_string();
+            let name = format!("{input}-drawing.slddrw");
+            let model = format!("{input}.step");
+            let zip = zip_of(&[("results.json", rows.as_bytes()), (&name, b"drawing"), (&model, b"ISO-10303-21;"), ("001z.step", b"unknown")]);
+            let response = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+            let j = pair_json(response).await;
+            assert_eq!(j["counts"]["drawings"], 1);
+            assert_eq!(j["left_out"], serde_json::json!(["001z.step"]));
+            let duplicate_zip = zip_of(&[("results.json", rows.as_bytes()), ("001a-drawing.slddrw", b"first"), ("O01a-drawing.slddrw", b"second")]);
+            assert_eq!(portal_builder_post(&st, &v.token, Some(&duplicate_zip), &[]).await.status(), StatusCode::BAD_REQUEST);
+            let c = st.conn().unwrap();
+            assert_eq!(c.query_row("SELECT recipe FROM builder_results WHERE batch_id=?1 AND kind='drawing'", [j["batch_id"].as_i64().unwrap()], |r| r.get::<_, String>(0)).unwrap(), expected);
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     #[tokio::test]
     async fn portal_builder_takes_a_drawings_only_zip_and_keeps_kind() {
         let st = pair_state();
@@ -19707,12 +19818,12 @@ esac
         let rows = serde_json::json!([{"id": "P01a", "status": "ok", "app": "Alibre Design", "version": "28.1.1.28227", "builder": "2026.11.23.4"}]).to_string();
         let mut bom = b"\xEF\xBB\xBF".to_vec();
         bom.extend_from_slice(rows.as_bytes());
-        let run = read_run(&bom, None, None, None, None).unwrap();
+        let run = read_run(test_booklet(), &bom, None, None, None, None).unwrap();
         assert_eq!(run.rows.len(), 1);
         // Alibre's full build number names release 28.
         assert_eq!(run.app.kind, crate::steps::Kind::Alibre);
         assert_eq!(run.app.year, Some(28));
-        assert!(read_run(b"\xEF\xBB\xBF", None, None, None, None).is_err());
+        assert!(read_run(test_booklet(), b"\xEF\xBB\xBF", None, None, None, None).is_err());
     }
 
     #[test]
@@ -19723,10 +19834,10 @@ esac
         let later = "2026-11-22 09:54:30 builder=2026.11.22.6 recipe=P04e step=P04e: GetPoint Erl=284 Err.Number=5 Err.Description=Variable fillet cannot be built on this SolidWorks revision (the routes were tried)\n";
         // The .6 and .7 style: the setup line ends the version with ';', a later line has a fragment.
         let log = format!("{setup}{later}");
-        let run = read_run(sw.as_bytes(), Some(&log), None, None, None).unwrap();
+        let run = read_run(test_booklet(), sw.as_bytes(), Some(&log), None, None, None).unwrap();
         assert_eq!(run.app_version, "2026 build 4-0");
         // The .5 style: the version is followed by a space, and no later line.
-        let run = read_run(
+        let run = read_run(test_booklet(),
             sw.as_bytes(),
             Some("builder=2026.11.22.5 recipe=setup step=Fixture Builder 2026.11.22.5 Err.Description=SolidWorks revision 34.4.0 output folder x\n"),
             None,
@@ -19737,14 +19848,14 @@ esac
         assert_eq!(run.app_version, "2026 build 4-0");
         // Rows without a build: the log's setup line gives the revision, in both log styles.
         let bare = serde_json::json!([{"id": "P01a", "status": "ok", "app": "SolidWorks", "version": "2026"}]).to_string();
-        let run = read_run(bare.as_bytes(), Some(&log), None, None, None).unwrap();
+        let run = read_run(test_booklet(), bare.as_bytes(), Some(&log), None, None, None).unwrap();
         assert_eq!(run.app_version, "34.4.0");
-        let run = read_run(bare.as_bytes(), Some("builder=2026.11.22.5 recipe=setup Err.Description=SolidWorks revision 34.4.0 output folder x\n"), None, None, None).unwrap();
+        let run = read_run(test_booklet(), bare.as_bytes(), Some("builder=2026.11.22.5 recipe=setup Err.Description=SolidWorks revision 34.4.0 output folder x\n"), None, None, None).unwrap();
         assert_eq!(run.app_version, "34.4.0");
-        let run = read_run(bare.as_bytes(), Some(later), None, None, None).unwrap();
+        let run = read_run(test_booklet(), bare.as_bytes(), Some(later), None, None, None).unwrap();
         assert_eq!(run.app_version, "2026");
         // No usable setup line: the rows' year and build, never "(the".
-        let run = read_run(sw.as_bytes(), Some(later), None, None, None).unwrap();
+        let run = read_run(test_booklet(), sw.as_bytes(), Some(later), None, None, None).unwrap();
         assert_eq!(run.app_version, "2026 build 4-0");
     }
 
@@ -19752,7 +19863,7 @@ esac
     fn builder_runs_name_their_flow_builder_and_app_version() {
         use super::builder::read_run;
         let sw = builder_results(&[("P01a", "ok"), ("P02a", "failed")]);
-        let run = read_run(sw.as_bytes(), Some(BUILDER_LOG), None, None, None).unwrap();
+        let run = read_run(test_booklet(), sw.as_bytes(), Some(BUILDER_LOG), None, None, None).unwrap();
         assert_eq!(run.app.key(), "solidworks-2026");
         assert_eq!(
             (run.builder.as_str(), run.app_version.as_str()),
@@ -19761,7 +19872,7 @@ esac
         assert_eq!((run.count("ok"), run.count("failed")), (1, 1));
         // A first-round log without those lines: the year and build stand in, and the operator's
         // values win.
-        let run = read_run(
+        let run = read_run(test_booklet(),
             sw.as_bytes(),
             Some("recipe=P02a failed\n"),
             None,
@@ -19773,7 +19884,7 @@ esac
             (run.builder.as_str(), run.app_version.as_str()),
             ("unknown", "2026 build 4-0")
         );
-        let run = read_run(
+        let run = read_run(test_booklet(),
             sw.as_bytes(),
             None,
             Some("solidworks-2025"),
@@ -19797,11 +19908,11 @@ esac
             let rows = format!(
                 r#"[{{"id":"P01a","status":"ok","app":"{app}","version":"{version}","builder":"9.9"}}]"#
             );
-            let run = read_run(rows.as_bytes(), None, None, None, None).unwrap();
+            let run = read_run(test_booklet(), rows.as_bytes(), None, None, None, None).unwrap();
             assert_eq!(run.app.key(), flow);
             assert_eq!(run.builder, "9.9");
         }
-        assert!(read_run(
+        assert!(read_run(test_booklet(),
             br#"[{"id":"P01a","status":"ok","app":"SolidWorks","version":"1999"}]"#,
             None,
             None,
@@ -19809,7 +19920,7 @@ esac
             None
         )
         .is_err());
-        assert!(read_run(sw.as_bytes(), None, None, Some("bad\nline"), None).is_err());
+        assert!(read_run(test_booklet(), sw.as_bytes(), None, None, Some("bad\nline"), None).is_err());
         // Names from Windows zips use backslashes; only the base name is kept.
         assert_eq!(
             super::builder::base_name("SolidWorks-2026-4-0\\P04a.SLDPRT").as_deref(),
@@ -20548,7 +20659,7 @@ esac
         .iter()
         .map(|s| s.to_string())
         .collect();
-        let m = import_names(names.iter());
+        let m = import_names(test_booklet(), names.iter());
         assert_eq!(m["p01a.prt"], "p01a.prt.3", "the newest save");
         assert_eq!(
             m["p03a.prt"], "p03a-v2.prt.1",
@@ -20736,7 +20847,7 @@ esac
                 "<li>CATIA</li>",
                 "<li>NX</li>",
                 "<li>Alibre Design</li>",
-                "We generate the FreeCAD sets ourselves",
+                "We generate the FreeCAD and Onshape sets ourselves",
             ] {
                 assert!(body.contains(text), "{path}: {text}");
             }
@@ -21256,6 +21367,14 @@ esac
                 bytes
             );
         }
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            std::fs::write(st.data_dir.join(format!("drawings/{expected}.png")), b"reference").unwrap();
+            let response = owner_call(&st, &format!("/drawings/{input}.png"), None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{input}");
+        }
+        for path in ["/drawings/001z.png", "/drawings/0O1a.png"] {
+            assert_eq!(owner_call(&st, path, None).await.status(), StatusCode::NOT_FOUND);
+        }
         for path in [
             "/drawings/manifest.json",
             "/drawings/S01a.FCStd",
@@ -21371,7 +21490,7 @@ esac
     fn guided_twins_copy_before_changing_in_every_app() {
         let st = bot_state(None);
         let derived_base = regex::Regex::new(r"^(?:Copy of )?([PSAFXEDM]\d\d[a-z])\b").unwrap();
-        for kind in Kind::ALL {
+        for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Onshape) {
             let app = App {
                 kind,
                 year: kind.years().first().copied(),
@@ -22139,11 +22258,10 @@ esac
             assert!(row.contains(&format!("({left} left)")), "{row}");
         }
         let next = p.next_after(app, None).unwrap();
-        assert!(h.contains(&format!(
-            r#"href="{}">Start with {}"#,
-            vurl(&v, &format!("/step/{}", next.key())),
-            p.name(next)
-        )));
+        let start_href = format!(r#"href="{}">Start with "#, vurl(&v, &format!("/step/{}", next.key())));
+        let start = h.find(&start_href).unwrap();
+        let link = &h[start..start + h[start..].find("</a>").unwrap()];
+        assert!(crate::html::strip_tags(&format!("<a {link}</a>")).contains(&format!("Start with {}", p.name(next))));
         let toc = toc_html(&p, &v, app, None);
         for priority in [Priority::Baseline, Priority::Needed, Priority::Covered] {
             let files: Vec<_> = p
@@ -23692,9 +23810,9 @@ esac
             // Reference drawing of the base file.
             "alt=\"Reference drawing of P04a\"",
             // The tool tables: only the rows naming P04, for the programs that have a table.
-            "SolidWorks: the tools for P04",
+            r#"SolidWorks: the tools for <span class="mono">P04</span>"#,
             "Fillet (Constant size)",
-            "Creo: the tools for P04",
+            r#"Creo: the tools for <span class="mono">P04</span>"#,
             "Round",
         ] {
             assert!(html.contains(want), "missing {want}");
@@ -23763,7 +23881,7 @@ esac
         let from = block.find(">SolidWorks</a></th>").unwrap();
         let sw = &block[from..from + block[from..].find("</tr>").unwrap()];
         assert!(sw.contains("not needed"), "{sw}");
-        assert!(sw.contains(
+        assert!(crate::html::strip_tags(sw).contains(
             "S02i has no SolidWorks equivalent (Edge Flange has no Bend Transition): skip it"
         ));
         // Other programs do not skip it, and the twin before it is not skipped in SolidWorks.
@@ -23833,6 +23951,82 @@ esac
         std::os::unix::fs::symlink(&elsewhere, st.data_dir.join("scoreboard")).unwrap();
         let html = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
         assert!(!html.contains("/scoreboard/files/") && html.contains("none yet"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn redo_recipe_names_normalize_aliases_without_losing_versions_or_case_rules() {
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            assert!(same_recipe_name(test_booklet(), &format!("{input}-v2.step"), &format!("{expected}-v2.step")));
+            assert!(!same_recipe_name(test_booklet(), &format!("{input}.step"), &format!("{expected}-v2.step")));
+        }
+        assert!(!same_recipe_name(test_booklet(), "001z-v2.step", "O01z-v2.step"));
+        assert!(!same_recipe_name(test_booklet(), "0O1a-v2.step", "O01a-v2.step"));
+        assert!(same_recipe_name(test_booklet(), "001A-V2.STEP", "O01a-v2.step"));
+        assert!(same_recipe_name(test_booklet(), "001a–v2.step", "O01a-v2.step"));
+        assert!(same_recipe_name(test_booklet(), "O01A-V2.STEP", "O01a-v2.step"));
+    }
+
+    #[test]
+    fn cli_recipe_lists_use_the_published_alias_rule() {
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            assert_eq!(crate::typed_recipe_ids(test_booklet(), [input.to_string()]).unwrap(), vec![expected.to_string()]);
+        }
+        for input in ["001z", "0O1a"] {
+            assert!(crate::typed_recipe_ids(test_booklet(), [input.to_string()]).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn remeasurement_full_id_filters_accept_zero_aliases() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "remeasure-zero", None, "onshape,inventor");
+        for id in ["O01a", "P01a", "S01a"] {
+            let app = if id.starts_with('S') { "inventor" } else { "onshape" };
+            fake_upload(&st.conn().unwrap(), v.id, &format!("{app}:{id}"));
+        }
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a"), ("O01", "O01a")] {
+            let app = if expected.starts_with('S') { "inventor" } else { "onshape" };
+            let lines = remeasure(&st, Some(v.id), Some(input), true).await.unwrap();
+            assert!(lines.iter().any(|line| line.contains(&format!("{app}:{expected} (upload"))), "{lines:?}");
+        }
+        let lines = remeasure(&st, Some(v.id), Some("001z"), true).await.unwrap();
+        assert!(!lines.iter().any(|line| line.contains(" (upload")));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn typed_ids_in_steps_forms_and_imported_names() {
+        let st = pair_state();
+        let mut v = bot_volunteer(&st, "typed-zero", None, "onshape");
+        let content = st.content();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            let app = if input.starts_with('S') { "inventor" } else { "onshape" };
+            v.apps = app.to_string();
+            let key = format!("{app}:{input}");
+            assert_eq!(super::step_of(&content, &key).unwrap().file_id(), expected);
+            assert_eq!(resolve_step(&content, &v, input).unwrap(), format!("{app}:{expected}"));
+            assert_eq!(resolve_step(&content, &v, &key).unwrap(), format!("{app}:{expected}"));
+            let names = [format!("{input}.step")];
+            let imported = import_names(&content.booklet, names.iter());
+            assert_eq!(imported[&format!("{}.step", expected.to_ascii_lowercase())], names[0]);
+        }
+        assert!(super::step_of(&content, "onshape:001z").is_err());
+        let names = ["001z.step".to_string()];
+        assert!(!import_names(&content.booklet, names.iter()).contains_key("o01z.step"));
+        assert!(resolve_step(&content, &v, "001z").is_err());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn typed_zero_recipe_urls_redirect_only_published_variants() {
+        let st = pair_state();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"), ("P01a", "P01a"), ("S01a", "S01a")] {
+            let r = scoreboard_get(&st, &format!("/recipes/{input}")).await;
+            assert_eq!(r.status(), StatusCode::SEE_OTHER);
+            assert_eq!(r.headers()[header::LOCATION], format!("/recipes/{}#{expected}", &expected[..3]));
+        }
+        assert_eq!(scoreboard_get(&st, "/recipes/001z").await.status(), StatusCode::NOT_FOUND);
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 

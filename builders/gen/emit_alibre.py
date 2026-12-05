@@ -14,7 +14,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.04.2'
+BUILDER_VERSION = '2026.12.05.1'
 LAST_PUBLISHED = '2026.11.30.2'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.py')
@@ -74,6 +74,8 @@ COLORS = frozenset(('red', 'green', 'blue'))
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside."""
+    if any(o['type'] == 'thread' for o in design['ops']):
+        return 'No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature.'
     sketched = False
     for op in design['ops']:   # an API fact that stops the whole recipe is named before any limit of this builder
         if op['type'] == 'app_specific' and op.get('op') == 'mirror':
