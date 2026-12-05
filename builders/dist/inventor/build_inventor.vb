@@ -24,7 +24,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.05.5"
+Private Const BuilderVersion As String = "2026.12.05.6"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -3224,7 +3224,7 @@ Sub BuildOp(o As Object)
             If Not thread_spec.ContainsKey("start_edge") Then
                 Throw New NotSupportedException("thread.spec.start_edge geometric selector is required")
             End If
-            Dim thread_info As Object = f.ThreadFeatures.CreateStandardThreadInfo(CBool(G(thread_spec, "internal", False)), CBool(G(thread_spec, "right_handed", True)), thread_spec("family"), thread_spec("designation"), G(thread_spec, "class", "6g"))
+            Dim thread_info As Object = f.ThreadFeatures.CreateStandardThreadInfo(CBool(G(thread_spec, "internal", False)), CBool(G(thread_spec, "right_handed", True)), thread_spec("family"), CStr(thread_spec("designation")).TrimStart("#"c), G(thread_spec, "class", "6g"))
             result = f.ThreadFeatures.Add(SelectGeometry(o("face")), SelectGeometry(thread_spec("start_edge")), thread_info, CBool(G(thread_spec, "reversed", False)), CBool(G(thread_spec, "full_length", True)), If(thread_spec.ContainsKey("length_expression"), G(thread_spec, "length_expression", ""), CType(CDbl(G(thread_spec, "length", 0))/10, Object)), CDbl(G(thread_spec, "offset", 0))/10)
         Case Else
             Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")

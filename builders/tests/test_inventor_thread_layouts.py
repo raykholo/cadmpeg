@@ -29,9 +29,18 @@ class ThreadLayouts(unittest.TestCase):
             app, result = base.InventorContractTests().execute(module, rows['P17' + letter])
             self.assertEqual(result['status'], 'ok', result)
             if letter == 'e':
+                # Inventor's thread table has '10-32 UNF' (no '#'); '#10-32 UNF' fails Add with E_FAIL on Inventor 2016.
                 self.assertIn(('ThreadFeatures.CreateStandardThreadInfo', False, True,
-                               'ANSI Unified Screw Threads', '#10-32 UNF', '2A'), app.calls)
+                               'ANSI Unified Screw Threads', '10-32 UNF', '2A'), app.calls)
             else:
                 call = next(c for c in app.calls if c[0] == 'ThreadFeatures.Add')
                 self.assertEqual(call[-2], 'thread_len')
                 self.assertTrue(any(c[0] == 'UserParameters.AddByExpression' and c[1:] == ('thread_len', '8 mm', 'mm') for c in app.calls))
+
+    def test_ilogic_rule_drops_the_number_sign(self):
+        rule = (base.DIST / 'build_inventor.vb').read_text(encoding='utf-8') if hasattr(base, 'DIST') else None
+        if rule is None:
+            from pathlib import Path
+            rule = (Path(__file__).resolve().parents[1] / 'dist' / 'inventor' / 'build_inventor.vb').read_text(encoding='utf-8')
+        self.assertIn('CStr(thread_spec("designation")).TrimStart("#"c)', rule)
+
