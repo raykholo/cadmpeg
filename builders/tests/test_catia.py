@@ -49,7 +49,8 @@ class CatiaTests(unittest.TestCase):
         source = next(iter(emit_catia.emit().values()))
         self.assertIn('matches <> 1 Then Err.Raise', source)
         self.assertIn('m.GetPointsOnCurve coords', source)
-        self.assertIn('m.Length-span', source)
+        self.assertIn('(coords(k)+coords(k+6))/2', source)   # straightness from the curve's own points
+        self.assertNotIn('m.Length', source)
         for d in emit_catia.designs():
             if not emit_catia.reason(d) and any(o['type'] == 'fillet' for o in d['ops']):
                 routine = source.split('Sub Run_'+d['id']+'()')[1].split('End Sub')[0]

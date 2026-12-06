@@ -155,7 +155,7 @@ Sub WriteResult(id, status, callName, message)
 End Sub
 
 Function FindEdge(doc, point, axis)
-  Dim sel, spa, m, i, k, coords(8), matches, found, ok, direction, span
+  Dim sel, spa, m, i, k, coords(8), matches, found, ok, direction, span, lo, hi
   Set sel = doc.Selection
   Set spa = doc.GetWorkbench("SPAWorkbench")
   sel.Clear
@@ -165,19 +165,28 @@ Function FindEdge(doc, point, axis)
   For i = 1 To sel.Count2
     Set m = spa.GetMeasurable(sel.Item2(i).Reference)
     m.GetPointsOnCurve coords
-    span = Sqr((coords(6)-coords(0))^2 + (coords(7)-coords(1))^2 + (coords(8)-coords(2))^2)
-    ' A straight edge has chord length equal to measured curve length.
-    If Abs(m.Length-span) < 0.000001 Then
-      ok = True
-      For k = 0 To 2
-        If Abs(coords(k+3)*1000-point(k)) > 0.01 Then ok = False
-        If k <> direction And Abs(coords(k+6)-coords(k)) > 0.00001 Then ok = False
-      Next
-      If Abs(coords(direction+6)-coords(direction)) < 0.00001 Then ok = False
-      If ok Then
-        matches = matches + 1
-        Set found = sel.Item2(i).Reference
+    ' Straight: the curve's midpoint lies halfway between its ends. Along the axis: only that coordinate changes.
+    ' The selector's point must lie on the edge. Positions are read in metres, as CheckBlock reads vertices.
+    ok = True
+    For k = 0 To 2
+      If Abs(coords(k+3) - (coords(k)+coords(k+6))/2) > 0.00000001 Then ok = False
+      If k <> direction Then
+        If Abs(coords(k+6)-coords(k)) > 0.00000001 Then ok = False
+        If Abs(coords(k)*1000-point(k)) > 0.01 Then ok = False
       End If
+    Next
+    If Abs(coords(direction+6)-coords(direction)) < 0.00000001 Then ok = False
+    lo = coords(direction)*1000
+    hi = coords(direction+6)*1000
+    If lo > hi Then
+      span = lo
+      lo = hi
+      hi = span
+    End If
+    If point(direction) < lo - 0.01 Or point(direction) > hi + 0.01 Then ok = False
+    If ok Then
+      matches = matches + 1
+      Set found = sel.Item2(i).Reference
     End If
   Next
   sel.Clear
