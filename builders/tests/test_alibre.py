@@ -150,6 +150,16 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertIn('no mirror-feature call', DESIGNS['P09a']['not_scripted'])
         self.assertTrue(by_prefix)
 
+    def test_sheet_metal_prerequisite_wins_over_later_patterns_and_mirrors(self):
+        sheets = {i: d for i, d in DESIGNS.items() if i.startswith('S')}
+        self.assertEqual(len(sheets), 36)
+        for i, d in sheets.items():
+            self.assertEqual(d['not_scripted'], emit_alibre.R_SM, i)
+        for i in ('S13b', 'S13c', 'S13d'):
+            self.assertTrue(any(op['type'] == 'pattern_rect' for op in sheets[i]['ops']))
+        # A standalone part pattern still needs the feature-pattern API.
+        self.assertEqual(DESIGNS['P18a']['not_scripted'], emit_alibre.R_PATTERN)
+
     def test_all_non_sheet_metal_gaps_keep_the_exact_recipe_blocker(self):
         groups = {
             ('P06a', 'P06b'): ('AddShellFeature', 'VALUE_NEGATIVE', 'LOP_OFF_BAD_OFFSET'),
