@@ -184,12 +184,18 @@ fn surface_cache_block(toks: &[Token]) -> Option<(NurbsSurface, Option<f64>)> {
         matches!(token, Token::Ident(name) | Token::SubIdent(name) if name == "comp_spl_sur")
     });
     let decode = |pos: usize| {
-        surface_block(scope, pos).map(|(surface, end)| {
+        surface_block(scope, pos).and_then(|(mut surface, end)| {
             let tolerance = match scope.get(end) {
                 Some(Token::Double(value)) => Some(*value * LEN_TO_MM),
                 _ => None,
             };
-            (surface, tolerance)
+            surface.set_cache_fit_tolerance(
+                tolerance
+                    .map(cadmpeg_ir::geometry::legacy_cache::FitTolerance::try_new)
+                    .transpose()
+                    .ok()?,
+            );
+            Some((surface, tolerance))
         })
     };
     if compound {
@@ -329,9 +335,7 @@ pub fn surface_cache_resolving_refs(
                     .transpose()
                     .map(|cache| cache.map_or(CacheLookup::Rejected, CacheLookup::Found))
             } else {
-                owned_surface_cache_resolving_refs(ctx, scope, table)
-                    .transpose()
-                    .map(|cache| cache.map_or(CacheLookup::Missing, CacheLookup::Found))
+                Ok(surface_cache(scope.tokens()).map_or(CacheLookup::Missing, CacheLookup::Found))
             }
         })
     })
@@ -723,6 +727,15 @@ mod tests {
         tokens.push(Token::Double(0.025));
         let surface = super::surface_cache_with_fit(&tokens, 0).expect("cache with fit");
         assert_eq!(surface.cache_fit_tolerance().expect("fit").get(), 0.25);
+        let arena = DecodeArena::new();
+        let (ctx, _) =
+            DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).unwrap();
+        let table = SubtypeTable::from_records(&[]);
+        let face = super::surface_cache_resolving_refs(&ctx, &tokens, &table)
+            .expect("face cache")
+            .expect("valid face cache");
+        assert_eq!(face.cache_fit_tolerance().expect("face fit").get(), 0.25);
+        assert_eq!(super::surface_cache_fit_tolerance(&tokens), Some(0.25));
         tokens.pop();
         assert!(super::surface_cache_with_fit(&tokens, 0)
             .expect("cache")
@@ -760,6 +773,7 @@ mod tests {
         for point in [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [1., 1., 0.]] {
             tokens.extend(point.map(Token::Double));
         }
+        tokens.push(Token::Double(0.025));
         tokens.push(Token::SubtypeClose);
         let record = Record {
             index: 0,
@@ -782,6 +796,10 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!((face_cache.u_count(), face_cache.v_count()), (2, 2));
+            assert_eq!(
+                face_cache.cache_fit_tolerance().expect("face fit").get(),
+                0.25
+            );
             let scope = crate::nurbs::toks::subtype_span(&reference, 0).unwrap();
             assert!(
                 super::owned_surface_cache_resolving_refs(&ctx, scope, &table)

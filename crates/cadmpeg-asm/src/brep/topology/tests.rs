@@ -778,7 +778,7 @@ fn referenced_solved_surface_keeps_a_typed_face_carrier() {
         ];
         let by_index = records
             .iter()
-            .map(|record| (record.index as i64, record))
+            .map(|record| (i64::try_from(record.index).expect("record index"), record))
             .collect();
         let table = nurbs::toks::SubtypeTable::from_records(&records);
         let mut out = AsmBrep::default();
