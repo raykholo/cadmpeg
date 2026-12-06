@@ -855,6 +855,7 @@ fn auxiliary_sweep_path_resolves_selected_native_edges() {
         &occurrences,
         &BTreeSet::new(),
         &std::collections::HashSet::new(),
+        &std::collections::HashMap::new(),
     )
     .unwrap();
 
