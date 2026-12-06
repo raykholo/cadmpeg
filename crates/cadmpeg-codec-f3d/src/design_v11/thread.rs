@@ -188,7 +188,12 @@ fn resolved_selection(
             .iter()
             .filter(|input| input.input_of == *feature);
         let input = inputs.next()?;
-        inputs.next().is_none().then(|| (input.id.key(), input))
+        inputs.next().is_none().then(|| {
+            (
+                AsRef::<cadmpeg_ir::ids::Identity>::as_ref(&input.id).key(),
+                input,
+            )
+        })
     })();
     let mut pick = super::selections::named(native, None).ok()?;
     pick.resolved = Some(
