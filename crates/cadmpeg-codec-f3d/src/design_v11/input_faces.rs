@@ -68,13 +68,13 @@ pub(super) fn resolve(
         };
         let mut updated = std::mem::take(picks).into_vec();
         for pick in &mut updated {
-            if pick.resolved.is_some()
-                || !matches!(pick.target, PickTarget::Native { .. })
-                || pick
-                    .witness
-                    .as_ref()
-                    .and_then(|witness| witness.surface.as_ref())
-                    .is_none()
+            if !matches!(pick.target, PickTarget::Native { .. })
+                || (pick.resolved.is_none()
+                    && pick
+                        .witness
+                        .as_ref()
+                        .and_then(|witness| witness.surface.as_ref())
+                        .is_none())
             {
                 continue;
             }
@@ -93,6 +93,80 @@ pub(super) fn resolve(
     Ok(())
 }
 
+fn retain_resolved_witness(pick: &mut Picked, state: &Topology, bodies: &[BodyId]) {
+    if pick
+        .witness
+        .as_ref()
+        .is_some_and(|witness| witness.surface.is_some())
+        || !matches!(pick.target, PickTarget::Native { .. })
+    {
+        return;
+    }
+    let Some(resolved) = &pick.resolved else {
+        return;
+    };
+    let surfaces = resolved
+        .iter()
+        .map(|entity| {
+            let EntityRef::Face(id) = entity else {
+                return None;
+            };
+            let mut faces = state.faces.iter().filter(|face| face.id == *id);
+            let face = faces.next()?;
+            if faces.next().is_some() {
+                return None;
+            }
+            let body = state
+                .shells
+                .iter()
+                .find(|shell| shell.id == face.shell)
+                .and_then(|shell| {
+                    state
+                        .regions
+                        .iter()
+                        .find(|region| region.id == shell.region)
+                })
+                .and_then(|region| state.bodies.iter().find(|body| body.id == region.body))?;
+            if !bodies.contains(&body.id)
+                || body.transform.is_some_and(|transform| {
+                    transform != cadmpeg_ir::transform::Transform::identity()
+                })
+            {
+                return None;
+            }
+            let mut surfaces = state
+                .surfaces
+                .iter()
+                .filter(|surface| surface.id == face.surface);
+            let surface = surfaces.next()?;
+            if surfaces.next().is_some() {
+                return None;
+            }
+            match surface.geometry.solved()? {
+                SolvedSurfaceGeometry::Plane(value) => Some(InlineSurface::Plane(*value)),
+                SolvedSurfaceGeometry::Cylinder(value) => Some(InlineSurface::Cylinder(*value)),
+                SolvedSurfaceGeometry::Cone(value) => Some(InlineSurface::Cone(*value)),
+                SolvedSurfaceGeometry::Sphere(value) => Some(InlineSurface::Sphere(*value)),
+                SolvedSurfaceGeometry::Torus(value) => Some(InlineSurface::Torus(*value)),
+                SolvedSurfaceGeometry::Nurbs(value) => Some(InlineSurface::Nurbs(value.clone())),
+                SolvedSurfaceGeometry::Polygonal(value) => {
+                    Some(InlineSurface::Polygonal(value.clone()))
+                }
+                _ => None,
+            }
+        })
+        .collect::<Option<Vec<_>>>();
+    let Some(surfaces) = surfaces else {
+        return;
+    };
+    let Some(first) = surfaces.first() else {
+        return;
+    };
+    if surfaces.iter().all(|surface| surface == first) {
+        pick.witness.get_or_insert_with(Default::default).surface = Some(first.clone());
+    }
+}
+
 fn resolve_pick(
     pick: &mut Picked,
     state: Option<&Topology>,
@@ -101,6 +175,12 @@ fn resolve_pick(
     feature: &FeatureId,
     losses: &mut Vec<LossNote>,
 ) {
+    if pick.resolved.is_some() {
+        if let Some(state) = state {
+            retain_resolved_witness(pick, state, bodies);
+        }
+        return;
+    }
     let Some(state) = state else {
         losses.push(F3dLossCode::FeatureDesignOperandNative.note(format!(
             "feature {feature}: the input face witness has no resolved state."
