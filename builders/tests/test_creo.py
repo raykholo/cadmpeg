@@ -103,7 +103,7 @@ class CreoKitTest(unittest.TestCase):
         alibre_common = {i: ops for i, ops in alibre.items() if i in solidedge and shared(i)}
         self.assertEqual(alibre_common, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
         self.assertEqual(list(DESIGNS), list(alibre))
-        self.assertEqual(len(DESIGNS), 142)
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A'})
 
     def test_each_design_has_what_a_contributor_needs(self):
@@ -127,6 +127,29 @@ class CreoKitTest(unittest.TestCase):
         self.assertEqual(sum('single_change' in d for d in DESIGNS.values()), 20)
         self.assertIsNone(emit_creo.single_change([{'a': 1, 'b': 2}], [{'a': 2, 'b': 3}]))
         self.assertIsNone(emit_creo.single_change([{'t': 'x'}], [{'t': 'y'}]))
+
+    def test_recipes_without_a_route_keep_the_volunteer_help(self):
+        rows = {d['id']: d for d in emit_creo.designs()}
+        for row in rows.values():
+            self.assertEqual(row['why_not'], row.get('creo_skip') or '')
+        self.assertIn("no Creo.JS function for this design yet: write ' + design.id + ' in creo_recipes.creojs", BUILDER)
+
+    def test_mapkey_steps_handshake_and_guards(self):
+        page = emit_creo.emit()['builders/dist/creo/build_creo.html']
+        self.assertNotIn('__MAPKEYS__', page)
+        self.assertIn('await CreoJS.mapkeyStep', page)
+        self.assertIn('state.model.Regenerate', page)
+        self.assertIn('faces !== 6', page)
+        self.assertIn('rectangle dimensions not confirmed', page)
+        self.assertIn('opts.mapkeyFailed', page)
+        self.assertIn("writeFileAsString('probe-results.json'", page)
+        self.assertIn('scripted (unverified: first Creo run reports what failed)', page)
+
+    def test_mapkey_candidates_have_one_source(self):
+        self.assertEqual(set(emit_creo.MAPKEYS), {'sketch', 'rectangle', 'extrude'})
+        page = emit_creo.emit()['builders/dist/creo/build_creo.html']
+        for command in emit_creo.MAPKEYS.values():
+            self.assertIn(command, page)
 
     def test_recipes_file_has_one_entry_per_design(self):
         text = (DIST / 'creo_recipes.creojs').read_text(encoding='utf-8')

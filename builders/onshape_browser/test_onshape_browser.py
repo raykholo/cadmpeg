@@ -649,7 +649,7 @@ class BucketIsolationTest(MockOutputTest):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rates, history = root / 'rates.json', root / 'recipes.json'
-            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/featurescript'
+            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/features'
             rates.write_text(json.dumps({bucket: {'spent_until': 2000}}))
             history.write_text(json.dumps({'needs-script': [bucket]}))
             with patch.object(ob, 'RATE_FILE', rates), patch.object(ob, 'RECIPE_BUCKETS', history), \
@@ -668,7 +668,8 @@ class BucketIsolationTest(MockOutputTest):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rates, history = root / 'rates.json', root / 'recipes.json'
-            bucket = '/partstudios/featurescript'
+            # Assembly fetching uses this bucket; the Part Studio recipe does not.
+            bucket = '/assemblies/d/<id>/<wvm>/e/<id>/features'
             rates.write_text(json.dumps({bucket: {'spent_until': 2000}}))
             history.write_text(json.dumps({'blocked': [bucket]}))
             blocked = dict(p01a(), id='blocked')
@@ -677,6 +678,27 @@ class BucketIsolationTest(MockOutputTest):
                     patch.object(allrun, 'RATE_FILE', rates), patch.object(allrun, 'BACKOFF', root / 'backoff'), \
                     patch.object(allrun.time, 'time', return_value=1000):
                 rows = ob.build(page, root / 'out', [blocked, p01a()], 150, False)
+            self.assertEqual([r['id'] for r in rows], ['P01a'])
+            self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+            self.assertEqual([f['featureType'] for f in page.features], ['newSketch', 'extrude'])
+
+    def test_spent_featurescript_bucket_does_not_skip_recipe_or_delay_sitting(self):
+        from unittest.mock import patch
+        import allrun
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rates, history = root / 'rates.json', root / 'recipes.json'
+            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/featurescript'
+            rates.write_text(json.dumps({bucket: {'remaining': 0, 'spent_until': 2000}}))
+            history.write_text(json.dumps({'P01a': [bucket]}))
+            page = FakePage(p01a())
+            with patch.object(ob, 'RECIPE_BUCKETS', history), patch.object(ob, 'RATE_FILE', rates), \
+                    patch.object(allrun, 'RATE_FILE', rates), patch.object(allrun, 'BACKOFF', root / 'backoff'), \
+                    patch.object(allrun.time, 'time', return_value=1000):
+                self.assertEqual(allrun.rate_wait(), 0)
+                self.assertEqual(allrun.rate_wait(by_bucket=True), {})
+                self.assertEqual(client_for(page, Clock()).begin_recipe('P01a'), 0)
+                rows = ob.build(page, root / 'out', [p01a()], 150, False)
             self.assertEqual([r['id'] for r in rows], ['P01a'])
             self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
             self.assertEqual([f['featureType'] for f in page.features], ['newSketch', 'extrude'])

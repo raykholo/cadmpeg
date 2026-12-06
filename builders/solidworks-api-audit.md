@@ -1420,3 +1420,14 @@ Unverified on hardware: that the Saved By write is refused or ignored rather tha
 ### 2026.11.30.1 assembly reference retry
 
 IView.SetDisplayMode3(UseParent B, DisplayMode I, Facetted B, Edges B) -> B is used only after no ordinary assembly view supplies the requested references. DisplayMode 1 requests hidden lines visible. The view's per-component edges are then fetched again; all five dimension values still have to read back correctly. Signature and enum value are from prior API knowledge, unverified against installed interop in this lane. Live SolidWorks 2026 confirmation is required. The supplied excerpt proves component lookup succeeds and three dimensions measure correctly, but contains no pin edge/axis records that establish why the fourth reference is missing. The mock regression models an obscured seating rim and the existing nonidentity pin translation; it is evidence for the retry implementation, not proof of the field cause.
+
+### P20: multi-body through-all cut
+
+We create each block with FeatureExtrusion3 Merge false. FeatureCut4 uses
+T1 = 1 (Through All), Dir true (toward −Z from the offset XY sketch).
+For a, UseFeatScope false applies the cut to all bodies. For b, UseFeatScope
+true and UseAutoSelect false use the solid selected at mark 8. We obtain it
+from the named second boss through IFeature.GetFaces, then IFace2.GetBody,
+and select it with IBody2.Select2(append, ISelectData). Both front ends use
+these same arguments. The recording mock checks the body-selection mark;
+the regression test checks both scope flags and the through-all end condition.

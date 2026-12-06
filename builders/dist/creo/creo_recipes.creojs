@@ -82,6 +82,18 @@ var RECIPES = {
   // P15b: (ctx) => ctx.notScripted('not written yet'),
   // P16a: Pin: cylinder Ø5 × 20 (for the assembly recipes).
   // P16a: (ctx) => ctx.notScripted('not written yet'),
+  // P17a: Standard-table inch and metric threads
+  // P17a: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder'),
+  // P17b: Standard-table inch and metric threads
+  // P17b: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder'),
+  // P17c: Standard-table inch and metric threads
+  // P17c: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder'),
+  // P17d: Standard-table inch and metric threads
+  // P17d: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder'),
+  // P17e: Standard-table inch and metric threads
+  // P17e: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder'),
+  // P17f: Standard-table inch and metric threads
+  // P17f: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder'),
   // P18a: Feature pattern with its seed on an earlier body
   // P18a: (ctx) => ctx.notScripted('not written yet'),
   // S01a: Face from the rectangle x 0…100, y 0…60 on XY, thickness upward.
