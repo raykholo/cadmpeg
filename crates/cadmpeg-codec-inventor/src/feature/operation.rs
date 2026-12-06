@@ -226,6 +226,7 @@ pub(crate) enum Operation {
         origin: FinitePoint3,
         direction: FeatureDirection3,
         angle: PositiveAngle,
+        symmetric: bool,
         op: BodyBoolean,
         unread_control: bool,
     },
@@ -407,6 +408,7 @@ impl Operation {
                 origin,
                 direction,
                 angle,
+                symmetric,
                 op,
                 unread_control: _,
             } => FeatureOperation::Revolve {
@@ -417,8 +419,14 @@ impl Operation {
                         direction: *direction,
                         reference: None,
                     },
-                    extent: RevolveExtent::OneSided {
-                        termination: AngularTermination::Angle { angle: *angle },
+                    extent: if *symmetric {
+                        RevolveExtent::Symmetric {
+                            termination: AngularTermination::Angle { angle: *angle },
+                        }
+                    } else {
+                        RevolveExtent::OneSided {
+                            termination: AngularTermination::Angle { angle: *angle },
+                        }
                     },
                     solid: Some(true),
                     face_maker: None,
@@ -722,11 +730,14 @@ impl Operation {
         op: BooleanOp,
         unread_control: bool,
     ) -> Option<Self> {
-        let RevolveExtent::OneSided {
-            termination: AngularTermination::Angle { angle },
-        } = extent
-        else {
-            return None;
+        let (angle, symmetric) = match extent {
+            RevolveExtent::OneSided {
+                termination: AngularTermination::Angle { angle },
+            } => (angle, false),
+            RevolveExtent::Symmetric {
+                termination: AngularTermination::Angle { angle },
+            } => (angle, true),
+            _ => return None,
         };
         if axis.reference.is_some() {
             return None;
@@ -736,6 +747,7 @@ impl Operation {
             origin: axis.origin,
             direction: axis.direction,
             angle: *angle,
+            symmetric,
             op: boolean_of(op)?,
             unread_control,
         })

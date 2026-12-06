@@ -705,21 +705,6 @@ fn a_fixed_angle_requires_positive_travel_and_a_proven_direction() {
         })
         .is_none());
     }
-    assert!(generated_revolve_with(1, |_, properties, _, _| {
-        let control = properties
-            .iter_mut()
-            .find(|p| p.identity.record_ordinal == 9)
-            .expect("control");
-        *control = test_property(
-            9,
-            PmDcFeaturePropertyKind::Enumeration {
-                family: PmDcFeatureEnumFamily::Auxiliary,
-                type_value: 3,
-                value: 1,
-            },
-        );
-    })
-    .is_none());
 }
 
 #[test]
@@ -757,12 +742,18 @@ fn a_fixed_angle_of_one_full_turn_needs_no_direction() {
             "control {control}"
         );
     }
-    // A direction value other than 0 and 1, and an angle short of one turn,
-    // keep the direction unresolved.
-    assert!(with_control(2, std::f64::consts::TAU).is_none());
-    for angle in [std::f64::consts::TAU - 1.0e-6, std::f64::consts::PI] {
-        assert!(with_control(1, angle).is_none(), "{angle}");
-    }
+    let (feature, _) = with_control(2, std::f64::consts::TAU)
+        .expect("candidate")
+        .expect("symmetric turn");
+    assert!(matches!(feature.evaluation.definition(),
+        FeatureDefinition::Operation(FeatureOperation::Revolve {
+            construction: cadmpeg_ir::features::revolve::RevolveConstruction::Resolved {
+                extent: cadmpeg_ir::features::revolve::RevolveExtent::Symmetric {
+                    termination: cadmpeg_ir::features::extents::AngularTermination::Angle { angle },
+                }, ..
+            }, ..
+        }) if angle.get() == std::f64::consts::TAU));
+    assert!(with_control(3, std::f64::consts::TAU).is_none());
 }
 
 #[test]
@@ -969,4 +960,56 @@ fn slot16_requires_a_boolean_record() {
         })
         .is_none()
     );
+}
+
+#[test]
+fn fixed_angle_direction_selects_forward_reverse_symmetric_or_native() {
+    for control in [0, 1, 2, 3] {
+        let mut losses = Vec::new();
+        let candidate = generated_revolve_with_losses(
+            1,
+            |_, properties, _, _| {
+                let record = properties
+                    .iter_mut()
+                    .find(|p| p.identity.record_ordinal == 9)
+                    .expect("control");
+                *record = test_property(
+                    9,
+                    PmDcFeaturePropertyKind::Enumeration {
+                        family: PmDcFeatureEnumFamily::Auxiliary,
+                        type_value: 3,
+                        value: control,
+                    },
+                );
+            },
+            &mut losses,
+        );
+        if control >= 3 {
+            assert!(candidate.is_none());
+            continue;
+        }
+        assert!(losses.is_empty());
+        let (operation, _) = candidate.expect("candidate").expect("revolve");
+        let FeatureDefinition::Operation(FeatureOperation::Revolve {
+            construction:
+                cadmpeg_ir::features::revolve::RevolveConstruction::Resolved { axis, extent, .. },
+            ..
+        }) = operation.evaluation.definition()
+        else {
+            panic!("revolve")
+        };
+        let (angle, symmetric) = match extent {
+            cadmpeg_ir::features::revolve::RevolveExtent::OneSided {
+                termination: cadmpeg_ir::features::extents::AngularTermination::Angle { angle },
+            } => (angle, false),
+            cadmpeg_ir::features::revolve::RevolveExtent::Symmetric {
+                termination: cadmpeg_ir::features::extents::AngularTermination::Angle { angle },
+            } => (angle, true),
+            _ => panic!("angle"),
+        };
+        assert_eq!(angle.get(), 1.25);
+        assert_eq!(symmetric, control == 2);
+        let sign = if control == 1 { -1.0 } else { 1.0 };
+        assert_eq!(axis.direction.get(), Vector3::new(0.0, sign, 0.0));
+    }
 }
