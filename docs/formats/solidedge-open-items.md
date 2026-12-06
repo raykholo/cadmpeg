@@ -128,30 +128,28 @@
 
 **Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
 
-### DR-1245. Drawing sheet selection and list framing
+### DR-1245. Drawing active sheet and property blocks
 
-**Question.** What frames the five-byte collection list, the leading sheet
-reference sequence, and the sheet name? Does the later collection reference
-select the active sheet?
+**Question.** Does the later collection reference select the active sheet?
+What fields do the opaque sheet property blocks store, and what frames the
+five-byte collection list?
 
-**Known.** A working sheet has four-byte references from object offset 8.
-Its dimensions start 110 bytes after that sequence. Sheet names have a
-`u32` UTF-16 code-unit count at a variable position. The collection stores
-counted background and view-section lists, then five-byte entries with a
-sheet reference and a zero byte. All four sheet kinds have the same zero
-byte. A later singleton reference identifies the model sheet. The working
-sheet group has a count at offset 8 and references from offset 12 in tab
-order. Changing tab order leaves collection order and sheet bytes fixed.
-In a three-working-sheet form, the collection reference at object offset
-173 changes from the third working sheet to the first. The view-set sheet
-reference at offset 8 makes the same change. The view-set word at offset 4
-changes its own object identity; words at 12, 16 and 20 stay fixed. Active
-selection was not changed independently of tab order. The five-byte list
-starts at 43 with no view-section sheets, 47 with one, and 56 with three
-and three working sheets. Its header width remains unresolved.
+**Known.** The sheet reference run ends at a zero word; empty slots use
+`0xffffffff`. Its following selector gives a 20-byte or 110-byte prefix
+through the start of the dimensions. The byte 48 bytes after the dimensions
+selects a name count 57 or 75 bytes after the dimensions. The longer form
+adds 18 bytes before the count. A same-length rename changes only text;
+a longer rename moves the suffix by twice the code-unit count change.
+The collection has counted background and view-section lists, then five-byte
+sheet entries whose fifth byte is zero. The working-sheet group stores tab
+order. In the three-working-sheet form, the collection reference at offset
+173 and the view-set reference at offset 8 change together from the third
+working sheet to the first when tab order changes. Active selection has not
+been isolated. The five-byte list starts at 43 with no view sections, 47
+with one, and 56 with three and three working sheets.
 
-**Need.** Save a separate active-sheet change with tab order fixed. Compare
-the later collection reference and the view-set sheet reference. Read the
-collection list header and the complete sheet scalar and reference fields.
-Compare the leading reference boundary and name frame across sheet kinds,
-working sheets with different content, and same-length and longer renames.
+**Need.** Keep three working sheets and their tab order fixed. Save once
+with each sheet active. Compare all changed bytes and resolve candidate
+references to sheet rank and tab position. Compare the collection header
+across view-section counts. Change each sheet property separately to assign
+the opaque prefix and name-extension fields.

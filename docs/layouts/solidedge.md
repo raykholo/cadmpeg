@@ -895,3 +895,24 @@ Spec §14.3 · layout: byte offsets · size: 24 B
 Unstated regions:
 
 - `0..4` (4 B): PSM frame or unresolved prefix.
+
+## `sheet_reference_end`
+
+Spec §14.2 · layout: byte offsets · size: 8 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `terminator` | `u32` | little | spec | The reference sequence ends with a zero `u32` at `E`. |
+| 4 | 4 | `form` | `u32` | little | spec | The word at |
+
+## `sheet_name_locator`
+
+Spec §14.2 · layout: byte offsets · size: 49 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 48 | 1 | `extension` | `u8` | little | spec | A byte at `D + 48` selects the |
+
+Unstated regions:
+
+- `0..48` (48 B): Dimension pair and unresolved properties. Relative to D.

@@ -1116,6 +1116,20 @@ at offset 4. The name frame has a variable position relative to the dimension
 pair. Name frames occur in working, background, 2D model, and view-section
 sheet objects. The count delimits the text; a trailing NUL is optional.
 
+The reference sequence ends with a zero `u32` at `E`. A value of
+`0xffffffff` inside the sequence is an empty reference slot. The word at
+`E + 4` selects the prefix form: zero has dimensions at `E + 20`; one has
+dimensions at `E + 110`. The zero form holds the 2D model sheet. The one
+form holds working, background, and view-section sheets. The bytes between
+this selector and the dimensions contain an opaque property block.
+
+Let `D` be the dimension-pair offset. A byte at `D + 48` selects the
+name prefix. Zero puts the name count at `D + 57`. One inserts an
+18-byte extension and puts the name count at `D + 75`. This selector
+is independent of sheet kind. The same working-sheet group can contain
+both forms. A rename changes the counted text. The fields after the text
+move by twice the change in code-unit count.
+
 The fixed layouts are in [the layout table](../layouts/solidedge.md#sheet_dimension_pair)
 and [the name header table](../layouts/solidedge.md#sheet_name_header).
 
