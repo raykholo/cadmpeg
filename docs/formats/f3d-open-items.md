@@ -28,7 +28,7 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Need.** Save a two-sided Extrude to two distinct target bodies. Exchange the targets and vary each available termination control. Compare the repeated ordinal, controls, group order, recipe selections, and limiting faces.
 
-**Note.** The decoder assumes scope-reference order assigns the first and second target bodies to the two sides, with zero termination offsets. It charges `feature.extrude-recipe-targets-assumed` for this reading.
+**Note.** The decoder assumes scope-reference order assigns the first and second target bodies to the two sides, with zero termination offsets. It assumes the face-extend word preserves those limits and retains that word in `source_settings`. It charges `feature.extrude-recipe-targets-assumed` for this reading.
 
 ### DR-1197. Control words of a tapered two-sided through-all Extrude
 
@@ -40,7 +40,7 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Conflict.** None.
 
-**Note.** The decoder assumes target option `1` and the control-word-`2` spelling preserve through-all termination on both sides and the independent side taper angles. It retains the target option as a native option and charges `feature.extrude-through-all-controls-assumed` for this reading.
+**Note.** The decoder assumes target option `1` and the control-word-`2` spelling preserve through-all termination on both sides and the independent side taper angles. It retains the target option in `source_settings` and charges `feature.extrude-through-all-controls-assumed` for this reading.
 
 ### DR-1078. Island in the profile of an Intersect Extrude
 

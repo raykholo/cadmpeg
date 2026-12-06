@@ -96,6 +96,29 @@ fn with(scope: DesignParameterScope) -> Document {
     Document::new([scope]).groups([group(0, 100, &[101], DesignOperandRole::PROFILE)])
 }
 
+fn neutral_profile(mut document: Document) -> Document {
+    let sketch = SketchId::mint("f3d:model:sketch#profile").unwrap();
+    let owner = document.id();
+    document.sketches.records.push(Sketch {
+        id: sketch.clone(),
+        owner,
+        name: None,
+        plane: SketchPlane::Block,
+        solve: SketchSolve {
+            state: None,
+            status: EvaluationStatus::Current,
+        },
+        native_options: NativeOptions::new(),
+        source_settings: NativeOptions::new(),
+        native_ref: None,
+    });
+    document.records.design_parameter_scopes[0].swept_selection = Some(DesignSweptSelection {
+        profile: Some(DesignSelectedProfile::Sketch(sketch)),
+        ..Default::default()
+    });
+    document
+}
+
 fn number(value: f64) -> ParameterValue {
     ParameterValue::Number(FiniteReal::new(value).unwrap())
 }
@@ -1186,7 +1209,7 @@ fn tapered_through_all_keeps_both_angles_and_reports_the_control_assumption() {
         measurement: DesignExtrudeMeasurement::Sided,
         measurement_offset: 35,
     });
-    let document = angle(with(extrusion(stored)), "TaperAngle", 0.1);
+    let document = angle(neutral_profile(with(extrusion(stored))), "TaperAngle", 0.1);
     let stated = angle(document, "Side2TaperAngle", 0.2).stated();
     assert_eq!(limits(&stated), (&Limit::ThroughAll, &Limit::ThroughAll));
     assert_eq!(
@@ -1198,10 +1221,12 @@ fn tapered_through_all_keeps_both_angles_and_reports_the_control_assumption() {
             holes: Some(HoleDraft::WithRegion),
         })
     );
+    assert!(stated.definition_complete);
+    assert!(!stated.noted(F3dLossCode::FeatureDesignOperandNative));
     assert!(stated.noted(F3dLossCode::FeatureExtrudeThroughAllControlsAssumed));
     assert_eq!(
         extrude(&stated)
-            .native_options
+            .source_settings
             .get(&cadmpeg_ir::codec_name!("f3d:through_all_target_option")),
         Some(&NativeOption::Integer(Dimension::Literal(1)))
     );
@@ -1210,14 +1235,19 @@ fn tapered_through_all_keeps_both_angles_and_reports_the_control_assumption() {
 #[test]
 fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
     use crate::records::feature::extrude::DesignExtrudeTargetOrdinal;
-    let mut stored = stored(to(DesignExtrudeExtent::TwoSidedToFaces));
+    let mut stored = stored(Form {
+        operation: DesignExtrudeOperation::Join,
+        ..to(DesignExtrudeExtent::TwoSidedToFaces)
+    });
     if let Some(DesignExtrudePrologue::ReferenceAware {
         side_extent_discriminators,
         side_extent_discriminator_offsets,
         first_side_target_ordinal,
+        direction_face_extend_values,
         ..
     }) = &mut stored.extrude_prologue
     {
+        *direction_face_extend_values = [2, 1];
         *side_extent_discriminators = [2, 2];
         *side_extent_discriminator_offsets = [100, 114];
         *first_side_target_ordinal = Some(DesignExtrudeTargetOrdinal {
@@ -1225,14 +1255,105 @@ fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
             scope_reference_ordinal_offset: 95,
         });
     }
-    let targets = [
+    let mut groups = [
+        group(0, 110, &[111], DesignOperandRole::BODIES_A),
         group(4, 120, &[121], DesignOperandRole::ROLE_0X5),
         group(7, 130, &[131], DesignOperandRole::ROLE_0X5),
     ];
-    let stated = with(extrusion(stored)).groups(targets).stated();
+    let entities = [
+        DesignGroupEntity::Body,
+        DesignGroupEntity::Face,
+        DesignGroupEntity::Face,
+    ];
+    let mut inputs = Vec::new();
+    for ((group, entity), slot) in groups.iter_mut().zip(entities).zip(7..10) {
+        group.selected = Some(DesignGroupSelection {
+            entity,
+            state_id: 4,
+            member_slots: vec![None],
+            slots: vec![slot],
+            inferred: false,
+        });
+        inputs.push(DesignInputEntity {
+            entity,
+            slot,
+            witness: Witness {
+                point: Some(
+                    cadmpeg_ir::math::Point3 {
+                        x: 0.0,
+                        y: 0.0,
+                        z: slot as f64,
+                    }
+                    .try_into()
+                    .unwrap(),
+                ),
+                ..Witness::default()
+            },
+            reversed: false,
+        });
+    }
+    inputs.sort_by_key(|input| (input.entity, input.slot));
+    let mut scope = extrusion(stored);
+    scope.input_states = vec![state(4, inputs)];
+    let document = angle(
+        neutral_profile(with(scope).groups(groups)),
+        "TaperAngle",
+        0.1,
+    );
+    let stated = angle(document, "Side2TaperAngle", 0.2).stated();
     assert!(stated.complete());
+    assert!(stated.definition_complete);
+    assert!(!stated.noted(F3dLossCode::FeatureDesignOperandNative));
+    assert_eq!(
+        extrude(&stated)
+            .source_settings
+            .get(&cadmpeg_ir::codec_name!("f3d:extent_word")),
+        Some(&NativeOption::Integer(Dimension::Literal(1)))
+    );
+    assert_eq!(
+        extrude(&stated).draft,
+        Some(ExtrudeDraft {
+            end: Some(negated(0)),
+            start: Some(negated(1)),
+            neutral: Some(DraftNeutral::Origin),
+            holes: Some(HoleDraft::WithRegion),
+        })
+    );
     assert!(stated.noted(F3dLossCode::FeatureExtrudeRecipeTargetsAssumed));
     let (start, end) = limits(&stated);
-    assert_eq!(names(target(start).0), [131]);
-    assert_eq!(names(target(end).0), [121]);
+    let seeds = |selection: &SetSelection, z| {
+        let Picks::Rule {
+            terms,
+            resolved: Some(resolved),
+            ..
+        } = &selection.picks
+        else {
+            panic!("expected a resolved operand group")
+        };
+        assert_eq!(resolved.as_slice().len(), 1);
+        assert_eq!(
+            resolved.as_slice()[0]
+                .witness
+                .as_ref()
+                .unwrap()
+                .point
+                .unwrap()
+                .get()
+                .z,
+            z
+        );
+        let mut seeds = selection.clone();
+        seeds.picks = Picks::Named(terms[0].seeds.clone());
+        names(&seeds)
+    };
+    assert_eq!(seeds(target(start).0, 9.0), [131]);
+    assert_eq!(seeds(target(end).0, 8.0), [121]);
+    let Some(Boolean::Apply {
+        targets: Some(Targets::Selected(affected)),
+        ..
+    }) = &extrude(&stated).output.boolean
+    else {
+        panic!("expected selected affected bodies")
+    };
+    assert_eq!(seeds(affected, 7.0), [111]);
 }

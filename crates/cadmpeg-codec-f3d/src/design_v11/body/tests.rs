@@ -193,6 +193,7 @@ pub(in crate::design_v11) struct Document {
 pub(in crate::design_v11) struct Stated {
     pub(in crate::design_v11) operation: FeatureOperation,
     pub(in crate::design_v11) marked: bool,
+    pub(in crate::design_v11) definition_complete: bool,
     pub(in crate::design_v11) losses: Vec<LossNote>,
     pub(in crate::design_v11) marks: Vec<Mark>,
 }
@@ -374,7 +375,7 @@ impl Document {
             ),
         }];
         let mut losses = Vec::new();
-        let (marks, _) = crate::test_support::with_decode_context(|ctx| {
+        let (marks, incomplete) = crate::test_support::with_decode_context(|ctx| {
             project(
                 ctx,
                 &mut features,
@@ -392,6 +393,7 @@ impl Document {
         let [feature] = features;
         Stated {
             operation: feature.definition.operation,
+            definition_complete: !incomplete.contains(&feature.id),
             marked: feature.unstated == Some(Unstated::Members),
             losses,
             marks,

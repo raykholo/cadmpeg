@@ -227,11 +227,21 @@ pub(super) fn extrude(
     let groups = source.read.groups(source.scope).iter().copied();
     let faces = LimitGroups::read(prologue, groups);
     let mut native_options = NativeOptions::new();
+    let mut source_settings = NativeOptions::new();
     if crate::design::decode::scopes::extrude::assumes_tapered_through_all(prologue) {
-        native_options.insert(
+        source_settings.insert(
             cadmpeg_ir::codec_name!("f3d:through_all_target_option"),
             NativeOption::Integer(Dimension::Literal(1)),
         );
+    }
+    let recipe_pair = crate::design::decode::scopes::extrude::is_recipe_target_pair(prologue);
+    if recipe_pair {
+        if let Some(word) = extent_word(prologue) {
+            source_settings.insert(
+                cadmpeg_ir::codec_name!("f3d:extent_word"),
+                NativeOption::Integer(Dimension::Literal(i64::from(word))),
+            );
+        }
     }
     let profile = profile(source);
     let Extent {
@@ -257,9 +267,10 @@ pub(super) fn extrude(
     assumptions(prologue, source, losses);
     unused(prologue, &measures, &faces, source);
     if let Some(Span::Between { start, end }) = &span {
-        if [start, end]
-            .iter()
-            .any(|limit| matches!(***limit, Limit::ToGeometry { .. }))
+        if !recipe_pair
+            && [start, end]
+                .iter()
+                .any(|limit| matches!(***limit, Limit::ToGeometry { .. }))
         {
             match extent_word(prologue) {
                 Some(word) => {
@@ -318,7 +329,7 @@ pub(super) fn extrude(
         sheet_cut: None,
         output: output(prologue.operation(), body, targets),
         native_options,
-        source_settings: NativeOptions::new(),
+        source_settings,
     })))
 }
 
@@ -379,7 +390,14 @@ pub(super) fn targets(operation: DesignExtrudeOperation, source: &mut Source<'_>
         }
         return Targets::unread(Anchor::Input);
     }
-    Targets::Selected(source.role_members(bodies, "the target bodies"))
+    let groups = source.read.groups(source.scope);
+    let mut groups = groups.iter().copied().filter(|group| bodies(group.role()));
+    let first = groups.next();
+    if groups.next().is_none() {
+        Targets::Selected(source.members(first, "the target bodies"))
+    } else {
+        Targets::Selected(source.role_members(bodies, "the target bodies"))
+    }
 }
 
 pub(super) fn body_form(solid: Option<bool>) -> Option<BodyForm> {
@@ -814,7 +832,7 @@ fn assumptions(prologue: DesignExtrudePrologue, source: &Source<'_>, losses: &mu
     }
     if crate::design::decode::scopes::extrude::is_recipe_target_pair(prologue) {
         losses.push(F3dLossCode::FeatureExtrudeRecipeTargetsAssumed.note(format!(
-            "Extrude {feature} assumes the two recipe target bodies select limiting faces in scope-reference order with zero termination offsets (DR-1198)."
+            "Extrude {feature} assumes the face-extend word preserves the two recipe-body limits in scope-reference order with zero termination offsets (DR-1198)."
         )));
     }
     if let Some(word) = prologue.opaque_distance_word() {
