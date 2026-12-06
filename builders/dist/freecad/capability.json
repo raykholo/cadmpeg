@@ -851,6 +851,42 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction."
+ },
+ "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20a": {
+  "scripted": false,
+  "why_not": "FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape"
+ },
+ "P20b": {
+  "scripted": false,
+  "why_not": "FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape"
+ },
  "S01a": {
   "scripted": true,
   "why_not": ""

@@ -13,12 +13,15 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
+# emit_inventor imports version_guard by bare name when it is loaded from its file.
+sys.path.insert(0, str(ROOT / 'builders' / 'gen'))
 LANE_TMP = Path(os.environ['TMPDIR'])
 LANE_TMP.mkdir(parents=True, exist_ok=True)
 
@@ -117,6 +120,56 @@ def lint_vb(text):
 
 
 class InventorContractTests(unittest.TestCase):
+    def test_rpc_restarts_retry_once_and_continue_with_the_next_recipe(self):
+        from unittest import mock as patching
+        for code, crashes, on_close in ((-2147023174, 1, False),
+                                        (-2147023170, 2, False),
+                                        (0x800706BA, 1, True)):
+            with self.subTest(code=code, crashes=crashes, on_close=on_close):
+                module, first = self.real_design('P01a')
+                second = copy.deepcopy(first)
+                second['id'] = 'NEXT'
+                apps = [mock.Application(first, major=30) for _ in range(crashes + 1)]
+                remaining = [crashes]
+                armed = [False]
+                original = module.Builder.run
+                closed = mock.Document.Close
+                def fail():
+                    if remaining[0]:
+                        remaining[0] -= 1
+                        raise RuntimeError(code, 'RPC disconnected')
+                def run(builder, op):
+                    armed[0] = True
+                    if not on_close:
+                        fail()
+                    return original(builder, op)
+                def close(doc, *args):
+                    if on_close and armed[0]:
+                        fail()
+                    return closed(doc, *args)
+                with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
+                    mock.prepare_design(apps[0], first, directory, module)
+                    with patching.patch.object(module, 'start_inventor', side_effect=apps[1:]) as restart, \
+                         patching.patch.object(module.Builder, 'run', run), \
+                         patching.patch.object(mock.Document, 'Close', close):
+                        rows = module.run_recipes(apps[0], directory, [first, second], shared=True)
+                    self.assertEqual(restart.call_count, crashes)
+                    self.assertEqual([r['id'] for r in rows], ['P01a', 'NEXT'])
+                    self.assertEqual(rows[1]['status'], 'ok', rows[1]['error'])
+                    self.assertEqual(rows[0]['status'], 'failed' if crashes == 2 else 'ok')
+                    self.assertEqual(len(rows[0]['failed_attempts']), crashes)
+                    self.assertEqual(rows[0]['failed_attempts'][0]['error'],
+                                     'Inventor stopped responding during P01a')
+                    log = (Path(directory) / 'run.log').read_text()
+                    self.assertEqual(log.count('Inventor restarted after P01a'), crashes)
+                    self.assertEqual(log.count('RETRY P01a'), 1)
+
+    def test_rpc_hresult_detection_ignores_other_com_failures(self):
+        module, _ = self.real_design('P01a')
+        self.assertTrue(module.rpc_disconnected(RuntimeError(-2147352567, 'Exception',
+                                                            (None, None, None, None, None, 0x800706BE))))
+        self.assertFalse(module.rpc_disconnected(RuntimeError(-2147467259, 'Unspecified error')))
+
     def test_diffuse_asset_is_cast_before_value_access(self):
         module = generated(SAMPLE)
         for did in ('P15a', 'P15b'):
@@ -275,6 +328,18 @@ class InventorContractTests(unittest.TestCase):
                 self.assertEqual(row['status'], 'not_scripted' if design['id'] in ('P92a','P92b','P92c') else 'ok')
 
     @unittest.skipUnless(REAL.exists(), 'SPEC lane has not emitted inventor.json yet; sample recipes used')
+    def test_p20_affected_bodies(self):
+        module = generated(json.loads(REAL.read_text()))
+        # 2016 (major 20) has no SetAffectedBodies and failed P20a/b with DISP_E_UNKNOWNNAME: it takes the property.
+        for major, call in [(22, 'ExtrudeDefinition.SetAffectedBodies'), (20, 'ExtrudeDefinition.AffectedBodies')]:
+            for twin, count in [('a', 2), ('b', 1)]:
+                with self.subTest(major=major, twin=twin):
+                    design = next(d for d in module.DESIGNS if d['id'] == 'P20'+twin)
+                    app, row = self.execute(module, design, major=major)
+                    self.assertEqual(row['status'], 'ok')
+                    scopes = [c for c in app.calls if c[0] in ('ExtrudeDefinition.SetAffectedBodies', 'ExtrudeDefinition.AffectedBodies')]
+                    self.assertEqual(scopes, [(call, count)])
+
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())
         module = generated(spec)
@@ -493,8 +558,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 220)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 218)  # the three before A11, A23b; the ten drawing recipes are scripted now
+        self.assertEqual(len(module.DESIGNS), 229)  # P17 r2 adds six thread designs; P20 adds two.
+        # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
+        # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 225)  # P20a, P20b scripted; the three before A11, A23b; the ten drawing recipes are scripted now; P18a
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -850,6 +917,16 @@ class InventorContractTests(unittest.TestCase):
         for bad in (vb.replace('End Sub','End If',1), vb+'\nDim unused As Integer\n'):
             self.assertTrue(lint_vb(bad))
 
+    def test_rule_needs_only_assemblies_inventor_2025_ships(self):
+        # Inventor 2025 and later compile iLogic on .NET 8: System.Web.Extensions (JavaScriptSerializer) and
+        # System.IO.Compression.FileSystem (ZipFile) are not there, and the rule failed to compile on a volunteer's 2025.
+        vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
+        refs = [line for line in vb.splitlines() if line.startswith('AddReference ')]
+        self.assertEqual(refs, ['AddReference "System.IO.Compression.dll"'])
+        for gone in ('System.Web', 'JavaScriptSerializer', 'ZipFile.', 'ZipFileExtensions'):
+            self.assertNotIn(gone, vb)
+        self.assertIn('Dim serializer As New FixtureJson()', vb)
+
     @unittest.skipUnless(shutil.which('vbnc') and shutil.which('mono'), 'vbnc/mono unavailable; token-aware VB structural lint used')
     def test_vb_real_compiler_when_available(self):
         vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
@@ -860,7 +937,7 @@ class InventorContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             source = Path(directory)/'Rule.vb'
             source.write_text(wrapped)
-            process = subprocess.run(['vbnc','-target:library','-r:System.Web.Extensions.dll','-r:System.IO.Compression.dll','-r:System.IO.Compression.FileSystem.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
+            process = subprocess.run(['vbnc','-target:library','-r:System.IO.Compression.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
             self.assertEqual(process.returncode,0,process.stdout+process.stderr)
 
 

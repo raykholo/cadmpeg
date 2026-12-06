@@ -24,7 +24,7 @@ RECEIVERS = {
     'doc.SketchManager': ('ISketchManager',), 'doc.FeatureManager': ('IFeatureManager',),
     'doc.Extension': ('IModelDocExtension',), 'doc.SelectionManager': ('ISelectionMgr',),
     'app': ('ISldWorks',), 'doc': ('IModelDoc2',),
-    'feature': ('IFeature', 'IComponent2'), 'active': ('IModelDoc2',),
+    'bossFeature': ('IFeature',), 'feature': ('IFeature', 'IComponent2'), 'active': ('IModelDoc2',),
     'segment': ('ISketchSegment',), 'display': ('IDisplayDimension',),
     'value': ('IDimension',), 'data': ('ISelectData',),
     'manager': ('ICustomPropertyManager',), 'body': ('IBody2',), 'massProperty': ('IMassProperty2',),
@@ -230,7 +230,7 @@ class ApiContractTests(GeneratedSolidWorksTests):
         by_id = {r['id']: r for r in rows}
         self.assertTrue(all(by_id[i]['status'] == 'ok' for i in ids),
                         [by_id[i] for i in sorted(ids)])
-        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 163)
+        self.assertEqual(sum(r['status'] == 'ok' for r in rows), 166)
         calls = [c for c in app.calls if c[0] == 'MultiSelect2']
         self.assertGreaterEqual(len(calls), len(ids))
         self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity

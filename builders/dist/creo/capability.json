@@ -419,6 +419,34 @@
   "scripted": false,
   "why_not": "no Creo.JS function for this design yet: write P16a in creo_recipes.creojs, or make p16a.prt by hand from its steps and run the builder again"
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P17a in creo_recipes.creojs, or make p17a.prt by hand from its steps and run the builder again"
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P17b in creo_recipes.creojs, or make p17b.prt by hand from its steps and run the builder again"
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P17c in creo_recipes.creojs, or make p17c.prt by hand from its steps and run the builder again"
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P17d in creo_recipes.creojs, or make p17d.prt by hand from its steps and run the builder again"
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P17e in creo_recipes.creojs, or make p17e.prt by hand from its steps and run the builder again"
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P17f in creo_recipes.creojs, or make p17f.prt by hand from its steps and run the builder again"
+ },
+ "P18a": {
+  "scripted": false,
+  "why_not": "no Creo.JS function for this design yet: write P18a in creo_recipes.creojs, or make p18a.prt by hand from its steps and run the builder again"
+ },
  "S01a": {
   "scripted": false,
   "why_not": "no Creo.JS function for this design yet: write S01a in creo_recipes.creojs, or make s01a.prt by hand from its steps and run the builder again"

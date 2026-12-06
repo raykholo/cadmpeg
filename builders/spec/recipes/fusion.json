@@ -7298,6 +7298,335 @@
       }
     },
     {
+      "id": "F47",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Assembly Constraint feature on existing occurrences",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "assembly_constraint_feature",
+              "params": {
+                "existing_occurrences": true,
+                "components": [
+                  {
+                    "name": "fixed",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  },
+                  {
+                    "name": "moving",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                ],
+                "constraints": [
+                  {
+                    "kind": "plane_mate",
+                    "fixed_plane": {
+                      "normal": "Z",
+                      "offset": 10
+                    },
+                    "moving_plane": {
+                      "normal": "Z",
+                      "offset": 0
+                    },
+                    "opposing_normals": true,
+                    "distance": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "Fusion onlyTwo internal components, each with one 20 × 30 × 10 mm block body. We use Assemble → Constraint on existing occurrences, with all constraints in ONE feature. Local block bounds in each component: x −10…10, y −15…15, z 0…10. Fixed block at (0, 0, 0), grounded; moving block initially at (0, 0, 10), axes parallel to world axes. F47a has one plane mate: moving bottom to fixed top, opposing normals, separation 0. Saved bounds: (−10, −15, 0)…(10, 15, 20). Each block has volume 6000 mm³ and 6 planar faces; total 12000 mm³, 12 faces, 2 solids in every variant.How: New design, millimeters, timeline on. Create each block in its own New Component using a fully dimensioned centered XY rectangle 20 × 30 and an Extrude 10, New Body. Return to the root. Ground the fixed occurrence and position the moving occurrence 10 along +Z, with no rotation. Make a construction axis through each block’s straight Y edge at local x = −10: the fixed top edge (z = 10), and the moving bottom edge (z = 0). These axes coincide at the initial pose. Assemble → Constraint: select the existing occurrences and add the plane mate above; accept once and save F47a.f3d. Use the newer Constraint command, not Joint or As-Built Joint. If unavailable, skip F47 and report that on the card. For b and c, reopen F47a and Save As the named file, then edit that same Constraint feature, adding rows before accepting. Inspect its dialog before saving: exactly 1, 2 or 3 constraints, respectively. Do not add separate constraint features or fix the moving component."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "assembly_constraint_feature",
+              "params": {
+                "existing_occurrences": true,
+                "components": [
+                  {
+                    "name": "fixed",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  },
+                  {
+                    "name": "moving",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                ],
+                "constraints": [
+                  {
+                    "kind": "plane_mate",
+                    "fixed_plane": {
+                      "normal": "Z",
+                      "offset": 10
+                    },
+                    "moving_plane": {
+                      "normal": "Z",
+                      "offset": 0
+                    },
+                    "opposing_normals": true,
+                    "distance": 0
+                  },
+                  {
+                    "kind": "axis_align",
+                    "direction": "Y",
+                    "fixed_axis_point": [
+                      -10,
+                      0,
+                      10
+                    ],
+                    "moving_axis_point": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "same_direction": true
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "b: F47b.f3d: the same feature with two constraints: retain the plane mate and add axis align between the two construction axes, same direction (+Y); keep the initial pose and bounds. c: F47c.f3d: the same feature with three constraints: retain plane mate and axis align, then add offset distance 5 mm between the components’ XZ origin planes, moving toward +Y. Moving origin ends at (0, 5, 10), without rotation; bounds (−10, −15, 0)…(10, 20, 20), size 20 × 35 × 20 mm. a and b size 20 × 30 × 20 mm. Save one native file per variant; no Join or Combine."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "assembly_constraint_feature",
+              "params": {
+                "existing_occurrences": true,
+                "components": [
+                  {
+                    "name": "fixed",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  },
+                  {
+                    "name": "moving",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      5,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                ],
+                "constraints": [
+                  {
+                    "kind": "plane_mate",
+                    "fixed_plane": {
+                      "normal": "Z",
+                      "offset": 10
+                    },
+                    "moving_plane": {
+                      "normal": "Z",
+                      "offset": 0
+                    },
+                    "opposing_normals": true,
+                    "distance": 0
+                  },
+                  {
+                    "kind": "axis_align",
+                    "direction": "Y",
+                    "fixed_axis_point": [
+                      -10,
+                      0,
+                      10
+                    ],
+                    "moving_axis_point": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "same_direction": true
+                  },
+                  {
+                    "kind": "offset_distance",
+                    "plane": "XZ",
+                    "distance": 5,
+                    "direction": "+Y"
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "b: F47b.f3d: the same feature with two constraints: retain the plane mate and add axis align between the two construction axes, same direction (+Y); keep the initial pose and bounds. c: F47c.f3d: the same feature with three constraints: retain plane mate and axis align, then add offset distance 5 mm between the components’ XZ origin planes, moving toward +Y. Moving origin ends at (0, 5, 10), without rotation; bounds (−10, −15, 0)…(10, 20, 20), size 20 × 35 × 20 mm. a and b size 20 × 30 × 20 mm. Save one native file per variant; no Join or Combine."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              20
+            ]
+          ],
+          "size": [
+            20,
+            30,
+            20
+          ],
+          "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 1 constraints; no joints. Moving origin (0, 0, 10)."
+        },
+        "b": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              20
+            ]
+          ],
+          "size": [
+            20,
+            30,
+            20
+          ],
+          "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 2 constraints; no joints. Moving origin (0, 0, 10)."
+        },
+        "c": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              20,
+              20
+            ]
+          ],
+          "size": [
+            20,
+            35,
+            20
+          ],
+          "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 3 constraints; no joints. Moving origin (0, 5, 10)."
+        }
+      },
+      "scripted": false,
+      "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required.",
+      "source_text": "Fusion onlyTwo internal components, each with one 20 × 30 × 10 mm block body. We use Assemble → Constraint on existing occurrences, with all constraints in ONE feature. Local block bounds in each component: x −10…10, y −15…15, z 0…10. Fixed block at (0, 0, 0), grounded; moving block initially at (0, 0, 10), axes parallel to world axes. F47a has one plane mate: moving bottom to fixed top, opposing normals, separation 0. Saved bounds: (−10, −15, 0)…(10, 15, 20). Each block has volume 6000 mm³ and 6 planar faces; total 12000 mm³, 12 faces, 2 solids in every variant.How: New design, millimeters, timeline on. Create each block in its own New Component using a fully dimensioned centered XY rectangle 20 × 30 and an Extrude 10, New Body. Return to the root. Ground the fixed occurrence and position the moving occurrence 10 along +Z, with no rotation. Make a construction axis through each block’s straight Y edge at local x = −10: the fixed top edge (z = 10), and the moving bottom edge (z = 0). These axes coincide at the initial pose. Assemble → Constraint: select the existing occurrences and add the plane mate above; accept once and save F47a.f3d. Use the newer Constraint command, not Joint or As-Built Joint. If unavailable, skip F47 and report that on the card. For b and c, reopen F47a and Save As the named file, then edit that same Constraint feature, adding rows before accepting. Inspect its dialog before saving: exactly 1, 2 or 3 constraints, respectively. Do not add separate constraint features or fix the moving component."
+    },
+    {
       "base": "F01a",
       "variants": {
         "a": {

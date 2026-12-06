@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.04.1'
+BUILDER_VERSION = '2026.12.06.4'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -58,7 +58,9 @@ DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a
             "to the cloud, which this builder never does")
 COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
-    **dict.fromkeys('P%02d' % n for n in range(1, 17)),
+    **dict.fromkeys('P%02d' % n for n in range(1, 18)),
+    'P18': None,
+    'P20': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
@@ -117,7 +119,18 @@ def common_rows(spec, common=True):
         return []
     own = {r['id'] for r in spec['recipes']}
     shared = core.load_spec(COMMON_SOURCE)
-    return [r for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+    rows = [copy.deepcopy(r) for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+    for recipe in rows:
+        if recipe['id'] == 'P17':
+            for variant in recipe['variants'].values():
+                variant.pop('scripted', None)
+                variant.pop('why_not', None)
+                settings = variant['ops'][-1]['spec']
+                settings['profile'] = settings.pop('family')
+                settings['size'] = {'1/4-20 UNC': 0.25, '#10-32 UNF': 0.190}.get(settings['designation'], 6)
+                settings['hand'] = 'right' if settings.pop('right_handed') else 'left'
+                settings.pop('start_edge')
+    return rows
 
 
 MIRROR_POINTS = ('c', 'p', 'p1', 'p2', 'a', 'b', 'through', 'contains', 'at', 'pick', 'tangent')
@@ -192,6 +205,11 @@ def _rows(spec, common=True):
                 op.pop('insert')
                 op['component'] = dict(name=insert.get('name', insert['recipe']), ops=copy.deepcopy(ops_of[insert['recipe']]),
                                        grounded=insert.get('grounded', False))
+        if recipe_id == 'S14':
+            # The shared mirror names its preceding flange implicitly.
+            for op in row['ops']:
+                if op.get('type') == 'sheetmetal' and op.get('action') == 'flange':
+                    op['name'] = 'flange'
         reason = COMMON.get(row['id'], COMMON.get(recipe_id))
         if recipe_id not in COMMON and row['id'] not in COMMON:
             reason = 'Not yet assessed for Fusion'
@@ -266,6 +284,12 @@ def _refusal(ops):
 def emit(spec, common=True):
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     rows = _rows(spec, common)
+    # These newly enabled appearance twins must preserve their specified solid.
+    for row in rows:
+        if row['id'] in ('F11a', 'F11b'):
+            source = core.load_spec('fusion')
+            source = next(r for r in source['recipes'] if r['id'] == 'F11')
+            row['readback'] = copy.deepcopy(source['expect'][row['id'][-1]])   # only these rows check their solid after building
     # A recipe the target emitter refuses is never scripted, whatever the spec default says.
     for row in rows:
         if row.get("scripted", True):
@@ -1412,10 +1436,15 @@ def build(design, recipe, adsk, component=None):
             if spec['target'] == 'part':
                 for body in root.bRepBodies:
                     body.appearance = obj
+                    if body.appearance is None or body.appearance.name != obj.name:
+                        raise RuntimeError('Body appearance read-back failed')
             elif 'component' in spec['target']:
                 occurrences[spec['target']['component']].appearance = obj
             else:
-                face_at(spec['target']).appearance = obj
+                target_face = face_at(spec['target'])
+                target_face.appearance = obj
+                if target_face.appearance is None or target_face.appearance.name != obj.name:
+                    raise RuntimeError('Face appearance read-back failed')
         elif kind == 'Extrude':
             if spec.get('surface'):
                 lines = [c for c in sketches[-1].sketchCurves if not c.isConstruction]
@@ -1469,6 +1498,13 @@ def build(design, recipe, adsk, component=None):
             if spec.get('thin'):
                 if not inp.setThinExtrude(fusion.ThinExtrudeWallLocation.Center, V(spec['thickness'])):
                     raise RuntimeError('Thin extrude input failed')
+            if spec.get('body_scope'):
+                bodies = [root.bRepBodies.item(i) for i in range(root.bRepBodies.count)]
+                if len(bodies) != 2:
+                    raise RuntimeError('Scoped cut requires exactly two bodies')
+                inp.participantBodies = bodies if spec['body_scope'] == 'all' else [b for b in bodies if b.boundingBox.minPoint.x > 0]
+                if spec['body_scope'] == 'second' and len(inp.participantBodies) != 1:
+                    raise RuntimeError('Scoped cut requires one positive-X body')
             try:
                 if 'participant_bodies' in spec:
                     inp.participantBodies = []
@@ -1861,7 +1897,8 @@ def build(design, recipe, adsk, component=None):
                 inp.isRightHanded = settings.get('hand','right') == 'right'
             inp.isFullLength = settings.get('full_length', True)
             if not inp.isFullLength:
-                inp.threadLength = V(settings['length'])
+                inp.threadLength = (core.ValueInput.createByString(settings['length_expression'])
+                                    if 'length_expression' in settings else V(settings['length']))
                 inp.threadOffset = V(settings.get('offset', 0))
             obj = features.add(inp)
         else:
@@ -2286,7 +2323,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets', 'text'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'thin', 'thickness', 'wall_location'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -2497,6 +2534,10 @@ def translate(ops):
                 reject('A corner round needs its corner points and a radius')
             return dict(type='SheetCornerRound', radius=number(a['r'], 'corner radius'),
                         edges=[dict(edge=dict(through=[c[0], c[1], rule['thickness'] / 2], dir='Z')) for c in a['corners']])
+        if action == 'cut':
+            if a != {'profile': 'last', 'extent': 'through_all'}:
+                reject('Sheet-metal cut requires the last profile and through-all extent')
+            return dict(type='Extrude', profile='last', extent='through_all', direction='-', op='cut')
         if action == 'flat_pattern':
             if a != {'save_state': 'folded'}:
                 reject('Only a flat pattern saved folded is mapped')
@@ -2813,7 +2854,7 @@ def translate(ops):
         elif kind == 'thread':
             face(op['face'])
             settings = op['spec']
-            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal'}:
+            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal','pitch','length_expression'}:
                 reject('Thread settings are not implemented')
             if settings.get('hand','right') not in ('right','left'):
                 reject('Thread hand is not implemented')
@@ -3045,6 +3086,25 @@ def translate(ops):
                               faces=params.get('faces', []), remove=params.get('remove'))
             elif action == 'coil':
                 coil = dict(params)
+                if op.get('app') == 'fusion' and 'section' in coil:
+                    # F13 supplies its section directly rather than in a preceding sketch.
+                    # Reuse the shared helix-wire sweep, including its handedness read-back.
+                    fields = {'plane', 'center', 'axis', 'diameter', 'pitch', 'revolutions', 'angle',
+                              'section', 'section_size', 'section_position', 'hand', 'rotation'}
+                    if (set(coil) != fields or coil['plane'] != 'XY' or coil['center'] != [0, 0, 0]
+                            or coil['axis'] != 'Z' or coil['angle'] != 0 or coil['section'] != 'circular'
+                            or coil['section_position'] != 'on_center' or type(coil['rotation']) is not bool
+                            or coil['hand'] != ('left' if coil['rotation'] else 'right')):
+                        reject('Fusion coil requires a centered XY circular section with consistent hand and rotation')
+                    for key in ('diameter', 'section_size', 'pitch', 'revolutions'):
+                        number(coil[key], 'coil ' + key)
+                    if coil['section_size'] >= min(coil['diameter'], coil['pitch']):
+                        reject('Fusion coil section must be smaller than its diameter and pitch')
+                    features.append(dict(type='Sketch', plane='XZ', entities=[dict(
+                        type='circle', c=[coil['diameter']/2, 0, 0], r=coil['section_size']/2)]))
+                    coil = dict(axis='Z', direction='+', pitch=coil['pitch'], revolutions=coil['revolutions'],
+                                taper=0, size_type='pitch_revolution', ends='default',
+                                rotation='opposite_default' if coil['rotation'] else 'default')
                 if (set(coil) - {'axis', 'direction', 'pitch', 'revolutions', 'taper', 'size_type', 'rotation',
                                  'ends', 'height'}
                         or coil.get('direction') not in ('+', '-') or coil.get('taper') != 0
@@ -3075,6 +3135,8 @@ def translate(ops):
             elif action == 'appearance':
                 color = params.get('color')
                 target = params.get('target')
+                if target == 'body':
+                    target = 'part'
                 if set(params) != {'target', 'color'} or color not in APPEARANCES:
                     reject('Appearance needs a target and a color with a known Fusion library appearance')
                 if isinstance(target, dict) and set(target) == {'component'} and isinstance(target['component'], str):
@@ -3278,6 +3340,15 @@ def run_main(app, adsk):
             budget_step('new design')
             design = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
             geometry = build(design, translated, adsk)
+            if recipe.get('readback'):
+                expected = recipe['readback']
+                if abs(geometry['volume'] - expected['volume']) > 0.01:
+                    raise RuntimeError('Expected volume read-back failed')
+                if any(abs(a-b) > 0.01 for actual, wanted in zip(geometry['bbox'], expected['bbox'])
+                       for a, b in zip(actual, wanted)):
+                    raise RuntimeError('Expected bounding box read-back failed')
+                if design.rootComponent.bRepBodies.count != 1:
+                    raise RuntimeError('Expected one body')
             budget_step('after the features')
             row['observations'] = [f['observations'] for f in geometry['features'] if f['observations']]
             extra = []

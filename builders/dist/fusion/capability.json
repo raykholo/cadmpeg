@@ -600,12 +600,12 @@
   "why_not": ""
  },
  "F11a": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F11b": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F12a": {
   "scripted": true,
@@ -656,12 +656,12 @@
   "why_not": ""
  },
  "F13a": {
-  "scripted": false,
-  "why_not": "Coil settings are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F13b": {
-  "scripted": false,
-  "why_not": "Coil settings are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F14a": {
   "scripted": false,
@@ -1031,6 +1031,18 @@
   "scripted": true,
   "why_not": ""
  },
+ "F47a": {
+  "scripted": false,
+  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+ },
+ "F47b": {
+  "scripted": false,
+  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+ },
+ "F47c": {
+  "scripted": false,
+  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+ },
  "F48a": {
   "scripted": true,
   "why_not": ""
@@ -1304,6 +1316,42 @@
   "why_not": ""
  },
  "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20b": {
   "scripted": true,
   "why_not": ""
  },

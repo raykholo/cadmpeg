@@ -142,6 +142,21 @@ def apply_op(part, nx, uf, op, state):
     if kind == 'sketch':
         sketch = make_sketch(part, nx, op)
         state['sketches'][op.get('name', 'last')] = state['sketches']['last'] = sketch
+    elif kind == 'app_specific' and op['op'] == 'appearance':
+        # Guarded by run(): display members and palette indices need a real NX run.
+        params = op['params']
+        bodies = list(part.Bodies)
+        targets = bodies if params['target'] == 'part' else [find_face(uf, bodies[0], params['target']['face'])]
+        colour = {'red': 186, 'blue': 211}[params['color']]
+        modification = nx.Session.GetSession().DisplayManager.NewDisplayModification()
+        try:
+            modification.ApplyToAllFaces = params['target'] == 'part'
+            modification.NewColor = colour
+            modification.Apply(targets)
+        finally:
+            modification.Dispose()
+        if not targets or any(target.Color != colour for target in targets):
+            raise RuntimeError('appearance verification failed')
     elif kind == 'extrude':
         sketch = state['sketches']['last']
         builder = part.Features.CreateExtrudeBuilder(None)
@@ -380,6 +395,22 @@ def preflight_nx(session, nx):
     return ''
 
 
+def failure_detail(exc, ident):
+    """What a volunteer's run needs to tell us: NX's exception type and message, and the builder step it came from
+    (function name and that line of this journal). No file paths: frames name functions, the message is scrubbed."""
+    import traceback
+    own = failure_detail.__code__.co_filename   # only this journal's own lines are quoted, never NX's or anyone else's
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == own]
+    where = ''
+    if frames:
+        last = frames[-1]
+        where = ' (at %s: %s)' % (last.name, (last.line or '').strip()[:160])
+    text = re.sub(r'\S*[\\/]\S*', '<path>', str(exc))   # any path, and the file name in it, goes
+    code = getattr(exc, 'ErrorCode', None)
+    message = privacy_scrub_text('%s%s: %s' % (type(exc).__name__, ' %s' % code if code is not None else '', text), ident)
+    return (message[:300] + where)[:480]
+
+
 def run(session=None, parent=None, ident=None):
     import NXOpen as nx
     session = session or nx.Session.GetSession()
@@ -401,13 +432,16 @@ def run(session=None, parent=None, ident=None):
     rows, held = [], set()
     MEASURED.clear()
     release = 'unknown'
-    try:
-        release = session.GetEnvironmentVariableValue('UGII_VERSION') or 'unknown'
-    except Exception:
-        pass
-    # Release is data, never a release gate; no paths or personal strings retained.
-    release = privacy_scrub_text(str(release), ident)
-    release = release if re.fullmatch(r'(?:NX\s*)?\d[\d. -]*', release) else 'unknown'
+    for name in ('UGII_VERSION', 'UGII_FULL_VERSION'):
+        try:
+            value = str(session.GetEnvironmentVariableValue(name) or '').strip()
+        except Exception:
+            value = ''
+        # Release is data, never a release gate; no paths or personal strings retained. NX writes it as "2506", "NX 2506" or "v2506".
+        value = privacy_scrub_text(value, ident)
+        if re.fullmatch(r'(?:NX\s*|[vV])?\d[\d. -]*', value):
+            release = value.lstrip('vV')
+            break
     try:
         for design in designs:
             row = dict(id=design['id'], status='not_scripted', volume=None, bbox=None, error=design.get('not_scripted', ''))
@@ -424,8 +458,8 @@ def run(session=None, parent=None, ident=None):
                 row['status'] = 'ok'
             except BudgetExceeded as exc:
                 budget_row(row, exc)
-            except Exception:
-                row.update(status='failed', error='NX operation failed')
+            except Exception as exc:
+                row.update(status='failed', error='NX operation failed: ' + failure_detail(exc, ident))
             finally:
                 budget_stop()
     finally:
