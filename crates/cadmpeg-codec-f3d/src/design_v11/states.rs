@@ -1379,7 +1379,7 @@ impl<'r> Reader<'r, '_> {
             _ if document_prefix(stream) != history_prefix(self.scope.definition.as_str()) => {
                 Kind::Unresolved("its timeline item lies in another document".to_owned())
             }
-            None if role == Role::Assembly => Kind::NoState,
+            None if matches!(role, Role::Assembly | Role::Inert) => Kind::NoState,
             None => Kind::Tailless,
             Some((_, None)) => Kind::NoState,
             Some((tail, Some(state))) if tail.flags.is_some_and(|flags| flags.no_result) => {
@@ -1520,7 +1520,10 @@ impl<'r> Reader<'r, '_> {
             .ok_or_else(|| {
                 CodecError::malformed("F3D model blobs with a history exceed the state work range")
             })?;
-        let budget = stored_states::Budget::new(stored_states::MAX_STATE_WORK.max(scaled));
+        let reader = stored_states::StateReader::new(
+            self.ir.tolerances,
+            stored_states::MAX_STATE_WORK.max(scaled),
+        );
         let revision_work = std::rc::Rc::new(cadmpeg_core::decode::WorkBudget::new(
             stored_states::MAX_STATE_WORK.max(scaled),
         ));
@@ -1547,13 +1550,12 @@ impl<'r> Reader<'r, '_> {
             let keys = consumed[index].keys();
             let mut stepper = Stepper::new(
                 targets(head, wants, index),
-                heads[index],
                 current.records(),
                 &names,
                 &history.space,
             );
             stepper.set_revision_budget(revision_work.clone());
-            let read = match stored_states::read(
+            let read = match reader.read(
                 self.ctx,
                 &history.blob,
                 &stored_states::HeadBodies {
@@ -1562,8 +1564,6 @@ impl<'r> Reader<'r, '_> {
                     keys: &keys,
                 },
                 &wanted,
-                &self.ir.tolerances,
-                &budget,
                 &mut stepper,
             )? {
                 Ok(read) => read,
@@ -2080,6 +2080,18 @@ fn bind(histories: &[History<'_>], tail: &Tail<'_>, state: i64) -> Kind {
                     .iter()
                     .copied()
                     .find(|index| histories[*index].name.strip_prefix("BREP.") == Some(source))
+                    .or_else(|| {
+                        let mut matching = stored.iter().copied().filter(|index| {
+                            histories[*index]
+                                .name
+                                .strip_prefix("BREP.")
+                                .is_some_and(|name| {
+                                    crate::ids::encoded_identity_key_component_matches(source, name)
+                                })
+                        });
+                        let first = matching.next()?;
+                        matching.next().is_none().then_some(first)
+                    })
             }),
     };
     let Some(history) = history else {

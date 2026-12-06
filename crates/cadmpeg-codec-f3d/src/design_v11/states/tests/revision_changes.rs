@@ -60,6 +60,7 @@ fn archived_revision_switch_restores_edge_without_a_local_bulletin() {
         &current,
         &Versions::new(&target, &current),
         &diff,
+        None,
         &mut delta,
     )
     .unwrap();
@@ -116,6 +117,7 @@ fn changed_edge_uses_archived_value_instead_of_equal_head_value() {
         &before,
         &Versions::new(&after, &before),
         &diff,
+        None,
         &mut delta,
     )
     .unwrap();
@@ -141,6 +143,7 @@ fn equal_active_revisions_leave_the_delta_empty() {
         &state,
         &Versions::new(&state, &state),
         &diff,
+        None,
         &mut delta,
     )
     .unwrap();
@@ -157,4 +160,50 @@ fn revision_comparison_refuses_work_beyond_its_table_allowance() {
         &WorkBudget::new(2)
     )
     .is_err());
+}
+
+#[test]
+fn stepper_keeps_the_first_targets_head_revisions_across_steps() {
+    use super::super::steps::{Change, Stepper};
+    use crate::history::stored_states::{Sink, StateRecords, Want};
+    use std::collections::HashSet;
+
+    let current = topology(edge(31, 20.0));
+    let archived = topology(edge(32, 5.0));
+    let names = HashSet::new();
+    let want = |state| Want {
+        state,
+        consumed: std::collections::BTreeSet::default(),
+    };
+    let mut stepper = Stepper::new(
+        vec![Some(want(9)), Some(want(8)), Some(want(7))],
+        &current,
+        &names,
+        "f3d:brep",
+    );
+    stepper.revisions(9, revisions(70));
+    stepper.head(archived.clone(), 0);
+    for (state, revision) in [(8, 71), (7, 70)] {
+        stepper.revisions(state, revisions(revision));
+        stepper.state(
+            &want(state),
+            Ok(StateRecords {
+                records: archived.clone(),
+                projected_ends: 0,
+                unknowns: Vec::new(),
+                notes: Vec::new(),
+                sequence: 0,
+                dirty: None,
+            }),
+        );
+    }
+    let steps = stepper.finish();
+    assert_eq!(steps.changes.len(), 2);
+    for (change, expected) in steps.changes.iter().zip([&archived, &current]) {
+        let Change::Stepped(delta, _) = change else {
+            panic!("state step failed");
+        };
+        assert_eq!(delta.records.edges, expected.edges);
+        assert!(delta.removed.is_empty());
+    }
 }
