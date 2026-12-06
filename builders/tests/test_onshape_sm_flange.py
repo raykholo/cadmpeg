@@ -78,11 +78,10 @@ class FlangeAlignmentPayloadTest(unittest.TestCase):
                 row, client = build(recipe)
                 self.assertEqual(row['status'], 'ok', row['error'])
                 flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
-                # Resolved edge ids belong to the document; pin the complete parameter
-                # payload with a stable edge id, including query and parameter types.
+                # Pin the complete parameter payload, including the consuming-feature
+                # query expression and parameter types.
                 actual = params(flange)
-                self.assertTrue(actual['edges']['queries'][0]['deterministicIds'])
-                actual['edges']['queries'][0]['deterministicIds'] = ['selected-edge']
+                self.assertTrue(actual['edges']['queries'][0]['queryString'])
                 self.assertEqual(actual, expected)
                 self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], recipe), [])
 
@@ -199,7 +198,6 @@ class BendTransitionAnswerKeyTest(unittest.TestCase):
             self.assertEqual(row['status'], 'ok', row['error'])
             flange, = [f for f in client.features if f['featureType'] == 'sheetMetalFlange']
             p = params(flange)
-            p['edges']['queries'][0]['deterministicIds'] = ['selected-edge']
             self.assertFalse(any('transition' in key.lower() for key in p))
             self.assertEqual(spec_errors(flange['parameters'], SPECS['sheetMetalFlange'], recipe), [])
             posted[recipe] = (p, [f['featureType'] for f in client.features])

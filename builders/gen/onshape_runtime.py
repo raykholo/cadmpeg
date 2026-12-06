@@ -67,7 +67,9 @@ MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # export that reads them; 38 without the export), each of its 8 polled
 # requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
 # Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 167
+# Consuming-feature selectors remove 3 FeatureScript and 2 bodydetails calls
+# and add 1 features read in D16a: 45 fixed calls become 41 (167 total becomes 163).
+DRAWING_CALL_RESERVE = 163
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
