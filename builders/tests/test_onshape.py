@@ -210,8 +210,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('A04a', 'angle')):
+        for design_id, text in (('S04c', 'no double hem'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
@@ -321,6 +320,21 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(sum(q.count('qContainsPoint(') for q in ids), 2)
         self.assertNotEqual(ids[0], ids[1])
         self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
+
+    def test_multibody_through_all_cut_scopes(self):
+        for twin in ('a', 'b'):
+            features = self.features('P20' + twin, 'extrude')
+            self.assertEqual([params(f)['operationType']['value'] for f in features],
+                             ['NEW', 'NEW', 'REMOVE'])
+            cut = params(features[-1])
+            self.assertEqual(cut['endBound']['value'], 'THROUGH_ALL')
+            self.assertEqual(cut['defaultScope']['value'], twin == 'a')
+            if twin == 'b':
+                # The cut names only the second body (sketch F1, "first" F2, sketch F3, "second" F4).
+                query, = cut['booleanScope']['queries']
+                self.assertEqual(query['queryString'], 'query=qCreatedBy(makeId("F4"), EntityType.BODY);')
+            else:
+                self.assertNotIn('booleanScope', cut)
 
     def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
         for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):

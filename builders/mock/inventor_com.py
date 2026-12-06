@@ -254,12 +254,21 @@ class Definition:
     def __setattr__(self,name,value):
         if name == "Direction":
             validate_enum("PartFeatureExtentDirectionEnum", value)
+        if name == "AffectedBodies" and hasattr(self,"app"):
+            self.app.calls.append(("ExtrudeDefinition.AffectedBodies", value.Count))
         if name in ("Direction","BendRadius","MiterGap","NaturalYDirection","YCount","YSpacing","TaperAngle") and hasattr(self,"app"):
             self.app.calls.append(("Definition."+name,value))
         object.__setattr__(self,name,value)
     def SetDistanceExtent(self, distance, direction):
         validate_enum("PartFeatureExtentDirectionEnum", direction)
         self.app.calls.append((("ContourFlangeDefinition" if "ContourFlange" in self.name else "ExtrudeDefinition")+".SetDistanceExtent", distance, direction))
+    @property
+    def SetAffectedBodies(self):
+        # Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME, measured on P20a/b); it takes the AffectedBodies
+        # property instead, which later versions also keep.
+        if getattr(self.app, "inventor_2016", False):
+            raise AttributeError("SetAffectedBodies")
+        return lambda bodies: self.app.calls.append(("ExtrudeDefinition.SetAffectedBodies", bodies.Count))
     def SetDistanceExtentTwo(self, distance):
         self.app.calls.append(("ExtrudeDefinition.SetDistanceExtentTwo", distance))
     def SetToExtent(self, target, extend):
@@ -802,6 +811,14 @@ class Document:
         self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
             WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]), WorkSurfaces=Collection([NS(Name="Surface1")]),
             SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=FreshCollection(app, app.faces), Vertices=Collection(app.vertices), RangeBox=app.range_box, Volume=lambda tolerance: app.solid_volume())]))
+        if app.design.get('id', '').startswith('P20'):
+            prototype = self.ComponentDefinition.SurfaceBodies.Item(1)
+            bodies = []
+            for x in (-2, 1):
+                body = NS(**vars(prototype))
+                body.RangeBox = NS(MinPoint=NS(X=x, Y=0, Z=0))
+                bodies.append(body)
+            self.ComponentDefinition.SurfaceBodies = Collection(bodies)
         self.ComponentDefinition.Bends = Collection([NS(IsFlat=False)])
         self.AppearanceAssets = Collection()
         def add_state(name):
