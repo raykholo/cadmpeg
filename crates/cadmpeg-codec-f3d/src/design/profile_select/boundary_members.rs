@@ -174,19 +174,42 @@ fn resolve_with_work(
                 && usize::try_from(selection.group_member_ordinal).ok() == Some(ordinal)
                 && selection.record_index == record.value
         }) else {
+            trace("guard-boundary-record-missing", &[]);
             return Ok(None);
         };
-        for stored in selection.regions() {
+        for (region_ordinal, stored) in selection.regions().enumerate() {
             let mut rings = Vec::new();
             let mut roles = Vec::new();
-            for ring in stored {
+            for (ring_ordinal, ring) in stored.iter().enumerate() {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    selection.record_index,
+                    "program-boundary-ring-try",
+                    &[
+                        ("region", region_ordinal as u64),
+                        ("ring", ring_ordinal as u64),
+                        ("members", ring.entries.len() as u64),
+                    ],
+                );
                 roles.push(!ring.outer);
                 let mut members = Vec::new();
-                for entry in &ring.entries {
+                for (member_ordinal, entry) in ring.entries.iter().enumerate() {
+                    crate::design::profile_probe::program(
+                        &sketch.id,
+                        selection.record_index,
+                        "program-boundary-member-try",
+                        &[
+                            ("region", region_ordinal as u64),
+                            ("ring", ring_ordinal as u64),
+                            ("member", member_ordinal as u64),
+                        ],
+                    );
                     let Some(ids) = candidates.get(cursor) else {
+                        trace("guard-boundary-cursor-range", &[]);
                         return Ok(None);
                     };
                     let Some(next) = cursor.checked_add(1) else {
+                        trace("guard-boundary-cursor-overflow", &[]);
                         return Ok(None);
                     };
                     cursor = next;
@@ -200,6 +223,7 @@ fn resolve_with_work(
                         scoped,
                     )? {
                         if !allow_skip || skipped != 0 {
+                            trace("guard-boundary-skip-policy", &[]);
                             return Ok(None);
                         }
                         skipped += 1;
@@ -207,10 +231,12 @@ fn resolve_with_work(
                     }
                     let [entity] = ids.as_slice() else {
                         trace("boundary-identity-count", &[("candidates", ids.len())]);
+                        trace("guard-boundary-identity-count", &[]);
                         return Ok(None);
                     };
                     let [direction @ (0 | 1), ordinal, count] = entry.entry_fields else {
                         trace("boundary-direction-unread", &[]);
+                        trace("guard-boundary-direction-words", &[]);
                         return Ok(None);
                     };
                     members.push((
@@ -222,6 +248,7 @@ fn resolve_with_work(
                     ));
                 }
                 if members.is_empty() {
+                    trace("guard-boundary-empty-ring", &[]);
                     return Ok(None);
                 }
                 rings.push(members);
@@ -253,6 +280,7 @@ fn resolve_with_work(
                         scoped.ctx,
                     )?
                 else {
+                    trace("guard-boundary-exact-face", &[]);
                     return Ok(None);
                 };
                 joined |= face_joined;
@@ -306,9 +334,11 @@ fn resolve_with_work(
                         ),
                     ],
                 );
+                trace("guard-boundary-partial-proof", &[]);
                 return Ok(None);
             }
             let Some(selected) = selected.take() else {
+                trace("guard-boundary-partial-empty", &[]);
                 return Ok(None);
             };
             joined |= selected.joined_rings != 0;
@@ -324,6 +354,7 @@ fn resolve_with_work(
             "boundary-member-count",
             &[("consumed", cursor), ("candidates", candidates.len())],
         );
+        trace("guard-boundary-member-count", &[]);
         return Ok(None);
     }
     let profile = PlanarProfileRef::sketch_regions(id, regions)

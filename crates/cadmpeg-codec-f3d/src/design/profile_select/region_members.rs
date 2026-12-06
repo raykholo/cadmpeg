@@ -270,20 +270,57 @@ fn resolve_with_members(
         skip_non_boundary,
     }: MemberPolicy,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
+    crate::design::profile_probe::counted(&sketch.id, profile);
     let Some(selection) = profile.planar_region_selection() else {
+        crate::design::profile_probe::program(
+            &sketch.id,
+            profile.record_index,
+            "guard-prior-selection-unread",
+            &[],
+        );
         return Ok(None);
     };
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
+        crate::design::profile_probe::program(
+            &sketch.id,
+            profile.record_index,
+            "guard-prior-owner-range",
+            &[],
+        );
         return Ok(None);
     };
     let Some(regions) = selection.resolution_regions() else {
+        crate::design::profile_probe::program(
+            &sketch.id,
+            profile.record_index,
+            "guard-prior-atomic-coverage",
+            &[],
+        );
         return Ok(None);
     };
     let mut rings = Vec::new();
     let mut skipped = 0usize;
-    for region in regions {
+    for (ring_ordinal, region) in regions.into_iter().enumerate() {
+        crate::design::profile_probe::program(
+            &sketch.id,
+            profile.record_index,
+            "program-prior-ring-try",
+            &[
+                ("ring", ring_ordinal as u64),
+                ("members", region.members.len() as u64),
+            ],
+        );
         let mut members = Vec::new();
-        for member in &region.members {
+        for (member_ordinal, member) in region.members.iter().enumerate() {
+            crate::design::profile_probe::program(
+                &sketch.id,
+                profile.record_index,
+                "program-prior-member-try",
+                &[
+                    ("ring", ring_ordinal as u64),
+                    ("member", member_ordinal as u64),
+                ],
+            );
             if skip_non_boundary
                 && super::boundary_members::ignorable(
                     stream,
@@ -301,6 +338,12 @@ fn resolve_with_members(
                 )?
             {
                 if !allow_assumptions || skipped != 0 {
+                    crate::design::profile_probe::program(
+                        &sketch.id,
+                        profile.record_index,
+                        "guard-prior-skip-policy",
+                        &[],
+                    );
                     return Ok(None);
                 }
                 skipped += 1;
@@ -309,6 +352,12 @@ fn resolve_with_members(
             let Some(entity) =
                 sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
             else {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    profile.record_index,
+                    "guard-prior-identity-unresolved",
+                    &[],
+                );
                 return Ok(None);
             };
             members.push((
@@ -320,6 +369,12 @@ fn resolve_with_members(
             ));
         }
         if members.is_empty() {
+            crate::design::profile_probe::program(
+                &sketch.id,
+                profile.record_index,
+                "guard-prior-empty-ring",
+                &[],
+            );
             return Ok(None);
         }
         rings.push(members);
@@ -335,6 +390,12 @@ fn resolve_with_members(
     )?
     else {
         if skipped != 0 {
+            crate::design::profile_probe::program(
+                &sketch.id,
+                profile.record_index,
+                "guard-prior-unmatched-after-skip",
+                &[],
+            );
             return Ok(None);
         }
         let profile = crate::design::geometry::member_loop_union::resolve_rings(
@@ -346,6 +407,14 @@ fn resolve_with_members(
             resolution.ctx,
         )?
         .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok());
+        if profile.is_none() {
+            crate::design::profile_probe::program(
+                &sketch.id,
+                profile.record_index,
+                "guard-prior-union-unmatched",
+                &[],
+            );
+        }
         return Ok(profile);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
@@ -354,12 +423,24 @@ fn resolve_with_members(
             || selected.island_absence
             || crossing_runs_assumed)
     {
+        crate::design::profile_probe::program(
+            &sketch.id,
+            profile.record_index,
+            "guard-prior-assumption-policy",
+            &[],
+        );
         return Ok(None);
     }
     let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok();
     if profile.is_some() {
         if skipped != 0 {
             if !selected.identity_unique || selected.island_absence || crossing_runs_assumed {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    profile.record_index,
+                    "guard-prior-skipped-proof",
+                    &[],
+                );
                 return Ok(None);
             }
             resolution.profile_work.note_non_boundary_member_skipped();

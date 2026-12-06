@@ -5597,6 +5597,21 @@ fn profile_curve_selection_candidates(
                 && selection.record_index == record_index
         });
         let selection = available!(matches.next());
+        if crate::design::profile_probe::full_enabled() {
+            let placements = selection_placements(
+                resolution.placements,
+                stream,
+                selection.sketch_scope_record_index,
+                std::slice::from_ref(&selection),
+            );
+            if let [placement] = placements.as_slice() {
+                crate::design::profile_probe::compact(
+                    &crate::ids::neutral_sketch_id(placement),
+                    selection,
+                );
+            }
+        }
+
         if !selection.valid_layout()
             || selection.compact_references()
                 && !allow_compact_fragments
@@ -5621,6 +5636,9 @@ fn profile_curve_selection_candidates(
             .all(|selection| selection_owner_matches(placement, selection))
     {
         return None;
+    }
+    for selection in &selections {
+        crate::design::profile_probe::compact(&crate::ids::neutral_sketch_id(placement), selection);
     }
     let owner_reference = available!(u32::try_from(placement.entity_id.suffix()).ok());
     let sketch = crate::ids::neutral_sketch_id(placement);
@@ -5969,6 +5987,7 @@ pub(crate) fn resolved_sketch_profile_regions(
     sketch_entities: &[crate::design::sketches::SketchEntity],
     whole: bool,
 ) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
+    crate::design::profile_probe::counted(&sketch.id, profile);
     let selected = resolved_sketch_profile_loop_regions(
         stream,
         profile,
@@ -6008,23 +6027,57 @@ fn resolved_sketch_profile_cached_regions(
     sketch_entities: &[crate::design::sketches::SketchEntity],
     whole: bool,
 ) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
-    let selection = profile.planar_region_selection()?;
-    let owner = u32::try_from(profile.entity_id.suffix()).ok()?;
+    let selection = crate::design::profile_probe::require(
+        &sketch.id,
+        profile.record_index,
+        "guard-cache-selection-unread",
+        profile.planar_region_selection(),
+    )?;
+    let owner = crate::design::profile_probe::require(
+        &sketch.id,
+        profile.record_index,
+        "guard-cache-owner-range",
+        u32::try_from(profile.entity_id.suffix()).ok(),
+    )?;
     let mut found = Vec::new();
-    for selected in selection.selected_regions() {
+    for (region_ordinal, selected) in selection.selected_regions().into_iter().enumerate() {
         let groups = if whole {
             vec![selected.own]
         } else {
-            selected.resolution()?
+            crate::design::profile_probe::require(
+                &sketch.id,
+                profile.record_index,
+                "guard-cache-atomic-coverage",
+                selected.resolution(),
+            )?
         };
-        for rings in groups {
+        for (group_ordinal, rings) in groups.into_iter().enumerate() {
             let members = rings
                 .iter()
-                .map(|ring| {
+                .enumerate()
+                .map(|(ring_ordinal, ring)| {
+                    crate::design::profile_probe::program(
+                        &sketch.id,
+                        profile.record_index,
+                        "program-cache-ring-try",
+                        &[
+                            ("region", region_ordinal as u64),
+                            ("group", group_ordinal as u64),
+                            ("ring", ring_ordinal as u64),
+                            ("members", ring.members.len() as u64),
+                        ],
+                    );
                     let uses = ring
                         .members
                         .iter()
-                        .map(|member| {
+                        .enumerate()
+                        .map(|(member_ordinal, member)| {
+                            crate::design::profile_probe::program(
+                                &sketch.id,
+                                profile.record_index,
+                                "program-cache-member-try",
+                                &[("member", member_ordinal as u64)],
+                            );
                             Some((
                                 crate::design::sketches::SketchEntityUse {
                                     entity: sketch_profile_member_entity(
@@ -6034,23 +6087,65 @@ fn resolved_sketch_profile_cached_regions(
                                         sketch,
                                         curve_identities,
                                         sketch_entities,
-                                    )?
+                                    )
+                                    .or_else(|| {
+                                        crate::design::profile_probe::program(
+                                            &sketch.id,
+                                            profile.record_index,
+                                            "guard-cache-member-identity",
+                                            &[],
+                                        );
+                                        None
+                                    })?
                                     .clone(),
                                     reversed: member.incidence_flag,
                                 },
                                 member.incidence_values.map(u32::from),
                             ))
                         })
-                        .collect::<Option<Vec<_>>>()?;
+                        .collect::<Option<Vec<_>>>()
+                        .or_else(|| {
+                            crate::design::profile_probe::program(
+                                &sketch.id,
+                                profile.record_index,
+                                "guard-cache-member-map",
+                                &[],
+                            );
+                            None
+                        })?;
                     Some((ring.hole, uses))
                 })
-                .collect::<Option<Vec<_>>>()?;
+                .collect::<Option<Vec<_>>>()
+                .or_else(|| {
+                    crate::design::profile_probe::program(
+                        &sketch.id,
+                        profile.record_index,
+                        "guard-cache-member-map",
+                        &[],
+                    );
+                    None
+                })?;
             let region = crate::design::geometry::cached_profiles::matching_region(
                 sketch,
                 &members,
                 sketch_entities,
-            )?;
+            )
+            .or_else(|| {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    profile.record_index,
+                    "guard-cache-no-unique-region",
+                    &[],
+                );
+                None
+            })?;
             if found.contains(&region) {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    profile.record_index,
+                    "guard-cache-duplicate-region",
+                    &[],
+                );
                 return None;
             }
             found.push(region);
@@ -6069,28 +6164,67 @@ fn resolved_sketch_profile_loop_regions(
 ) -> Option<Vec<crate::design::profiles::SketchProfileRegion>> {
     use crate::design::profiles::SketchProfileRegion;
 
-    let selection = profile.planar_region_selection()?;
-    let owner_reference = u32::try_from(profile.entity_id.suffix()).ok()?;
+    let selection = crate::design::profile_probe::require(
+        &sketch.id,
+        profile.record_index,
+        "guard-cache-selection-unread",
+        profile.planar_region_selection(),
+    )?;
+    let owner_reference = crate::design::profile_probe::require(
+        &sketch.id,
+        profile.record_index,
+        "guard-cache-owner-range",
+        u32::try_from(profile.entity_id.suffix()).ok(),
+    )?;
     let mut regions = Vec::new();
     let mut outers = HashSet::new();
     let mut all_holes = HashSet::new();
-    for selected in selection.selected_regions() {
+    for (region_ordinal, selected) in selection.selected_regions().into_iter().enumerate() {
         let groups = if whole {
             vec![selected.own]
         } else {
-            selected.resolution()?
+            crate::design::profile_probe::require(
+                &sketch.id,
+                profile.record_index,
+                "guard-cache-atomic-coverage",
+                selected.resolution(),
+            )?
         };
-        for rings in groups {
+        for (group_ordinal, rings) in groups.into_iter().enumerate() {
             let mut outer = None;
             let mut holes = Vec::new();
-            for ring in rings {
+            for (ring_ordinal, ring) in rings.into_iter().enumerate() {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    profile.record_index,
+                    "program-loop-ring-try",
+                    &[
+                        ("region", region_ordinal as u64),
+                        ("group", group_ordinal as u64),
+                        ("ring", ring_ordinal as u64),
+                        ("members", ring.members.len() as u64),
+                    ],
+                );
                 if ring.has_extended_incidence() {
+                    crate::design::profile_probe::program(
+                        &sketch.id,
+                        profile.record_index,
+                        "guard-loop-extended-incidence",
+                        &[],
+                    );
                     return None;
                 }
                 let members = ring
                     .members
                     .iter()
-                    .map(|member| {
+                    .enumerate()
+                    .map(|(member_ordinal, member)| {
+                        crate::design::profile_probe::program(
+                            &sketch.id,
+                            profile.record_index,
+                            "program-cache-member-try",
+                            &[("member", member_ordinal as u64)],
+                        );
                         sketch_profile_member_entity(
                             stream,
                             owner_reference,
@@ -6100,17 +6234,52 @@ fn resolved_sketch_profile_loop_regions(
                             sketch_entities,
                         )
                     })
-                    .collect::<Option<Vec<_>>>()?;
+                    .collect::<Option<Vec<_>>>()
+                    .or_else(|| {
+                        crate::design::profile_probe::program(
+                            &sketch.id,
+                            profile.record_index,
+                            "guard-cache-member-map",
+                            &[],
+                        );
+                        None
+                    })?;
                 let index = explicit_region_matching_loop_index(&members, sketch)
-                    .or_else(|| loop_holding(&members, sketch))?;
+                    .or_else(|| loop_holding(&members, sketch))
+                    .or_else(|| {
+                        crate::design::profile_probe::program(
+                            &sketch.id,
+                            profile.record_index,
+                            "guard-loop-no-unique-loop",
+                            &[],
+                        );
+                        None
+                    })?;
                 if ring.hole {
                     holes.push(index);
                 } else if outer.replace(index).is_some() {
+                    crate::design::profile_probe::program(
+                        &sketch.id,
+                        profile.record_index,
+                        "guard-loop-multiple-outers",
+                        &[],
+                    );
                     return None;
                 }
             }
-            let outer = outer?;
+            let outer = crate::design::profile_probe::require(
+                &sketch.id,
+                profile.record_index,
+                "guard-loop-no-outer",
+                outer,
+            )?;
             if !outers.insert(outer) || !holes.iter().all(|hole| all_holes.insert(*hole)) {
+                crate::design::profile_probe::program(
+                    &sketch.id,
+                    profile.record_index,
+                    "guard-loop-reused-boundary",
+                    &[],
+                );
                 return None;
             }
             regions.push(SketchProfileRegion::loops(outer, holes).ok()?);
