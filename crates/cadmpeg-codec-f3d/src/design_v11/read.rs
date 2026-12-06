@@ -309,8 +309,12 @@ impl<'a> Index<'a> {
                     .filter_map(|group| {
                         let selected = group.selected.as_ref()?;
                         let stream = native_stream(&group.id)?;
-                        (selected.entity == DesignGroupEntity::Body)
-                            .then_some((stream, group, selected))
+                        (selected.entity == DesignGroupEntity::Face
+                            && matches!(
+                                group.role(),
+                                DesignOperandRole::BODIES_A | DesignOperandRole::BODIES_B
+                            ))
+                        .then_some((stream, group, selected))
                     })
                     .flat_map(|(stream, group, selected)| {
                         group
@@ -1170,7 +1174,7 @@ impl<'a> Read<'a> {
         }
         let key = (native_stream(&scope.id)?, scope.record_index, record);
         if let Some(Some((state, slot))) = self.index.body_members.get(&key) {
-            return Self::input(scope, *state, DesignGroupEntity::Body, *slot)
+            return Self::input(scope, *state, DesignGroupEntity::Face, *slot)
                 .map(|body| body.witness.clone());
         }
         let (recipe, slot) = (*self.index.edges.get(&key)?)?;

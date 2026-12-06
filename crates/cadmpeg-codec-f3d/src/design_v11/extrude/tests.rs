@@ -1261,7 +1261,7 @@ fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
         group(7, 130, &[131], DesignOperandRole::ROLE_0X5),
     ];
     let entities = [
-        DesignGroupEntity::Body,
+        DesignGroupEntity::Face,
         DesignGroupEntity::Face,
         DesignGroupEntity::Face,
     ];
@@ -1270,7 +1270,7 @@ fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
         group.selected = Some(DesignGroupSelection {
             entity,
             state_id: 4,
-            member_slots: vec![if entity == DesignGroupEntity::Body {
+            member_slots: vec![if group.role() == DesignOperandRole::BODIES_A {
                 Some(slot)
             } else {
                 None
