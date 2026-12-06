@@ -916,3 +916,47 @@ Spec §14.2 · layout: byte offsets · size: 49 B
 Unstated regions:
 
 - `0..48` (48 B): Dimension pair and unresolved properties. Relative to D.
+
+## `sheet_short_dimension_prefix`
+
+Spec §14.2 · layout: byte offsets · size: 20 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+
+Unstated regions:
+
+- `0..20` (20 B): Opaque prefix selected by the sheet selector.
+
+## `sheet_long_dimension_prefix`
+
+Spec §14.2 · layout: byte offsets · size: 110 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+
+Unstated regions:
+
+- `0..110` (110 B): Opaque prefix selected by the sheet selector.
+
+## `sheet_short_name_prefix`
+
+Spec §14.2 · layout: byte offsets · size: 57 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+
+Unstated regions:
+
+- `0..57` (57 B): Opaque prefix selected by the sheet selector.
+
+## `sheet_long_name_prefix`
+
+Spec §14.2 · layout: byte offsets · size: 75 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+
+Unstated regions:
+
+- `0..75` (75 B): Opaque prefix selected by the sheet selector.

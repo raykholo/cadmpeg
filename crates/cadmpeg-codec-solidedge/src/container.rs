@@ -68,7 +68,10 @@ pub(crate) fn detect(ctx: &DecodeContext<'_>, prefix: View<'_>) -> Result<Confid
         {
             Confidence::High
         }
-        _ => Confidence::No,
+        _ => match CompoundSnapshot::new(ctx, prefix) {
+            Ok(snapshot) if crate::drawing::is_drawing(ctx, &snapshot)? => Confidence::High,
+            _ => Confidence::No,
+        },
     })
 }
 
@@ -80,7 +83,8 @@ pub(crate) fn open<'a>(
     if !evidence(
         snapshot.entries().iter().map(CompoundEntry::path),
         snapshot.root_class(),
-    ) {
+    ) && !crate::drawing::is_drawing(ctx, &snapshot)?
+    {
         return Err(CodecError::WrongFormat(
             "Solid Edge directory signature or root class is absent".into(),
         ));

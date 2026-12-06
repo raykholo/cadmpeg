@@ -2218,3 +2218,51 @@ anchor = "A byte at `D + 48` selects the"
 offset = 0
 size = 48
 note = "Dimension pair and unresolved properties. Relative to D."
+
+[[record]]
+name = "sheet_short_dimension_prefix"
+kind = "byte"
+section = "14.2"
+anchor = "dimensions at `E + 20`"
+size = 20
+
+[[record.gap]]
+offset = 0
+size = 20
+note = "Opaque prefix selected by the sheet selector."
+
+[[record]]
+name = "sheet_long_dimension_prefix"
+kind = "byte"
+section = "14.2"
+anchor = "dimensions at `E + 110`"
+size = 110
+
+[[record.gap]]
+offset = 0
+size = 110
+note = "Opaque prefix selected by the sheet selector."
+
+[[record]]
+name = "sheet_short_name_prefix"
+kind = "byte"
+section = "14.2"
+anchor = "name count at `D + 57`"
+size = 57
+
+[[record.gap]]
+offset = 0
+size = 57
+note = "Opaque prefix selected by the sheet selector."
+
+[[record]]
+name = "sheet_long_name_prefix"
+kind = "byte"
+section = "14.2"
+anchor = "name count at `D + 75`"
+size = 75
+
+[[record.gap]]
+offset = 0
+size = 75
+note = "Opaque prefix selected by the sheet selector."
