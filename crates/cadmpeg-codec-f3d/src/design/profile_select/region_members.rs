@@ -398,7 +398,7 @@ fn resolve_with_members(
             );
             return Ok(None);
         }
-        let profile = crate::design::geometry::member_loop_union::resolve_rings(
+        let resolved = crate::design::geometry::member_loop_union::resolve_rings(
             sketch,
             entities,
             &rings,
@@ -407,7 +407,7 @@ fn resolve_with_members(
             resolution.ctx,
         )?
         .and_then(|regions| PlanarProfileRef::sketch_regions(sketch.id.clone(), regions).ok());
-        if profile.is_none() {
+        if resolved.is_none() {
             crate::design::profile_probe::program(
                 &sketch.id,
                 profile.record_index,
@@ -415,7 +415,7 @@ fn resolve_with_members(
                 &[],
             );
         }
-        return Ok(profile);
+        return Ok(resolved);
     };
     let crossing_runs_assumed = selected.crossing_runs_assumed();
     if !allow_assumptions
@@ -431,8 +431,8 @@ fn resolve_with_members(
         );
         return Ok(None);
     }
-    let profile = PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok();
-    if profile.is_some() {
+    let resolved = PlanarProfileRef::sketch_regions(sketch.id.clone(), selected.regions).ok();
+    if resolved.is_some() {
         if skipped != 0 {
             if !selected.identity_unique || selected.island_absence || crossing_runs_assumed {
                 crate::design::profile_probe::program(
@@ -458,7 +458,7 @@ fn resolve_with_members(
             resolution.profile_work.note_piece_partition_assumed();
         }
     }
-    Ok(profile)
+    Ok(resolved)
 }
 
 /// The entities of `sketch` whose curve records carry tail marker `1`. A
