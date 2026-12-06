@@ -231,3 +231,96 @@ fn a_hole_without_a_stored_diameter_uses_the_thread_minor_diameter_with_a_loss()
         .contains("Thread minor diameter as the bore"));
     assert!(losses[0].message.contains("stored HoleDiameter is absent"));
 }
+
+#[test]
+fn resolved_thread_pick_keeps_the_input_cylinder_in_millimetres() {
+    use cadmpeg_ir::features::evaluation::{
+        FeatureInputTopology, HistoricalFaceGeometry, HistoricalFaceSurface,
+    };
+    use cadmpeg_ir::geometry::analytic::CylinderSurface;
+    use cadmpeg_ir::geometry::InlineSurface;
+    use cadmpeg_ir::math::{Point3, Vector3};
+
+    let mut scope = DesignParameterScope::empty(
+        "f3d:Design/BulkStream.dat:scope#7",
+        crate::records::feature::scope::DesignFeatureKind::Thread,
+        7,
+    );
+    scope
+        .try_edit(|draft| {
+            draft.previous_history_state_id = Some(1);
+            draft.layout_fixture_tail();
+        })
+        .unwrap();
+    let feature = crate::ids::neutral_feature_id(&scope);
+    let prefix = crate::ids::feature_input_prefix(&feature, 1);
+    let historical = crate::ids::history_input_face_id(&prefix, 10);
+    let cylinder = CylinderSurface::try_new(
+        Point3::new(0.0, 0.0, 12.0),
+        Vector3::new(0.0, 0.0, -1.0),
+        Vector3::new(1.0, 0.0, 0.0),
+        4.0,
+    )
+    .unwrap();
+    let mut model = cadmpeg_ir::document::Model::default();
+    model.feature_input_topologies.push(FeatureInputTopology {
+        id: crate::ids::history_input_state_id(&prefix),
+        input_of: feature.clone(),
+        bodies: Default::default(),
+        faces: vec![historical.clone()].try_into().unwrap(),
+        edges: Default::default(),
+        vertices: Default::default(),
+        edge_geometry: Vec::new(),
+        face_owners: Vec::new(),
+        face_geometry: vec![HistoricalFaceGeometry {
+            face: historical,
+            surface: HistoricalFaceSurface::Cylinder(cylinder),
+            reversed: false,
+        }],
+        body_writers: Vec::new(),
+        native_ref: None,
+    });
+    let face = cadmpeg_ir::ids::FaceId::mint("f3d:brep:entity#10").unwrap();
+    let selection = resolved_selection(
+        &[face.clone()],
+        "f3d:Design/BulkStream.dat:group#8",
+        &model,
+        &feature,
+    )
+    .unwrap();
+    let Picks::Named(picks) = selection.picks else {
+        panic!("expected named picks")
+    };
+    assert_eq!(picks.as_slice().len(), 1);
+    let pick = &picks.as_slice()[0];
+    assert!(matches!(
+        pick.target,
+        cadmpeg_ir::design::selection::PickTarget::Native { within: None }
+    ));
+    assert_eq!(
+        pick.resolved,
+        Some(vec![cadmpeg_ir::design::refs::EntityRef::Face(
+            face.clone()
+        )])
+    );
+    assert_eq!(
+        pick.witness.as_ref().unwrap().surface,
+        Some(InlineSurface::Cylinder(cylinder))
+    );
+    model.feature_input_topologies.clear();
+    let selection = resolved_selection(
+        &[face.clone()],
+        "f3d:Design/BulkStream.dat:group#8",
+        &model,
+        &feature,
+    )
+    .unwrap();
+    let Picks::Named(picks) = selection.picks else {
+        panic!("expected named picks")
+    };
+    assert_eq!(
+        picks.as_slice()[0].resolved,
+        Some(vec![cadmpeg_ir::design::refs::EntityRef::Face(face)])
+    );
+    assert!(picks.as_slice()[0].witness.is_none());
+}
