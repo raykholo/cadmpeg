@@ -122,6 +122,28 @@ pub(super) fn project(
                         }
                     },
                 };
+                super::component_rollback::probe("timeline-record", record);
+                super::component_rollback::probe("timeline-scope", scope.is_some());
+                super::component_rollback::probe(
+                    "timeline-component-flag-hit",
+                    component_flags.contains_key(&(stream.to_owned(), record)),
+                );
+                super::component_rollback::probe(
+                    "timeline-scope-flags",
+                    scope.and_then(|scope| scope.tail_flags).is_some(),
+                );
+                super::component_rollback::probe(
+                    "timeline-effective-state",
+                    match scope
+                        .and_then(|scope| scope.tail_flags)
+                        .map(|flags| flags.rolled_back)
+                        .or_else(|| component_flags.get(&(stream.to_owned(), record)).copied())
+                    {
+                        Some(false) => 0,
+                        Some(true) => 1,
+                        None => 2,
+                    },
+                );
                 rolled_back.push(
                     scope
                         .and_then(|scope| scope.tail_flags)

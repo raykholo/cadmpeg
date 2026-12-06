@@ -223,10 +223,12 @@ pub(crate) fn project(
         losses.extend(joint::unbound(scope_joints, &ir.design.features));
         return Ok(Projected::default());
     }
+    component_rollback::probe("projection-has-sources", sources.is_some());
     let component_flags = sources
         .map(|sources| component_rollback::read(sources.scan, losses))
         .transpose()?
         .unwrap_or_default();
+    component_rollback::probe("projection-flag-count", component_flags.len());
     let documents = timeline::project(
         ctx,
         &stored,

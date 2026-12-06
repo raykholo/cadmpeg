@@ -9,6 +9,15 @@ use cadmpeg_core::decode::{bounded_len, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::report::loss::LossNote;
 use std::collections::{BTreeMap, BTreeSet};
+pub(super) fn probe(label: &str, value: impl std::fmt::Display) {
+    if std::env::var_os("CADMPEG_PROFILE_PROBE").is_some() {
+        eprintln!("f3d-component-rollback {label}={value}");
+    }
+}
+fn observed<T>(label: &str, value: Option<T>) -> Option<T> {
+    probe(label, value.is_some());
+    value
+}
 const GROUP: &str = "54F9ACE8-B5B8-4A6E-B582-64F629511DE4";
 const STEP: &str = "2D6E13A1-BBEF-4FB3-9277-00D99F634136";
 const OCCURRENCE: &str = "CE2913AA-CFE0-4F04-9102-24424ED3BCFA";
@@ -27,30 +36,45 @@ fn frame<'a>(
     bytes: &'a [u8],
     entity: u64,
 ) -> Option<&'a [u8]> {
-    let record = frames.iter().find(|record| record.entity_id == entity)?;
-    let body = bytes.get(record.start..record.member_end)?;
-    meta.types
+    probe("frame-entity", entity);
+    let record = observed(
+        "frame-index",
+        frames.iter().find(|record| record.entity_id == entity),
+    )?;
+    let body = observed("frame-extent", bytes.get(record.start..record.member_end))?;
+    let valid = meta
+        .types
         .iter()
         .enumerate()
         .any(|(ordinal, row)| {
             row.entities.values().any(|id| *id == entity)
                 && crate::metastream::indexed_header_selects(body, ordinal, entity)
         })
-        .then_some(body)
+        .then_some(body);
+    observed("frame-type-header", valid)
 }
 fn local(bytes: &[u8], at: &mut usize) -> Option<u64> {
-    let (target, inline) = take_reference(bytes, at)?.into_local()?;
-    inline.is_none().then_some(target)
+    let reference = observed("local-reference", take_reference(bytes, at))?;
+    let (target, inline) = observed("local-segment", reference.into_local())?;
+    probe("local-target", target);
+    observed("local-untyped", inline.is_none().then_some(target))
 }
 fn cross(bytes: &[u8], at: &mut usize) -> Option<(u32, u64)> {
-    match take_reference(bytes, at)? {
+    match observed("cross-reference", take_reference(bytes, at))? {
         Reference::CrossSegment {
             target,
             segment,
             inline_type_guid: None,
             asset_guid: None,
-        } => Some((segment, target)),
-        _ => None,
+        } => {
+            probe("cross-segment", segment);
+            probe("cross-target", target);
+            Some((segment, target))
+        }
+        _ => {
+            probe("cross-supported", false);
+            None
+        }
     }
 }
 fn owner(bytes: &[u8], group: u64) -> Option<bool> {
@@ -75,18 +99,29 @@ fn owner(bytes: &[u8], group: u64) -> Option<bool> {
 }
 fn root_map(bytes: &[u8]) -> Option<Vec<((u32, u64), u64)>> {
     use crate::layout::browser_component_occurrence_map_prefix as layout;
+    probe(
+        "root-key",
+        bytes.get(layout::KEY..layout::ZERO_WORD) == Some(&layout::KEY_VALUE[..]),
+    );
     if bytes.get(layout::KEY..layout::ZERO_WORD)? != layout::KEY_VALUE {
         return None;
     }
+    probe(
+        "root-zero-word",
+        View::u32_le_at(bytes, layout::ZERO_WORD) == Some(0),
+    );
     if View::u32_le_at(bytes, layout::ZERO_WORD)? != 0 {
         return None;
     }
     let mut at = layout::ROOT_INSTANCE;
     cross(bytes, &mut at)?;
+    probe("root-marker-position", at);
+    probe("root-marker", bytes.get(at) == Some(&1));
     if at != layout::MARKER || *bytes.get(at)? != 1 {
         return None;
     }
     let count = View::u32_le_at(bytes, layout::PAIR_COUNT)?;
+    probe("root-pair-count", count);
     at = layout::LEN;
     let count = bounded_len(u64::from(count), 26, bytes.len().checked_sub(at)?)?;
     let mut pairs = Vec::new();
@@ -95,11 +130,14 @@ fn root_map(bytes: &[u8]) -> Option<Vec<((u32, u64), u64)>> {
     for _ in 0..count {
         let key = cross(bytes, &mut at)?;
         let node = local(bytes, &mut at)?;
+        probe("root-pair-node", node);
         if !keys.insert(key) || !nodes.insert(node) {
+            probe("root-pair-unique", false);
             return None;
         }
         pairs.push((key, node));
     }
+    probe("root-map-complete", true);
     Some(pairs)
 }
 fn presence(
@@ -111,30 +149,41 @@ fn presence(
         .iter()
         .filter(|record| typed(meta, record.entity_id, ROOT))
         .collect::<Vec<_>>();
+    probe("browser-root-count", roots.len());
     let [root] = roots.as_slice() else {
         return None;
     };
-    let pairs = root_map(frame(meta, frames, bytes, root.entity_id)?)?;
+    let pairs = observed(
+        "browser-root-map",
+        root_map(frame(meta, frames, bytes, root.entity_id)?),
+    )?;
     let mut present = BTreeSet::new();
     let mut mapped = BTreeSet::new();
     for (key, node) in pairs {
         mapped.insert(key);
         let body = frame(meta, frames, bytes, node)?;
+        probe("browser-node-is-component", typed(meta, node, NODE));
         if typed(meta, node, NODE) {
             let mut at = crate::layout::base_feature_browser_component_node::ROOT_INSTANCE;
-            if cross(body, &mut at)? != key {
+            let occurrence = observed("browser-node-occurrence", cross(body, &mut at))?;
+            probe("browser-node-key-match", occurrence == key);
+            if occurrence != key {
                 return None;
             }
             present.insert(key);
         }
     }
+    probe("browser-present-count", present.len());
     Some((mapped, present))
 }
 fn read_inner(scan: &ContainerScan<'_>, losses: &mut Vec<LossNote>) -> Result<Flags, CodecError> {
     let mut flags = Flags::new();
+    probe("read-enter", true);
     let Some(asset) = scan.design_asset_folder() else {
+        probe("design-asset", false);
         return Ok(flags);
     };
+    probe("design-asset", true);
     let browsers = scan
         .entries
         .iter()
@@ -144,16 +193,22 @@ fn read_inner(scan: &ContainerScan<'_>, losses: &mut Vec<LossNote>) -> Result<Fl
                 && entry.name.contains("/FusionBrowserSegmentType")
         })
         .collect::<Vec<_>>();
+    probe("browser-stream-count", browsers.len());
     let [browser] = browsers.as_slice() else {
         return Ok(flags);
     };
     let prefix = browser.name.strip_suffix("MetaStream.dat").unwrap();
     let meta = scan.parsed_metastream(&browser.name)?;
+    probe("browser-meta-read", true);
     let bytes = scan.entry_bytes(&format!("{prefix}BulkStream.dat"))?;
+    probe("browser-bulk-read", true);
     let frames = crate::metastream::primary_record_frames(&meta, bytes.len())?;
+    probe("primary-frame-count", frames.len());
     let Some((mapped, present)) = presence(&meta, &frames, bytes) else {
+        probe("browser-presence-supported", false);
         return Ok(flags);
     };
+    probe("browser-presence-supported", true);
     for entry in &scan.entries {
         if !scan.is_design_stream(entry, ContainerRole::Metastream) {
             continue;
@@ -163,6 +218,7 @@ fn read_inner(scan: &ContainerScan<'_>, losses: &mut Vec<LossNote>) -> Result<Fl
         let meta = scan.parsed_metastream(&entry.name)?;
         let bytes = scan.entry_bytes(&bulk_name)?;
         let frames = crate::metastream::primary_record_frames(&meta, bytes.len())?;
+        probe("primary-frame-count", frames.len());
         let mut header = View::over_retained(scan.entry_bytes(&entry.name)?);
         let Some(length) = header.u32_le().and_then(|n| usize::try_from(n).ok()) else {
             continue;
@@ -170,29 +226,41 @@ fn read_inner(scan: &ContainerScan<'_>, losses: &mut Vec<LossNote>) -> Result<Fl
         if header.take(length).is_none() {
             continue;
         }
+        probe("design-meta-read", true);
         let Some(segment) = header.u32_le() else {
             continue;
         };
+        probe("design-segment", segment);
         if mapped.iter().any(|(key_segment, entity)| {
             *key_segment == segment && frame(&meta, &frames, bytes, *entity).is_none()
         }) {
+            probe("mapped-design-keys-live", false);
             continue;
         }
+        probe("mapped-design-keys-live", true);
         for group in frames
             .iter()
             .filter(|record| typed(&meta, record.entity_id, GROUP))
         {
+            probe("creation-group", group.entity_id);
             let Some(body) = frame(&meta, &frames, bytes, group.entity_id) else {
                 continue;
             };
             let mut at = crate::layout::new_component_group_prefix::STEP_REFERENCE;
             if body.get(crate::layout::indexed_design_record_header::LEN..at) != Some(&[0; 14][..])
             {
+                probe("group-prefix", false);
                 continue;
             }
-            let Some(step) = local(body, &mut at).filter(|id| typed(&meta, *id, STEP)) else {
+            probe("group-prefix", true);
+            let Some(step) = local(body, &mut at).filter(|id| {
+                let valid = typed(&meta, *id, STEP);
+                probe("step-type", valid);
+                valid
+            }) else {
                 continue;
             };
+            probe("step-id", step);
             let Some(body) = frame(&meta, &frames, bytes, step) else {
                 continue;
             };
@@ -201,16 +269,30 @@ fn read_inner(scan: &ContainerScan<'_>, losses: &mut Vec<LossNote>) -> Result<Fl
             {
                 continue;
             }
-            let Some(carrier) = local(body, &mut at).filter(|id| typed(&meta, *id, OCCURRENCE))
-            else {
+            let Some(carrier) = local(body, &mut at).filter(|id| {
+                let valid = typed(&meta, *id, OCCURRENCE);
+                probe("carrier-type", valid);
+                valid
+            }) else {
                 continue;
             };
+            probe("carrier-id", carrier);
             if frame(&meta, &frames, bytes, carrier).is_none() {
                 continue;
             }
+            probe(
+                "mapped-component-kind",
+                !mapped.contains(&(segment, carrier)) || present.contains(&(segment, carrier)),
+            );
             if mapped.contains(&(segment, carrier)) && !present.contains(&(segment, carrier)) {
                 continue;
             }
+            probe("carrier-mapped", mapped.contains(&(segment, carrier)));
+            probe("carrier-present", present.contains(&(segment, carrier)));
+            probe(
+                "reciprocal-readable",
+                owner(body, group.entity_id).is_some(),
+            );
             match owner(body, group.entity_id) {
                 Some(false) => continue,
                 None => {
@@ -223,6 +305,7 @@ fn read_inner(scan: &ContainerScan<'_>, losses: &mut Vec<LossNote>) -> Result<Fl
                 Some(true) => {}
             }
 
+            probe("flag-insert", group.entity_id);
             flags.insert(
                 (crate::ids::native_scope(&bulk_name), group.entity_id),
                 !present.contains(&(segment, carrier)),
@@ -236,9 +319,18 @@ pub(super) fn read(
     losses: &mut Vec<LossNote>,
 ) -> Result<Flags, CodecError> {
     match read_inner(scan, losses) {
-        Ok(flags) => Ok(flags),
-        Err(error @ CodecError::ResourceLimit(_)) => Err(error),
-        Err(_) => Ok(Flags::new()),
+        Ok(flags) => {
+            probe("flags-returned", flags.len());
+            Ok(flags)
+        }
+        Err(error @ CodecError::ResourceLimit(_)) => {
+            probe("resource-error", true);
+            Err(error)
+        }
+        Err(_) => {
+            probe("read-error", true);
+            Ok(Flags::new())
+        }
     }
 }
 
