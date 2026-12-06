@@ -24,7 +24,7 @@ fn partial_interval_selection_is_unique_and_checks_the_piece_ordinal() {
     })
     .collect::<Vec<_>>();
     let closed = crate::test_support::with_decode_context(|ctx| {
-        closed_sketch_profiles(ctx, &id, &entities, 1.0e-7)
+        crate::design::geometry::closed_sketch_profiles(ctx, &id, &entities, 1.0e-7)
     })
     .unwrap();
     assert_eq!(closed.regions.len(), 1);
