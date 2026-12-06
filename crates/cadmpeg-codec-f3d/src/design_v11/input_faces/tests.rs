@@ -43,6 +43,7 @@ fn state(count: usize) -> (Topology, BodyId) {
         id: surface.clone(),
         source_object: None,
         geometry: SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cylinder(cylinder(4.0))),
+        native_ref: None,
     });
     for i in 0..count {
         state.faces.push(Face {
