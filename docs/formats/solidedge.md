@@ -1113,7 +1113,8 @@ A sheet name has a four-byte little-endian `u32` count immediately before
 its UTF-16LE text. The count gives the number of UTF-16 code units. Relative
 to the start of the name frame, the count is at offset 0 and the text starts
 at offset 4. The name frame has a variable position relative to the dimension
-pair.
+pair. Name frames occur in working, background, 2D model, and view-section
+sheet objects. The count delimits the text; a trailing NUL is optional.
 
 The fixed layouts are in [the layout table](../layouts/solidedge.md#sheet_dimension_pair)
 and [the name header table](../layouts/solidedge.md#sheet_name_header).

@@ -130,8 +130,7 @@
 
 ### DR-1245. Drawing sheet selection and list framing
 
-**Question.** Which fields select working sheets and their order? Which
-count frames the initial reference sequence, and which fields locate the
+**Question.** Which fields select working sheets and their order? Does a count or a terminator frame the initial reference sequence, and and which fields locate the
 name frame and dimensions for each sheet kind?
 
 **Known.** A working sheet has an initial sequence of four-byte object
@@ -143,8 +142,10 @@ frame takes different values. Working sheets and view sections can have
 the same values in the scalar fields after the initial reference sequence.
 A sheet collection contains references to sheet objects and other classes.
 
-**Need.** Save a drawing with two working sheets, reverse their order, and
-rename each with a different length. Add a note and a view separately. Compare
+**Need.** Save three working sheets with distinct sizes. Change the third
+sheet number to one while retaining collection index order. Rename the first
+sheet with equal and longer UTF-16 lengths. Delete its view separately and
+change its background separately. Compare
 initial reference sequences and adjacent counts, scalar fields after each
 sequence, name-frame positions, and the owning collection and group records.
 Compare background, 2D model, and view-section records with working-sheet
