@@ -279,8 +279,8 @@ pub(crate) fn operands<'a>(
     } else {
         let control =
             enumeration(5, PmDcFeatureEnumFamily::Auxiliary, 3).ok_or(NativeReason::Slot(5))?;
-        if !matches!(control, 0 | 1) {
-            return Err(NativeReason::Slot(5));
+        if !matches!(control, 0..=2) {
+            return Err(NativeReason::Direction(control));
         }
         Some(control)
     };
@@ -345,7 +345,7 @@ pub(crate) fn operands<'a>(
     let direction_vector =
         cadmpeg_ir::units::UnitVector3::normalized(Vector3::new(span[0], span[1], span[2]))
             .ok_or(NativeReason::Axis)?;
-    let axis = RevolutionAxis {
+    let mut axis = RevolutionAxis {
         origin: cadmpeg_ir::features::geometry::FinitePoint3::new(Point3::new(
             origin[0] * 10.0,
             origin[1] * 10.0,
@@ -358,9 +358,20 @@ pub(crate) fn operands<'a>(
     let extent_type = super::extent_type_value(source.save_version_major);
     let extent_value =
         enumeration(3, PmDcFeatureEnumFamily::Extent, extent_type).ok_or(NativeReason::Slot(3))?;
+    if control == Some(2) && extent_value != 1 {
+        return Err(NativeReason::Direction(2));
+    }
     let travel = match extent_value {
         REVOLVE_EXTENT_FULL => std::f64::consts::TAU,
-        1 if control == Some(0) => angle_value.get(),
+        1 if control.is_some() => {
+            if control == Some(1)
+                && (angle_value.get() - std::f64::consts::TAU).abs() <= EPS_FULL_TURN_ANGLE
+            {
+                std::f64::consts::TAU
+            } else {
+                angle_value.get()
+            }
+        }
         // A full turn about the axis covers the same swept region in either
         // rotation direction.
         1 if (angle_value.get() - std::f64::consts::TAU).abs() <= EPS_FULL_TURN_ANGLE => {
@@ -372,10 +383,20 @@ pub(crate) fn operands<'a>(
         other => return Err(NativeReason::Extent(other)),
     };
     let angle = cadmpeg_ir::scalar::PositiveAngle::new(travel).ok_or(NativeReason::Angle)?;
+    let full_turn = (travel - std::f64::consts::TAU).abs() <= EPS_FULL_TURN_ANGLE;
+    if extent_value == 1 && control == Some(1) && !full_turn {
+        axis.direction = cadmpeg_ir::features::geometry::FeatureDirection3::new(
+            axis.direction.get().scale(-1.0),
+        )
+        .ok_or(NativeReason::Axis)?;
+    }
+    let termination = AngularTermination::Angle { angle };
     Ok(Operands {
         axis,
-        extent: RevolveExtent::OneSided {
-            termination: AngularTermination::Angle { angle },
+        extent: if control == Some(2) {
+            RevolveExtent::Symmetric { termination }
+        } else {
+            RevolveExtent::OneSided { termination }
         },
         op,
         unresolved_control,
