@@ -187,8 +187,10 @@ fn resolve_named_sketch_frame(
     scoped: ScopedExtrudeProfileResolution<'_>,
 ) -> Result<Option<crate::design::profiles::ProfileRef>, CodecError> {
     use crate::design::profiles::{PlanarProfileRef, ProfileRef};
-    let PlanarProfileRef::SketchSelection { sketch, selections } = held else {
-        return Ok(None);
+    let (sketch, selections) = match held {
+        PlanarProfileRef::Sketch(sketch) => (sketch, None),
+        PlanarProfileRef::SketchSelection { sketch, selections } => (sketch, Some(selections)),
+        _ => return Ok(None),
     };
     let Some(stream) = native_stream(&scope.id) else {
         return Ok(None);
@@ -213,27 +215,40 @@ fn resolve_named_sketch_frame(
         return Ok(None);
     }
     let frame = format!("{stream}:design-record-header#{}", operand.byte_offset());
-    if !selections
-        .iter()
-        .all(|name| name == &scope.id || name == &group.id || name == &frame)
-        || !sources.placements.iter().any(|placement| {
-            native_stream(&placement.id) == Some(stream)
-                && placement.entity_id == operand.entity_id
-                && crate::ids::neutral_sketch_id(placement) == *sketch
-        })
-    {
+    if selections.is_some_and(|selections| {
+        !selections
+            .iter()
+            .all(|name| name == &scope.id || name == &group.id || name == &frame)
+    }) || !sources.placements.iter().any(|placement| {
+        native_stream(&placement.id) == Some(stream)
+            && placement.entity_id == operand.entity_id
+            && crate::ids::neutral_sketch_id(placement) == *sketch
+    }) {
         return Ok(None);
     }
     let Some(source) = sources.sketches.iter().find(|source| source.id == *sketch) else {
         return Ok(None);
     };
+    if selections.is_none()
+        && resolved_sketch_profile_regions(
+            stream,
+            operand,
+            source,
+            sources.curve_identities,
+            sources.sketch_entities,
+            false,
+        )
+        .is_some()
+    {
+        return Ok(None);
+    }
     crate::design::profile_probe::emit(
         &source.id,
         Some(operand.record_index),
         "named-sketch-frame-start",
         &[],
     );
-    Ok(region_members::resolve(
+    if let Some(selected) = region_members::resolve(
         stream,
         operand,
         source,
@@ -241,8 +256,16 @@ fn resolve_named_sketch_frame(
         sources.sketch_entities,
         scoped,
         true,
-    )?
-    .map(ProfileRef::Planar))
+    )? {
+        return Ok(Some(ProfileRef::Planar(selected)));
+    }
+    let path = sources.path_resolution();
+    if let Some(selected) =
+        resolve_profile_curve_arrangement_regions_without_unions(group, &path, scoped)?
+    {
+        return Ok(Some(selected));
+    }
+    boundary_members::resolve(group, &path, scoped, true)
 }
 
 fn bind_one_extrude_profile_selection(
@@ -552,8 +575,9 @@ fn bind_one_extrude_profile_selection(
                     }
                     break 'feature_edit;
                 }
-                if let ProfileRef::Planar(held @ PlanarProfileRef::SketchSelection { .. }) =
-                    &*profile
+                if let ProfileRef::Planar(
+                    held @ (PlanarProfileRef::Sketch(_) | PlanarProfileRef::SketchSelection { .. }),
+                ) = &*profile
                 {
                     if let Some(selected) = resolve_named_sketch_frame(
                         held,

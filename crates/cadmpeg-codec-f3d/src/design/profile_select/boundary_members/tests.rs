@@ -391,3 +391,25 @@ fn exterior_flag_selects_the_inner_face_whose_ring_is_also_a_hole() {
     assert!(hole_boundaries.is_empty());
     assert!(losses.is_empty());
 }
+
+#[test]
+fn a_thirty_two_member_curve_chain_retains_the_complete_boundary() {
+    let mut spans = vec![((0.0, 0.0), (30.0, 0.0))];
+    for i in 0_u32..15 {
+        let y = 2.0 * f64::from(i);
+        spans.push(((30.0, y), (30.0, y + 2.0)));
+    }
+    spans.push(((30.0, 30.0), (0.0, 30.0)));
+    for i in 0_u32..15 {
+        let y = 30.0 - 2.0 * f64::from(i);
+        spans.push(((0.0, y), (0.0, y - 2.0)));
+    }
+    let (placement, sketch, curves, entities) = fixture(&spans);
+    let members = (1_u64..=32).map(|id| (id, false)).collect::<Vec<_>>();
+    let (selected, losses) = run(&placement, &sketch, &curves, &entities, &members, false);
+    let Some(ProfileRef::Planar(PlanarProfileRef::SketchRegions { regions, .. })) = selected else {
+        panic!("complete square boundary")
+    };
+    assert_eq!(regions.len(), 1);
+    assert!(losses.is_empty());
+}

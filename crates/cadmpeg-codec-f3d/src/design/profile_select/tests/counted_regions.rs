@@ -398,6 +398,12 @@ fn counted_selection_binds_a_partial_interval_without_a_whole_curve_loop() {
                 PlanarProfileRef::SketchRegions { .. }
             ))
         ));
+        let whole_sketch = PlanarProfileRef::Sketch(sketch.id.clone());
+        assert!(
+            super::super::resolve_named_sketch_frame(&whole_sketch, &scope, &sources, scoped)
+                .unwrap()
+                .is_none()
+        );
         let foreign = PlanarProfileRef::sketch_selection(
             sketch.id.clone(),
             vec!["stream:other-group".into()],
