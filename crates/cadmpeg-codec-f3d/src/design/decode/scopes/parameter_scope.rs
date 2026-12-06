@@ -2681,6 +2681,12 @@ pub(in crate::design::decode) fn parse_parameter_scope_with_type_guid(
             {
                 let construction = Some(scope::DesignExtrudeScope {
                     extrude_prologue: Some(prologue),
+                    thin_wall_locations: super::extrude::thin_wall_locations(
+                        bytes,
+                        start,
+                        *reference_count_at,
+                        reference_members,
+                    ),
                     ..scope::DesignExtrudeScope::default()
                 });
                 if let scope::DesignScopePayloadMut::Extrude(slot) = scope.payload_mut() {

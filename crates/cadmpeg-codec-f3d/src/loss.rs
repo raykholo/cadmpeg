@@ -606,6 +606,8 @@ pub(crate) enum F3dLossCode {
     /// An Extrude reads the offset of a target along the outward normal of the target face.
     FeatureExtrudeTargetOffsetAssumed,
     FeatureExtrudeZeroSideTaperIgnored,
+    FeatureExtrudeWallAssumed,
+    FeatureExtrudeWallUnread,
     /// An Extrude face profile's inferred face set lists unresolved members in face-slot order.
     FeatureExtrudeProfileFaceOrderAssumed,
     /// An Extrude face profile's end-cap search stopped at a local cap.
@@ -1529,6 +1531,8 @@ impl F3dLossCode {
             }
             Self::FeatureExtrudeTargetOffsetAssumed => "feature.extrude-target-offset-assumed",
             Self::FeatureExtrudeZeroSideTaperIgnored => "feature.extrude-zero-side-taper-ignored",
+            Self::FeatureExtrudeWallAssumed => "feature.extrude-wall-assumed",
+            Self::FeatureExtrudeWallUnread => "feature.extrude-wall-unread",
             Self::FeatureExtrudeProfileFaceOrderAssumed => {
                 "feature.extrude-profile-face-order-assumed"
             }
@@ -2249,6 +2253,8 @@ impl F3dLossCode {
             | Self::FeatureExtrudeStartFaceAbsentAssumed
             | Self::FeatureExtrudeStartOffsetDirectionAssumed
             | Self::FeatureExtrudeTargetOffsetAssumed
+            | Self::FeatureExtrudeWallAssumed
+            | Self::FeatureExtrudeWallUnread
             | Self::FeatureExtrudeZeroSideTaperIgnored
             | Self::FeatureExtrudeProfileFaceOrderAssumed
             | Self::FeatureExtrudeProfileFaceSearchCapped
@@ -2761,6 +2767,8 @@ impl F3dLossCode {
             | Self::FeatureExtrudeStartFaceAbsentAssumed
             | Self::FeatureExtrudeStartOffsetDirectionAssumed
             | Self::FeatureExtrudeTargetOffsetAssumed
+            | Self::FeatureExtrudeWallAssumed
+            | Self::FeatureExtrudeWallUnread
             | Self::FeatureExtrudeZeroSideTaperIgnored
             | Self::FeatureExtrudeProfileFaceOrderAssumed
             | Self::FeatureExtrudeProfileFaceSearchCapped
@@ -3410,6 +3418,8 @@ mod tests {
                 "feature.extrude-start-offset-direction-assumed",
                 "feature.extrude-target-offset-assumed",
                 "feature.extrude-zero-side-taper-ignored",
+                "feature.extrude-wall-assumed",
+                "feature.extrude-wall-unread",
                 "feature.extrude-profile-face-order-assumed",
                 "feature.extrude-profile-face-search-capped",
                 "feature.extrude-profile-cap-faces-inferred",

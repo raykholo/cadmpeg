@@ -2078,7 +2078,8 @@ fn extrude_scope_is_absent(extrude: Option<&DesignExtrudeScope>) -> bool {
     match extrude {
         None => true,
         Some(extrude) => {
-            extrude.extrude_prologue.is_none()
+            extrude.thin_wall_locations.is_none()
+                && extrude.extrude_prologue.is_none()
                 && extrude.fixed_extrude_parameters.is_none()
                 && extrude.extrude_profile.is_none()
                 && extrude.extrude_native_profiles.is_none()
@@ -2118,6 +2119,9 @@ pub(crate) struct DesignBaseFlangeScope {
 /// Extrude-specific records carried by an Extrude parameter scope.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub(crate) struct DesignExtrudeScope {
+    /// Wall locations in travel-side order: inside, centered, outside.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) thin_wall_locations: Option<[u32; 2]>,
     /// Extrude fixed prologue.
     #[serde(
         default,

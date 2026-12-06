@@ -9,7 +9,9 @@ use cadmpeg_ir::design::ops::shared::{Limit, Span};
 use cadmpeg_ir::design::ops::swept::{
     DraftNeutral, Extrude, ExtrudeDirection, ExtrudeDraft, ExtrudeOrigin, HoleDraft,
 };
-use cadmpeg_ir::design::options::{BodyForm, LimitOffset, NativeOption, NativeOptions, Targets};
+use cadmpeg_ir::design::options::{
+    BodyForm, LimitOffset, NativeOption, NativeOptions, Targets, Thickness, ThinWall, WallSide,
+};
 use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::selection::{
     Anchor, NativeOwner, Ordered, OrderedSelection, PickTarget, Picks,
@@ -17,7 +19,7 @@ use cadmpeg_ir::design::selection::{
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
 use cadmpeg_ir::math::Vector3;
 use cadmpeg_ir::report::loss::LossNote;
-use cadmpeg_ir::scalar::{Angle, Length};
+use cadmpeg_ir::scalar::{Angle, Length, PositiveLength};
 
 use super::body::{construction, input, output, Source, MM_PER_CM};
 use super::pattern::has_role;
@@ -282,9 +284,6 @@ pub(super) fn extrude(
             )),
         );
     }
-    if WALLS.iter().any(|role| !source.held(role).is_empty()) {
-        source.unstated("the wall thickness");
-    }
     for (role, key) in [
         (WALLS[0], cadmpeg_ir::codec_name!("f3d:Side1WallThickness")),
         (WALLS[1], cadmpeg_ir::codec_name!("f3d:Side2WallThickness")),
@@ -296,7 +295,8 @@ pub(super) fn extrude(
             );
         }
     }
-    let body = body_form(Some(prologue.solid_operation()));
+    let body = thin_body(stored, sides, source, losses, &mut native_options)
+        .unwrap_or_else(|| body_form(Some(prologue.solid_operation())));
     let targets = targets(prologue.operation(), source);
     Some(FeatureOperation::Extrude(Box::new(Extrude {
         profile,
@@ -366,6 +366,85 @@ pub(super) fn targets(operation: DesignExtrudeOperation, source: &mut Source<'_>
         return Targets::unread(Anchor::Input);
     }
     Targets::Selected(source.role_members(bodies, "the target bodies"))
+}
+
+fn thin_body(
+    stored: &DesignExtrudeScope,
+    sides: Sides,
+    source: &mut Source<'_>,
+    losses: &mut Vec<LossNote>,
+    native: &mut NativeOptions,
+) -> Option<Option<BodyForm>> {
+    if stored.thin_wall_locations.is_none() && WALLS.iter().all(|role| source.held(role).is_empty())
+    {
+        return None;
+    }
+    let walls = WALLS.map(|role| measure(role, Quantity::LENGTH, None, source));
+    let locations = stored.thin_wall_locations.unwrap_or([0, 0]);
+    for (location, key) in locations.into_iter().zip([
+        cadmpeg_ir::codec_name!("f3d:Side1WallLocation"),
+        cadmpeg_ir::codec_name!("f3d:Side2WallLocation"),
+    ]) {
+        native.insert(
+            key,
+            NativeOption::Integer(Dimension::Literal(i64::from(location))),
+        );
+    }
+    let preferred = usize::from(sides == Sides::Second);
+    let index = if walls[preferred].is_some() {
+        preferred
+    } else {
+        1 - preferred
+    };
+    let wall = walls[index].as_ref();
+    let Some(wall) = wall.filter(|wall| wall.value > 0.0) else {
+        source.unstated("the wall thickness");
+        losses.push(F3dLossCode::FeatureExtrudeWallUnread.note(format!(
+            "Extrude {} has no positive wall thickness.",
+            source.feature
+        )));
+        return Some(None);
+    };
+    let unequal = matches!(sides, Sides::Two | Sides::Same)
+        && match (&walls[0], &walls[1]) {
+            (Some(a), Some(b)) => a.value != b.value || locations[0] != locations[1],
+            _ => true,
+        };
+    if unequal
+        || sides == Sides::Same
+        || stored.thin_wall_locations.is_none()
+        || locations[index] == 2
+    {
+        losses.push(F3dLossCode::FeatureExtrudeWallAssumed.note(format!(
+            "Extrude {} assumes location 2 is outside, absent location is inside, and the first active side wall applies through the span when side walls differ; same-direction wall spans use the signed-distance interval.",
+            source.feature
+        )));
+    }
+    let value = wall.times(1.0, PositiveLength::new)?;
+    let thickness = match locations[index] {
+        0 => Thickness::OneSide {
+            value: Some(value),
+            side: Some(WallSide::Inside),
+        },
+        1 => Thickness::Symmetric(value),
+        2 => Thickness::OneSide {
+            value: Some(value),
+            side: Some(WallSide::Outside),
+        },
+        _ => {
+            source.unstated("the wall placement");
+            losses.push(F3dLossCode::FeatureExtrudeWallUnread.note(format!(
+                "Extrude {} has an unread wall location.",
+                source.feature
+            )));
+            return Some(None);
+        }
+    };
+    Some(Some(BodyForm::Thin(ThinWall {
+        thickness,
+        ends: None,
+        corner_round: None,
+    })))
 }
 
 pub(super) fn body_form(solid: Option<bool>) -> Option<BodyForm> {
@@ -476,7 +555,7 @@ fn extent(
             Limit::ThroughAll,
             Sides::Two,
         ),
-        Some(Form::TwoSidedTargetToDistanceOptionZero) => {
+        Some(Form::TwoSidedTargetToDistanceOptionZero | Form::TwoSidedTargetToDistance) => {
             let distance = measures.along.as_ref().or(measures.against.as_ref());
             let start = match distance {
                 Some(distance) if distance.value == 0.0 => Limit::AtOrigin,
@@ -820,11 +899,14 @@ fn unused(
             | Form::TwoSidedDistanceToFace
             | Form::TwoSidedDistanceToFaceControlOne
             | Form::TwoSidedTargetToDistanceOptionZero
+            | Form::TwoSidedTargetToDistance
             | Form::SymmetricDistance
     );
     let against = match extent {
         Form::TwoSidedDistance => true,
-        Form::TwoSidedTargetToDistanceOptionZero => measures.along.is_none(),
+        Form::TwoSidedTargetToDistanceOptionZero | Form::TwoSidedTargetToDistance => {
+            measures.along.is_none()
+        }
         _ => false,
     };
     let both = matches!(
@@ -836,7 +918,9 @@ fn unused(
     let targets = [
         both || matches!(
             extent,
-            Form::TwoSidedTargetToDistanceOptionZero | Form::OneSidedToFace
+            Form::TwoSidedTargetToDistanceOptionZero
+                | Form::TwoSidedTargetToDistance
+                | Form::OneSidedToFace
         ),
         both || matches!(
             extent,

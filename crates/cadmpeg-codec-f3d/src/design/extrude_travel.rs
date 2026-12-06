@@ -130,6 +130,7 @@ impl<'a> LimitGroups<'a> {
             Some(
                 DesignExtrudeExtent::OneSidedToFace
                     | DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero
+                    | DesignExtrudeExtent::TwoSidedTargetToDistance
                     | DesignExtrudeExtent::TwoSidedToTargetsOptionZero
                     | DesignExtrudeExtent::TwoSidedToTargetsOptionTwo
             )
@@ -358,7 +359,7 @@ pub(crate) fn read<'a>(
         Some(Form::TwoSidedThroughAllToFace) => {
             TravelSides::Two(TravelEnd::ThroughAll, target(limits.end(), 1))
         }
-        Some(Form::TwoSidedTargetToDistanceOptionZero) => {
+        Some(Form::TwoSidedTargetToDistanceOptionZero | Form::TwoSidedTargetToDistance) => {
             let length = along.map(|(along, _)| along).or_else(|| measures.against());
             match length {
                 Some(0.0) => TravelSides::One(target(limits.end(), 0)),

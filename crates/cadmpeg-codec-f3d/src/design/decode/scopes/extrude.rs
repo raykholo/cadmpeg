@@ -1505,7 +1505,7 @@ fn exact_current_extrude_prologue_with(
             && target_option == Some(1)
         {
             match payload_second_value? {
-                1 => return None,
+                1 => payload_second?,
                 2 => payload_second?,
                 _ => reference_count_at.checked_sub(4)?,
             }
@@ -1654,6 +1654,7 @@ fn exact_current_extrude_prologue_with(
         side_extent_discriminators,
         target_option,
     ) {
+        (2, [2, 1], Some(1)) => Some(DesignExtrudeExtent::TwoSidedTargetToDistance),
         (2, [2, 1], Some(0)) => Some(DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero),
         (2, [2, 2], Some(0)) => Some(DesignExtrudeExtent::TwoSidedToTargetsOptionZero),
         (2, [2, 2], Some(2)) => Some(DesignExtrudeExtent::TwoSidedToTargetsOptionTwo),
@@ -2458,3 +2459,60 @@ fn exact_class_338_two_sided_distance_extrude_prologue(
 
 #[cfg(test)]
 mod tests;
+
+pub(super) fn thin_wall_locations(
+    bytes: &[u8],
+    start: usize,
+    reference_count_at: usize,
+    references: &[u32],
+) -> Option<[u32; 2]> {
+    let mut found = None;
+    for at in start..reference_count_at {
+        if bytes.get(at) != Some(&1) {
+            continue;
+        }
+        let mut cursor = at.checked_add(1)?;
+        let mut locations = [0; 2];
+        let mut valid = true;
+        let mut present = 0;
+        for location in &mut locations {
+            let Some(value) = View::u32_le_at(bytes, cursor) else {
+                valid = false;
+                break;
+            };
+            *location = value;
+            cursor = cursor.checked_add(4)?;
+            if value > 2 {
+                valid = false;
+                break;
+            }
+            match bytes.get(cursor) {
+                Some(0) => cursor = cursor.checked_add(1)?,
+                Some(1)
+                    if marked_record_reference(bytes, cursor)
+                        .is_some_and(|target| references.contains(&target)) =>
+                {
+                    cursor = cursor.checked_add(11)?;
+                    present += 1;
+                }
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if valid
+            && present > 0
+            && cursor <= reference_count_at
+            && View::u32_le_at(bytes, cursor) == Some(1)
+            && marked_record_reference(bytes, cursor.checked_add(4)?)
+                .is_some_and(|target| references.contains(&target))
+        {
+            if found.is_some() {
+                return None;
+            }
+            found = Some(locations);
+        }
+    }
+    found
+}

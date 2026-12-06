@@ -2332,11 +2332,21 @@ The same two-edge ambiguity can remain after the candidate-boundary, deletion, a
 
 **Question.** Where does a two-sided distance Extrude with distances of opposite sign put its solid when a side has a draft, and when it has a wall thickness?
 
-**Known.** `f3d.md` §3.1 states that the two distances place the solid's ends at `AlongDistance` and at the negated `AgainstDistance` on the profile normal, with the solid between them. A controlled save confirms this for solid Extrudes with every sign pair (+20/−5, −20/+5, −20/−5 and +20/+5 mm give final bodies spanning 5…20, −20…−5, −20…5 and −5…20 mm), and two Extrudes of another design agree. The decoder reads distances of opposite sign as a one-sided Extrude from an offset profile plane at the nearer end. In the same save, an Extrude of −20/+5 mm with a 5° draft on side one spans −20…0 mm: the solid reaches the profile plane. Wall-thickness Extrudes of open chains of +20/−5 and −20/+5 mm span 5…20 and −20…−5 mm, but a wall-thickness Extrude of a closed profile of 50/−2 mm in another design records a body centre 25 mm above its profile plane. Recorded body centres are bounding-box centres in the controlled save, so that body spans 0…50 mm, not 2…50 mm; its parameter roles and extent form equal those of the open-chain Extrudes. The decoder keeps both forms native.
+**Known.** `f3d.md` §3.1 states that the two distances place the solid's ends at `AlongDistance` and at the negated `AgainstDistance` on the profile normal, with the solid between them. A controlled save confirms this for solid Extrudes with every sign pair (+20/−5, −20/+5, −20/−5 and +20/+5 mm give final bodies spanning 5…20, −20…−5, −20…5 and −5…20 mm), and two Extrudes of another design agree. The decoder reads distances of opposite sign as a one-sided Extrude from an offset profile plane at the nearer end. In the same save, an Extrude of −20/+5 mm with a 5° draft on side one spans −20…0 mm: the solid reaches the profile plane. Wall-thickness Extrudes of open chains of +20/−5 and −20/+5 mm span 5…20 and −20…−5 mm, but a wall-thickness Extrude of a closed profile of 50/−2 mm in another design records a body centre 25 mm above its profile plane. Recorded body centres are bounding-box centres in the controlled save, so that body spans 0…50 mm, not 2…50 mm; its parameter roles and extent form equal those of the open-chain Extrudes. The decoder states the wall placement from the thin-wall block. Its same-direction wall span uses the signed-distance reading with `feature.extrude-wall-assumed`; the drafted span remains open.
 
 **Need.** Saves of drafted Extrudes with distances of opposite sign, with the draft on either side and with several drafts, and wall-thickness Extrudes with distances of opposite sign of a closed profile and of an open chain, with each wall location.
 
 **Conflict.** None.
+
+### DR-1164. Extrude wall placement outside the profile and unequal travel-side walls
+
+**Question.** Does wall location `2` put the wall outside the profile, and how do unequal travel-side walls meet at the profile plane?
+
+**Known.** The thin-wall block stores an enabled byte, then a location u32 and a nullable wall-owner reference for each travel side. Wall parameters store the whole thickness in centimetres. Locations `0` and `1` select inside and centered placement. Each travel side has its own location and thickness. The neutral Extrude has one wall definition for its whole span.
+
+**Need.** A thin Extrude with location Side 2, then two-sided thin Extrudes with unequal thicknesses and unequal locations. Compare the wall faces on both sides of the profile plane.
+
+**Note.** The decoder reads location `2` as outside. With unequal travel-side walls it applies the first active side's wall through the span and retains both native walls. With an unread location block it assumes inside placement. Each assumption charges `feature.extrude-wall-assumed`. A same-direction span retains the signed-distance reading of DR-1080 under the same loss.
 
 ### DR-1081. Assemble scopes with associated references, and the motion of version-6 joints
 

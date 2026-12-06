@@ -60,8 +60,7 @@ fn two_sided_distances_of_every_sign_pair_span_the_final_bodies() {
     }
 }
 
-/// Draft and wall thickness are native options of a typed Extrude that does
-/// not state all its members.
+/// Draft and wall thickness retain their native parameter references.
 #[test]
 fn drafted_and_wall_thickness_extrudes_keep_their_native_options() {
     let ir = decoded();
@@ -77,6 +76,10 @@ fn drafted_and_wall_thickness_extrudes_keep_their_native_options() {
         for option in options {
             assert!(!extrude["native_options"][*option].is_null(), "{extrude}");
         }
-        assert_eq!(feature["unstated"], "members", "{feature}");
+        if name == "Extrude6" {
+            assert_eq!(extrude["output"]["body"]["kind"], "thin", "{extrude}");
+        } else {
+            assert_eq!(feature["unstated"], "members", "{feature}");
+        }
     }
 }

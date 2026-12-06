@@ -332,7 +332,7 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
                         && side_one_offset_count == 0
                         && side_two_offset_count == 1
                 }
-                records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero => {
+                records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero | records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistance => {
                     ((has_one_along_carrier && against_count == 0 && !has_fixed_against)
                         || (along_count == 0 && !has_fixed_along && has_one_against_carrier))
                         && side_one_offset_count == 1
@@ -402,7 +402,7 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
                 }
             };
             let target_face_group_count = match extrude_extent {
-                records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero => {
+                records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero | records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistance => {
                     1usize.checked_sub(target_shape_group_count)
                 }
                 records::feature::extrude::DesignExtrudeExtent::TwoSidedToTargetsOptionZero
@@ -440,7 +440,7 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
                     .cmp(&right.scope_reference_ordinal)
             });
             let expected_face_roles = match (extrude_start, extrude_extent) {
-                (start, records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero
+                (start, records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero | records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistance
                     | records::feature::extrude::DesignExtrudeExtent::TwoSidedToTargetsOptionZero
                     | records::feature::extrude::DesignExtrudeExtent::TwoSidedToTargetsOptionTwo
                     | records::feature::extrude::DesignExtrudeExtent::TwoSidedThroughAllToFace) => {

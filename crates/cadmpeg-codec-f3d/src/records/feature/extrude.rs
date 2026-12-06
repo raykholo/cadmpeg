@@ -57,6 +57,7 @@ pub(crate) enum DesignExtrudeExtent {
     TwoSidedDistanceToFaceControlOne,
     TwoSidedDistanceThroughAll,
     TwoSidedTargetToDistanceOptionZero,
+    TwoSidedTargetToDistance,
     TwoSidedToTargetsOptionZero,
     TwoSidedToTargetsOptionTwo,
     TwoSidedThroughAllToFace,

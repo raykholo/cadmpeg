@@ -57405,3 +57405,46 @@ offset = 55
 type = "u32"
 source = "spec"
 anchor = "the typed body-operand reference prefix has 59 bytes"
+
+[[record]]
+name = "extrude_thin_wall_pair"
+kind = "byte"
+section = "3.1"
+size = 31
+anchor = "The thin-wall block starts with the enabled byte"
+note = "Offsets start at the enabled byte. This fixed form has both wall-owner references present. An absent reference occupies one zero byte and shifts the following fields ten bytes earlier."
+
+[[record.field]]
+name = "enabled"
+offset = 0
+type = "u8"
+source = "spec"
+anchor = "The thin-wall block starts with the enabled byte"
+
+[[record.field]]
+name = "first_location"
+offset = 1
+type = "u32"
+source = "spec"
+anchor = "Each side stores its wall location followed by its nullable wall-owner reference"
+
+[[record.field]]
+name = "first_wall_owner"
+offset = 5
+type = "bytes[11]"
+source = "spec"
+anchor = "Each side stores its wall location followed by its nullable wall-owner reference"
+
+[[record.field]]
+name = "second_location"
+offset = 16
+type = "u32"
+source = "spec"
+anchor = "Each side stores its wall location followed by its nullable wall-owner reference"
+
+[[record.field]]
+name = "second_wall_owner"
+offset = 20
+type = "bytes[11]"
+source = "spec"
+anchor = "Each side stores its wall location followed by its nullable wall-owner reference"

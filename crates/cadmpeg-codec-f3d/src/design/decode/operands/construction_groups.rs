@@ -278,6 +278,7 @@ pub(super) fn extrude_operand_role(
                         extent,
                         DesignExtrudeExtent::OneSidedToFace
                             | DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero
+                            | DesignExtrudeExtent::TwoSidedTargetToDistance
                             | DesignExtrudeExtent::TwoSidedToTargetsOptionZero
                             | DesignExtrudeExtent::TwoSidedToTargetsOptionTwo
                             | DesignExtrudeExtent::TwoSidedThroughAllToFace

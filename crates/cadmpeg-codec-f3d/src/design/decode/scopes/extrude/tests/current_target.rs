@@ -27,7 +27,10 @@ fn current_two_face_extent_uses_payload_field_before_terminal_zero() {
         }
     ));
     bytes[second..second + 4].copy_from_slice(&1u32.to_le_bytes());
-    assert!(parse(&bytes).is_none());
+    assert_eq!(
+        parse(&bytes).unwrap().extent(),
+        Some(DesignExtrudeExtent::TwoSidedTargetToDistance)
+    );
     bytes[second..second + 4].copy_from_slice(&2u32.to_le_bytes());
     bytes[first + target::TARGET_OPTION..first + target::TARGET_OPTION + 4].fill(0);
     assert!(parse(&bytes).is_none());
@@ -79,4 +82,41 @@ fn offset_23_prologue_decodes_operation_and_distance() {
     ));
     bytes[22] = 1;
     assert!(parse(&bytes).is_none());
+}
+
+#[test]
+fn thin_wall_pair_reads_locations_and_nullable_owners() {
+    let reference = |bytes: &mut [u8], at: usize, target: u32| {
+        bytes[at] = 1;
+        bytes[at + 1..at + 5].copy_from_slice(&target.to_le_bytes());
+    };
+    for locations in [[0u32, 0], [1, 1], [2, 2], [0, 1]] {
+        let mut bytes = vec![0; 46];
+        bytes[0] = 1;
+        bytes[1..5].copy_from_slice(&locations[0].to_le_bytes());
+        reference(&mut bytes, 5, 10);
+        bytes[16..20].copy_from_slice(&locations[1].to_le_bytes());
+        reference(&mut bytes, 20, 11);
+        bytes[31..35].copy_from_slice(&1u32.to_le_bytes());
+        reference(&mut bytes, 35, 12);
+        assert_eq!(
+            super::super::thin_wall_locations(&bytes, 0, 46, &[10, 11, 12]),
+            Some(locations)
+        );
+        bytes[0] = 0;
+        assert_eq!(
+            super::super::thin_wall_locations(&bytes, 0, 46, &[10, 11, 12]),
+            None
+        );
+    }
+    let mut bytes = vec![0; 26];
+    bytes[0] = 1;
+    reference(&mut bytes, 5, 10);
+    bytes[21..25].copy_from_slice(&1u32.to_le_bytes());
+    bytes.resize(36, 0);
+    reference(&mut bytes, 25, 12);
+    assert_eq!(
+        super::super::thin_wall_locations(&bytes, 0, 36, &[10, 12]),
+        Some([0, 0])
+    );
 }

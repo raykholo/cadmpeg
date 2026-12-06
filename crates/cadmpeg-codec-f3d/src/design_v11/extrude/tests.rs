@@ -691,7 +691,11 @@ fn the_taper_of_a_cut_is_an_option_and_a_zero_taper_is_none() {
 fn the_wall_thickness_is_an_option() {
     let document = length(document(DISTANCE), "AlongDistance", 8.0);
     let stated = length(document, "Side1WallThickness", 1.0).stated();
-    assert!(stated.marked && stated.lost("the wall thickness"));
+    assert!(!stated.lost("the wall thickness"));
+    assert!(matches!(
+        extrude(&stated).output.body,
+        Some(BodyForm::Thin(_))
+    ));
     assert!(!stated.losses.iter().any(|loss| {
         loss.code == F3dLossCode::FeatureDesignOperandNative.kind()
             && loss.message.contains("f3d:Side1WallThickness")
@@ -1119,4 +1123,105 @@ fn the_absent_bodies_of_a_boolean_are_charged() {
     let mut empty = length(document(cut), "AlongDistance", 8.0);
     empty.records.design_parameter_scopes[0].input_states = vec![state(4, Vec::new())];
     assert!(empty.stated().complete());
+}
+
+#[test]
+fn thin_wall_locations_apply_to_every_extent() {
+    use DesignExtrudeExtent::*;
+    let extents = [
+        OneSidedDistance,
+        OneSidedToFace,
+        TwoSidedToFaces,
+        TwoSidedDistance,
+        TwoSidedThroughAll,
+        TwoSidedDistanceToFace,
+        TwoSidedDistanceToFaceControlOne,
+        TwoSidedDistanceThroughAll,
+        TwoSidedTargetToDistanceOptionZero,
+        TwoSidedTargetToDistance,
+        TwoSidedToTargetsOptionZero,
+        TwoSidedToTargetsOptionTwo,
+        TwoSidedThroughAllToFace,
+        SymmetricDistance,
+        SymmetricThroughAll,
+        OneSidedThroughAll,
+        OneSidedThroughNext,
+    ];
+    for extent in extents {
+        for location in 0..=2 {
+            let mut stored = stored(to(extent));
+            stored.thin_wall_locations = Some([location; 2]);
+            let document = length(with(extrusion(stored)), "Side1WallThickness", 2.0);
+            let stated = length(document, "Side2WallThickness", 2.0).stated();
+            let Some(BodyForm::Thin(wall)) = &extrude(&stated).output.body else {
+                panic!("thin body for {extent:?} location {location}");
+            };
+            match (&wall.thickness, location) {
+                (
+                    Thickness::OneSide {
+                        value: Some(value),
+                        side: Some(side),
+                    },
+                    0 | 2,
+                ) => {
+                    assert_eq!(value, &parameter(0));
+                    assert_eq!(
+                        *side,
+                        if location == 0 {
+                            WallSide::Inside
+                        } else {
+                            WallSide::Outside
+                        }
+                    );
+                }
+                (Thickness::Symmetric(value), 1) => assert_eq!(value, &parameter(0)),
+                _ => panic!("wall placement"),
+            }
+            assert_eq!(
+                stated
+                    .losses
+                    .iter()
+                    .any(|loss| loss.code == F3dLossCode::FeatureExtrudeWallAssumed.kind()),
+                location == 2
+            );
+        }
+    }
+}
+
+#[test]
+fn unequal_travel_side_walls_keep_both_parameters_and_assume_the_first() {
+    let mut stored = stored(to(DesignExtrudeExtent::TwoSidedDistance));
+    stored.thin_wall_locations = Some([0, 1]);
+    let document = length(with(extrusion(stored)), "Side1WallThickness", 2.0);
+    let stated = length(document, "Side2WallThickness", 3.0).stated();
+    assert!(matches!(
+        &extrude(&stated).output.body,
+        Some(BodyForm::Thin(ThinWall {
+            thickness: Thickness::OneSide {
+                side: Some(WallSide::Inside),
+                ..
+            },
+            ..
+        }))
+    ));
+    for key in [
+        cadmpeg_ir::codec_name!("f3d:Side1WallThickness"),
+        cadmpeg_ir::codec_name!("f3d:Side2WallThickness"),
+    ] {
+        assert!(extrude(&stated).native_options.contains_key(&key));
+    }
+    assert!(stated
+        .losses
+        .iter()
+        .any(|loss| loss.code == F3dLossCode::FeatureExtrudeWallAssumed.kind()));
+}
+
+#[test]
+fn invalid_wall_thickness_withholds_the_body_form() {
+    let stated = length(document(DISTANCE), "Side1WallThickness", 0.0).stated();
+    assert_eq!(extrude(&stated).output.body, None);
+    assert!(stated
+        .losses
+        .iter()
+        .any(|loss| loss.code == F3dLossCode::FeatureExtrudeWallUnread.kind()));
 }

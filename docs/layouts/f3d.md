@@ -16427,6 +16427,20 @@ Spec §Assembly operands · layout: byte offsets · size: 59 B
 | 51 | 4 | `one` | `u32` | little | spec | the typed body-operand reference prefix has 59 bytes |
 | 55 | 4 | `asset_guid_length` | `u32` | little | spec | the typed body-operand reference prefix has 59 bytes |
 
+## `extrude_thin_wall_pair`
+
+Spec §3.1 · layout: byte offsets · size: 31 B
+
+Offsets start at the enabled byte. This fixed form has both wall-owner references present. An absent reference occupies one zero byte and shifts the following fields ten bytes earlier.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 1 | `enabled` | `u8` | little | spec | The thin-wall block starts with the enabled byte |
+| 1 | 4 | `first_location` | `u32` | little | spec | Each side stores its wall location followed by its nullable wall-owner reference |
+| 5 | 11 | `first_wall_owner` | `bytes[11]` | little | spec | Each side stores its wall location followed by its nullable wall-owner reference |
+| 16 | 4 | `second_location` | `u32` | little | spec | Each side stores its wall location followed by its nullable wall-owner reference |
+| 20 | 11 | `second_wall_owner` | `bytes[11]` | little | spec | Each side stores its wall location followed by its nullable wall-owner reference |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

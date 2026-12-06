@@ -1902,7 +1902,7 @@ pub(super) fn validate_parameter_scopes(
                 });
                 let second_side_offset_valid = (if side_extent_discriminators == [2, 2]
                     || (side_extent_discriminators == [2, 1]
-                        && extent == records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero)
+                        && matches!(extent, records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero | records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistance))
                 {
                     side_extent_discriminator_offsets[0].checked_add(u64_from_index(
                         crate::layout::current_extrude_face_target_payload::SECOND_SIDE_EXTENT,
@@ -1928,7 +1928,7 @@ pub(super) fn validate_parameter_scopes(
                         ([1, 2], records::feature::extrude::DesignExtrudeExtent::TwoSidedDistanceToFace
                             | records::feature::extrude::DesignExtrudeExtent::TwoSidedDistanceToFaceControlOne)
                             | ([4, 2], records::feature::extrude::DesignExtrudeExtent::TwoSidedThroughAllToFace)
-                            | ([2, 1], records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero)
+                            | ([2, 1], records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero | records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistance)
                             | ([2, 2], records::feature::extrude::DesignExtrudeExtent::TwoSidedToTargetsOptionZero
                                 | records::feature::extrude::DesignExtrudeExtent::TwoSidedToTargetsOptionTwo)
                     );
