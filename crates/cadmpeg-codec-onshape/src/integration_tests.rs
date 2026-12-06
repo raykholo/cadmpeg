@@ -31,3 +31,5 @@ mod thin_wall;
 mod up_to_next;
 
 mod solid_ops;
+
+mod sketch_region_safety;
