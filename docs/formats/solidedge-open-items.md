@@ -130,28 +130,28 @@
 
 ### DR-1245. Drawing sheet selection and list framing
 
-**Question.** Which fields select working sheets and tab order? What frames
-the five-byte collection entries, and what does their fifth byte store?
-What frames the initial sheet reference sequence and locates each name?
+**Question.** What frames the five-byte collection list, the leading sheet
+reference sequence, and the sheet name? Does the later collection reference
+select the active sheet?
 
 **Known.** A working sheet has four-byte references from object offset 8.
 Its dimensions start 110 bytes after that sequence. Sheet names have a
-`u32` UTF-16 code-unit count. Their position varies. The collection stores
-counted background and view-section lists, then references at five-byte
-intervals. A three-view form has three view-section references, eleven
-five-byte sheet references, and a later singleton reference to the model
-sheet. A form with the view removed has six five-byte references and retains
-the model reference. Reordering three working sheet numbers changes no
-sheet object bytes. It changes three positions in `CLSID_JSheetGroup` and
-a later collection reference. The later reference changes from the third
-working sheet to the first working sheet. Its active-sheet meaning and the
-group count and targets remain unresolved. The fifth collection-entry byte
-has no established section mapping.
+`u32` UTF-16 code-unit count at a variable position. The collection stores
+counted background and view-section lists, then five-byte entries with a
+sheet reference and a zero byte. All four sheet kinds have the same zero
+byte. A later singleton reference identifies the model sheet. The working
+sheet group has a count at offset 8 and references from offset 12 in tab
+order. Changing tab order leaves collection order and sheet bytes fixed.
+In a three-working-sheet form, the collection reference at object offset
+173 changes from the third working sheet to the first. The view-set sheet
+reference at offset 8 makes the same change. The view-set word at offset 4
+changes its own object identity; words at 12, 16 and 20 stay fixed. Active
+selection was not changed independently of tab order. The five-byte list
+starts at 43 with no view-section sheets, 47 with one, and 56 with three
+and three working sheets. Its header width remains unresolved.
 
-**Need.** Read all scalar fields and reference targets in the collection,
-group, and view-set records for the three-sheet reorder and view-removal
-controls. Compare entry framing and fifth bytes across all sheet sections.
-Save a separate active-sheet change with sheet numbers fixed; compare its
-collection reference with the reorder change. Save a background change with
-working-sheet content fixed. Compare leading reference counts and name
-positions for each sheet section.
+**Need.** Save a separate active-sheet change with tab order fixed. Compare
+the later collection reference and the view-set sheet reference. Read the
+collection list header and the complete sheet scalar and reference fields.
+Compare the leading reference boundary and name frame across sheet kinds,
+working sheets with different content, and same-length and longer renames.

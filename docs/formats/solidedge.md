@@ -1127,6 +1127,21 @@ four-byte sheet references. The background count is at object offset 12;
 its four references start at offset 16. The view-section count is at offset 32;
 its references start at offset 36. The view-section list has one entry per
 view-section sheet. A sheet collection also stores sheet references at a
-five-byte stride, in collection order.
+five-byte stride, in collection order. Each entry has a little-endian
+`u32` sheet reference at offset 0 and a zero byte at offset 4. The zero
+byte is shared by working, background, 2D model, and view-section sheets.
+The counted background and view-section lists identify those sheet kinds.
+The later model singleton identifies the 2D model sheet. Removing a drawing
+view removes its view-section sheet and its entries in both collection lists;
+the view-section count can be zero.
+
+`CLSID_JSheetGroup` stores working sheets in tab order. Its little-endian
+`u32` count is at object offset 8. The four-byte sheet references start at
+offset 12. Collection order and tab order are separate orders.
+
+`View Set Object` has its own object identity at offset 4 in the PSM frame,
+a sheet reference at offset 8, a zero word at offset 12, a word with value
+1 at offset 16, and a `SheetView` reference at offset 20. Each word is a
+little-endian `u32`.
 
 The fixed prefix is in [the layout table](../layouts/solidedge.md#sheet_collection_prefix).

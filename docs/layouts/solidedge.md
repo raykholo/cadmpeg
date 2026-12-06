@@ -858,3 +858,40 @@ Prefix through the view-section count; variable view-section references follow.
 Unstated regions:
 
 - `0..12` (12 B): Object frame and unresolved prefix.
+
+## `sheet_collection_entry`
+
+Spec §14.3 · layout: byte offsets · size: 5 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `sheet` | `u32` | little | spec | `u32` sheet reference at offset 0 |
+| 4 | 1 | `reserved` | `u8` | little | spec | and a zero byte at offset 4. |
+
+## `working_sheet_group_prefix`
+
+Spec §14.3 · layout: byte offsets · size: 12 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `count` | `u32` | little | spec | `u32` count is at object offset 8. |
+
+Unstated regions:
+
+- `0..8` (8 B): PSM frame or unresolved prefix.
+
+## `drawing_view_set`
+
+Spec §14.3 · layout: byte offsets · size: 24 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 4 | 4 | `identity` | `u32` | little | spec | its own object identity at offset 4 |
+| 8 | 4 | `sheet` | `u32` | little | spec | a sheet reference at offset 8 |
+| 12 | 4 | `reserved` | `u32` | little | spec | a zero word at offset 12 |
+| 16 | 4 | `count` | `u32` | little | spec | 1 at offset 16 |
+| 20 | 4 | `sheet_view` | `u32` | little | spec | a `SheetView` reference at offset 20 |
+
+Unstated regions:
+
+- `0..4` (4 B): PSM frame or unresolved prefix.
