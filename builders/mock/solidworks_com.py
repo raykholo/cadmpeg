@@ -506,6 +506,20 @@ class Feature:
             return RefPlaneObject(self)
         return ReferenceCurve(self.app, self) if self.kind == 'Helix' else None
 
+    def GetFaces(self):
+        # A boss's faces retain the identity of their owning solid for cut scope.
+        def select_body(append, data):
+            self.app.record('Body.Select2', self.Name, append, data.Mark)
+            if data.Mark != 8:
+                raise AssertionError('Cut scope bodies require selection mark 8')
+            if not append:
+                self.app.selections = []
+            self.app.selections.append((self.scope_body, data.Mark))
+            return True
+        if not hasattr(self, 'scope_body'):
+            self.scope_body = types.SimpleNamespace(Select2=select_body)
+        return [types.SimpleNamespace(GetBody=lambda: self.scope_body)]
+
     def GetNextFeature(self):
         return self.next
 
