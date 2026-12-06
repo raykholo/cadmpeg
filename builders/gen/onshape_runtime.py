@@ -1,7 +1,7 @@
 # Onshape Fixture Builder runtime. The generator prepends BUILDER_VERSION, SCRIPT_NAME and DESIGNS.
 # It builds each design as native Onshape features (sketch, extrude, revolve, hole, fillet, chamfer) in ONE new
 # private document, through ordinary requests from the signed-in browser session. Selections are resolved
-# from bodydetails and posted as deterministic IDs,
+# by standard queries evaluated inside the consuming feature,
 # as the Onshape UI stores them. Every API call is counted; --max-calls stops the run before the budget.
 import argparse
 import base64
@@ -709,8 +709,9 @@ def analyse(ops, components=None):
             if op.get("intermediate_points"):
                 raise NotScripted("a variable fillet with radius points between its ends (pointOnEdgeSettings) is not scripted")
         elif t == "chamfer":
-            if op["mode"] == "distance_angle" and not (op.get("ref_face") or {}).get("face"):
-                raise NotScripted("distance-angle chamfer states no reference face")
+            if op["mode"] == "distance_angle":
+                raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
+                                  "standard selection queries return no measurements and REST has no mapped probe endpoint")
         elif t == "shell":
             if op.get("direction") not in ("inside", "outside") or not op.get("remove_faces"):
                 raise NotScripted("shell without removed faces or a direction is not scripted for Onshape yet")
@@ -959,98 +960,40 @@ class Builder:
         if kind == "bodies":
             return {"ids": [b["id"] for b in self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
                             if b.get("type") == "SOLID"]}
-        if kind == "face":
-            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
-            faces = [(f, b) for b in bodies if b.get("type") == "SOLID" for f in b.get("faces", [])]
-            def vec(v):
-                return [v[c] for c in "xyz"] if isinstance(v, dict) else v
-            ids, plane = [], None
-            for face, body in faces:
-                surface = face.get("surface", {})
-                # A nonplanar surface may also contain the requested point.
-                if surface.get("type") != "PLANE":
-                    return None
-                normal = surface.get("directionOrientedWithFace")
-                origin = surface.get("origin")
-                if normal is None or origin is None or not face.get("loops"):
-                    return None
-                normal, origin = vec(normal), [v * 1000 for v in vec(origin)]
-                want = axis_vector(sel["normal"]) if isinstance(sel["normal"], str) else sel["normal"]
-                point = sel["contains"]
-                if dot(normal, want) <= 1 - EPS_PARALLEL or abs(dot(normal, [a-b for a,b in zip(point, origin)])) > TOL_MM:
-                    continue
-                axes = sorted(range(3), key=lambda i: abs(normal[i]))[:2]
-                x, y = [point[i] for i in axes]
-                inside, boundary = False, False
-                edges = {e["id"]: e for e in body.get("edges", [])}
-                for loop in face["loops"]:
-                    for coedge in loop.get("coedges", []):
-                        edge = edges.get(coedge["edgeId"], {})
-                        if edge.get("curve", {}).get("type") != "LINE":
-                            return None
-                        g = edge.get("geometry", {})
-                        if not all(k in g for k in ("startPoint", "endPoint")):
-                            return None
-                        a, b = [[v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint")]
-                        ax, ay = [a[i] for i in axes]
-                        bx, by = [b[i] for i in axes]
-                        dx, dy = bx-ax, by-ay
-                        length2 = dx*dx + dy*dy
-                        t = max(0, min(1, ((x-ax)*dx+(y-ay)*dy)/length2)) if length2 else 0
-                        boundary |= math.hypot(x-ax-t*dx, y-ay-t*dy) <= TOL_MM
-                        if (ay > y) != (by > y) and x < ax + (y-ay)*dx/dy:
-                            inside = not inside
-                if inside or boundary:
-                    ids.append(face["id"])
-                    xaxis = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
-                    length = math.sqrt(dot(xaxis, xaxis))
-                    plane = {"origin": origin, "normal": normal, "x": [v / length for v in xaxis]}
-            return {"ids": ids, "plane": plane}
-        if kind not in ("edge", "vertex", "circle_axis"):
-            return None
-        bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
-        entities = [e for b in bodies if b.get("type") == "SOLID"
-                    for e in b.get("vertices" if kind == "vertex" else "edges", [])]
-        # Unknown curves require the kernel's exact point/tangent test.
-        if kind == "edge" and any(e.get("curve", {}).get("type") != "LINE" for e in entities):
-            return None
-        if not entities:
-            return {"ids": []}
-        def vec(v):
-            return [v[c] for c in "xyz"] if isinstance(v, dict) else v
-        ids = []
-        for e in entities:
+        if kind in ("edge", "face", "vertex", "circle_axis"):
+            owned = lambda entity: "qOwnedByBody(qAllModifiableSolidBodies(), EntityType.%s)" % entity
+            vec = lambda v: query_vector(axis_vector(v) if isinstance(v, str) else v)
+            row = {}
             if kind == "vertex":
-                hit = math.dist([v * 1000 for v in vec(e["point"])], sel) <= TOL_MM
+                expression = "qContainsPoint(%s, %s * millimeter)" % (owned("VERTEX"), vec(sel))
             elif kind == "edge":
-                g = e["geometry"]
-                a, b = ([v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint"))
-                delta = [y - x for x, y in zip(a, b)]
-                length = math.sqrt(dot(delta, delta))
-                if length <= TOL_MM:
-                    continue
-                unit = [v / length for v in delta]
-                offset = [p - x for p, x in zip(sel["through"], a)]
-                t = dot(offset, unit)
-                d = sel.get("dir") or sel.get("tangent")
-                d = axis_vector(d) if isinstance(d, str) else d
-                hit = (-TOL_MM <= t <= length + TOL_MM and
-                       math.dist(offset, [t * v for v in unit]) <= TOL_MM and
-                       abs(dot(unit, d)) > 1 - EPS_PARALLEL)
+                edges = owned("EDGE")
+                if "tangent" in sel:
+                    # These recipe picks describe circular edges. qContainsPoint retains
+                    # the exact point predicate; qGeometry excludes coincident straight edges.
+                    edges = "qGeometry(%s, GeometryType.CIRCLE)" % edges
+                else:
+                    edges = "qParallelEdges(%s, %s)" % (edges, vec(sel["dir"]))
+                expression = "qContainsPoint(%s, %s * millimeter)" % (edges, vec(sel["through"]))
+            elif kind == "face":
+                point, normal = sel["contains"], sel["normal"]
+                normal = axis_vector(normal) if isinstance(normal, str) else normal
+                # A face pick may lie on a cylinder (assembly tangent contact).
+                # Parallel-plane filtering alone would discard every curved face.
+                faces = owned("FACE")
+                candidates = "qUnion([qParallelPlanes(%s, plane(%s * millimeter, %s)), qSubtraction(%s, qGeometry(%s, GeometryType.PLANE))])" % (
+                    faces, vec(point), vec(normal), faces, faces)
+                expression = "qContainsPoint(%s, %s * millimeter)" % (candidates, vec(point))
+                x = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+                length = math.sqrt(dot(x, x))
+                row["plane"] = {"origin": list(point), "normal": normal, "x": [v / length for v in x]}
             else:
-                c = e.get("curve", {})
-                if c.get("type") != "CIRCLE":
-                    continue
                 origin, direction = sel
-                if not (c.get("normal") or c.get("zAxis") or c.get("direction")) or not c.get("origin"):
-                    return None
-                normal = vec(c.get("normal") or c.get("zAxis") or c.get("direction"))
-                offset = [v * 1000 - p for v, p in zip(vec(c["origin"]), origin)]
-                hit = (math.sqrt(dot(cross(normal, direction), cross(normal, direction))) < EPS_PARALLEL and
-                       math.sqrt(dot(cross(offset, direction), cross(offset, direction))) < EPS_COLLINEAR)
-            if hit:
-                ids.append(e["id"])
-        return {"ids": ids}
+                expression = "qNthElement(qCoaxial(qGeometry(%s, GeometryType.CIRCLE), line(%s * millimeter, %s)), 0)" % (
+                    owned("EDGE"), vec(origin), vec(direction))
+            row["ids"] = [query_string(expression)]
+            return row
+        return None
 
     def resolve(self, selectors):
         expanded = []
@@ -1063,10 +1006,10 @@ class Builder:
         rows = [self.geometry_selector(kind, sel) for kind, sel in selectors]
         for (kind, _), row in zip(selectors, rows):
             if row is None:
-                raise NotScripted("this builder resolves selectors from bodydetails only; %s is not resolved there" % kind)
+                raise NotScripted("no standard selection query or REST data mapping for %s" % kind)
         for (kind, sel), row in zip(selectors, rows):
             ids = row.get("ids") or []
-            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_point", "sketch_edge", "origin") and len(ids) != 1:
+            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_point", "sketch_edge", "origin") and not any(isinstance(i, dict) and "queryString" in i for i in ids) and len(ids) != 1:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
@@ -1574,25 +1517,8 @@ class Builder:
         return self.add(feature("chamfer", self.name(op, "Chamfer"), params))
 
     def chamfer_distance_angle(self, op):
-        """Offset-and-angle chamfer. Onshape names no reference face, so the face that carries the distance is found by
-        measuring the reference face before and after, and the chamfer is rebuilt flipped when it ran along the other face."""
-        sel = op["edge"]["edge"]
-        face = op["ref_face"]["face"]
-        before = self.resolve([("probe", (face["contains"], sel["through"]))])[0]
-        if len(before.get("edges") or []) != 1:
-            raise RuntimeError("chamfer edge %s matched %d entities" % (json.dumps(sel), len(before.get("edges") or [])))
-        edge = {"ids": before["edges"]}
-        along_ref = op["d1"] if not op.get("flip") else op["d1"] * math.tan(math.radians(float(op["angle"])))
-        for flipped in (bool(op.get("flip")), not op.get("flip")):
-            fid = self.add(feature("chamfer", self.name(op, "Chamfer"), [
-                qlist("entities", [ids_query(edge["ids"])]), boolean("tangentPropagation", False),
-                enum("chamferType", "ChamferType", "OFFSET_ANGLE"), qty("width", mm(op["d1"])),
-                qty("angle", "%r deg" % float(op["angle"])), boolean("oppositeDirection", flipped)]))
-            after = self.resolve([("probe", (face["contains"], sel["through"]))])[0]
-            if abs((before["area"] - after["area"]) - before["length"] * along_ref) <= max(1e-3, 1e-4 * before["area"]):
-                return fid
-            self.remove(fid)
-        raise RuntimeError("neither direction of the offset-and-angle chamfer trims the reference face by %.4f mm" % along_ref)
+        raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
+                          "standard selection queries return no measurements and REST has no mapped probe endpoint")
 
     def shell(self, op):
         rows = self.resolve([("face", s["face"]) for s in op["remove_faces"]])
@@ -3923,10 +3849,16 @@ def middle_z(box):
     return (box["min"][2] + box["max"][2]) / 2
 
 
+def occurrence_selection(ids):
+    """811 and 1083 inherit queryString from BTMIndividualQueryBase-139 (OpenAPI)."""
+    query = ids_query(ids)
+    return {k: v for k, v in query.items() if k != "btType"}
+
+
 def occurrence_parameter(pid, path, ids):
     return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
             "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
-                         "deterministicIds": list(ids)}]}
+                         **occurrence_selection(ids)}]}
 
 
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
@@ -3935,7 +3867,7 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
-                   "deterministicIds": list(ids)}]},
+                   **occurrence_selection(ids)}]},
               boolean("flipPrimary", bool(flip))]
     for name_axis, value in zip("XYZ", offset):
         if abs(value) > TOL_MM:

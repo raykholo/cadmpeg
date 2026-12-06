@@ -194,7 +194,7 @@ class PartOpsTest(unittest.TestCase):
         p = params(shell)
         self.assertEqual(p['thickness']['expression'], '1.5 mm')
         self.assertFalse(p['oppositeDirection']['value'])
-        self.assertEqual(len(p['entities']['queries'][0]['deterministicIds']), 1)
+        self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', p['entities']['queries'][0]['queryString'])
 
     def test_loft_takes_its_profiles_as_an_array_parameter(self):
         loft = [f for f in self.ok('P11a') if f['featureType'] == 'loft'][0]
@@ -354,7 +354,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         pattern, = self.features('P08a', 'circularPattern')
         p = params(pattern)
         self.assertEqual((p['instanceCount']['expression'], p['angle']['expression']), ('6', '360.0 deg'))
-        self.assertEqual(len(p['axis']['queries'][0]['deterministicIds']), 1)
+        self.assertIn('qCoaxial(qGeometry(', p['axis']['queries'][0]['queryString'])
 
     def test_a_mirror_takes_the_named_features_and_the_plane(self):
         mirror, = self.features('X14a', 'mirror')
@@ -369,13 +369,12 @@ class FeatureFamiliesTest(unittest.TestCase):
         radii = [i['parameters'][1]['expression'] for i in p['vertexSettings']['items']]
         self.assertEqual(radii, ['1.0 mm', '3.0 mm'])
 
-    def test_distance_angle_chamfer_is_rebuilt_flipped_when_it_trims_the_other_face(self):
-        chamfer, = self.features('P05e', 'chamfer')
-        self.assertEqual(params(chamfer)['chamferType']['value'], 'OFFSET_ANGLE')
-        self.assertFalse(params(chamfer)['oppositeDirection']['value'])
-        row, client = build('P05f')
-        self.assertEqual(row['status'], 'ok', row['error'])
-        self.assertTrue(params(client.features[-1])['oppositeDirection']['value'])
+    def test_distance_angle_chamfer_names_the_unavailable_measurement(self):
+        for ident in ('P05e', 'P05f'):
+            self.assertIn('reference-face area and edge-length probes', design(ident)['not_scripted'])
+            row, client = build(ident)
+            self.assertEqual(row['status'], 'not_scripted')
+            self.assertEqual(client.features, [])
 
     def test_split_trim_keeps_the_side_the_recipe_keeps(self):
         keep = lambda i: params(self.features(i, 'splitPart')[0])

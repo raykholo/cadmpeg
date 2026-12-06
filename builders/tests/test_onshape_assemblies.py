@@ -272,6 +272,8 @@ class SpecTest(unittest.TestCase):
             pinned = json.loads(json.dumps(feature))
             for parameter in pinned['parameters']:
                 for query in parameter.get('queries', []):
+                    if 'queryString' in query:
+                        self.assertIn('qContainsPoint(', query.pop('queryString'))
                     query['path'] = ['occurrence']
                     if query['deterministicIds']:
                         query['deterministicIds'] = ['entity']
@@ -322,6 +324,8 @@ class SpecTest(unittest.TestCase):
                 self.assertTrue(direction_query['deterministicIds'])
                 for parameter in pinned['parameters']:
                     for query in parameter.get('queries', []):
+                        if 'queryString' in query:
+                            self.assertIn('qParallelPlanes(', query.pop('queryString'))
                         query['path'] = ['seed'] if parameter['parameterId'] == 'seeds' else ['seed', 'block']
                         if query['deterministicIds']:
                             query['deterministicIds'] = ['face']
@@ -361,8 +365,11 @@ class SpecTest(unittest.TestCase):
             self.assertIn('qCreatedBy(makeId(', p['axis']['queries'][0]['queryString'])
             self.assertEqual(set(p), {'patternType', 'seeds', 'axis', 'angle', 'equalSpacing', 'instanceCount'})
             path = cp['originQuery']['queries'][0]['path']
-            ids = cp['originQuery']['queries'][0]['deterministicIds']
-            self.assertEqual(connector, runtime.connector_feature(
+            original_query = cp['originQuery']['queries'][0]
+            ids = [runtime.query_string(runtime.query_expression(original_query))]
+            clean = json.loads(json.dumps(connector))
+            params(clean)['originQuery']['queries'][0].pop('deterministicIds')
+            self.assertEqual(clean, runtime.connector_feature(
                 'Circular pattern axis', 'face', path, ids, [-40.0, 0.0, -10.0], 0.0, False))
             key = runtime.derive_key(runtime.analyse_assembly(ROWS[rid]['ops'], ROWS[rid]['components']))
             count = int(p['instanceCount']['expression'])
@@ -737,7 +744,7 @@ class MateTest(unittest.TestCase):
             query = params(a)['originQuery']['queries'][0]
             self.assertEqual(query['btType'], 'BTMInferenceQueryWithOccurrence-1083')
             self.assertEqual(len(query['path']), 1)
-            self.assertTrue(query['deterministicIds'] and all(isinstance(i, str) for i in query['deterministicIds']))
+            self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', query['queryString'])
             self.assertNotEqual(query['path'], params(b)['originQuery']['queries'][0]['path'])
             # the mate names the two connector features by the entities they created
             queries = params(mate)['matedEntities']['queries']
@@ -856,7 +863,8 @@ class JointTest(unittest.TestCase):
         evaluations = [m for m, p in client.log if p.endswith('/featurescript')]
         self.assertEqual(len(evaluations), 0)  # origins and measurements use ordinary REST requests
         a, b = connectors(client)
-        self.assertEqual([len(params(c)['originQuery']['queries'][0]['deterministicIds']) for c in (a, b)], [1, 1])
+        self.assertTrue(all('qCreatedBy(makeId("Origin"), EntityType.VERTEX)' in
+                            params(c)['originQuery']['queries'][0]['queryString'] for c in (a, b)))
 
     def test_a_slider_along_z_travels_along_the_axis_and_its_limits_start_at_zero(self):
         fixed = {'kind': 'part', 'grounded': True, 'name': 'base', 'R': runtime.IDENTITY, 't': [0.0, 0.0, 0.0]}

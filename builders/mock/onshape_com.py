@@ -21,6 +21,9 @@ def compose(a, b):
     return [sum(a[4 * i + k] * b[4 * k + j] for k in range(4)) for i in range(4) for j in range(4)]
 
 
+IDENTITY_16 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+
 def perpendicular(n):
     a = (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0)
     x = (n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0])
@@ -586,25 +589,8 @@ class Application:
         if path.endswith("/features") and method == "POST":
             assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
             feat = json.loads(json.dumps(dict(body["feature"], featureId=self.next_id("F"))))
-            # Resolve only the symbolic construction/default-plane queries needed
-            # by the mock's feature simulation, retaining the posted query string.
-            def resolve_queries(value):
-                if isinstance(value, dict):
-                    text = value.get("queryString", "")
-                    match = re.fullmatch(r'query=qCreatedBy\(makeId\("([^"\n]+)"\), EntityType.FACE\);', text)
-                    if match:
-                        pid = match[1]
-                        if pid in self.plane_names:
-                            self.plane_normals[pid] = self.plane_names[pid]
-                        elif pid in self.cplanes:
-                            self.id_planes[pid] = self.cplanes[pid]
-                        value["deterministicIds"] = [pid]
-                    for child in list(value.values()):
-                        resolve_queries(child)
-                elif isinstance(value, list):
-                    for child in value:
-                        resolve_queries(child)
-            resolve_queries(feat)
+            # Trust selections for feature simulation, retaining the posted query string.
+            self.resolve_queries(feat)
             if not hasattr(self, "rest_features"):
                 self.rest_features = {}
             self.rest_features[feat["featureId"]] = json.loads(json.dumps(feat))
@@ -657,6 +643,30 @@ class Application:
                 {"id": "body%d" % i, "type": "SOLID", "faces": [], "edges": [], "vertices": []}
                 for i in range(self.bodies)]})
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+
+    def resolve_queries(self, value):
+        """Trust query predicates; attach stub ids for feature simulation, retaining queryString."""
+        if isinstance(value, dict):
+            text = value.get("queryString", "")
+            if text and "deterministicIds" not in value:
+                pid = self.next_id("J")
+                named = re.fullmatch(r'query=qCreatedBy\(makeId\("([^"\n]+)"\), EntityType.FACE\);', text)
+                if named:
+                    pid = named[1]
+                    if pid in self.plane_names:
+                        self.plane_normals[pid] = self.plane_names[pid]
+                    elif pid in self.cplanes:
+                        self.id_planes[pid] = self.cplanes[pid]
+                if "qParallelPlanes(" in text:
+                    vectors = re.findall(r'vector\(([^)]+)\)', text)
+                    origin, normal = [[float(v) for v in row.split(",")] for row in vectors[:2]]
+                    self.id_planes[pid] = {"origin": origin, "normal": normal, "x": perpendicular(normal)}
+                value["deterministicIds"] = [pid]
+            for child in list(value.values()):
+                self.resolve_queries(child)
+        elif isinstance(value, list):
+            for child in value:
+                self.resolve_queries(child)
 
     def assembly_call(self, method, path, body):
         """The Assembly endpoints. Returns (status, body)."""
@@ -735,6 +745,16 @@ class Application:
             failed = self.trip(name)
             if failed:
                 return failed
+            for param in feat.get("parameters", []):
+                for query in param.get("queries", []):
+                    path = query.get("path", [])
+                    if path and path[0] in asm["instances"]:
+                        source = asm["instances"][path[0]]
+                        for child in path[1:]:
+                            source = self.assemblies[source["elementId"]]["instances"][child]
+                        studio = self.studios.get(source["elementId"])
+                        if studio:
+                            studio.resolve_queries(query)
             if name == "connector":
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if not path or path[0] not in asm["instances"]:

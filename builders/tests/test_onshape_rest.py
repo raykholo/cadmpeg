@@ -39,20 +39,15 @@ class RestTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(mass['bodies']['-all-']['volume'], [.000125] * 3)
 
-    def test_bodydetails_line_segment_and_vertex_ids(self):
-        topology = {'bodies': [{'id': 'solid', 'type': 'SOLID', 'faces': [],
-            'vertices': [{'id': 'corner', 'point': {'x': 0, 'y': 0, 'z': .002}}],
-            'edges': [{'id': 'upright', 'curve': {'type': 'LINE'}, 'geometry': {
-                'startPoint': {'x': 0, 'y': 0, 'z': 0},
-                'endPoint': {'x': 0, 'y': 0, 'z': .002}}}]}]}
-        b, c = self.builder({'bodydetails': topology})
-        self.assertEqual(c.call('GET', b.base + '/bodydetails'), (200, topology))
-        self.assertEqual(b.resolve([('edge', {'through': [0, 0, 1], 'dir': 'Z'}),
-                                    ('vertex', [0, 0, 2])]),
-                         [{'ids': ['upright']}, {'ids': ['corner']}])
-        with self.assertRaisesRegex(RuntimeError, 'matched 0'):
-            b.resolve([('edge', {'through': [0, 0, 3], 'dir': 'Z'})])
-        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
+    def test_edge_and_vertex_predicates_are_consuming_queries(self):
+        b, c = self.builder()
+        edge, vertex = b.resolve([('edge', {'through': [0, 0, 1], 'dir': 'Z'}),
+                                  ('vertex', [0, 0, 2])])
+        self.assertEqual(edge['ids'], [runtime.query_string(
+            'qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(0.0, 0.0, 1.0)), vector(0.0, 0.0, 1.0) * millimeter)')])
+        self.assertEqual(vertex['ids'], [runtime.query_string(
+            'qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.VERTEX), vector(0.0, 0.0, 2.0) * millimeter)')])
+        self.assertEqual(c.calls, 0)
 
     def test_rest_cache_invalidates_on_add_and_remove(self):
         b, c = self.builder()
@@ -77,21 +72,13 @@ class RestTest(unittest.TestCase):
         self.assertEqual(c.calls, calls)
         self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
 
-    def test_planar_face_containment_uses_trimmed_boundary(self):
-        points = [[0, 0, 0], [.01, 0, 0], [.01, .01, 0], [0, .01, 0]]
-        edges = [{'id': str(i), 'curve': {'type': 'LINE'},
-                  'geometry': {'startPoint': a, 'endPoint': points[(i+1) % 4]}}
-                 for i, a in enumerate(points)]
-        face = {'id': 'top', 'surface': {'type': 'PLANE', 'origin': points[0],
-                'directionOrientedWithFace': [0, 0, 1]},
-                'loops': [{'coedges': [{'edgeId': str(i)} for i in range(4)]}]}
-        b, c = self.builder({'bodydetails': {'bodies': [
-            {'type': 'SOLID', 'id': 'body', 'faces': [face], 'edges': edges}]}})
-        self.assertEqual(b.resolve([('face', {'contains': [5, 5, 0], 'normal': 'Z'})])[0]['ids'], ['top'])
-        with self.assertRaisesRegex(RuntimeError, 'matched 0'):
-            b.resolve([('face', {'contains': [15, 5, 0], 'normal': 'Z'})])
-        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
-
+    def test_face_predicate_and_frame_follow_recipe(self):
+        b, c = self.builder()
+        row, = b.resolve([('face', {'contains': [5, 5, 0], 'normal': 'Z'})])
+        self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', row['ids'][0]['queryString'])
+        self.assertIn('plane(vector(5.0, 5.0, 0.0) * millimeter, vector(0.0, 0.0, 1.0))', row['ids'][0]['queryString'])
+        self.assertEqual(row['plane'], {'origin': [5, 5, 0], 'normal': [0, 0, 1], 'x': [0, 1, 0]})
+        self.assertEqual(c.calls, 0)
 
     def test_feature_queries_preserve_selector_predicates(self):
         b, c = self.builder()
@@ -113,13 +100,32 @@ class RestTest(unittest.TestCase):
         paths = [path for _, path in c.log if path.endswith('/boundingboxes')]
         self.assertEqual(paths, ['/parts/d/d/w/w/e/e/partid/solid/boundingboxes'])
 
-    def test_circle_axis_uses_rest_direction_and_original_tolerances(self):
-        b, c = self.builder({'bodydetails': {'bodies': [{
-            'id': 'solid', 'type': 'SOLID', 'edges': [
-                {'id': 'circle', 'curve': {'type': 'CIRCLE',
-                 'direction': [0, 0, 1], 'origin': [0, 0, .01]}}]}]}})
-        row, = b.resolve([('circle_axis', ([0, 0, 0], [0, 0, 1]))])
-        self.assertEqual(row['ids'], ['circle'])
-        self.assertEqual(len([p for _, p in c.log if p.endswith("/featurescript")]), 0)
+    def test_circle_axis_retains_axis_origin_and_direction(self):
+        b, c = self.builder()
         row, = b.resolve([('circle_axis', ([1, 0, 0], [0, 0, 1]))])
-        self.assertEqual(row['ids'], [])
+        self.assertIn('qCoaxial(qGeometry(', row['ids'][0]['queryString'])
+        self.assertIn('line(vector(1.0, 0.0, 0.0) * millimeter, vector(0.0, 0.0, 1.0))', row['ids'][0]['queryString'])
+        self.assertEqual(c.calls, 0)
+
+    def test_curved_face_candidates_survive_planar_normal_filter(self):
+        b, c = self.builder()
+        row, = b.resolve([('face', {'contains': [2.5, 0, 10], 'normal': '+X'})])
+        text = row['ids'][0]['queryString']
+        self.assertIn('qSubtraction(', text)
+        self.assertIn('GeometryType.PLANE', text)
+        self.assertIn('vector(2.5, 0.0, 10.0) * millimeter', text)
+        self.assertEqual(c.calls, 0)
+
+    def test_circular_edge_pick_retains_point_and_geometry_type(self):
+        b, c = self.builder()
+        row, = b.resolve([('edge', {'through': [2.5, 0, 10], 'tangent': [0, 1, 0]})])
+        self.assertIn('qContainsPoint(qGeometry(', row['ids'][0]['queryString'])
+        self.assertIn('GeometryType.CIRCLE', row['ids'][0]['queryString'])
+        self.assertIn('vector(2.5, 0.0, 10.0) * millimeter', row['ids'][0]['queryString'])
+        self.assertEqual(c.calls, 0)
+
+    def test_rest_singletons_keep_exactly_one_check(self):
+        b, c = self.builder()
+        b.geometry_selector = lambda kind, sel: {'ids': ['one', 'two']}
+        with self.assertRaisesRegex(RuntimeError, 'matched 2 entities'):
+            b.resolve([('face', {'contains': [0, 0, 0], 'normal': 'Z'})])
