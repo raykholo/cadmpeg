@@ -60,6 +60,11 @@ def _op_reason(op, ctx):
     kind = op['type']
     if kind in OPS_NOT_EXPRESSIBLE:
         return OPS_NOT_EXPRESSIBLE[kind]
+    if kind == 'app_specific' and op.get('op') == 'appearance':
+        params = op['params']
+        if params.get('color') not in ('red', 'blue') or not (params.get('target') == 'part' or isinstance(params.get('target'), dict) and 'face' in params['target']):
+            return APP_SPECIFIC['appearance']
+        return ''
     if kind == 'app_specific':
         return APP_SPECIFIC.get(op.get('op'), 'This app-specific step is not covered by the NX journal.')
     if kind == 'sketch':
