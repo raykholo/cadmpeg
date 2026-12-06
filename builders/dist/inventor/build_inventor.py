@@ -16,7 +16,7 @@ import zlib
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.12.05.8"
+BUILDER_VERSION = "2026.12.06.1"
 RECIPE_SECONDS = 120
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -1789,7 +1789,11 @@ class Builder:
                     expected = 2 if op["body_scope"] == "all" else 1
                     if affected.Count != expected:
                         raise RuntimeError("Cut scope matched an unexpected number of bodies")
-                    definition.SetAffectedBodies(affected)
+                    try:
+                        definition.SetAffectedBodies(affected)
+                    except AttributeError:
+                        # Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
+                        definition.AffectedBodies = affected
                 return f.ExtrudeFeatures.Add(definition)
             try:
                 result = extrude_once()

@@ -21,7 +21,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.05.8"
+Private Const BuilderVersion As String = "2026.12.06.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -3064,7 +3064,12 @@ Sub BuildOp(o As Object)
                     If CStr(o("body_scope")) = "all" OrElse scopedBody.RangeBox.MinPoint.X > 0 Then affected.Add(scopedBody)
                 Next
                 If affected.Count <> If(CStr(o("body_scope")) = "all", 2, 1) Then Throw New Exception("Cut scope matched an unexpected number of bodies")
-                extrude_definition.SetAffectedBodies(affected)
+                Try
+                    extrude_definition.SetAffectedBodies(affected)
+                Catch affectedErr As System.Runtime.InteropServices.COMException When affectedErr.ErrorCode = &H80020006
+                    ' Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
+                    extrude_definition.AffectedBodies = affected
+                End Try
             End If
             result = f.ExtrudeFeatures.Add(extrude_definition)
             Exit For
