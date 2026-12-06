@@ -303,7 +303,13 @@ fn generated_revolve_with_losses(
     let arena = DecodeArena::new();
     let (ctx, _) = DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service())
         .expect("projection context");
-    project_revolve(&ctx, &feature, &label, &index, losses)
+    let projected = project_revolve(&ctx, &feature, &label, &index, losses);
+    if projected.is_none() {
+        if let Err(reason) = crate::feature::revolve::indexed_operands(&feature, &index) {
+            losses.push(reason.note());
+        }
+    }
+    projected
 }
 
 #[test]
@@ -726,8 +732,12 @@ fn a_fixed_angle_of_one_full_turn_needs_no_direction() {
             );
         })
     };
-    for control in [0, 1] {
-        let (feature, _) = with_control(control, std::f64::consts::TAU)
+    for (control, stored) in [
+        (0, std::f64::consts::TAU),
+        (1, std::f64::consts::TAU),
+        (1, std::f64::consts::TAU - 1.0e-13),
+    ] {
+        let (feature, _) = with_control(control, stored)
             .expect("candidate")
             .expect("full turn");
         assert!(
@@ -1011,5 +1021,41 @@ fn fixed_angle_direction_selects_forward_reverse_symmetric_or_native() {
         assert_eq!(symmetric, control == 2);
         let sign = if control == 1 { -1.0 } else { 1.0 };
         assert_eq!(axis.direction.get(), Vector3::new(0.0, sign, 0.0));
+    }
+}
+
+#[test]
+fn an_unknown_direction_value_is_charged_by_its_extent() {
+    for (extent, control, code) in [
+        (1, 3, "feature.revolve-direction-native"),
+        (REVOLVE_EXTENT_FULL, 2, "feature.revolve-operands-native"),
+        (REVOLVE_EXTENT_FULL, 3, "feature.revolve-operands-native"),
+    ] {
+        let mut losses = Vec::new();
+        let candidate = generated_revolve_with_losses(
+            extent,
+            |_, properties, _, _| {
+                let record = properties
+                    .iter_mut()
+                    .find(|p| p.identity.record_ordinal == 9)
+                    .expect("control");
+                *record = test_property(
+                    9,
+                    PmDcFeaturePropertyKind::Enumeration {
+                        family: PmDcFeatureEnumFamily::Auxiliary,
+                        type_value: 3,
+                        value: control,
+                    },
+                );
+            },
+            &mut losses,
+        );
+        assert!(candidate.is_none(), "extent {extent} control {control}");
+        assert_eq!(losses.len(), 1, "extent {extent} control {control}");
+        assert_eq!(
+            losses[0].code.local_code(),
+            code,
+            "extent {extent} control {control}"
+        );
     }
 }

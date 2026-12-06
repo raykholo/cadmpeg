@@ -279,9 +279,6 @@ pub(crate) fn operands<'a>(
     } else {
         let control =
             enumeration(5, PmDcFeatureEnumFamily::Auxiliary, 3).ok_or(NativeReason::Slot(5))?;
-        if !matches!(control, 0..=2) {
-            return Err(NativeReason::Direction(control));
-        }
         Some(control)
     };
     for (slot, expected) in [(10, true), (12, false)] {
@@ -358,8 +355,10 @@ pub(crate) fn operands<'a>(
     let extent_type = super::extent_type_value(source.save_version_major);
     let extent_value =
         enumeration(3, PmDcFeatureEnumFamily::Extent, extent_type).ok_or(NativeReason::Slot(3))?;
-    if control == Some(2) && extent_value != 1 {
-        return Err(NativeReason::Direction(2));
+    match (extent_value, control) {
+        (REVOLVE_EXTENT_FULL, Some(2..)) => return Err(NativeReason::Slot(5)),
+        (1, Some(value @ 3..)) => return Err(NativeReason::Direction(value)),
+        _ => {}
     }
     let travel = match extent_value {
         REVOLVE_EXTENT_FULL => std::f64::consts::TAU,
