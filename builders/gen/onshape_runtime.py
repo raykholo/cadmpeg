@@ -459,6 +459,64 @@ def query_vector(point):
     return "vector(%r, %r, %r)" % tuple(float(c) for c in point)
 
 
+SPIRAL_CHORD_MM = 0.01  # mm: the largest distance a flat-spiral fit point segment may leave the true spiral
+SPIRAL_PER_TURN = 128  # fit points per turn to start from; doubled until the chord bound holds
+
+
+def spiral_point(origin, u, v, r0, pitch, t):
+    """The point of an Archimedean spiral at angle t (rad): radius r0 + pitch * t / 2pi, from u toward v."""
+    r = r0 + pitch * t / (2.0 * math.pi)
+    return [origin[i] + r * (math.cos(t) * u[i] + math.sin(t) * v[i]) for i in range(3)]
+
+
+def chord_deviation(f, t0, t1, pts, samples=8):
+    """The largest distance from the curve f between consecutive fit points to the chord joining them (a sampled sagitta)."""
+    worst, n = 0.0, len(pts) - 1
+    for i in range(n):
+        a, b = pts[i], pts[i + 1]
+        ab = sub(b, a)
+        length = math.sqrt(dot(ab, ab))
+        for k in range(1, samples):
+            q = sub(f(t0 + (t1 - t0) * (i + k / float(samples)) / n), a)
+            c = cross(q, ab)
+            worst = max(worst, math.sqrt(dot(c, c)) / length)
+    return worst
+
+
+def flat_spiral(center, params):
+    """The fit points of the flat spiral an Inventor Coil of size type Spiral sweeps the profile along.
+
+    The spiral lies in the plane through the profile center square to the axis. It starts at the profile center, at the
+    center's distance r0 from the axis, and grows by the pitch each revolution (Archimedean, r = r0 + pitch * t / 2pi),
+    winding right-handed about the axis ("default" rotation; "opposite_default" winds the other way). The fit points sample
+    it evenly in angle, SPIRAL_PER_TURN a turn, doubled until every chord stays within SPIRAL_CHORD_MM of the spiral.
+    Returns (points in world mm, the recipe plane spec, the chord bound)."""
+    name = params["axis"].lstrip("+-")
+    w = list(AXES[name])
+    rel = dot(center, w)
+    origin = [c * rel for c in w]
+    u = sub(center, origin)
+    r0 = math.sqrt(dot(u, u))
+    if r0 <= TOL_MM:
+        raise NotScripted("the coil profile center lies on the coil axis, so a flat spiral has no start radius")
+    u = [c / r0 for c in u]
+    hand = -1.0 if params.get("rotation") == "opposite_default" else 1.0
+    v = [hand * c for c in cross(w, u)]
+    turns, pitch = float(params["revolutions"]), float(params["pitch"])
+    t1 = 2.0 * math.pi * turns
+    f = lambda t: spiral_point(origin, u, v, r0, pitch, t)
+    n = max(4, int(math.ceil(SPIRAL_PER_TURN * turns)))
+    while True:
+        pts = [f(t1 * i / n) for i in range(n + 1)]
+        pts[0] = list(center)
+        bound = chord_deviation(f, 0.0, t1, pts)
+        if bound < SPIRAL_CHORD_MM:
+            break
+        n *= 2
+    base = AXIS_BASE[name]
+    return pts, (base if abs(rel) <= TOL_MM else {"base": base, "offset": rel}), bound
+
+
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
 def has_fit_spline(feat):
     """Whether a posted sketch feature holds an interpolated (fit-point) spline."""
@@ -758,8 +816,12 @@ def analyse(ops, components=None):
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
-                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
+                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height", "spiral"):
+                    raise NotScripted("coil size type %s is not scripted for Onshape yet" % params.get("size_type"))
+                if params.get("size_type") == "spiral" and (not isinstance(params.get("axis"), str) or params.get("direction") != "+"):
+                    # The cached helix feature spec has no flat mode (PathType TURNS/PITCH/TURNS_PITCH, EndType
+                    # HEIGHT/END_POINT), so the builder draws the spiral as a fit-point spline about a world axis.
+                    raise NotScripted("the builder draws a flat spiral coil only about a world axis in its default direction")
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1013,6 +1075,38 @@ class Builder:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
+    @staticmethod
+    def regeneration_detail(out):
+        # Public OpenAPI: POST featureState and GET featureStates both use
+        # BTFeatureState-1688 (only featureStatus and inactive). Neither that
+        # schema nor BTMSketch-151/entities/constraints declares notices or
+        # solve status. Preserve extra state fields returned by the server,
+        # including messages not described by that schema.
+        detail = {k: v for k, v in (out.get("featureState") or {}).items()
+                  if k not in ("btType", "featureStatus")}
+
+        def diagnostics(value):
+            if isinstance(value, dict):
+                result = {}
+                for key, item in value.items():
+                    if any(word in key.lower() for word in ("message", "notice", "status", "error", "warning")):
+                        result[key] = item
+                    else:
+                        nested = diagnostics(item)
+                        if nested:
+                            result[key] = nested
+                if result and "entityId" in value:
+                    result["entityId"] = value["entityId"]
+                return result
+            if isinstance(value, list):
+                return [part for item in value if (part := diagnostics(item))]
+            return None
+
+        extra = diagnostics({k: v for k, v in out.items() if k != "featureState"})
+        if extra:
+            detail["response"] = extra
+        return json.dumps(detail, ensure_ascii=False)[:400] if detail else ""
+
     def add(self, feat):
         self.evaluations.clear()
         self.measured = None
@@ -1025,16 +1119,16 @@ class Builder:
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("adding %s failed (%s): %s" % (feat.get("name"), status, str(out)[:500]))
         state = (out.get("featureState") or {}).get("featureStatus")
+        detail = self.regeneration_detail(out)
         self.log.append({"element": self.eid, "feature": feat.get("name"), "status": state,
-                         "state": out.get("featureState"), "response": out.get("feature")})
+                         "detail": detail, "state": out.get("featureState"), "response": out.get("feature")})
         # INFO is a notice, not a failure; WARNING and ERROR are failures. A feature that must change the model checks its result.
-        # A sketch that holds a fit-point spline regenerates with WARNING and no message when posted over REST; the
+        # A sketch that holds a fit-point spline can regenerate with WARNING over REST; the
         # following features and the answer-key check judge its geometry.
         if state == "WARNING" and has_fit_spline(feat):
             self.log[-1]["accepted"] = "fit-point spline sketch WARNING"
         elif state not in ("OK", "INFO", None):
-            detail = {k: v for k, v in (out.get("featureState") or {}).items() if k not in ("btType", "featureStatus")}
-            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + json.dumps(detail) if detail else ""))
+            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + detail if detail else ""))
         self.features += 1
         self.measured = None
         return out["feature"]["featureId"]
@@ -1175,6 +1269,8 @@ class Builder:
     def app_coil(self, op, params):
         sk = self.sketches[-1]
         kind = params["size_type"]
+        if kind == "spiral":
+            return self.coil_spiral(op, params, sk)
         rows = self.resolve([("sketch_edge", (sk.fid, sk.axis)), ("sketch_points", (sk.fid, ["coil_start"]))])
         helix = [enum("axisType", "AxisType", "AXIS"), qlist("axis", [ids_query(rows[0]["ids"])]),
                  enum("startType", "StartType", "START_POINT"), qlist("startPoint", [ids_query(rows[1]["ids"])]),
@@ -1189,6 +1285,26 @@ class Builder:
             helix += [enum("endType", "EndType", "HEIGHT"), qty("height", mm(params["height"]))]
         hid = self.add(feature("helix", self.name(op, "Helix"), helix))
         path = self.resolve([("created", (hid, "EDGE"))])[0]["ids"]
+        return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
+            enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
+            qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
+
+    def coil_spiral(self, op, params, sk):
+        """A flat spiral coil: the cached helix spec has no flat path mode, so the spiral is a fit-point spline sketched on
+        the plane through the profile center square to the axis (flat_spiral), and the profile is swept along it."""
+        if len(sk.circles) != 1:
+            raise NotScripted("a flat spiral coil profile is scripted as one circle")
+        pts, plane, bound = flat_spiral(sk.circles[0], params)
+        nxt, self.next_op = self.next_op, None  # the spiral sketch draws no revolve or coil axis of its own
+        try:
+            path_sk = self.sketch({"type": "sketch", "plane": plane, "dims": False,
+                                   "name": "Spiral sketch %d" % (self.features + 1),
+                                   "entities": [{"type": "interpolated_spline", "points": pts}]})
+        finally:
+            self.next_op = nxt
+        self.sketches.pop()  # a later feature's "last sketch" is still the profile's
+        self.log[-1].update({"spiral_fit_points": len(pts), "chord_deviation_mm": round(bound, 6)})
+        path = self.resolve([("sketch_edge", (path_sk, "e1"))])[0]["ids"]
         return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
             enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
             qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
@@ -1268,7 +1384,8 @@ class Builder:
         nxt = self.next_op or {}
         if nxt.get("type") == "revolve":
             axis = self.axis_for(frame, nxt.get("axis"), op["entities"], ents)
-        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil":
+        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil" and nxt["params"].get("size_type") != "spiral":
+            # A flat spiral needs neither: its path is a spline sketch of its own (app_coil).
             axis = self.coil_axis(frame, nxt["params"], op["entities"], ents)
             circles = [e for e in op["entities"] if e["type"] == "circle"]
             ents.append(point("coil_start", frame.local(circles[0]["c"])))
@@ -1277,6 +1394,7 @@ class Builder:
                 "parameters": [qlist("sketchPlane", [plane_query])], "entities": ents, "constraints": cons.rows}
         fid = self.add(feat)
         sk = Sketch(fid, frame, base, plane_key, points, axis, edges)
+        sk.circles = [list(e["c"]) for e in op["entities"] if e["type"] == "circle"]  # world centers, for a flat spiral coil
         self.sketches.append(sk)
         if op.get("name"):
             self.named[op["name"]] = sk
@@ -1403,7 +1521,13 @@ class Builder:
             params += [boolean("hasDraft", True), qty("draftAngle", "%r deg" % abs(float(op["taper"]))),
                        boolean("draftPullDirection", float(op["taper"]) < 0)]
         if kind != "NEW":
-            params.append(boolean("defaultScope", True))
+            scope = op.get("body_scope")
+            params.append(boolean("defaultScope", scope != "second"))
+            if scope == "second":
+                ids = self.resolve([("created", (self.feature_ids["second"], "BODY"))])[0]["ids"]
+                if len(ids) != 1:
+                    raise RuntimeError("Cut scope must identify exactly one body")
+                params.append(qlist("booleanScope", [ids_query(ids)]))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
 
     def revolve(self, op):
@@ -1843,6 +1967,68 @@ def snap_candidates(edges, uv, direction):
     return best
 
 
+def edge_distance(edge, uv):
+    """How far (meters) the view point uv is from an edge of a view's geometry, or None when its data has no shape read here."""
+    data = edge.get("data") or {}
+    a, b = edge_points(edge)
+    if edge.get("type") == "line" and a and b:
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        length2 = ex * ex + ey * ey
+        t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((uv[0] - a[0]) * ex + (uv[1] - a[1]) * ey) / length2))
+        return math.hypot(a[0] + t * ex - uv[0], a[1] + t * ey - uv[1])
+    if data.get("center") and data.get("radius") is not None:
+        c = data["center"]
+        return abs(math.hypot(c[0] - uv[0], c[1] - uv[1]) - data["radius"])
+    ends = [p for p in (a, b) if p]
+    return min(math.hypot(p[0] - uv[0], p[1] - uv[1]) for p in ends) if ends else None
+
+
+def view_frame(info):
+    """The frame a view's geometry is read in, and where it lands on the sheet, for an error message."""
+    if info.get("matrix"):
+        frame = "viewToPaperMatrix %s" % [round(v, 6) for v in info["matrix"]]
+    else:
+        frame = "sheet position %s in, scale %s" % (tuple(info.get("position") or ()), info.get("scale"))
+    return "view %s %s, geometry read in view meters from the model origin (u = x, v = z), %s" % (
+        info.get("name"), info.get("viewId"), frame)
+
+
+def section_miss(edges, want, x, info):
+    """The error for a section cut point no visible line edge of the Front view crosses: the frame used, the nearest edges."""
+    def mm(p):
+        return "(%.4f, %.4f)" % (p[0] * 1000.0, p[1] * 1000.0)
+
+    if info.get("matrix"):
+        paper = view_to_paper([want[0], want[1], 0.0], info["matrix"])
+    elif info.get("position") and info.get("scale"):
+        paper = [info["position"][0] * INCH_M + want[0] * info["scale"], info["position"][1] * INCH_M + want[1] * info["scale"]]
+    else:
+        paper = None
+    kinds = {}
+    for edge in edges:
+        key = "%s%s" % (edge.get("type"), " hidden" if edge.get("visible") is False else "")
+        kinds[key] = kinds.get(key, 0) + 1
+    near = []
+    for edge in edges:
+        d = edge_distance(edge, want)
+        if d is not None:
+            near.append((d, edge))
+    near.sort(key=lambda pair: pair[0])
+    shown = []
+    for d, edge in near[:2]:
+        a, b = edge_points(edge)
+        data = edge.get("data") or {}
+        shape = ("from %s to %s" % (mm(a), mm(b)) if a and b else
+                 "center %s radius %.4f" % (mm(data["center"]), data["radius"] * 1000.0) if data.get("center") else str(data)[:120])
+        shown.append("%s %s%s %s, %.4f mm away" % (edge.get("type"), edge.get("uniqueId"),
+                                                 " (hidden)" if edge.get("visible") is False else "", shape, d * 1000.0))
+    return ("section A-A: no edge of the Front view crosses x = %s at z = %s mm; frame: %s; point %s mm in the view%s; "
+            "nearest: %s; edges: %s" % (
+                x, want[1] * 1000.0, view_frame(info), mm(want),
+                ", %s mm on the sheet" % mm(paper) if paper else "",
+                "; ".join(shown) or "none", ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items())) or "none"))
+
+
 def reference_point(edge, uv, mode, view_id):
     return {"type": "Onshape::Reference::Point", "coordinate": [uv[0], uv[1], 0.0], "uniqueId": edge["uniqueId"],
             "viewId": view_id, "snapPointType": mode}
@@ -2074,7 +2260,7 @@ class Drawing:
                     across = edge
                     break
             if across is None:
-                raise RuntimeError("section A-A: no edge of the Front view crosses x = %s at z = %s mm" % (x, want[1] * 1000.0))
+                raise RuntimeError(section_miss(edges, want, x, views[base_id]))
             attachments.append(reference_point(across, want, "ModeNear", base_id))
         pos = VIEW_POSITION["section"]
         self.positions["section"] = pos

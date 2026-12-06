@@ -20,7 +20,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.05.3'
+BUILDER_VERSION = '2026.12.06.1'
 LAST_PUBLISHED = '2026.12.01.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -326,6 +326,8 @@ def check(design):
     surfaces = set()
     for op in design["ops"]:
         kind = op["type"]
+        if kind == "thread" and op.get("spec", {}).get("modeled", False):
+            raise NotScripted("Inventor ThreadFeatures.Add creates cosmetic threads; modeled threads are not supported")
         if kind == "drawing":
             drawing_check(op)
             continue
@@ -1924,6 +1926,20 @@ class Builder:
                     definition.SetDistanceExtent(op.get("distance_expression",op["distance"]/10), direction)
                 if "taper" in op:
                     definition.TaperAngle = str(op["taper"]) + " deg"
+                if op.get("body_scope"):
+                    affected = self.app.TransientObjects.CreateObjectCollection()
+                    for i in range(1, self.cd.SurfaceBodies.Count + 1):
+                        body = self.cd.SurfaceBodies.Item(i)
+                        if op["body_scope"] == "all" or body.RangeBox.MinPoint.X > 0:
+                            affected.Add(body)
+                    expected = 2 if op["body_scope"] == "all" else 1
+                    if affected.Count != expected:
+                        raise RuntimeError("Cut scope matched an unexpected number of bodies")
+                    try:
+                        definition.SetAffectedBodies(affected)
+                    except AttributeError:
+                        # Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
+                        definition.AffectedBodies = affected
                 return f.ExtrudeFeatures.Add(definition)
             try:
                 result = extrude_once()
@@ -2050,10 +2066,11 @@ class Builder:
             spec = op["spec"]
             if not isinstance(spec, dict):
                 raise NotScripted("thread.spec requires family, designation, class and internal")
-            info = f.ThreadFeatures.CreateStandardThreadInfo(spec.get("internal", False), spec.get("right_handed", True), spec["family"], spec["designation"], spec.get("class", "6g"))
+            # Inventor's thread table names numbered sizes without the "#" ("10-32 UNF", not "#10-32 UNF").
+            info = f.ThreadFeatures.CreateStandardThreadInfo(spec.get("internal", False), spec.get("right_handed", True), spec["family"], str(spec["designation"]).lstrip("#"), spec.get("class", "6g"))
             if "start_edge" not in spec:
                 raise NotScripted("thread.spec.start_edge geometric selector is required")
-            result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length", 0)/10, spec.get("offset", 0)/10)
+            result = f.ThreadFeatures.Add(self.select(op["face"]), self.select(spec["start_edge"]), info, spec.get("reversed", False), spec.get("full_length", True), spec.get("length_expression", spec.get("length", 0)/10), spec.get("offset", 0)/10)
         else:
             raise NotScripted(kind + ": native adapter not implemented")
         return self.remember(op, result)
@@ -4266,11 +4283,8 @@ if __name__ == "__main__":
 
 _VB = r'''Option Explicit On
 Option Strict Off
-AddReference "System.Web.Extensions.dll"
-AddReference "System.IO.Compression.FileSystem.dll"
 AddReference "System.IO.Compression.dll"
 Imports System.Collections.Generic
-Imports System.Web.Script.Serialization
 Imports System.IO
 Imports System.IO.Compression
 Imports System.Text.RegularExpressions
@@ -4398,8 +4412,7 @@ Sub ActivateMasterLod(doc As Object, major As Integer)
 End Sub
 
 Sub RunRecipes(major As Integer, output As String)
-    Dim serializer As New JavaScriptSerializer()
-    serializer.MaxJsonLength = Integer.MaxValue
+    Dim serializer As New FixtureJson()
     Dim designs As Object = serializer.DeserializeObject(__DESIGNS__)
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
@@ -4648,7 +4661,10 @@ Sub RunRecipes(major As Integer, output As String)
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
             For Each fileName As String In archiveFiles
-                ZipFileExtensions.CreateEntryFromFile(archive, Path.Combine(root, fileName), folderName & "/" & fileName, CompressionLevel.Optimal)
+                Dim zipEntry As ZipArchiveEntry = archive.CreateEntry(folderName & "/" & fileName, CompressionLevel.Optimal)
+                Using source As New FileStream(Path.Combine(root, fileName), FileMode.Open, FileAccess.Read, FileShare.Read), target As Stream = zipEntry.Open()
+                    source.CopyTo(target)
+                End Using
             Next
         End Using
     End Using
@@ -5041,7 +5057,7 @@ Function SelectDesigns(designs As Object, only As List(Of String)) As Object
     Return picked.ToArray()
 End Function
 
-Function LoadPriorResults(root As String, serializer As JavaScriptSerializer) As List(Of Object)
+Function LoadPriorResults(root As String, serializer As FixtureJson) As List(Of Object)
     Dim rows As New List(Of Object)()
     Dim resultsPath As String = System.IO.Path.Combine(root, "results.json")
     Try
@@ -5489,7 +5505,7 @@ Function TemplateWorks(docType As Integer, path As String, metric As Boolean, st
     End Try
 End Function
 
-Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Boolean, serializer As JavaScriptSerializer)
+Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Boolean, serializer As FixtureJson)
     ' One template kind, once per run: configured, default, a bounded search of the known folders, the remembered choice or one picker, the API's
     ' blank document. Each choice after Inventor's own default is proved with a test document. When all of that fails the run stops once.
     Dim kind As String = TemplateKind(docType)
@@ -5581,7 +5597,7 @@ Function AddinState(classId As String) As Integer
     End Try
 End Function
 
-Sub Preflight(output As String, designs As Object, unattended As Boolean, serializer As JavaScriptSerializer)
+Sub Preflight(output As String, designs As Object, unattended As Boolean, serializer As FixtureJson)
     ' Everything the run depends on, checked once before recipe 1: the output folder, the STEP translator, one template per document kind.
     ' The first broken precondition stops the run with one message that names the exact menu or setting.
     Try
@@ -5648,7 +5664,7 @@ Function RepeatedFailure(rows As List(Of Object)) As Boolean
     Return True
 End Function
 
-Function ReadParts(output As String, serializer As JavaScriptSerializer) As Dictionary(Of String, Object)
+Function ReadParts(output As String, serializer As FixtureJson) As Dictionary(Of String, Object)
     Try
         Dim partsPath As String = Path.Combine(output, PartsFile)
         If File.Exists(partsPath) Then
@@ -5661,7 +5677,7 @@ End Function
 
 Sub CheckZip(zipPath As String)
     ' Open the zip and read every entry to its end: a zip that does not pass is never handed over.
-    Using archive As ZipArchive = ZipFile.OpenRead(zipPath)
+    Using zipRead As New FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read), archive As New ZipArchive(zipRead, ZipArchiveMode.Read)
         For Each entry As ZipArchiveEntry In archive.Entries
             Dim total As Long = 0
             Dim buffer(65535) As Byte
@@ -7197,6 +7213,19 @@ Sub BuildOp(o As Object)
             If o.ContainsKey("taper") Then
                 extrude_definition.TaperAngle = CStr(o("taper")) & " deg"
             End If
+            If o.ContainsKey("body_scope") Then
+                Dim affected As Object = app.TransientObjects.CreateObjectCollection()
+                For Each scopedBody As Object In cd.SurfaceBodies
+                    If CStr(o("body_scope")) = "all" OrElse scopedBody.RangeBox.MinPoint.X > 0 Then affected.Add(scopedBody)
+                Next
+                If affected.Count <> If(CStr(o("body_scope")) = "all", 2, 1) Then Throw New Exception("Cut scope matched an unexpected number of bodies")
+                Try
+                    extrude_definition.SetAffectedBodies(affected)
+                Catch affectedErr As System.Runtime.InteropServices.COMException When affectedErr.ErrorCode = &H80020006
+                    ' Inventor 2016 has no SetAffectedBodies (DISP_E_UNKNOWNNAME); its definition takes the property.
+                    extrude_definition.AffectedBodies = affected
+                End Try
+            End If
             result = f.ExtrudeFeatures.Add(extrude_definition)
             Exit For
             Catch When Legacy() AndAlso extrude_try = 1 AndAlso sk IsNot Nothing AndAlso sk.DimensionConstraints.Count > 0
@@ -7364,8 +7393,8 @@ Sub BuildOp(o As Object)
             If Not thread_spec.ContainsKey("start_edge") Then
                 Throw New NotSupportedException("thread.spec.start_edge geometric selector is required")
             End If
-            Dim thread_info As Object = f.ThreadFeatures.CreateStandardThreadInfo(CBool(G(thread_spec, "internal", False)), CBool(G(thread_spec, "right_handed", True)), thread_spec("family"), thread_spec("designation"), G(thread_spec, "class", "6g"))
-            result = f.ThreadFeatures.Add(SelectGeometry(o("face")), SelectGeometry(thread_spec("start_edge")), thread_info, CBool(G(thread_spec, "reversed", False)), CBool(G(thread_spec, "full_length", True)), CDbl(G(thread_spec, "length", 0))/10, CDbl(G(thread_spec, "offset", 0))/10)
+            Dim thread_info As Object = f.ThreadFeatures.CreateStandardThreadInfo(CBool(G(thread_spec, "internal", False)), CBool(G(thread_spec, "right_handed", True)), thread_spec("family"), CStr(thread_spec("designation")).TrimStart("#"c), G(thread_spec, "class", "6g"))
+            result = f.ThreadFeatures.Add(SelectGeometry(o("face")), SelectGeometry(thread_spec("start_edge")), thread_info, CBool(G(thread_spec, "reversed", False)), CBool(G(thread_spec, "full_length", True)), If(thread_spec.ContainsKey("length_expression"), G(thread_spec, "length_expression", ""), CType(CDbl(G(thread_spec, "length", 0))/10, Object)), CDbl(G(thread_spec, "offset", 0))/10)
         Case Else
             Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
     End Select
@@ -7462,6 +7491,223 @@ End Sub
 
 # Proven Inventor 2016 dispatch adapter, kept in the emitter source.
 _COM_PROXY = r'''
+
+' JSON for the rule's own files (designs, results, progress, template memory). Inventor 2025 and later run iLogic on
+' .NET 8, which lacks the old Framework JSON serializer, so the rule carries its own. Objects read as Dictionary(Of String, Object),
+' arrays as Object(), whole numbers as Integer or Long, other numbers as Decimal (Double when out of Decimal's range).
+Public Class FixtureJson
+    Private text As String
+    Private pos As Integer
+
+    Public Function DeserializeObject(input As String) As Object
+        text = If(input, "")
+        pos = 0
+        SkipSpace()
+        Dim value As Object = ReadValue(0)
+        SkipSpace()
+        If pos <> text.Length Then Throw New FormatException("JSON: unexpected text at " & pos)
+        Return value
+    End Function
+
+    Private Sub SkipSpace()
+        Do While pos < text.Length AndAlso (text(pos) = " "c OrElse text(pos) = vbTab OrElse text(pos) = vbCr OrElse text(pos) = vbLf)
+            pos += 1
+        Loop
+    End Sub
+
+    Private Function ReadValue(depth As Integer) As Object
+        If depth > 200 Then Throw New FormatException("JSON: nested too deeply")
+        If pos >= text.Length Then Throw New FormatException("JSON: unexpected end")
+        Dim c As Char = text(pos)
+        If c = "{"c Then Return ReadObject(depth)
+        If c = "["c Then Return ReadArray(depth)
+        If c = """"c Then Return ReadString()
+        If Word("true") Then Return True
+        If Word("false") Then Return False
+        If Word("null") Then Return Nothing
+        Return ReadNumber()
+    End Function
+
+    Private Function Word(w As String) As Boolean
+        If String.CompareOrdinal(text, pos, w, 0, w.Length) = 0 Then
+            pos += w.Length
+            Return True
+        End If
+        Return False
+    End Function
+
+    Private Function ReadObject(depth As Integer) As Dictionary(Of String, Object)
+        Dim result As New Dictionary(Of String, Object)()
+        pos += 1
+        SkipSpace()
+        If pos < text.Length AndAlso text(pos) = "}"c Then
+            pos += 1
+            Return result
+        End If
+        Do
+            SkipSpace()
+            If pos >= text.Length OrElse text(pos) <> """"c Then Throw New FormatException("JSON: expected a name at " & pos)
+            Dim key As String = ReadString()
+            SkipSpace()
+            If pos >= text.Length OrElse text(pos) <> ":"c Then Throw New FormatException("JSON: expected ':' at " & pos)
+            pos += 1
+            SkipSpace()
+            result(key) = ReadValue(depth + 1)
+            SkipSpace()
+            If pos >= text.Length Then Throw New FormatException("JSON: unexpected end")
+            If text(pos) = ","c Then
+                pos += 1
+            ElseIf text(pos) = "}"c Then
+                pos += 1
+                Return result
+            Else
+                Throw New FormatException("JSON: expected ',' or '}' at " & pos)
+            End If
+        Loop
+    End Function
+
+    Private Function ReadArray(depth As Integer) As Object()
+        Dim items As New List(Of Object)()
+        pos += 1
+        SkipSpace()
+        If pos < text.Length AndAlso text(pos) = "]"c Then
+            pos += 1
+            Return items.ToArray()
+        End If
+        Do
+            SkipSpace()
+            items.Add(ReadValue(depth + 1))
+            SkipSpace()
+            If pos >= text.Length Then Throw New FormatException("JSON: unexpected end")
+            If text(pos) = ","c Then
+                pos += 1
+            ElseIf text(pos) = "]"c Then
+                pos += 1
+                Return items.ToArray()
+            Else
+                Throw New FormatException("JSON: expected ',' or ']' at " & pos)
+            End If
+        Loop
+    End Function
+
+    Private Function ReadString() As String
+        Dim sb As New System.Text.StringBuilder()
+        pos += 1
+        Do While pos < text.Length
+            Dim c As Char = text(pos)
+            pos += 1
+            If c = """"c Then Return sb.ToString()
+            If c <> "\"c Then
+                sb.Append(c)
+                Continue Do
+            End If
+            If pos >= text.Length Then Exit Do
+            Dim e As Char = text(pos)
+            pos += 1
+            Select Case e
+                Case """"c, "\"c, "/"c : sb.Append(e)
+                Case "b"c : sb.Append(ChrW(8))
+                Case "f"c : sb.Append(ChrW(12))
+                Case "n"c : sb.Append(vbLf)
+                Case "r"c : sb.Append(vbCr)
+                Case "t"c : sb.Append(vbTab)
+                Case "u"c
+                    If pos + 4 > text.Length Then Exit Do
+                    sb.Append(ChrW(Convert.ToInt32(text.Substring(pos, 4), 16)))
+                    pos += 4
+                Case Else
+                    Throw New FormatException("JSON: bad escape at " & pos)
+            End Select
+        Loop
+        Throw New FormatException("JSON: unterminated string")
+    End Function
+
+    Private Function ReadNumber() As Object
+        Dim start As Integer = pos
+        Do While pos < text.Length AndAlso "+-0123456789.eE".IndexOf(text(pos)) >= 0
+            pos += 1
+        Loop
+        Dim s As String = text.Substring(start, pos - start)
+        If s.Length = 0 Then Throw New FormatException("JSON: unexpected character at " & start)
+        Dim inv As System.Globalization.CultureInfo = System.Globalization.CultureInfo.InvariantCulture
+        Dim i As Integer, l As Long, d As Decimal, f As Double
+        If Integer.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, inv, i) Then Return i
+        If Long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, inv, l) Then Return l
+        If Decimal.TryParse(s, System.Globalization.NumberStyles.Float, inv, d) Then Return d
+        If Double.TryParse(s, System.Globalization.NumberStyles.Float, inv, f) Then Return f
+        Throw New FormatException("JSON: bad number '" & s & "'")
+    End Function
+
+    Public Function Serialize(value As Object) As String
+        Dim sb As New System.Text.StringBuilder()
+        Write(sb, value, 0)
+        Return sb.ToString()
+    End Function
+
+    Private Sub Write(sb As System.Text.StringBuilder, value As Object, depth As Integer)
+        If depth > 200 Then Throw New InvalidOperationException("JSON: nested too deeply")
+        Dim inv As System.Globalization.CultureInfo = System.Globalization.CultureInfo.InvariantCulture
+        If value Is Nothing OrElse TypeOf value Is DBNull Then
+            sb.Append("null")
+        ElseIf TypeOf value Is String OrElse TypeOf value Is Char Then
+            WriteString(sb, CStr(value))
+        ElseIf TypeOf value Is Boolean Then
+            sb.Append(If(CBool(value), "true", "false"))
+        ElseIf TypeOf value Is Double OrElse TypeOf value Is Single Then
+            Dim f As Double = CDbl(value)
+            If Double.IsNaN(f) OrElse Double.IsInfinity(f) Then
+                sb.Append("null")
+            Else
+                sb.Append(f.ToString("R", inv))
+            End If
+        ElseIf TypeOf value Is Decimal OrElse TypeOf value Is Integer OrElse TypeOf value Is Long OrElse TypeOf value Is Short OrElse TypeOf value Is Byte _
+            OrElse TypeOf value Is UInteger OrElse TypeOf value Is ULong OrElse TypeOf value Is UShort OrElse TypeOf value Is SByte Then
+            sb.Append(CType(value, IFormattable).ToString(Nothing, inv))
+        ElseIf TypeOf value Is System.Collections.IDictionary Then
+            sb.Append("{")
+            Dim first As Boolean = True
+            For Each pair As System.Collections.DictionaryEntry In CType(value, System.Collections.IDictionary)
+                If Not first Then sb.Append(",")
+                first = False
+                WriteString(sb, Convert.ToString(pair.Key, inv))
+                sb.Append(":")
+                Write(sb, pair.Value, depth + 1)
+            Next
+            sb.Append("}")
+        ElseIf TypeOf value Is System.Collections.IEnumerable Then
+            sb.Append("[")
+            Dim first As Boolean = True
+            For Each item As Object In CType(value, System.Collections.IEnumerable)
+                If Not first Then sb.Append(",")
+                first = False
+                Write(sb, item, depth + 1)
+            Next
+            sb.Append("]")
+        Else
+            WriteString(sb, Convert.ToString(value, inv))
+        End If
+    End Sub
+
+    Private Sub WriteString(sb As System.Text.StringBuilder, s As String)
+        sb.Append(""""c)
+        For Each c As Char In s
+            Select Case c
+                Case """"c : sb.Append("\""")
+                Case "\"c : sb.Append("\\")
+                Case vbLf(0) : sb.Append("\n")
+                Case vbCr(0) : sb.Append("\r")
+                Case vbTab(0) : sb.Append("\t")
+                Case Else
+                    If AscW(c) < 32 Then
+                        sb.Append("\u").Append(AscW(c).ToString("x4"))
+                    Else
+                        sb.Append(c)
+                    End If
+            End Select
+        Next
+        sb.Append(""""c)
+    End Sub
+End Class
 
 ' --- Inventor 2016 COM proxy (fixtures lead, 11-20) ---
 ' Inventor 2016's IDispatch refuses some calls the way VB's late binder makes them (DISP_E_MEMBERNOTFOUND on
