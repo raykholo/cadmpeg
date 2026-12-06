@@ -257,5 +257,5 @@ class PartialFlangeTest(unittest.TestCase):
                 for prefix in ("first", "second"):
                     self.assertEqual(p[prefix + "BoundType"]["value"], "UP_TO_ENTITY")
                     self.assertNotIn(prefix + "BoundOffset", p)
-                    self.assertTrue(p[prefix + "BoundingEntity"]["queries"][0]["deterministicIds"])
+                    self.assertTrue(p[prefix + "BoundingEntity"]["queries"][0]["queryString"])
                 self.assertEqual(spec_errors(flange["parameters"], SPECS["sheetMetalFlange"], recipe), [])

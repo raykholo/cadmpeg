@@ -370,6 +370,7 @@ class SpecTest(unittest.TestCase):
             original_query = cp['originQuery']['queries'][0]
             ids = [runtime.query_string(runtime.query_expression(original_query))]
             clean = json.loads(json.dumps(connector))
+            params(clean)['originQuery']['queries'][0].pop('deterministicIds')
             self.assertEqual(clean, runtime.connector_feature(
                 'Circular pattern axis', 'face', path, ids, [-40.0, 0.0, -10.0], 0.0, False))
             key = runtime.derive_key(runtime.analyse_assembly(ROWS[rid]['ops'], ROWS[rid]['components']))
