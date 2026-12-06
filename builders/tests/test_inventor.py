@@ -917,6 +917,16 @@ class InventorContractTests(unittest.TestCase):
         for bad in (vb.replace('End Sub','End If',1), vb+'\nDim unused As Integer\n'):
             self.assertTrue(lint_vb(bad))
 
+    def test_rule_needs_only_assemblies_inventor_2025_ships(self):
+        # Inventor 2025 and later compile iLogic on .NET 8: System.Web.Extensions (JavaScriptSerializer) and
+        # System.IO.Compression.FileSystem (ZipFile) are not there, and the rule failed to compile on a volunteer's 2025.
+        vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
+        refs = [line for line in vb.splitlines() if line.startswith('AddReference ')]
+        self.assertEqual(refs, ['AddReference "System.IO.Compression.dll"'])
+        for gone in ('System.Web', 'JavaScriptSerializer', 'ZipFile.', 'ZipFileExtensions'):
+            self.assertNotIn(gone, vb)
+        self.assertIn('Dim serializer As New FixtureJson()', vb)
+
     @unittest.skipUnless(shutil.which('vbnc') and shutil.which('mono'), 'vbnc/mono unavailable; token-aware VB structural lint used')
     def test_vb_real_compiler_when_available(self):
         vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
@@ -927,7 +937,7 @@ class InventorContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             source = Path(directory)/'Rule.vb'
             source.write_text(wrapped)
-            process = subprocess.run(['vbnc','-target:library','-r:System.Web.Extensions.dll','-r:System.IO.Compression.dll','-r:System.IO.Compression.FileSystem.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
+            process = subprocess.run(['vbnc','-target:library','-r:System.IO.Compression.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
             self.assertEqual(process.returncode,0,process.stdout+process.stderr)
 
 
