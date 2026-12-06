@@ -119,7 +119,12 @@ def bucket_waits():
 
 
 def recipe_wait(recipe, waits):
-    return max((waits.get(b, 0) for b in read_json(RECIPE_BUCKETS).get(recipe, [])), default=0)
+    return max((waits.get(b, 0) for b in recipe_bucket_history().get(recipe, [])), default=0)
+
+
+def recipe_bucket_history():
+    return {recipe: [b for b in buckets if not b.endswith("/featurescript")]
+            for recipe, buckets in read_json(RECIPE_BUCKETS).items()}
 
 
 # Runs inside the onshape.com page. Returns status, body text and any Retry-After header.
@@ -170,7 +175,7 @@ class BrowserClient:
         """One request in the page. raw=True returns (status, bytes) of a file download."""
         bucket = rate_bucket(path)
         if getattr(self, "recipe", None):
-            history = read_json(RECIPE_BUCKETS)
+            history = recipe_bucket_history()
             if bucket not in history.get(self.recipe, []):
                 history[self.recipe] = sorted(set(history.get(self.recipe, [])) | {bucket})
                 try:
