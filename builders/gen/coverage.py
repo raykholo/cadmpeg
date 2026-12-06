@@ -28,7 +28,7 @@ def neutral_temp_root():
     return None
 
 
-REPORT_APPS = core.APPS + ('freecad', 'creo')
+REPORT_APPS = core.APPS + ('freecad', 'creo', 'catia')
 
 
 def all_results(specs):
@@ -38,6 +38,8 @@ def all_results(specs):
 
 def additional_results(app, spec):
     emitter = core.load_emitter(app)
+    if app == 'catia':
+        return emitter.results()
     if emitter is None:
         ids = ([d['id'] for s in spec.values() for d in core.iter_recipes(s)]
                if app == 'freecad' else [d['id'] for d in core.iter_recipes(core.load_spec('alibre'))])
@@ -74,7 +76,7 @@ def mock_results(app, spec):
     SolidWorks and Fusion run a full batch, preserving their dependency checks.
     A failed mock execution is a regression, never evidence of scripted support.
     """
-    if app in ('freecad', 'creo'):
+    if app in ('freecad', 'creo', 'catia'):
         return additional_results(app, spec)
     emitter = core.load_emitter(app)
     if emitter is None:
@@ -151,7 +153,7 @@ def coverage_table(specs, results=None):
              'Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks and Fusion run complete batches.', '',
              'FreeCAD capability declarations alone are not execution evidence; incomplete recording APIs remain not yet.', '',
              '| App | Designs | Scripted | Not yet |', '|---|---:|---:|---:|']
-    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design', nx='NX', freecad='FreeCAD', creo='Creo')
+    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design', nx='NX', freecad='FreeCAD', creo='Creo', catia='CATIA')
     for app, rows in results.items():
         count = sum(row['status'] == 'ok' for row in rows.values())
         lines.append(f'| {labels[app]} | {len(rows)} | {count} | {len(rows)-count} |')

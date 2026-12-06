@@ -1,0 +1,886 @@
+{
+ "A01a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A01b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A01c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A01d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A01e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A02a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A02b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A03a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A03b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A04a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A04b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A05a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A05b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A06a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A06b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A07a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A07b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+ },
+ "A10a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+ },
+ "A10b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+ },
+ "A11a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A11b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A11c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A12a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A12b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A12c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A13a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A13b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A14a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A14b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A14c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A15a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A15b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A15c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A16a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A16b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A16c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A17a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A17b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A18a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A18b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A18c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A19a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A19b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A19c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A20a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A20b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A20c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A24a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A25a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A25b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A25c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A25d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: assembly"
+ },
+ "D04a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+ },
+ "D05a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D06a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+ },
+ "D07a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D11a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D12a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D13a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D14a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D15a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D16a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D17a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "D18a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: drawing"
+ },
+ "E01a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E01b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E01c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E01d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E01e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E01f": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E02a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "E02b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "E02c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "E02d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "E02e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "E03a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E03b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E03c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E03d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "E03e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "F42a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P01a": {
+  "scripted": false,
+  "why_not": "Guarded first-run pad implementation; CATIA topology read-back unverified (no CATIA host)."
+ },
+ "P01b": {
+  "scripted": false,
+  "why_not": "Guarded first-run pad implementation; CATIA topology read-back unverified (no CATIA host)."
+ },
+ "P02a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+ },
+ "P02b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+ },
+ "P03a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+ },
+ "P03b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+ },
+ "P04a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+ },
+ "P04b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+ },
+ "P04c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+ },
+ "P04d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, fillet_variable, sketch"
+ },
+ "P04e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, fillet_variable, sketch"
+ },
+ "P05a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+ },
+ "P05b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+ },
+ "P05c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+ },
+ "P05d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+ },
+ "P05e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+ },
+ "P05f": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+ },
+ "P06a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, shell, sketch"
+ },
+ "P06b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, shell, sketch"
+ },
+ "P07a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+ },
+ "P07b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+ },
+ "P08a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_circ, sketch"
+ },
+ "P08b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_circ, sketch"
+ },
+ "P09a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P09b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P10a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sketch, sweep"
+ },
+ "P10b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sketch, sweep"
+ },
+ "P11a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: loft, sketch"
+ },
+ "P11b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: loft, sketch"
+ },
+ "P12a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P12b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P13a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "P13b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "P14a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch, sweep"
+ },
+ "P14b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch, sweep"
+ },
+ "P15a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P15b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+ },
+ "P16a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "P18a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, pattern_rect, sketch"
+ },
+ "S01a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S01b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02f": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02g": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02h": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S03a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S03b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S03c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S03d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S03e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04f": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S04g": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S05a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S06a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S06b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S06c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S06d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S07a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S07b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S07c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S08a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S08b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S09a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S09b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S10a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S11a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S11b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S12a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S13a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: hole, sheetmetal, sketch"
+ },
+ "S13b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: hole, pattern_rect, sheetmetal, sketch"
+ },
+ "S13c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, hole, pattern_rect, sheetmetal, sketch"
+ },
+ "S13d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, hole, pattern_rect, sheetmetal, sketch"
+ },
+ "S14a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sheetmetal, sketch"
+ },
+ "S15a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "S15b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+ },
+ "X01a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X01b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X01c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X02a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X02b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X02c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X03a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X03b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X03c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X04a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X04b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X05a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X05b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X06a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X06b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X06c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X07a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X07b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X08a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X08b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X09a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude"
+ },
+ "X10a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X10b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X10c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X10d": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X10e": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X10f": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X10g": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+ },
+ "X11a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X11b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+ },
+ "X12a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+ },
+ "X12b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+ },
+ "X12c": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+ },
+ "X13a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+ },
+ "X13b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+ },
+ "X14a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, fillet, sketch"
+ },
+ "X14b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, fillet, sketch"
+ },
+ "X15a": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, fillet, sketch"
+ },
+ "X15b": {
+  "scripted": false,
+  "why_not": "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+ }
+}

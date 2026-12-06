@@ -1,0 +1,375 @@
+Language="VBSCRIPT"
+' Builder version: 2026.12.06.1
+Option Explicit
+Dim output, report, stage, first
+Sub CATMain()
+  Dim fs
+  output = InputBox("Choose an existing empty output folder", "CATIA Fixture Builder")
+  If output = "" Then Exit Sub
+  Set fs = CreateObject("Scripting.FileSystemObject")
+  If Not fs.FolderExists(output) Then Err.Raise 5, , "Output folder must exist"
+  If fs.GetFolder(output).Files.Count <> 0 Then Err.Raise 5, , "Output folder must be empty"
+  Set report = fs.CreateTextFile(output & "\results.json", False, False)
+  report.Write "["
+  first = True
+  Run_P01a
+  Run_P01b
+  WriteResult "P02a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+  WriteResult "P02b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+  WriteResult "P03a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+  WriteResult "P03b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+  WriteResult "P04a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+  WriteResult "P04b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+  WriteResult "P04c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+  WriteResult "P04d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, fillet_variable, sketch"
+  WriteResult "P04e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, fillet_variable, sketch"
+  WriteResult "P05a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+  WriteResult "P05b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+  WriteResult "P05c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+  WriteResult "P05d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+  WriteResult "P05e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+  WriteResult "P05f", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, sketch"
+  WriteResult "P06a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, shell, sketch"
+  WriteResult "P06b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, shell, sketch"
+  WriteResult "P07a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+  WriteResult "P07b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+  WriteResult "P08a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_circ, sketch"
+  WriteResult "P08b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_circ, sketch"
+  WriteResult "P09a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "P09b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "P10a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sketch, sweep"
+  WriteResult "P10b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sketch, sweep"
+  WriteResult "P11a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: loft, sketch"
+  WriteResult "P11b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: loft, sketch"
+  WriteResult "P12a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "P12b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "P13a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "P13b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "P14a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch, sweep"
+  WriteResult "P14b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch, sweep"
+  WriteResult "P15a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "P15b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "P16a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "P18a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, pattern_rect, sketch"
+  WriteResult "X01a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X01b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X01c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X02a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X02b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X02c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X03a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X03b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X03c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X04a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X04b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X05a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X05b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X06a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X06b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X06c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X07a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X07b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X08a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X08b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X09a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude"
+  WriteResult "X10a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X10b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X10c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X10d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X10e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X10f", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X10g", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sketch"
+  WriteResult "X11a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X11b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "X12a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+  WriteResult "X12b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+  WriteResult "X12c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, pattern_rect, sketch"
+  WriteResult "X13a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+  WriteResult "X13b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: revolve, sketch"
+  WriteResult "X14a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, fillet, sketch"
+  WriteResult "X14b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, fillet, sketch"
+  WriteResult "X15a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: chamfer, extrude, fillet, sketch"
+  WriteResult "X15b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, fillet, sketch"
+  WriteResult "E01a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E01b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E01c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E01d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E01e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E01f", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E02a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "E02b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "E02c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "E02d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "E02e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, sketch"
+  WriteResult "E03a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E03b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E03c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E03d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "E03e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "S01a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S01b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02f", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02g", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02h", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S02i", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S03a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S03b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S03c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S03d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S03e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S03f", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04f", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S04g", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S05a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S06a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S06b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S06c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S06d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S07a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S07b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S07c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S08a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S08b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S09a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S09b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S10a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S11a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S11b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S12a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S13a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: hole, sheetmetal, sketch"
+  WriteResult "S13b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: hole, pattern_rect, sheetmetal, sketch"
+  WriteResult "S13c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, hole, pattern_rect, sheetmetal, sketch"
+  WriteResult "S13d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, hole, pattern_rect, sheetmetal, sketch"
+  WriteResult "S14a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, sheetmetal, sketch"
+  WriteResult "S15a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "S15b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: sheetmetal, sketch"
+  WriteResult "A01a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A01b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A01c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A01d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A01e", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A02a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A02b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A03a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A03b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A04a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A04b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A05a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A05b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A06a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A06b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A07a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A07b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A08a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+  WriteResult "A08b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+  WriteResult "A09a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+  WriteResult "A09b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+  WriteResult "A10a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+  WriteResult "A10b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, assembly"
+  WriteResult "A11a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A11b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A11c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A12a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A12b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A12c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A13a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A13b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A14a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A14b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A14c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A15a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A15b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A15c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A16a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A16b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A16c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A17a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A17b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A18a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A18b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A18c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A19a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A19b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A19c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A20a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A20b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A20c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A21a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A21b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A21c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A22a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A22b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A23a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A23b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A23c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A24a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A24b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A25a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A25b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A25c", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A25d", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A26a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "A26b", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: assembly"
+  WriteResult "F42a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: app_specific, extrude, sketch"
+  WriteResult "D04a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+  WriteResult "D05a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D06a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: extrude, hole, sketch"
+  WriteResult "D07a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D11a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D12a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D13a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D14a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D15a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D16a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D17a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  WriteResult "D18a", "not_scripted", "", "CATIA implementation and read-back not yet available for this recipe: drawing"
+  report.WriteLine "]"
+  report.Close
+End Sub
+
+Function J(s)
+  s = Replace(CStr(s), "\", "\\")
+  s = Replace(s, Chr(34), "\" & Chr(34))
+  s = Replace(s, vbCr, "\r")
+  s = Replace(s, vbLf, "\n")
+  s = Replace(s, vbTab, "\t")
+  J = Chr(34) & s & Chr(34)
+End Function
+
+Sub WriteResult(id, status, callName, message)
+  If Not first Then report.Write ","
+  first = False
+  report.WriteLine "{" & J("id") & ":" & J(id) & "," & J("status") & ":" & J(status) & "," & J("call") & ":" & J(callName) & "," & J("error") & ":" & J(message) & "}"
+End Sub
+
+Sub CheckBlock(doc, volume, depth)
+  Dim spa, measured, sel, ref, i, k, p(2), lo(2), hi(2), expectedLo, expectedHi
+  Set spa = doc.GetWorkbench("SPAWorkbench")
+  Set ref = doc.Part.CreateReferenceFromObject(doc.Part.MainBody)
+  Set measured = spa.GetMeasurable(ref)
+  If Abs(measured.Volume * 1000000000 - volume) > 0.1 Then Err.Raise 5, , "Volume mismatch (mm3)"
+  If doc.Part.Bodies.Count <> 1 Then Err.Raise 5, , "Body count mismatch"
+  Set sel = doc.Selection
+  sel.Clear
+  sel.Search "Topology.Face,all"
+  If sel.Count2 <> 6 Then Err.Raise 5, , "Face count mismatch"
+  sel.Clear
+  sel.Search "Topology.Vertex,all"
+  If sel.Count2 < 8 Then Err.Raise 5, , "Missing vertices"
+  For k = 0 To 2
+    lo(k) = 1E+30
+    hi(k) = -1E+30
+  Next
+  For i = 1 To sel.Count2
+    Set measured = spa.GetMeasurable(sel.Item2(i).Reference)
+    measured.GetPoint p
+    For k = 0 To 2
+      If p(k) * 1000 < lo(k) Then lo(k) = p(k) * 1000
+      If p(k) * 1000 > hi(k) Then hi(k) = p(k) * 1000
+    Next
+  Next
+  expectedLo = Array(-10, -15, 0)
+  expectedHi = Array(10, 15, depth)
+  For k = 0 To 2
+    If Abs(lo(k)-expectedLo(k)) > 0.01 Or Abs(hi(k)-expectedHi(k)) > 0.01 Then Err.Raise 5, , "Bounding box mismatch (mm)"
+  Next
+  sel.Clear
+End Sub
+
+Sub Run_P01a()
+  On Error Resume Next
+  Dim doc, part, body, sketch, factory, edge, pad
+  stage = "Documents.Add Part"
+  Set doc = CATIA.Documents.Add("Part")
+  If Err.Number = 0 Then
+    stage = "Part.MainBody / Sketches.Add PlaneXY"
+    Set part = doc.Part
+    Set body = part.MainBody
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  End If
+  If Err.Number = 0 Then
+    stage = "Sketch.OpenEdition / Factory2D.CreateLine"
+    Set factory = sketch.OpenEdition()
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+    sketch.CloseEdition
+    part.Update
+  End If
+  If Err.Number = 0 Then
+    stage = "ShapeFactory.AddNewPad"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 10)
+    part.Update
+  End If
+  If Err.Number = 0 Then
+    stage = "Check volume, bodies, faces, vertex bounds"
+    CheckBlock doc, 6000, 10
+  End If
+  If Err.Number = 0 Then
+    stage = "SaveAs CATPart"
+    doc.SaveAs output & "\P01a.CATPart"
+  End If
+  If Err.Number <> 0 Then
+    WriteResult "P01a", "failed", stage, CStr(Err.Number) & ": " & Err.Description
+    Err.Clear
+  Else
+    WriteResult "P01a", "ok", "", ""
+  End If
+  If IsObject(doc) Then doc.Close
+  Err.Clear
+End Sub
+
+Sub Run_P01b()
+  On Error Resume Next
+  Dim doc, part, body, sketch, factory, edge, pad
+  stage = "Documents.Add Part"
+  Set doc = CATIA.Documents.Add("Part")
+  If Err.Number = 0 Then
+    stage = "Part.MainBody / Sketches.Add PlaneXY"
+    Set part = doc.Part
+    Set body = part.MainBody
+    Set sketch = body.Sketches.Add(part.OriginElements.PlaneXY)
+  End If
+  If Err.Number = 0 Then
+    stage = "Sketch.OpenEdition / Factory2D.CreateLine"
+    Set factory = sketch.OpenEdition()
+  Set edge = factory.CreateLine(-10.0, -15.0, 10.0, -15.0)
+  Set edge = factory.CreateLine(10.0, -15.0, 10.0, 15.0)
+  Set edge = factory.CreateLine(10.0, 15.0, -10.0, 15.0)
+  Set edge = factory.CreateLine(-10.0, 15.0, -10.0, -15.0)
+    sketch.CloseEdition
+    part.Update
+  End If
+  If Err.Number = 0 Then
+    stage = "ShapeFactory.AddNewPad"
+    Set pad = part.ShapeFactory.AddNewPad(sketch, 12)
+    part.Update
+  End If
+  If Err.Number = 0 Then
+    stage = "Check volume, bodies, faces, vertex bounds"
+    CheckBlock doc, 7200, 12
+  End If
+  If Err.Number = 0 Then
+    stage = "SaveAs CATPart"
+    doc.SaveAs output & "\P01b.CATPart"
+  End If
+  If Err.Number <> 0 Then
+    WriteResult "P01b", "failed", stage, CStr(Err.Number) & ": " & Err.Description
+    Err.Clear
+  Else
+    WriteResult "P01b", "ok", "", ""
+  End If
+  If IsObject(doc) Then doc.Close
+  Err.Clear
+End Sub
