@@ -8,7 +8,7 @@ When it finishes, NX's Information window and a message box show the result and 
 
 ## What it makes
 
-30 scripted and 110 not expressible, out of 140 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
+32 scripted and 108 not expressible, out of 140 designs. The journal makes millimeter parts and assemblies, one `.prt` and one AP214 `.stp` each, with fixed (not dimension-driven) sketches:
 
 - Parts: P01a/b, P02a/b (revolve about Z), P04a to P04c (constant radius edge blend), P05a to P05c (symmetric and two-distance chamfer), P06a/b (shell, top face removed), P10a/b (sweep along a guide), P11a/b (loft), P13a/b, P16a.
 - Assemblies: components placed by position and turn only, in A01a, A11a to A11c, A12a, A12c, A13a, A13b, A20a, A20b and A23a. A subassembly is saved as its own `.prt` named after the design (for example `A12a-A12-sub.prt`). No constraints are made, so the first part is not fixed in place: the journal records placement, not degrees of freedom.
@@ -17,7 +17,7 @@ Every recipe measures the actual solid volume and bounding box (minimum XYZ foll
 
 ## NOT EXPRESSIBLE
 
-The other 110 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made (a cut extrude is not a Hole, a copy placed by hand is not a pattern). The reasons name NX Open members I could not confirm in the public Siemens NX Open documentation; where that is the reason, the feature may well be scriptable by someone who has the NX Open reference for their release.
+The other 108 designs are written to `results.json` as `not_scripted` with their reason; no approximate replacement feature is made (a cut extrude is not a Hole, a copy placed by hand is not a pattern). The reasons name NX Open members I could not confirm in the public Siemens NX Open documentation; where that is the reason, the feature may well be scriptable by someone who has the NX Open reference for their release.
 
 - Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature.
   *6:* P03a P03b P07a P07b P08a P08b
@@ -34,7 +34,7 @@ The other 110 designs are written to `results.json` as `not_scripted` with their
 - 3D sketches (curve-based paths in space) are not covered by this journal.
   *2:* P14a P14b
 - Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation.
-  *4:* P15a P15b A10a A10b
+  *2:* A10a A10b
 - Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation.
   *36:* S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S02i S03a S03b S03c S03d S03e S03f S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d
 - Grounding, visibility and suppression changes after placement need member names not confirmed in public NX Open documentation.
@@ -85,3 +85,5 @@ Send back only the zip (the copy on your Desktop, or the one beside the run fold
 NX may store your account and machine in internal saved-by history. The journal sets neutral Author and Company attributes, but cannot promise to reset internal history. Every output is scanned with the shared privacy byte scanner, including compressed streams and UTF-16. A match or unreadable file is moved into a sibling -private folder, preserved there, and excluded from the zip. The matching field kind is logged, never its value. Those recipes are failed with privacy hold. Do not send the -private folder. Internal NX encodings are not fully documented; please inspect files before sharing. Unexpected NX failures are recorded with generic messages so local paths cannot enter the log.
 
 The generated source is maintained in builders/gen/emit_nx.py and nx_runtime.py. Regenerate with python3 builders/gen/generate.py.
+
+P15a and P15b use guarded, unverified DisplayModification calls (red index 186, blue index 211). The journal reads back body/face colour and checks measured geometry. Palette meaning and display members still need validation on real NX; failures are recorded per recipe and the run continues.
