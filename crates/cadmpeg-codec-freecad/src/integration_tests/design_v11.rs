@@ -158,3 +158,125 @@ fn python_body_member_resolves_tip_and_unresolved_tip_keeps_body() {
         assert_valid_document(ir);
     }
 }
+
+#[test]
+fn python_member_state_holds_carriers_shared_with_body() {
+    const BREP: &str = "CASCADE Topology V1, (c) Matra-Datavision
+Locations 2
+1
+1 0 0 10
+0 1 0 20
+0 0 1 30
+2 1 1 1 -1 0
+Curve2ds 5
+1 0 0 1 0
+1 0 2 1 0
+1 0 0 0 1
+1 6.283185307179586 0 0 1
+1 3.141592653589793 0.5 0 1
+Curves 4
+2 0 0 0 0 0 1 1 0 0 0 1 0 1
+2 0 0 2 0 0 1 1 0 0 0 1 0 1
+1 1 0 0 0 0 1
+1 -1 0 0.5 0 0 1
+Polygon3D 0
+PolygonOnTriangulations 0
+Surfaces 3
+1 0 0 0 0 0 -1 1 0 0 0 -1 0
+1 0 0 2 0 0 1 1 0 0 0 1 0
+2 0 0 0 0 0 1 1 0 0 0 1 0 1
+Triangulations 0
+TShapes 17
+Ve 0.0000001 1 0 0 0 0 1001000 *
+Ve 0.0000001 1 0 2 0 0 1001000 *
+Ve 0.0000001 -1 0 0.5 0 0 1001000 *
+Ve 0.0000001 -1 0 1.5 0 0 1001000 *
+Ed 0.0000001 1 1 0 1 1 0 0 6.283185307179586 2 1 3 0 0 6.283185307179586 0 1001000 +17 0 -17 0 *
+Ed 0.0000001 1 1 0 1 2 0 0 6.283185307179586 2 2 3 0 0 6.283185307179586 0 1001000 +16 0 -16 0 *
+Ed 0.0000001 1 1 0 1 3 0 0 2 3 3 4 C0 3 0 0 2 0 1001000 +17 0 -16 0 *
+Ed 0.0000001 1 1 0 1 4 0 0 1 2 5 3 0 0 1 0 1001000 +15 0 -14 0 *
+Wi 1001000 -13 0 *
+Wi 1001000 +12 0 *
+Wi 1001000 +13 0 +11 0 -12 0 -11 0 *
+Wi 1001000 i10 0 *
+Fa 0 0.0000001 1 0 1001000 +9 0 *
+Fa 0 0.0000001 2 0 1001000 +8 0 *
+Fa 0 0.0000001 3 0 1001000 +7 0 +6 2 *
+Sh 1001000 +5 0 +4 0 +3 0 *
+So 1001000 +2 0 *
++1 1 *";
+
+    let document = br#"<Document SchemaVersion="4" FileVersion="1">
+<Objects Count="5">
+<Object type="PartDesign::Body" name="Body"/>
+<Object type="Sketcher::SketchObject" name="Sketch"/>
+<Object type="PartDesign::Pad" name="Pad"/>
+<Object type="PartDesign::FeaturePython" name="A"/>
+<Object type="PartDesign::FeaturePython" name="B"/>
+</Objects><ObjectData Count="5">
+<Object name="Body"><Properties Count="3">
+<Property name="Group" type="App::PropertyLinkList"><LinkList count="4"><Link value="Sketch"/><Link value="Pad"/><Link value="A"/><Link value="B"/></LinkList></Property>
+<Property name="Tip" type="App::PropertyLink"><Link value="B"/></Property>
+<Property name="Shape" type="Part::PropertyPartShape"><Part file="Body.Shape.brp"/></Property>
+</Properties></Object>
+<Object name="Sketch"><Properties Count="0"/></Object>
+<Object name="Pad"><Properties Count="0"/></Object>
+<Object name="A"><Properties Count="2">
+<Property name="BaseFeature" type="App::PropertyLink"><Link value="Pad"/></Property>
+<Property name="Shape" type="Part::PropertyPartShape"><Part file="A.Shape.brp"/></Property>
+</Properties></Object>
+<Object name="B"><Properties Count="1">
+<Property name="BaseFeature" type="App::PropertyLink"><Link value="A"/></Property>
+</Properties></Object>
+</ObjectData></Document>"#;
+    let bytes = archive_entries(&[
+        ("Document.xml", document),
+        ("Body.Shape.brp", BREP.as_bytes()),
+        ("A.Shape.brp", BREP.as_bytes()),
+    ]);
+    let decoded = FcstdCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    let ir = decoded.ir();
+    let evaluation = ir
+        .design
+        .evaluations
+        .iter()
+        .find(|evaluation| {
+            evaluation
+                .native_ref
+                .as_deref()
+                .is_some_and(|id| id.ends_with("#A:Shape:A.Shape.brp"))
+        })
+        .expect("state after native member A");
+    let state = ir
+        .resolved_evaluation_state(
+            &evaluation.id,
+            &cadmpeg_core::decode::ResourceLimits::default(),
+        )
+        .unwrap();
+    assert!(!state.records().curves.is_empty());
+    assert!(!state.records().surfaces.is_empty());
+    assert!(state.records().curves.iter().any(|curve| {
+        ir.geometry
+            .curves
+            .iter()
+            .any(|current| current.id == curve.id)
+    }));
+    assert!(state.records().surfaces.iter().any(|surface| {
+        ir.geometry
+            .surfaces
+            .iter()
+            .any(|current| current.id == surface.id)
+    }));
+    let findings = cadmpeg_ir::validate_neutral(ir, Vec::new())
+        .unwrap()
+        .findings;
+    assert!(
+        !findings
+            .iter()
+            .any(|finding| finding.rule.as_str()
+                == "design.record-resolved-state-references-state-does"),
+        "{findings:#?}"
+    );
+}
