@@ -127,3 +127,25 @@
 **Known.** Older type tables name the classes `JAsmReference` and `JSite`; newer type tables name them `CLSID_JAsmReference` and `CLSID_JSite`. Four older assembly documents contain four references collections, 17 reference objects and 12 site objects, with root `JSite<N>` storages and an `Attach` stream. At the current collection identifier offset, three of 17 identifiers resolve to reference objects. No single identifier offset from 0 through 16 resolves all identifiers. In eight newer assembly documents, every listed identifier resolves at the current offset, and all 158 reference site fields name site-class objects.
 
 **Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
+
+### DR-XXXX. Drawing sheet selection and variable fields
+
+**Question.** Which fields select working sheets and their order, and which
+count and string framing locate the dimension pair and sheet name?
+
+**Known.** A `JSheet Object` can reference a background wrapper followed by
+drawing views. Other sheet objects reference lines, text boxes, balloons,
+draft profiles, and view tables. The height and width are consecutive
+little-endian `f64` values in metres. The pair has a variable position.
+Sheet names use UTF-16LE. A working sheet name and the dimension pair can
+have different separation distances.
+
+**Need.** Save a drawing with two working sheets, reverse their order, and
+rename each with a different length. Add a note and a view separately. Compare
+sheet references, list counts, kind fields, dimension positions, name counts,
+and the owning sheet collection and group records. Compare the background,
+2D model, and view-section records with the working-sheet records.
+
+**Note.** The identifier needs allocation. The installed allocator reads
+external pull requests and writes a shared cache and can update git refs.
+The lane permits neither operation.

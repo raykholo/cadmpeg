@@ -2002,3 +2002,24 @@ anchor = "The `u32` at offset 40 holds the relation state."
 offset = 44
 size = 8
 note = "No field is stated in this range."
+
+[[record]]
+name = "sheet_dimension_pair"
+kind = "byte"
+section = "14.2"
+anchor = "The pair occupies 16 bytes."
+size = 16
+
+[[record.field]]
+name = "height"
+offset = 0
+type = "f64"
+source = "spec"
+anchor = "| 0 | `f64` height in metres |"
+
+[[record.field]]
+name = "width"
+offset = 8
+type = "f64"
+source = "spec"
+anchor = "| 8 | `f64` width in metres |"

@@ -1077,3 +1077,32 @@ identifier hold the same state.
 The root streams `Versions`, `DocVersion2`, and `BuildVersions` carry document
 version declarations. These declarations and the kernel schema token occupy
 separate streams. The kernel token declares the embedded node grammar.
+
+## 14. Drawings
+
+### 14.1 Drawing document
+
+A `.dft` drawing uses the compound container of §1 and the PSM storage of §3.
+Its drawing classes include `JSheets Object`, `JSheet Object`, `SheetView`,
+`CLSID_JSheetGroup`, `CLSID_JBackgroundSheetWrapper`, `CLSID_JDrawingView3d`,
+`CLSID_ViewTable`, and `View Set Object`.
+
+### 14.2 Sheets
+
+A `JSheet Object` stores sheet data. Its object references include drawing
+content: background wrappers, drawing views, lines, text boxes, and balloons.
+The drawing view class is `CLSID_JDrawingView3d`. Sheet objects also represent
+backgrounds, the 2D model, and view sections.
+
+The sheet dimension pair stores height followed by width as little-endian
+`f64` values in metres. The pair occupies 16 bytes. Relative to the start of
+the dimension pair, the fields are:
+
+| Offset | Field |
+| ---: | --- |
+| 0 | `f64` height in metres |
+| 8 | `f64` width in metres |
+
+The dimension pair has a variable position in the sheet object. Sheet name
+text uses UTF-16LE. The fixed layout of the dimension pair is in
+[the layout table](../layouts/solidedge.md#sheet_dimension_pair).

@@ -811,3 +811,12 @@ Unstated regions:
 
 - `0..8` (8 B): No field is stated in this range.
 - `44..52` (8 B): No field is stated in this range.
+
+## `sheet_dimension_pair`
+
+Spec §14.2 · layout: byte offsets · size: 16 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 8 | `height` | `f64` | little | spec | \| 0 \| `f64` height in metres \| |
+| 8 | 8 | `width` | `f64` | little | spec | \| 8 \| `f64` width in metres \| |
