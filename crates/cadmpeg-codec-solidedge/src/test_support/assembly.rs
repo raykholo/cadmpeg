@@ -242,6 +242,7 @@ pub(crate) enum RelationSpec {
     },
     /// `spec` with `bytes` written at the object offset `at`; the object grows
     /// where they end past it.
+    Short { spec: Box<RelationSpec>, len: usize },
     Patched {
         spec: Box<RelationSpec>,
         at: usize,
@@ -261,7 +262,7 @@ impl RelationSpec {
             | Self::Axial { id, .. }
             | Self::Tangent { id, .. }
             | Self::Angular { id, .. } => *id,
-            Self::Patched { spec, .. } => spec.id(),
+            Self::Patched { spec, .. } | Self::Short { spec, .. } => spec.id(),
         }
     }
 
@@ -381,6 +382,11 @@ impl RelationSpec {
                 put_reals(&mut body, 34, &[*angle]);
                 put_words(&mut body, 42, &[1, *flags, *dimension]);
                 (ANGULAR_FORM, body)
+            }
+            Self::Short { spec, len } => {
+                let mut object = spec.object();
+                object.body.truncate(*len - 8);
+                return object;
             }
             Self::Patched { spec, at, bytes } => {
                 let mut object = spec.object();

@@ -2002,3 +2002,141 @@ anchor = "The `u32` at offset 40 holds the relation state."
 offset = 44
 size = 8
 note = "No field is stated in this range."
+
+[[record]]
+name = "assembly_planar_short"
+kind = "byte"
+size = 40
+section = "9.7"
+anchor = "These forms use the four operand and pick slots above."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Object header."
+
+[[record.field]]
+name = 'operand_first'
+offset = 8
+type = 'u32'
+source = 'spec'
+anchor = '| 8 | identifier of the first operand `CLSID_JAsmReference` object (§9.2) |'
+
+[[record.field]]
+name = 'operand_second'
+offset = 12
+type = 'u32'
+source = 'spec'
+anchor = '| 12 | identifier of the second operand `CLSID_JAsmReference` object |'
+
+[[record.field]]
+name = 'pick_first'
+offset = 16
+type = 'u32'
+source = 'spec'
+anchor = '| 16 | identifier of the `CLSID_JMembassy` pick object of the first operand |'
+
+[[record.field]]
+name = 'pick_second'
+offset = 20
+type = 'u32'
+source = 'spec'
+anchor = '| 20 | identifier of the `CLSID_JMembassy` pick object of the second operand |'
+
+[[record.gap]]
+offset = 24
+size = 16
+note = "Control bytes kept without interpretation."
+
+[[record]]
+name = "assembly_axial_short"
+kind = "byte"
+size = 32
+section = "9.7"
+anchor = "These forms use the four operand and pick slots above."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Object header."
+
+[[record.field]]
+name = 'operand_first'
+offset = 8
+type = 'u32'
+source = 'spec'
+anchor = '| 8 | identifier of the first operand `CLSID_JAsmReference` object (§9.2) |'
+
+[[record.field]]
+name = 'operand_second'
+offset = 12
+type = 'u32'
+source = 'spec'
+anchor = '| 12 | identifier of the second operand `CLSID_JAsmReference` object |'
+
+[[record.field]]
+name = 'pick_first'
+offset = 16
+type = 'u32'
+source = 'spec'
+anchor = '| 16 | identifier of the `CLSID_JMembassy` pick object of the first operand |'
+
+[[record.field]]
+name = 'pick_second'
+offset = 20
+type = 'u32'
+source = 'spec'
+anchor = '| 20 | identifier of the `CLSID_JMembassy` pick object of the second operand |'
+
+[[record.gap]]
+offset = 24
+size = 8
+note = "Control bytes kept without interpretation."
+
+[[record]]
+name = "assembly_axial_intermediate"
+kind = "byte"
+size = 52
+section = "9.7"
+anchor = "These forms use the four operand and pick slots above."
+parsed_by = "crates/cadmpeg-codec-solidedge/src/assembly/relations.rs"
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "Object header."
+
+[[record.field]]
+name = 'operand_first'
+offset = 8
+type = 'u32'
+source = 'spec'
+anchor = '| 8 | identifier of the first operand `CLSID_JAsmReference` object (§9.2) |'
+
+[[record.field]]
+name = 'operand_second'
+offset = 12
+type = 'u32'
+source = 'spec'
+anchor = '| 12 | identifier of the second operand `CLSID_JAsmReference` object |'
+
+[[record.field]]
+name = 'pick_first'
+offset = 16
+type = 'u32'
+source = 'spec'
+anchor = '| 16 | identifier of the `CLSID_JMembassy` pick object of the first operand |'
+
+[[record.field]]
+name = 'pick_second'
+offset = 20
+type = 'u32'
+source = 'spec'
+anchor = '| 20 | identifier of the `CLSID_JMembassy` pick object of the second operand |'
+
+[[record.gap]]
+offset = 24
+size = 28
+note = "Control bytes kept without interpretation."
