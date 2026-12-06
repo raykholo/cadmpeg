@@ -103,6 +103,7 @@ pub(super) fn project(
                 .or_default();
             let mut members = Vec::with_capacity(items.len());
             let mut rolled_back = Vec::with_capacity(items.len());
+            let mut component_items = Vec::with_capacity(items.len());
             let entries = order.entries(&items.iter().map(|item| item.value).collect::<Vec<_>>());
             for entry in entries {
                 ctx.charge_entities(1, "project F3D v11 timeline item")?;
@@ -125,6 +126,9 @@ pub(super) fn project(
                         .and_then(|scope| scope.tail_flags)
                         .map(|flags| flags.rolled_back),
                 );
+                component_items.push(scope.is_none() && item_types.guid(record).is_some_and(|guid| {
+                    matches!(operation::type_family(guid), Family::Native(kind) if kind == "NewComponent")
+                }));
                 members.push(Member::Feature(feature.id.clone()));
                 projected
                     .items
@@ -133,6 +137,16 @@ pub(super) fn project(
             }
             ctx.charge_entities(1, "project F3D v11 timeline")?;
             let id = container_id(timeline.id());
+            let mut later_built = false;
+            for (flag, component) in rolled_back.iter_mut().zip(&component_items).rev() {
+                if *flag == Some(false) {
+                    later_built = true;
+                } else if *flag == Some(true) {
+                    later_built = false;
+                } else if *component && later_built {
+                    *flag = Some(false);
+                }
+            }
             let rollback = rollback(&id, &members, &rolled_back, losses);
             projected.containers.push(Container::Ordered {
                 name: None,

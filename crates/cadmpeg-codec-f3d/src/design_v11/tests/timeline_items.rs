@@ -416,3 +416,90 @@ fn component_items_have_no_scope_flags_and_keep_the_marker_unread() {
         .iter()
         .any(|loss| loss.code == crate::loss::F3dLossCode::HistoryRollbackUnread.kind()));
 }
+
+#[test]
+fn component_items_before_built_scopes_do_not_leave_the_end_marker_unread() {
+    for component_records in [vec![10], vec![10, 40]] {
+        let items: Vec<u64> = (1..=component_records.len() as u64 * 3)
+            .map(|n| n * 10)
+            .collect();
+        let scopes: Vec<_> = items
+            .iter()
+            .filter(|record| !component_records.contains(record))
+            .map(|&record| {
+                let mut source = scope(STREAM, DesignFeatureKind::Sketch, record as u32);
+                source.tail_flags = Some(tail_flags([false, false], false, false));
+                source
+            })
+            .collect();
+        let (documents, losses) = documents(
+            &scopes,
+            &[timeline(STREAM, 0, &items)],
+            &[record_type(
+                "54F9ACE8-B5B8-4A6E-B582-64F629511DE4",
+                component_records,
+            )],
+        );
+        assert!(losses.is_empty(), "{losses:?}");
+        assert!(matches!(
+            &documents[""].containers[0],
+            Container::Ordered {
+                rollback: Some(Rollback::End),
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
+fn component_boundary_remains_ambiguous_until_a_built_scope_precedes_the_marker() {
+    for (items, components, flags, before, ambiguous) in [
+        (vec![10, 20, 30], vec![10], vec![true, true], 1, true),
+        (vec![10, 20, 30], vec![10], vec![false, true], 2, false),
+        (
+            vec![10, 20, 30, 40, 50, 60],
+            vec![10, 40],
+            vec![false, false, true, true],
+            4,
+            true,
+        ),
+    ] {
+        let scopes: Vec<_> = items
+            .iter()
+            .filter(|record| !components.contains(record))
+            .zip(flags)
+            .map(|(&record, rolled)| {
+                let mut source = scope(STREAM, DesignFeatureKind::Sketch, record as u32);
+                source.tail_flags = Some(tail_flags([false, false], false, rolled));
+                source
+            })
+            .collect();
+        let (documents, losses) = documents(
+            &scopes,
+            &[timeline(STREAM, 0, &items)],
+            &[record_type(
+                "54F9ACE8-B5B8-4A6E-B582-64F629511DE4",
+                components,
+            )],
+        );
+        let Container::Ordered {
+            members, rollback, ..
+        } = &documents[""].containers[0]
+        else {
+            panic!("timeline")
+        };
+        assert_eq!(rollback, &Some(Rollback::Before(members[before].clone())));
+        let expected = if ambiguous {
+            vec![crate::loss::F3dLossCode::HistoryRollbackBoundUnread.kind()]
+        } else {
+            vec![]
+        };
+        assert_eq!(
+            losses
+                .iter()
+                .map(|loss| loss.code.clone())
+                .collect::<Vec<_>>(),
+            expected
+        );
+    }
+}
