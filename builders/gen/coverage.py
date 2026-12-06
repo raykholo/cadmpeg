@@ -19,9 +19,7 @@ except ImportError:
 
 
 def neutral_temp_root():
-    """Honor an explicit test scratch root; otherwise use a neutral system folder."""
-    if os.environ.get('TMPDIR'):
-        return tempfile.gettempdir()
+    """A system temp folder outside the user's home: /var/tmp or /tmp, else the platform default."""
     home = os.path.realpath(os.path.expanduser('~'))
     for candidate in ('/var/tmp', '/tmp', tempfile.gettempdir()):
         real = os.path.realpath(candidate)
