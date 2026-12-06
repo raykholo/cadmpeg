@@ -199,3 +199,19 @@ fn a_thread_notes_its_native_detail_and_its_start() {
     ]);
     assert!(detail(&hole.stated()).contains("40"));
 }
+
+#[test]
+fn physical_result_diameter_is_independent_of_nominal_designation() {
+    let mut construction = construction();
+    construction.diameters =
+        crate::records::feature::thread::DesignThreadDiameters::new(0.7866, 0.70, 0.75).unwrap();
+    let projected = spec(&construction, None);
+    let Some(Dimension::Literal(diameter)) = projected.major_diameter else {
+        panic!("stored major diameter must project");
+    };
+    assert!((diameter.get() - 7.866).abs() < 1e-12);
+    assert_eq!(
+        projected.standard.unwrap().size,
+        Some(Dimension::Literal(construction.designation))
+    );
+}
