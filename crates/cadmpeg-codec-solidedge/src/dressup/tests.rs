@@ -54,7 +54,12 @@ fn operation(result: &DecodeResult) -> &FeatureOperation {
 }
 
 fn unresolved(result: &DecodeResult, family: OperationFamily) -> bool {
-    operation(result) == &FeatureOperation::Unresolved { family }
+    operation(result)
+        == &FeatureOperation::Unresolved {
+            family,
+            native_options: Default::default(),
+            source_settings: Default::default(),
+        }
 }
 
 /// Whether the feature stays untyped and names its sketch natively.
