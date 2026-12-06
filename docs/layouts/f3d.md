@@ -3639,6 +3639,38 @@ Offsets are relative to the primary indexed scope header. The scope body follows
 | 21 | 4 | `operation` | `u32` | little | spec | the u32 operation enum at offset 21 |
 | 25 | 1 | `marker` | `u8` | little | spec | and byte `1` at offset 25 · value `1` |
 
+## `six_lane_sweep_controls`
+
+Spec §3.1 · layout: byte offsets · size: 136 B
+
+Offsets are relative to the result-operation u32 of the Sweep scope.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `operation` | `u32` | little | spec | after the result-operation u32 of a six-lane Sweep scope |
+| 128 | 4 | `orientation` | `u32` | little | spec | stores the section orientation as a u32 at 128 bytes after |
+| 132 | 4 | `orientation_follow` | `u32` | little | spec | A u32 `1` follows the orientation u32 · value `1` |
+
+Unstated regions:
+
+- `4..128` (124 B): Marked references of the scope body.
+
+## `two_lane_sweep_controls`
+
+Spec §3.1 · layout: byte offsets · size: 96 B
+
+Offsets are relative to the result-operation u32 of the Sweep scope.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `operation` | `u32` | little | spec | and at 88 bytes after it in the compact two-lane Sweep scope |
+| 88 | 4 | `orientation` | `u32` | little | spec | at 88 bytes after it in the compact two-lane Sweep scope |
+| 92 | 4 | `orientation_follow` | `u32` | little | spec | A u32 `1` follows the orientation u32 · value `1` |
+
+Unstated regions:
+
+- `4..88` (84 B): Marked references of the scope body.
+
 ## `legacy_loft_body_carrier`
 
 Spec §3.1 · layout: byte offsets · size: 87 B
@@ -16392,6 +16424,26 @@ Parsed by:
 | 43 | 15 | `root_instance` | `bytes[15]` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
 | 58 | 1 | `marker` | `u8` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. · value `1` |
 | 59 | 4 | `pair_count` | `u32` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
+
+## `compact_body_operand_reference_prefix`
+
+Spec §Assembly operands · layout: byte offsets · size: 19 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 11 | `reference` | `bytes[11]` | little | spec | The compact body-operand reference prefix has 19 bytes |
+| 11 | 4 | `one` | `u32` | little | spec | The compact body-operand reference prefix has 19 bytes |
+| 15 | 4 | `asset_guid_length` | `u32` | little | spec | The compact body-operand reference prefix has 19 bytes |
+
+## `typed_body_operand_reference_prefix`
+
+Spec §Assembly operands · layout: byte offsets · size: 59 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 51 | `reference` | `bytes[51]` | little | spec | the typed body-operand reference prefix has 59 bytes |
+| 51 | 4 | `one` | `u32` | little | spec | the typed body-operand reference prefix has 59 bytes |
+| 55 | 4 | `asset_guid_length` | `u32` | little | spec | the typed body-operand reference prefix has 59 bytes |
 
 ## Not tabulated
 
