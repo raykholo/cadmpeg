@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use super::{
+    collinear_line_segments, counted_incidence, curve_arrangement_faces, point_distance,
+    profile_use_segment, ArrangementFragment, ArrangementRing, ExcludedIsland,
+    ProfileBoundarySegment, ProfileGeometryWork,
+};
 use crate::design::profiles::{SketchProfileBoundaryUse, SketchProfileRegion};
-use crate::design::sketches::{Sketch, SketchEntity};
+use crate::design::sketches::{Sketch, SketchEntity, SketchEntityUse, SketchGeometry};
+use cadmpeg_core::decode::DecodeContext;
+use cadmpeg_core::CodecError;
+use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use std::collections::HashSet;
+
+type CountedRegionRing = (bool, Vec<(SketchEntityUse, [u32; 2])>);
 
 pub(in crate::design) fn matching_region(
     sketch: &Sketch,
-    members: &[(bool, Vec<(SketchEntityUse, [u32; 2])>)],
+    members: &[CountedRegionRing],
     entities: &[SketchEntity],
 ) -> Option<SketchProfileRegion> {
     let tolerance = sketch.profile_tolerance?;
@@ -27,10 +37,10 @@ pub(in crate::design) fn matching_region(
             if *hole {
                 let mut found = None;
                 for (index, boundary) in hole_boundaries.iter().enumerate() {
-                    if holds(boundary, members, entities, tolerance, &work)? {
-                        if found.replace(index).is_some() {
-                            return None;
-                        }
+                    if holds(boundary, members, entities, tolerance, &work)?
+                        && found.replace(index).is_some()
+                    {
+                        return None;
                     }
                 }
                 matches &= found.is_some_and(|index| holes.insert(index));
@@ -42,10 +52,12 @@ pub(in crate::design) fn matching_region(
                 matches &= holds(outer_boundary, members, entities, tolerance, &work)?;
             }
         }
-        if matches && outer && holes.len() == hole_boundaries.len() {
-            if selected.replace(region.clone()).is_some() {
-                return None;
-            }
+        if matches
+            && outer
+            && holes.len() == hole_boundaries.len()
+            && selected.replace(region.clone()).is_some()
+        {
+            return None;
         }
     }
     selected
@@ -105,9 +117,6 @@ fn holds(
     };
     counted_incidence::ring_holds(&joined, members, entities, tolerance, work).ok()
 }
-
-#[cfg(test)]
-mod tests;
 
 fn may_be_non_boundary(sketch: &Sketch, entity: &SketchEntity, entities: &[SketchEntity]) -> bool {
     if entity.construction
@@ -378,3 +387,6 @@ pub(in crate::design) fn exact_member_face(
     );
     Ok(selected)
 }
+
+#[cfg(test)]
+mod tests;

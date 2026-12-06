@@ -2,6 +2,8 @@
 //! The regions of a counted profile-region selection.
 
 use super::*;
+use crate::design::profile_select::ScopedExtrudeProfileResolution;
+use crate::design::profiles::PlanarProfileRef;
 use crate::records::feature::emboss::{DesignEmbossConstruction, DesignEmbossControlWords};
 use crate::records::feature::scope::{
     DesignBaseFlangeScope, DesignExtrudeScope, DesignParameterScope, DesignScopePayload,

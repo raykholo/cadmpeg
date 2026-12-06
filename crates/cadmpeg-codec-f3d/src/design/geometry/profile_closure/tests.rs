@@ -2,6 +2,7 @@
 
 use super::*;
 use cadmpeg_ir::design::ids::SketchEntityId;
+use cadmpeg_ir::math::Point2;
 
 const TOLERANCE: f64 = 1.0e-7;
 

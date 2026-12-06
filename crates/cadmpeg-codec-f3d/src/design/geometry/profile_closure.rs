@@ -1,10 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
+use super::{
+    collinear_line_segments, curve_arrangement_faces, endpoint_sketch_profiles,
+    point_boundary_segment_distance, point_distance, profile_use_segment, sketch_entity_endpoints,
+    ClosedSketchProfiles, ProfileBoundarySegment, ProfileGeometryWork,
+};
 use crate::design::profiles::SketchProfileRegion;
+use crate::design::sketches::SketchGeometry;
 use crate::design::sketches::{Sketch, SketchEntity, SketchFrame};
+use crate::loss::F3dLossCode;
+use cadmpeg_core::convert::truncate_f64_to_i64;
+use cadmpeg_core::decode::DecodeContext;
+use cadmpeg_core::CodecError;
 use cadmpeg_ir::design::ids::SketchId;
+use cadmpeg_ir::design::ops::sketch::PlanarCurve;
+use cadmpeg_ir::math::Point3;
 use cadmpeg_ir::math::Vector3;
+use std::collections::HashSet;
 
 pub(super) fn close(
     ctx: &DecodeContext<'_>,

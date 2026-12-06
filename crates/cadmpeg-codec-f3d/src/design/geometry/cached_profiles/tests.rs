@@ -2,7 +2,7 @@
 
 use super::*;
 use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
-use cadmpeg_ir::math::{Point3, Vector3};
+use cadmpeg_ir::math::{Point2, Point3, Vector3};
 
 #[test]
 fn partial_interval_selection_is_unique_and_checks_the_piece_ordinal() {

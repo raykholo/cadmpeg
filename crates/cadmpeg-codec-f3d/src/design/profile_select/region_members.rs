@@ -25,8 +25,10 @@ pub(super) fn resolve(
         curves,
         entities,
         resolution,
-        allow_assumptions,
-        false,
+        MemberPolicy {
+            allow_assumptions,
+            skip_non_boundary: false,
+        },
     )?;
     if selected.is_some() {
         crate::design::profile_probe::emit(
@@ -54,8 +56,10 @@ pub(super) fn resolve(
         curves,
         entities,
         resolution,
-        allow_assumptions,
-        true,
+        MemberPolicy {
+            allow_assumptions,
+            skip_non_boundary: true,
+        },
     )
 }
 
@@ -154,6 +158,12 @@ fn resolve_exact_faces(
     result
 }
 
+#[derive(Clone, Copy)]
+struct MemberPolicy {
+    allow_assumptions: bool,
+    skip_non_boundary: bool,
+}
+
 fn resolve_with_members(
     stream: &str,
     profile: &DesignSketchProfileOperand,
@@ -161,8 +171,10 @@ fn resolve_with_members(
     curves: &[SketchCurveIdentity],
     entities: &[SketchEntity],
     resolution: ScopedExtrudeProfileResolution<'_>,
-    allow_assumptions: bool,
-    skip_non_boundary: bool,
+    MemberPolicy {
+        allow_assumptions,
+        skip_non_boundary,
+    }: MemberPolicy,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some(selection) = profile.planar_region_selection() else {
         return Ok(None);
@@ -182,10 +194,12 @@ fn resolve_with_members(
                 && super::boundary_members::ignorable(
                     stream,
                     owner,
-                    u64::from(member.curve_primary_id.get()),
-                    member
-                        .curve_secondary_id
-                        .map_or(0, |id| u64::from(id.get())),
+                    (
+                        u64::from(member.curve_primary_id.get()),
+                        member
+                            .curve_secondary_id
+                            .map_or(0, |id| u64::from(id.get())),
+                    ),
                     sketch,
                     curves,
                     entities,

@@ -3,6 +3,7 @@
 use super::*;
 use crate::design::geometry::ProfileGeometryWork;
 use crate::design::profile_select::SketchProfileResolution;
+use crate::layout::profile_loop_curve_entry as curve_entry;
 use crate::records::topology::entity_selection::{
     DesignProfileCurveEntry, DesignProfileCurveLoop, DesignProfileCurveSelection,
     DesignProfileRegionGroup,
@@ -69,7 +70,7 @@ fn selection(stream: &str, members: &[(u64, bool)]) -> DesignProfileCurveSelecti
         + u64::try_from(
             crate::layout::compact_reference_profile_identity_record::REGION_GROUP_COUNT
                 + 3 * std::mem::size_of::<u32>()
-                + crate::layout::profile_loop_curve_entry::PRIMARY_ID,
+                + curve_entry::PRIMARY_ID,
         )
         .unwrap();
     let entries = members
@@ -78,8 +79,7 @@ fn selection(stream: &str, members: &[(u64, bool)]) -> DesignProfileCurveSelecti
         .map(|(i, (id, reverse))| DesignProfileCurveEntry {
             primary_id: *id,
             secondary_id: 0,
-            primary_id_offset: start
-                + u64::try_from(i * crate::layout::profile_loop_curve_entry::LEN).unwrap(),
+            primary_id_offset: start + u64::try_from(i * curve_entry::LEN).unwrap(),
             entry_fields: [u32::from(*reverse), 1, 1],
         })
         .collect();

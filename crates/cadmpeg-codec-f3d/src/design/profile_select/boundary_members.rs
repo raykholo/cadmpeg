@@ -14,8 +14,7 @@ use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 pub(super) fn ignorable(
     stream: &str,
     owner: u32,
-    primary: u64,
-    secondary: u64,
+    (primary, secondary): (u64, u64),
     sketch: &Sketch,
     curves: &[SketchCurveIdentity],
     entities: &[SketchEntity],
@@ -153,8 +152,7 @@ fn resolve_with_work(
                     if ignorable(
                         stream,
                         owner,
-                        entry.primary_id,
-                        entry.secondary_id,
+                        (entry.primary_id, entry.secondary_id),
                         sketch,
                         resolution.curve_identities,
                         resolution.sketch_entities,
@@ -216,7 +214,7 @@ fn resolve_with_work(
                 sketch,
                 resolution.sketch_entities,
                 &rings,
-                &Default::default(),
+                &std::collections::HashSet::new(),
                 scoped.linear_tolerance,
                 work,
                 scoped.ctx,
