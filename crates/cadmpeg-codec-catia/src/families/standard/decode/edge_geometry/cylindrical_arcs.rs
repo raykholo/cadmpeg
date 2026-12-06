@@ -3186,6 +3186,7 @@ mod tests {
             name: None,
             color: None,
             tolerance: None,
+            non_boundary_wires: Vec::new(),
         });
         ir.geometry.faces.push(Face {
             id: face_cap_id,
@@ -3196,6 +3197,7 @@ mod tests {
             name: None,
             color: None,
             tolerance: None,
+            non_boundary_wires: Vec::new(),
         });
 
         let applied = repair_ir_revolution_winding(&ctx, &mut ir, &mut annotations, &mut refusal)
