@@ -478,6 +478,8 @@ pub(crate) enum F3dLossCode {
     HistoryRollbackUnread,
     /// An unread timeline item precedes the first rolled-back item; the rollback marker can stand before it.
     HistoryRollbackBoundUnread,
+    /// The reciprocal creation-step owner is unread; the marker uses its forward occurrence join.
+    HistoryComponentOwnerUnread,
     /// The stored state after a timeline item has no evaluation.
     HistoryStateUnread,
     /// The stored states after the items of a timeline have no evaluations.
@@ -1443,6 +1445,7 @@ impl F3dLossCode {
             Self::ConfigurationPropertyUnprojected => "configuration.property-unprojected",
             Self::HistoryRollbackUnread => "history.rollback-unread",
             Self::HistoryRollbackBoundUnread => "history.rollback-bound-unread",
+            Self::HistoryComponentOwnerUnread => "history.component-owner-unread",
             Self::HistoryStateUnread => "history.state-unread",
             Self::HistoryStatesUnread => "history.states-unread",
             Self::HistoryStateBodyOmitted => "history.state-body-omitted",
@@ -2189,6 +2192,7 @@ impl F3dLossCode {
             | Self::ConfigurationScopeWithoutActiveRow
             | Self::ConfigurationPropertyUnprojected
             | Self::HistoryRollbackUnread
+            | Self::HistoryComponentOwnerUnread
             | Self::HistoryRollbackBoundUnread
             | Self::HistoryStateUnread
             | Self::HistoryStatesUnread
@@ -2705,6 +2709,7 @@ impl F3dLossCode {
             | Self::ConfigurationScopeWithoutActiveRow
             | Self::ConfigurationPropertyUnprojected
             | Self::HistoryRollbackUnread
+            | Self::HistoryComponentOwnerUnread
             | Self::HistoryRollbackBoundUnread
             | Self::HistoryStateUnread
             | Self::HistoryStatesUnread
@@ -3346,6 +3351,7 @@ mod tests {
                 "configuration.property-unprojected",
                 "history.rollback-unread",
                 "history.rollback-bound-unread",
+                "history.component-owner-unread",
                 "history.state-unread",
                 "history.states-unread",
                 "history.state-body-omitted",

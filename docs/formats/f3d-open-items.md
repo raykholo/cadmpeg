@@ -104,15 +104,15 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Need.** The boundary program and source/history join of carrier type `50AEE8B4-9456-4DD7-847D-6F6C909BBB9D`, and a stored replacement or revision join that establishes membership of each added boundary curve and the feature-time parameter intervals of its adjacent members. This join must distinguish a boundary edit from an additional unselected region.
 
-### DR-523. Saved timeline marker position
+### DR-523. Marker state outside the component occurrence join
 
-**Question.** Which field places the saved timeline marker when an item stores no tail state, including a timeline with no item with `s1 = 1`?
+**Question.** Which record establishes rollback state when an item has neither readable scope flags nor a supported component occurrence-map join?
 
-**Known.** `f3d.md` §3.1 "In every form, the state bytes" places the marker before the first item with `s1 = 1`. An occurrence item can follow the last item with `s1 = 0`. The scope item tails are byte-identical when the marker is directly before that occurrence item and when it is directly after it. The Browser segment is 270 bytes longer when the occurrence item is before the marker. A feature timeline can store one item run and two empty item runs, with a `Combine` scope as the final item. That `Combine` stores null current and preceding history-state identities and has a companion `RemoveBody` scope. Two earlier `Move` scopes store result states, and an `Assemble` scope directly follows the later `Move` scope. One of the two bound ASM histories terminates at the result state of the later `Move` scope. A built item after an item with `s1 = 1`, or an item with unread flags after it, makes the decoder state the timeline built through its last item or before that first item with `history.rollback-unread`. An item with unread flags immediately before that first item adds `history.rollback-bound-unread`.
+**Known.** Scope-tail `s1` establishes scoped item state. A New Component group links to an occurrence step and its occurrence carrier. The Browser root map keys a component node by that segment-qualified occurrence; the node's fourth Design-reference pair repeats the key. Presence in this complete map establishes a built creation item; absence establishes a rolled-back creation item. The reciprocal step-to-group reference checks consistency when readable. Its unread form does not prevent the forward occurrence join. Other scope-less kinds have no established Browser membership rule.
 
-**Need.** Compare the component-creation item records and the Browser and timeline records outside the scope tails in two saves that differ only in marker position, immediately before and immediately after the same creation item. Locate the changed field and bind it to that item. Include the end position and a position between two scoped features as controls. Scope-tail flags alone give the same input to the marker reader on both sides of the creation item.
+**Need.** Save a timeline with a scope-less item other than component creation, with the marker immediately before and immediately after it. Compare its Browser entry and owning records to establish the item-state join.
 
-**Note.** A scope-less component-creation item before a later scope with `s1 = 0` is built by timeline order. It does not leave an end marker unread. A creation item immediately before the first scope with `s1 = 1` retains the named assumed boundary loss `history.rollback-bound-unread`. Joint activation remains under DR-249.
+**Note.** Missing marker joins retain `history.rollback-unread` or `history.rollback-bound-unread`. An unread reciprocal creation-step owner charges only `history.component-owner-unread`. Joint activation remains under DR-249.
 
 ### DR-1032. Feature item tail state bytes and the no-result flag
 
@@ -4341,12 +4341,12 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
 
-### DR-1206. Component-creation timeline operation
+### DR-1206. Editable component creation and reciprocal owner form
 
-**Question.** Which records state the editable operation of a component-creation timeline item?
+**Question.** Which operands define editable component creation, and what is the unread occurrence-step separator form?
 
-**Known.** The timeline type dispatch maps `54F9ACE8-B5B8-4A6E-B582-64F629511DE4` to `NewComponent`. This item type has no parameter scope. Its projected native operation has empty native options and source settings. Its absent scope supplies no rollback flag. A later built scope establishes that the creation item is built by timeline order. The scope-tail reader does not distinguish the marker positions immediately before and after the creation item. The typed feature-family dispatch supplies no editable component-creation operation for this item.
+**Known.** The creation group names its occurrence step, whose first reference names the occurrence carrier. Browser root-map membership of that occurrence establishes creation state at the marker. The 57-byte step uses separator `00 00`; the 58-byte step can use `01 00 00`. Another separator form leaves the reciprocal owner unread while the forward carrier reference remains readable. The projected operation remains `f3d:NewComponent` with empty native options and source settings.
 
-**Need.** Inspect the creation item references and their component and occurrence targets in a design with one component, then in a design with a second component created with the top level active. Bind the targets to the creation operation and establish which operands change with the active component. Marker-only changes do not establish these operation operands.
+**Need.** Compare the complete occurrence-step member bytes with the marker immediately before and immediately after creation. Frame the separator and reciprocal owner reference. Create components with the top level and with another component active to establish the editable operation's owner and operands.
 
-**Note.** DR-523 covers the saved marker field. The decoder retains `f3d:NewComponent` with empty native options and source settings. It reads built status from a later built scope. At an unresolved creation boundary it retains `history.rollback-bound-unread`; an unresolved end retains `history.rollback-unread`.
+**Note.** DR-523 covers missing marker joins. An unread reciprocal owner charges `history.component-owner-unread`; it does not replace a readable marker with an assumed bound.

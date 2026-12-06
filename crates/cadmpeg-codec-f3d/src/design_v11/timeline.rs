@@ -60,6 +60,7 @@ pub(super) fn project(
     scopes: &[DesignParameterScope],
     timelines: &[DesignFeatureTimeline],
     types: &[SegmentType],
+    component_flags: &super::component_rollback::Flags,
     losses: &mut Vec<LossNote>,
 ) -> Result<BTreeMap<String, Projected>, CodecError> {
     let mut streams = BTreeMap::<&str, Vec<&DesignFeatureTimeline>>::new();
@@ -124,7 +125,8 @@ pub(super) fn project(
                 rolled_back.push(
                     scope
                         .and_then(|scope| scope.tail_flags)
-                        .map(|flags| flags.rolled_back),
+                        .map(|flags| flags.rolled_back)
+                        .or_else(|| component_flags.get(&(stream.to_owned(), record)).copied()),
                 );
                 component_items.push(scope.is_none() && item_types.guid(record).is_some_and(|guid| {
                     matches!(operation::type_family(guid), Family::Native(kind) if kind == "NewComponent")

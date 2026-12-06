@@ -6815,6 +6815,18 @@ pub(crate) mod new_component_group_prefix {
     pub(crate) const STEP_REFERENCE: usize = 25;
 }
 
+/// Byte offsets for the `derived_instance_relation_310_57` record.
+///
+/// Spec §3.1. Record length 57 B.
+///
+/// ```text
+/// Offsets are relative to the class-310 relation's primary indexed header. The first member names the class-380 occurrence carrier and the third member names the DerivedInstance scope.
+/// ```
+pub(crate) mod derived_instance_relation_310_57 {
+    /// Offset of `carrier_marker` (`u8`). Spec §3.1.
+    pub(crate) const CARRIER_MARKER: usize = 21;
+}
+
 /// Byte offsets for the `canvas_geometry_prefix` record.
 ///
 /// Spec §3.1. Record length 217 B.
@@ -13843,4 +13855,27 @@ pub(crate) mod local_component_occurrence_attributed_source_matrix {
     pub(crate) const SOURCE_FLAG_VALUE: u8 = 0;
     /// Offset of `source_matrix` (`bytes[128]`). Spec §3.1.
     pub(crate) const SOURCE_MATRIX: usize = 1;
+}
+
+/// Byte offsets for the `browser_component_occurrence_map_prefix` record.
+///
+/// Spec §Records of a Base Feature design. Record length 63 B.
+pub(crate) mod browser_component_occurrence_map_prefix {
+    /// Record length in bytes. Spec §Records of a Base Feature design.
+    pub(crate) const LEN: usize = 63;
+    /// Offset of `key` (`bytes[24]`). Spec §Records of a Base Feature design.
+    pub(crate) const KEY: usize = 15;
+    /// Stated value of `key` (`bytes[24]`). Spec §Records of a Base Feature design.
+    pub(crate) const KEY_VALUE: [u8; 24] = [
+        0x14, 0x00, 0x00, 0x00, 0x50, 0x65, 0x72, 0x73, 0x69, 0x73, 0x74, 0x42, 0x72, 0x6f, 0x77,
+        0x73, 0x65, 0x72, 0x52, 0x6f, 0x6f, 0x74, 0x49, 0x64,
+    ];
+    /// Offset of `zero_word` (`u32`, little-endian). Spec §Records of a Base Feature design.
+    pub(crate) const ZERO_WORD: usize = 39;
+    /// Offset of `root_instance` (`bytes[15]`). Spec §Records of a Base Feature design.
+    pub(crate) const ROOT_INSTANCE: usize = 43;
+    /// Offset of `marker` (`u8`). Spec §Records of a Base Feature design.
+    pub(crate) const MARKER: usize = 58;
+    /// Offset of `pair_count` (`u32`, little-endian). Spec §Records of a Base Feature design.
+    pub(crate) const PAIR_COUNT: usize = 59;
 }

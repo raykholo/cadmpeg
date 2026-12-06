@@ -3,6 +3,7 @@
 
 use cadmpeg_ir::design::feature::{Feature, FeatureOperation};
 use cadmpeg_ir::ids::ProductDefinitionId;
+use std::collections::BTreeMap;
 
 use super::{documents, scope, timeline, STREAM};
 use crate::records::feature::scope::{DesignFeatureKind, DesignParameterScope};
@@ -85,6 +86,7 @@ fn an_item_takes_the_feature_that_the_order_places_at_its_position() {
             &[own.clone(), origin.clone()],
             &[timeline(STREAM, 0, &[10, 500])],
             &[],
+            &BTreeMap::new(),
             &mut Vec::new(),
         )
     })

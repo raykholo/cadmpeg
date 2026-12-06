@@ -91,7 +91,15 @@ fn documents(
         &mut Vec::new(),
     );
     let documents = crate::test_support::with_decode_context(|ctx| {
-        super::timeline::project(ctx, &stored, scopes, timelines, types, &mut losses)
+        super::timeline::project(
+            ctx,
+            &stored,
+            scopes,
+            timelines,
+            types,
+            &BTreeMap::new(),
+            &mut losses,
+        )
     })
     .unwrap();
     (documents, losses)

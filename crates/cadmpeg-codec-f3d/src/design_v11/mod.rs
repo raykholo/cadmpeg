@@ -35,6 +35,7 @@ mod body;
 mod boundary_fill;
 mod coil;
 mod combine_tools;
+mod component_rollback;
 pub(crate) mod configurations;
 mod datum;
 mod draft;
@@ -222,12 +223,17 @@ pub(crate) fn project(
         losses.extend(joint::unbound(scope_joints, &ir.design.features));
         return Ok(Projected::default());
     }
+    let component_flags = sources
+        .map(|sources| component_rollback::read(sources.scan, losses))
+        .transpose()?
+        .unwrap_or_default();
     let documents = timeline::project(
         ctx,
         &stored,
         scope_records,
         timelines,
         &records.design_types,
+        &component_flags,
         losses,
     )?;
     let tails: states::Tails<'_> = scope_records

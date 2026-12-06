@@ -503,3 +503,89 @@ fn component_boundary_remains_ambiguous_until_a_built_scope_precedes_the_marker(
         );
     }
 }
+
+#[test]
+fn browser_occurrence_states_place_the_marker_on_both_sides_of_creation() {
+    for (components, scoped, browser, expected) in [
+        (vec![10], vec![false, false], vec![false], 3usize),
+        (vec![10], vec![true, true], vec![false], 1),
+        (vec![10], vec![true, true], vec![true], 0),
+        (vec![10], vec![false, true], vec![false], 2),
+        (
+            vec![10, 40],
+            vec![false, false, false, false],
+            vec![false, false],
+            6,
+        ),
+        (
+            vec![10, 40],
+            vec![false, false, true, true],
+            vec![false, false],
+            4,
+        ),
+        (vec![10], vec![true, true], vec![], 1),
+    ] {
+        let items: Vec<u64> = (1..=components.len() as u64 * 3).map(|n| n * 10).collect();
+        let scopes: Vec<_> = items
+            .iter()
+            .filter(|record| !components.contains(record))
+            .zip(scoped)
+            .map(|(&record, rolled)| {
+                let mut source = scope(STREAM, DesignFeatureKind::Sketch, record as u32);
+                source.tail_flags = Some(tail_flags([false, false], false, rolled));
+                source
+            })
+            .collect();
+        let missing = browser.is_empty();
+        let flags = components
+            .iter()
+            .copied()
+            .zip(browser)
+            .map(|(record, flag)| ((STREAM.to_owned(), record), flag))
+            .collect();
+        let timelines = [timeline(STREAM, 0, &items)];
+        let stored = crate::design::features::read(
+            &scopes,
+            &crate::design::features::ordinals(&scopes, &timelines),
+            &[],
+            &mut Vec::new(),
+        );
+        let mut losses = Vec::new();
+        let docs = crate::test_support::with_decode_context(|ctx| {
+            super::super::timeline::project(
+                ctx,
+                &stored,
+                &scopes,
+                &timelines,
+                &[record_type(
+                    "54F9ACE8-B5B8-4A6E-B582-64F629511DE4",
+                    components,
+                )],
+                &flags,
+                &mut losses,
+            )
+        })
+        .unwrap();
+        let Container::Ordered {
+            members, rollback, ..
+        } = &docs[""].containers[0]
+        else {
+            panic!("timeline")
+        };
+        let expected = if expected == items.len() {
+            Rollback::End
+        } else {
+            Rollback::Before(members[expected].clone())
+        };
+        assert_eq!(rollback, &Some(expected));
+        let expected_losses = if missing {
+            vec![crate::loss::F3dLossCode::HistoryRollbackBoundUnread.kind()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(
+            losses.into_iter().map(|loss| loss.code).collect::<Vec<_>>(),
+            expected_losses
+        );
+    }
+}
