@@ -13870,8 +13870,10 @@ pub(crate) mod browser_component_occurrence_map_prefix {
         0x14, 0x00, 0x00, 0x00, 0x50, 0x65, 0x72, 0x73, 0x69, 0x73, 0x74, 0x42, 0x72, 0x6f, 0x77,
         0x73, 0x65, 0x72, 0x52, 0x6f, 0x6f, 0x74, 0x49, 0x64,
     ];
-    /// Offset of `zero_word` (`u32`, little-endian). Spec §Records of a Base Feature design.
-    pub(crate) const ZERO_WORD: usize = 39;
+    /// Offset of `zero_padding` (`u16`, little-endian). Spec §Records of a Base Feature design.
+    pub(crate) const ZERO_PADDING: usize = 39;
+    /// Offset of `prefix_flags` (`bytes[2]`). Spec §Records of a Base Feature design.
+    pub(crate) const PREFIX_FLAGS: usize = 41;
     /// Offset of `root_instance` (`bytes[15]`). Spec §Records of a Base Feature design.
     pub(crate) const ROOT_INSTANCE: usize = 43;
     /// Offset of `marker` (`u8`). Spec §Records of a Base Feature design.

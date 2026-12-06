@@ -101,18 +101,26 @@ fn root_map(bytes: &[u8]) -> Option<Vec<((u32, u64), u64)>> {
     use crate::layout::browser_component_occurrence_map_prefix as layout;
     probe(
         "root-key",
-        bytes.get(layout::KEY..layout::ZERO_WORD) == Some(&layout::KEY_VALUE[..]),
+        bytes.get(layout::KEY..layout::ZERO_PADDING) == Some(&layout::KEY_VALUE[..]),
     );
-    if bytes.get(layout::KEY..layout::ZERO_WORD)? != layout::KEY_VALUE {
+    if bytes.get(layout::KEY..layout::ZERO_PADDING)? != layout::KEY_VALUE {
         return None;
     }
     probe(
-        "root-zero-word",
-        View::u32_le_at(bytes, layout::ZERO_WORD) == Some(0),
+        "root-zero-padding",
+        View::u16_le_at(bytes, layout::ZERO_PADDING) == Some(0),
     );
-    if View::u32_le_at(bytes, layout::ZERO_WORD)? != 0 {
+    if View::u16_le_at(bytes, layout::ZERO_PADDING)? != 0 {
         return None;
     }
+    probe(
+        "root-prefix-width",
+        observed(
+            "root-prefix",
+            bytes.get(layout::PREFIX_FLAGS..layout::ROOT_INSTANCE),
+        )?
+        .len(),
+    );
     let mut at = layout::ROOT_INSTANCE;
     cross(bytes, &mut at)?;
     probe("root-marker-position", at);
@@ -384,5 +392,20 @@ mod tests {
         let at = bytes.len() - 25;
         bytes[at..at + 8].copy_from_slice(&10u64.to_le_bytes());
         assert_eq!(root_map(&bytes), None);
+    }
+    #[test]
+    fn occurrence_map_accepts_opaque_nonzero_prefix_bytes() {
+        use crate::layout::browser_component_occurrence_map_prefix as layout;
+        for prefix in [[0, 0], [1, 1], [1, 0], [2, 3]] {
+            let mut bytes = vec![0; layout::LEN];
+            bytes[layout::KEY..layout::ZERO_PADDING].copy_from_slice(&layout::KEY_VALUE);
+            bytes[layout::PREFIX_FLAGS..layout::ROOT_INSTANCE].copy_from_slice(&prefix);
+            let root = reference(1, Some(7));
+            bytes[layout::ROOT_INSTANCE..layout::MARKER].copy_from_slice(&root);
+            bytes[layout::MARKER] = 1;
+            assert_eq!(root_map(&bytes), Some(Vec::new()));
+            bytes[layout::ZERO_PADDING] = 1;
+            assert_eq!(root_map(&bytes), None);
+        }
     }
 }

@@ -4343,10 +4343,10 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 
 ### DR-1206. Editable component creation and reciprocal owner form
 
-**Question.** Which operands define editable component creation, and what is the unread occurrence-step separator form?
+**Question.** Which operands define editable component creation, and what do the unread occurrence-step separator and opaque Browser prefix bytes record?
 
-**Known.** The creation group names its occurrence step, whose first reference names the occurrence carrier. Browser root-map membership of that occurrence establishes creation state at the marker. The 57-byte step uses separator `00 00`; the 58-byte step can use `01 00 00`. Another separator form leaves the reciprocal owner unread while the forward carrier reference remains readable. The projected operation remains `f3d:NewComponent` with empty native options and source settings.
+**Known.** The creation group names its occurrence step, whose first reference names the occurrence carrier. Browser root-map membership of that occurrence establishes creation state at the marker. The 57-byte step uses separator `00 00`; the 58-byte step can use `01 00 00`. Another separator form leaves the reciprocal owner unread while the forward carrier reference remains readable. The Browser root has two zero bytes and two opaque bytes before its root-instance reference. The meaning of the opaque bytes is open. The projected operation remains `f3d:NewComponent` with empty native options and source settings.
 
-**Need.** Compare the complete occurrence-step member bytes with the marker immediately before and immediately after creation. Frame the separator and reciprocal owner reference. Create components with the top level and with another component active to establish the editable operation's owner and operands.
+**Need.** Compare the complete occurrence-step member bytes with the marker immediately before and immediately after creation. Frame the separator and reciprocal owner reference, and compare the opaque Browser prefix bytes at the same marker positions. Create components with the top level and with another component active to establish the editable operation's owner and operands.
 
 **Note.** DR-523 covers missing marker joins. An unread reciprocal owner charges `history.component-owner-unread`; it does not replace a readable marker with an assumed bound.

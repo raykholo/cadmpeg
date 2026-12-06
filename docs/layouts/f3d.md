@@ -16384,13 +16384,14 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 0 | 11 | `header` | `bytes[11]` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. |
-| 11 | 4 | `entity_high` | `bytes[4]` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. |
-| 15 | 24 | `key` | `bytes[24]` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. · value `[20, 0, 0, 0, 80, 101, 114, 115, 105, 115, 116, 66, 114, 111, 119, 115, 101, 114, 82, 111, 111, 116, 73, 100]` |
-| 39 | 4 | `zero_word` | `u32` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. · value `0` |
-| 43 | 15 | `root_instance` | `bytes[15]` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. |
-| 58 | 1 | `marker` | `u8` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. · value `1` |
-| 59 | 4 | `pair_count` | `u32` | little | spec | The Browser occurrence-map prefix stores the root key, a zero word, the root-instance reference, a marker and the entry count. |
+| 0 | 11 | `header` | `bytes[11]` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
+| 11 | 4 | `entity_high` | `bytes[4]` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
+| 15 | 24 | `key` | `bytes[24]` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. · value `[20, 0, 0, 0, 80, 101, 114, 115, 105, 115, 116, 66, 114, 111, 119, 115, 101, 114, 82, 111, 111, 116, 73, 100]` |
+| 39 | 2 | `zero_padding` | `u16` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. · value `0` |
+| 41 | 2 | `prefix_flags` | `bytes[2]` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
+| 43 | 15 | `root_instance` | `bytes[15]` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
+| 58 | 1 | `marker` | `u8` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. · value `1` |
+| 59 | 4 | `pair_count` | `u32` | little | spec | The Browser occurrence-map prefix stores the root key, two zero bytes, two opaque prefix bytes, the root-instance reference, a marker and the entry count. |
 
 ## Not tabulated
 
