@@ -600,12 +600,12 @@
   "why_not": ""
  },
  "F11a": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F11b": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F12a": {
   "scripted": true,
@@ -1303,7 +1303,39 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17f": {
+  "scripted": true,
+  "why_not": ""
+ },
  "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20b": {
   "scripted": true,
   "why_not": ""
  },

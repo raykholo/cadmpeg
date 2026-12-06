@@ -74,6 +74,8 @@ COLORS = frozenset(('red', 'green', 'blue'))
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside."""
+    if any(o['type'] == 'thread' for o in design['ops']):
+        return 'No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature.'
     sketched = False
     # A missing sheet-metal base blocks its later holes, patterns and mirrors too.
     # Report that prerequisite consistently for the entire sheet-metal group.

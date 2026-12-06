@@ -419,6 +419,30 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
  "P18a": {
   "scripted": false,
   "why_not": "Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"

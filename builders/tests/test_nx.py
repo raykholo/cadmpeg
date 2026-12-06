@@ -17,7 +17,7 @@ import emit_nx
 import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTED = ('P01a P01b P02a P02b P04a P04b P04c P05a P05b P05c P06a P06b P10a P10b P11a P11b P13a P13b P16a '
+SCRIPTED = ('P01a P01b P02a P02b P04a P04b P04c P05a P05b P05c P06a P06b P10a P10b P11a P11b P13a P13b P15a P15b P16a '
             'A01a A11a A11b A11c A12a A12c A13a A13b A20a A20b A23a').split()
 TMP = os.environ.get('TMPDIR')
 
@@ -29,6 +29,9 @@ def source():
 def load():
     scope = {'__name__': 'nx_test', '__file__': 'FixtureBuilderNX.py'}
     exec(compile(source(), scope['__file__'], 'exec'), scope)
+    identity = scope['privacy_identity']
+    # Test output can live in the checkout without weakening the production refusal.
+    scope['privacy_identity'] = lambda: dict(identity(), home='', roots=[], user='FixtureVolunteer', names=['FixtureVolunteer'])
     return scope
 
 
@@ -84,7 +87,8 @@ class NXTests(unittest.TestCase):
     def test_scripted_and_declined_designs(self):
         ok = [r['id'] for r in self.rows if r['status'] == 'ok']
         self.assertEqual(sorted(ok), sorted(SCRIPTED))
-        self.assertEqual(len(self.rows), 140)
+        # P17 r2 adds six declined thread designs.
+        self.assertEqual(len(self.rows), 146)
         for row in self.rows:
             if row['status'] == 'not_scripted':
                 self.assertTrue(row['error'].strip(), row['id'])
@@ -192,7 +196,8 @@ class NXTests(unittest.TestCase):
         doc = (core.BUILDERS/'docs/nx.md').read_text()
         self.assertIn('NOT EXPRESSIBLE', doc)
         reasons = {d['not_scripted'] for d in self.designs.values() if 'not_scripted' in d}
-        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 140 - len(SCRIPTED))
+        # P17 r2 adds six declined thread designs.
+        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 146 - len(SCRIPTED))
         for why in reasons:
             self.assertNotIn('\n', why)
             self.assertIn(why, doc)
@@ -200,7 +205,25 @@ class NXTests(unittest.TestCase):
             if 'not_scripted' in d:
                 self.assertRegex(doc, r'\b%s\b' % ident)
         self.assertIn('%d scripted' % len(SCRIPTED), doc)
-        self.assertIn('%d not expressible' % (140 - len(SCRIPTED)), doc)
+        # P17 r2 adds six declined thread designs.
+        self.assertIn('%d not expressible' % (146 - len(SCRIPTED)), doc)
+
+    def test_appearance_is_applied_and_read_back(self):
+        for ident in ('P15a', 'P15b'):
+            body = self.session.saved[ident][0][0]
+            self.assertEqual(body.Color, 186)
+            colours = [face.Color for face in body.GetFaces()]
+            self.assertEqual(colours.count(211), int(ident == 'P15b'))
+
+    def test_display_failure_is_guarded_per_recipe(self):
+        modules, session = nx_api.install()
+        session.DisplayManager.NewDisplayModification = lambda: (_ for _ in ()).throw(RuntimeError('unavailable'))
+        with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
+            _, rows = load()['run'](session=session, parent=folder)
+        results = {row['id']: row for row in rows}
+        self.assertEqual(results['P15a']['status'], 'failed')
+        self.assertEqual(results['P15b']['status'], 'failed')
+        self.assertEqual(results['P16a']['status'], 'ok')
 
     def test_no_stand_in_features(self):
         """A design with a hole, pattern, thread or sheet-metal step is declined, never built from other features."""
