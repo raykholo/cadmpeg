@@ -524,6 +524,22 @@ impl FaceRecipeIndex {
         operand: &DesignFaceOperand,
         work: &WorkBudget,
     ) -> Result<Option<i64>, BudgetExhausted> {
+        self.resolve_boundary_program(operand, work, true)
+    }
+
+    pub(super) fn resolve_complete_boundary(
+        &self,
+        operand: &DesignFaceOperand,
+    ) -> Result<Option<i64>, BudgetExhausted> {
+        self.resolve_boundary_program(operand, &WorkBudget::new(MAX_FACE_RECIPE_MATCH_WORK), false)
+    }
+
+    fn resolve_boundary_program(
+        &self,
+        operand: &DesignFaceOperand,
+        work: &WorkBudget,
+        single_loop: bool,
+    ) -> Result<Option<i64>, BudgetExhausted> {
         let Some(recipe) = self.prepare(operand) else {
             return Ok(None);
         };
@@ -533,6 +549,12 @@ impl FaceRecipeIndex {
                 (self.boundaries.get(&face), self.loops.get(&face))
             else {
                 continue;
+            };
+            let whole = 0..boundary.len();
+            let ranges = if single_loop {
+                ranges.as_slice()
+            } else {
+                std::slice::from_ref(&whole)
             };
             for range in ranges {
                 let boundary = &boundary[range.clone()];

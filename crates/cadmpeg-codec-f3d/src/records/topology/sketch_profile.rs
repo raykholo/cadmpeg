@@ -126,12 +126,9 @@ impl DesignSketchProfileOperand {
             u8::from(second),
         )))
     }
-    /// The nested region selection when it names planar Sketch curves:
-    /// every member stores a zero secondary identity.
+    /// The nested member program for resolution against the owning Sketch.
     pub(crate) fn planar_region_selection(&self) -> Option<&DesignSketchProfileRegionSelection> {
-        self.region_selection
-            .as_ref()
-            .filter(|selection| !selection.has_secondary_identity())
+        self.region_selection.as_ref()
     }
 
     pub(crate) fn byte_offset(&self) -> u64 {

@@ -807,6 +807,45 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         operand.resolved_face_slots = vec![face];
     }
 
+    let swept_profile = matches!(
+        feature_family,
+        Some(
+            crate::design::DesignFeatureFamily::Extrude
+                | crate::design::DesignFeatureFamily::Revolve
+        )
+    ) && operand_groups.iter().any(|group| {
+        crate::ids::native_stream(&group.id) == crate::ids::native_stream(&operand.id)
+            && group.scope_record_index == scope.record_index
+            && group.role() == DesignOperandRole::PROFILE
+            && group
+                .members()
+                .iter()
+                .any(|member| member.value == operand.record_index())
+    });
+    if operand.resolved_face_slots.is_empty()
+        && operand.resolved_active_face.is_none()
+        && swept_profile
+    {
+        match face_recipes
+            .get(topology, super::face_recipe::FaceRecipeIndex::new)
+            .resolve_complete_boundary(operand)
+        {
+            Ok(face) => {
+                operand.resolved_face_slots = face.into_iter().collect();
+                crate::design::profile_probe::face(
+                    operand,
+                    "program-face-complete-assignment",
+                    &[("matched", usize::from(face.is_some()))],
+                );
+            }
+            Err(_) => {
+                withdrawals.losses.push(crate::loss::F3dLossCode::FaceRecipeMatchWorkExceeded.note(
+                    "Swept profile face recipe exceeded the bounded node-to-edge assignment work limit; its native member program is retained.".to_owned()
+                ));
+                crate::design::profile_probe::face(operand, "guard-face-assignment-work-cap", &[]);
+            }
+        }
+    }
     crate::design::profile_probe::face(
         operand,
         "program-face-history-final",

@@ -156,6 +156,39 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         ])
     );
 
+    let mut paired = operand.clone();
+    for region in &mut paired.region_selection.as_mut().unwrap().regions {
+        for member in &mut region.members {
+            member.curve_secondary_id =
+                std::num::NonZeroU32::new(member.curve_primary_id.get() + 1);
+        }
+    }
+    assert_eq!(
+        resolved_sketch_profile_regions(
+            "stream",
+            &paired,
+            &source,
+            &curves,
+            &sketch_entities,
+            false
+        ),
+        Some(vec![
+            SketchProfileRegion::loops(1, vec![]).unwrap(),
+            SketchProfileRegion::loops(0, vec![]).unwrap()
+        ])
+    );
+    paired.region_selection.as_mut().unwrap().regions[0].members[0].curve_secondary_id =
+        std::num::NonZeroU32::new(999);
+    assert!(resolved_sketch_profile_regions(
+        "stream",
+        &paired,
+        &source,
+        &curves,
+        &sketch_entities,
+        false
+    )
+    .is_none());
+
     let outer = |region: &cadmpeg_ir::design::selection::SketchRegion| {
         assert!(region.holes.is_empty());
         region

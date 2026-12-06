@@ -860,3 +860,44 @@ fn complete_assignment_reports_work_exhaustion() {
             .is_err()
     );
 }
+
+#[test]
+fn complete_boundary_assignment_accepts_edge_symmetry_on_one_face() {
+    let topology = topology();
+    let index = FaceRecipeIndex::new(&topology);
+    let mut operand = operand();
+    for reference in operand.recipe_references.iter_mut().skip(1) {
+        reference.candidate_faces = [101, 102, 103]
+            .into_iter()
+            .map(crate::ids::brep_face_id)
+            .collect();
+    }
+    assert_eq!(index.resolve(&operand), None);
+    assert_eq!(
+        index.resolve_complete_boundary(&operand).unwrap(),
+        Some(100)
+    );
+    for reference in &mut operand.recipe_references {
+        reference.candidate_faces = [100, 101, 102, 103]
+            .into_iter()
+            .map(crate::ids::brep_face_id)
+            .collect();
+    }
+    assert_eq!(index.resolve_complete_boundary(&operand).unwrap(), None);
+}
+
+#[test]
+fn complete_boundary_assignment_requires_distinct_edges_and_bounded_work() {
+    let topology = topology();
+    let index = FaceRecipeIndex::new(&topology);
+    let mut operand = operand();
+    operand.recipe_nodes[2] = operand.recipe_nodes[0].clone();
+    assert_eq!(index.resolve_complete_boundary(&operand).unwrap(), None);
+    assert!(index
+        .resolve_boundary_program(
+            &self::operand(),
+            &cadmpeg_core::decode::WorkBudget::new(0),
+            false
+        )
+        .is_err());
+}
