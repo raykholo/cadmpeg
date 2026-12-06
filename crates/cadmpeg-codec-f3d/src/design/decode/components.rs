@@ -832,11 +832,8 @@ fn parse_attributed_component_occurrence_frame(
         (Vec::new(), None)
     };
     let ordinal_prefix = match ordinal_prefix_bytes {
-        1 => match frame.get(at)? {
-            0 => 0,
-            1 => 1,
-            _ => return None,
-        },
+        1 if frame.get(at) == Some(&0) => 0,
+        1 if frame.get(at) == Some(&1) && persistent_key.is_some() => 1,
         2 => View::u16_le_at(frame, at)?,
         _ => return None,
     };
@@ -944,6 +941,7 @@ fn parse_attributed_component_occurrence_frame(
             guid_marker,
             source_transform,
             ordinal_prefix,
+            ordinal_prefix_bytes: u8::try_from(ordinal_prefix_bytes).ok()?,
             path_discriminator,
             key_record_index,
             key_segment_index,
