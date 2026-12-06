@@ -804,6 +804,11 @@ fn assumptions(prologue: DesignExtrudePrologue, source: &Source<'_>, losses: &mu
         }
         _ => {}
     }
+    if crate::design::decode::scopes::extrude::is_recipe_target_pair(prologue) {
+        losses.push(F3dLossCode::FeatureExtrudeRecipeTargetsAssumed.note(format!(
+            "Extrude {feature} assumes the two recipe target bodies select limiting faces in scope-reference order with zero termination offsets (DR-1198)."
+        )));
+    }
     if let Some(word) = prologue.opaque_distance_word() {
         losses.push(F3dLossCode::FeatureExtrudeOpaqueDistanceWordAssumed.note(format!(
             "Extrude {feature} reads the stored blind distance with an opaque word {:#010x} at offset {} (DR-819).",
@@ -865,12 +870,14 @@ fn unused(
         group.extrude_face_role() == Some(DesignExtrudeFaceRole::Termination)
             && faces.ends.is_empty()
     });
-    let body = matches!(
-        extent,
-        Form::TwoSidedDistanceToFace
-            | Form::TwoSidedDistanceToFaceControlOne
-            | Form::TwoSidedToFaces
-    ) && groups.iter().any(|group| LimitGroups::shape(group));
+    let body = !crate::design::decode::scopes::extrude::is_recipe_target_pair(prologue)
+        && matches!(
+            extent,
+            Form::TwoSidedDistanceToFace
+                | Form::TwoSidedDistanceToFaceControlOne
+                | Form::TwoSidedToFaces
+        )
+        && groups.iter().any(|group| LimitGroups::shape(group));
     let unknown = source.own_parameters().any(|parameter| {
         !ROLES
             .iter()

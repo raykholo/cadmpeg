@@ -447,3 +447,98 @@ fn a_one_sided_face_target_can_lack_only_its_termination_group() {
         [Some(Start)].into_iter()
     ));
 }
+
+#[test]
+fn recipe_target_pairs_require_two_bound_groups_and_zero_offsets() {
+    use crate::records::feature::extrude::DesignExtrudeTargetOrdinal;
+    use crate::records::topology::body_recipe::{
+        DesignBodyRecipeOperand, DesignBodyRecipeOperandDraft, DesignOperandOwner,
+    };
+    use crate::records::topology::construction::DesignConstructionOperandRole;
+    use crate::records::topology::extrude_selection::DesignOperandRole;
+    let mut native = fixed_extrude(
+        DesignExtrudeExtent::TwoSidedToFaces,
+        DesignFixedExtrudeParameters::default(),
+    );
+    if let crate::records::feature::scope::DesignScopePayloadMut::Extrude(Some(extrude)) =
+        native.design_parameter_scopes[0].payload_mut()
+    {
+        extrude.fixed_extrude_parameters = None;
+        if let Some(DesignExtrudePrologue::ReferenceAware {
+            first_side_target_ordinal,
+            side_extent_discriminators,
+            side_extent_discriminator_offsets,
+            ..
+        }) = &mut extrude.extrude_prologue
+        {
+            *first_side_target_ordinal = Some(DesignExtrudeTargetOrdinal {
+                scope_reference_ordinal: 4,
+                scope_reference_ordinal_offset: 95,
+            });
+            *side_extent_discriminators = [2, 2];
+            *side_extent_discriminator_offsets = [100, 114];
+        }
+    }
+    for (group_record, member) in [(94u32, 95u32), (97, 98)] {
+        native
+            .design_construction_operand_groups
+            .push(crate::test_support::extrusion::group(
+                10,
+                group_record,
+                &[member],
+                DesignConstructionOperandRole::Other(DesignOperandRole::ROLE_0X5),
+            ));
+        native.design_body_recipe_operands.push(
+            DesignBodyRecipeOperand::try_new(DesignBodyRecipeOperandDraft {
+                id: format!("f3d:Design/BulkStream.dat:design-body-recipe-operand#{member}"),
+                scope_record_index: 10,
+                owner: DesignOperandOwner::Group {
+                    group_record_index: group_record,
+                    group_member_ordinal: 0,
+                },
+                record_index: member,
+                byte_offset: 1_000,
+                class_tag: "365".to_owned().try_into().unwrap(),
+                asset_id: "11111111-1111-4111-8111-111111111111"
+                    .to_owned()
+                    .try_into()
+                    .unwrap(),
+                asset_id_offset: 1_044,
+                context_id: "22222222-2222-4222-8222-222222222222"
+                    .to_owned()
+                    .try_into()
+                    .unwrap(),
+                context_id_offset: 1_124,
+                selector_tail: None,
+                references: Vec::new(),
+                nested_record_index: u64::from(member + 3),
+                nested_record_index_offset: 1_026,
+                recipe_id: format!("f3d:Design/BulkStream.dat:construction-recipe#{member}"),
+                resolved_face_slot: None,
+                resolved_body_state_id: None,
+                resolved_body_slot: Some(1),
+                resolved_body_face_slots: Vec::new(),
+                next_record_index: member + 4,
+                next_byte_offset: 1_300,
+            })
+            .unwrap(),
+        );
+    }
+    assert!(!conflicts(&native));
+    let mut unbound = native.clone();
+    unbound.design_body_recipe_operands.pop();
+    assert!(conflicts(&unbound));
+    if let crate::records::feature::scope::DesignScopePayloadMut::Extrude(Some(extrude)) =
+        native.design_parameter_scopes[0].payload_mut()
+    {
+        extrude.fixed_extrude_parameters = Some(DesignFixedExtrudeParameters {
+            side_one_offset: Some(DesignFixedExtrudeScalar {
+                value: crate::test_support::real(0.5),
+                record_index: 110,
+                value_offset: 1_100,
+            }),
+            ..Default::default()
+        });
+    }
+    assert!(conflicts(&native));
+}

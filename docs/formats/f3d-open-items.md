@@ -20,6 +20,16 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1198. Repeated-ordinal Extrude recipe targets
+
+**Question.** Do controls `1` and `4` change the target-body face selection or the order of the two sides?
+
+**Known.** A two-sided reference-aware Extrude repeats its last nullable-slot target as an ordinal before the first extent. Its payload stores first extent `2`, control `1`, control `4`, two zero bytes, second extent `2`, and an eleven-byte marked second taper-owner reference. Two nonempty role-`0x0000000500000000` groups select recipe target bodies. The repeated ordinal names the first group in scope-reference order. The scope has no termination-offset parameters or face-termination groups.
+
+**Need.** Save a two-sided Extrude to two distinct target bodies. Exchange the targets and vary each available termination control. Compare the repeated ordinal, controls, group order, recipe selections, and limiting faces.
+
+**Note.** The decoder assumes scope-reference order assigns the first and second target bodies to the two sides, with zero termination offsets. It charges `feature.extrude-recipe-targets-assumed` for this reading.
+
 ### DR-1197. Control words of a tapered two-sided through-all Extrude
 
 **Question.** Do the two control words `2` or target option `1` change the through-all termination or the independent side taper laws?

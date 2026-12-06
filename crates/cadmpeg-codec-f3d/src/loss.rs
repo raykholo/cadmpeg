@@ -601,6 +601,7 @@ pub(crate) enum F3dLossCode {
     FeatureExtrudeTargetOptionAssumed,
     /// The through-all control reading assumes independent side taper laws (DR-1197).
     FeatureExtrudeThroughAllControlsAssumed,
+    FeatureExtrudeRecipeTargetsAssumed,
     FeatureExtrudeOpaqueDistanceWordAssumed,
     FeatureExtrudeStartFaceAbsentAssumed,
     /// An Extrude assumes the travel reading of its stored start-face offset.
@@ -1520,6 +1521,7 @@ impl F3dLossCode {
             }
             Self::FeatureExtrudeFaceControlAssumed => "feature.extrude-face-control-assumed",
             Self::FeatureExtrudeTargetOptionAssumed => "feature.extrude-target-option-assumed",
+            Self::FeatureExtrudeRecipeTargetsAssumed => "feature.extrude-recipe-targets-assumed",
             Self::FeatureExtrudeThroughAllControlsAssumed => {
                 "feature.extrude-through-all-controls-assumed"
             }
@@ -2252,6 +2254,7 @@ impl F3dLossCode {
             | Self::FeatureExtrudeFaceControlAssumed
             | Self::FeatureExtrudeTargetOptionAssumed
             | Self::FeatureExtrudeThroughAllControlsAssumed
+            | Self::FeatureExtrudeRecipeTargetsAssumed
             | Self::FeatureExtrudeOpaqueDistanceWordAssumed
             | Self::FeatureExtrudeStartFaceAbsentAssumed
             | Self::FeatureExtrudeStartOffsetDirectionAssumed
@@ -2765,6 +2768,7 @@ impl F3dLossCode {
             | Self::FeatureExtrudeFaceControlAssumed
             | Self::FeatureExtrudeTargetOptionAssumed
             | Self::FeatureExtrudeThroughAllControlsAssumed
+            | Self::FeatureExtrudeRecipeTargetsAssumed
             | Self::FeatureExtrudeOpaqueDistanceWordAssumed
             | Self::FeatureExtrudeStartFaceAbsentAssumed
             | Self::FeatureExtrudeStartOffsetDirectionAssumed
@@ -3413,6 +3417,7 @@ mod tests {
                 "feature.extrude-face-control-assumed",
                 "feature.extrude-target-option-assumed",
                 "feature.extrude-through-all-controls-assumed",
+                "feature.extrude-recipe-targets-assumed",
                 "feature.extrude-opaque-distance-word-assumed",
                 "feature.extrude-start-face-absent-assumed",
                 "feature.extrude-start-offset-direction-assumed",

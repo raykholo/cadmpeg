@@ -16397,6 +16397,24 @@ Parsed by:
 | 34 | 1 | `post_taper_separator` | `u8` | little | spec | The two-sided tapered through-all tail has two extent words `4`, target option `1`, and two control words `2` · value `0` |
 | 35 | 4 | `measurement` | `u32` | little | spec | The two-sided tapered through-all tail has two extent words `4`, target option `1`, and two control words `2` · value `0` |
 
+## `repeated_ordinal_extrude_recipe_target_payload`
+
+Spec §3.1 · layout: byte offsets · size: 29 B
+
+Offsets are relative to the first-side extent. The repeated target ordinal and zero byte precede this prefix.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/extrude.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `first_side_extent` | `u32` | little | spec | The payload stores u32 first extent · value `2` |
+| 4 | 4 | `first_control` | `u32` | little | spec | The payload stores u32 first extent · value `1` |
+| 8 | 4 | `second_control` | `u32` | little | spec | The payload stores u32 first extent · value `4` |
+| 12 | 2 | `zero_run_2` | `bytes[2]` | little | spec | The payload stores u32 first extent · value `[0, 0]` |
+| 14 | 4 | `second_side_extent` | `u32` | little | spec | The payload stores u32 first extent · value `2` |
+| 18 | 11 | `second_taper_reference` | `bytes[11]` | little | spec | The payload stores u32 first extent |
+
 ## Not tabulated
 
 | Area | Spec | Reason |

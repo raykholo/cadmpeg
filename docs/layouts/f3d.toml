@@ -57368,3 +57368,59 @@ type = "u32"
 source = "spec"
 anchor = "The two-sided tapered through-all tail has two extent words `4`, target option `1`, and two control words `2`"
 value = 0
+
+[[record]]
+name = "repeated_ordinal_extrude_recipe_target_payload"
+parsed_by = "crates/cadmpeg-codec-f3d/src/design/decode/scopes/extrude.rs"
+kind = "byte"
+section = "3.1"
+anchor = "The repeated-ordinal two-sided recipe-target payload starts at the first-side extent."
+size = 29
+note = "Offsets are relative to the first-side extent. The repeated target ordinal and zero byte precede this prefix."
+
+[[record.field]]
+name = "first_side_extent"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "The payload stores u32 first extent"
+value = 2
+
+[[record.field]]
+name = "first_control"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "The payload stores u32 first extent"
+value = 1
+
+[[record.field]]
+name = "second_control"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "The payload stores u32 first extent"
+value = 4
+
+[[record.field]]
+name = "zero_run_2"
+offset = 12
+type = "bytes[2]"
+source = "spec"
+anchor = "The payload stores u32 first extent"
+value = [0, 0]
+
+[[record.field]]
+name = "second_side_extent"
+offset = 14
+type = "u32"
+source = "spec"
+anchor = "The payload stores u32 first extent"
+value = 2
+
+[[record.field]]
+name = "second_taper_reference"
+offset = 18
+type = "bytes[11]"
+source = "spec"
+anchor = "The payload stores u32 first extent"

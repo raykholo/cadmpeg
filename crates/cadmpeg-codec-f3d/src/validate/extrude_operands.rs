@@ -157,6 +157,23 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
             let Some(extrude_extent) = prologue.extent() else {
                 continue;
             };
+            let recipe_targets =
+                crate::design::decode::scopes::extrude::is_recipe_target_pair(prologue)
+                    && target_shape_group_count == 2
+                    && face_operand_group_count == 0
+                    && crate::design::extrude_travel::LimitGroups::read(
+                        prologue,
+                        native
+                            .design_construction_operand_groups
+                            .iter()
+                            .filter(|group| {
+                                design_stream(&group.id) == native_stream
+                                    && group.scope_record_index == scope.record_index
+                            }),
+                    )
+                    .ends
+                    .len()
+                        == 2;
             let parameter_kind_count = |source_kind: &str| {
                 native
                     .design_parameter_owners
@@ -295,8 +312,8 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
                         && !has_fixed_along
                         && against_count == 0
                         && !has_fixed_against
-                        && side_one_offset_count == 1
-                        && side_two_offset_count == 1
+                        && side_one_offset_count == usize::from(!recipe_targets)
+                        && side_two_offset_count == usize::from(!recipe_targets)
                         && (!prologue.direction_reversed()
                             || class_296_two_faces_layout
                             || design::decode::operands::construction_groups::extrude_has_selected_termination(scope))
@@ -425,7 +442,7 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
             ) + 2 * usize::from(matches!(
                 extrude_extent,
                 records::feature::extrude::DesignExtrudeExtent::TwoSidedToFaces
-            )) + usize::from(matches!(
+            ) && !recipe_targets) + usize::from(matches!(
                 extrude_extent,
                 records::feature::extrude::DesignExtrudeExtent::TwoSidedDistanceToFace
                     | records::feature::extrude::DesignExtrudeExtent::TwoSidedDistanceToFaceControlOne
@@ -478,6 +495,7 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
                 {
                     vec![records::topology::extrude_selection::DesignExtrudeFaceRole::Termination]
                 }
+                (_, records::feature::extrude::DesignExtrudeExtent::TwoSidedToFaces) if recipe_targets => Vec::new(),
                 (_, records::feature::extrude::DesignExtrudeExtent::TwoSidedToFaces) => vec![
                     records::topology::extrude_selection::DesignExtrudeFaceRole::Termination,
                     records::topology::extrude_selection::DesignExtrudeFaceRole::Termination,

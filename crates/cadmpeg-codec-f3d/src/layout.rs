@@ -13888,3 +13888,37 @@ pub(crate) mod current_extrude_tapered_through_all_tail {
     /// Stated value of `measurement` (`u32`). Spec §3.1.
     pub(crate) const MEASUREMENT_VALUE: u32 = 0x0000_0000;
 }
+
+/// Byte offsets for the `repeated_ordinal_extrude_recipe_target_payload` record.
+///
+/// Spec §3.1. Record length 29 B.
+///
+/// ```text
+/// Offsets are relative to the first-side extent. The repeated target ordinal and zero byte precede this prefix.
+/// ```
+pub(crate) mod repeated_ordinal_extrude_recipe_target_payload {
+    /// Record length in bytes. Spec §3.1.
+    pub(crate) const LEN: usize = 29;
+    /// Offset of `first_side_extent` (`u32`, little-endian). Spec §3.1.
+    pub(crate) const FIRST_SIDE_EXTENT: usize = 0;
+    /// Stated value of `first_side_extent` (`u32`). Spec §3.1.
+    pub(crate) const FIRST_SIDE_EXTENT_VALUE: u32 = 0x0000_0002;
+    /// Offset of `first_control` (`u32`, little-endian). Spec §3.1.
+    pub(crate) const FIRST_CONTROL: usize = 4;
+    /// Stated value of `first_control` (`u32`). Spec §3.1.
+    pub(crate) const FIRST_CONTROL_VALUE: u32 = 0x0000_0001;
+    /// Offset of `second_control` (`u32`, little-endian). Spec §3.1.
+    pub(crate) const SECOND_CONTROL: usize = 8;
+    /// Stated value of `second_control` (`u32`). Spec §3.1.
+    pub(crate) const SECOND_CONTROL_VALUE: u32 = 0x0000_0004;
+    /// Offset of `zero_run_2` (`bytes[2]`). Spec §3.1.
+    pub(crate) const ZERO_RUN_2: usize = 12;
+    /// Stated value of `zero_run_2` (`bytes[2]`). Spec §3.1.
+    pub(crate) const ZERO_RUN_2_VALUE: [u8; 2] = [0x00, 0x00];
+    /// Offset of `second_side_extent` (`u32`, little-endian). Spec §3.1.
+    pub(crate) const SECOND_SIDE_EXTENT: usize = 14;
+    /// Stated value of `second_side_extent` (`u32`). Spec §3.1.
+    pub(crate) const SECOND_SIDE_EXTENT_VALUE: u32 = 0x0000_0002;
+    /// Offset of `second_taper_reference` (`bytes[11]`). Spec §3.1.
+    pub(crate) const SECOND_TAPER_REFERENCE: usize = 18;
+}

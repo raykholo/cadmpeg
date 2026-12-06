@@ -1162,3 +1162,33 @@ fn tapered_through_all_keeps_both_angles_and_reports_the_control_assumption() {
         Some(&NativeOption::Integer(Dimension::Literal(1)))
     );
 }
+
+#[test]
+fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
+    use crate::records::feature::extrude::DesignExtrudeTargetOrdinal;
+    let mut stored = stored(to(DesignExtrudeExtent::TwoSidedToFaces));
+    if let Some(DesignExtrudePrologue::ReferenceAware {
+        side_extent_discriminators,
+        side_extent_discriminator_offsets,
+        first_side_target_ordinal,
+        ..
+    }) = &mut stored.extrude_prologue
+    {
+        *side_extent_discriminators = [2, 2];
+        *side_extent_discriminator_offsets = [100, 114];
+        *first_side_target_ordinal = Some(DesignExtrudeTargetOrdinal {
+            scope_reference_ordinal: 4,
+            scope_reference_ordinal_offset: 95,
+        });
+    }
+    let targets = [
+        group(4, 120, &[121], DesignOperandRole::ROLE_0X5),
+        group(7, 130, &[131], DesignOperandRole::ROLE_0X5),
+    ];
+    let stated = with(extrusion(stored)).groups(targets).stated();
+    assert!(stated.complete());
+    assert!(stated.noted(F3dLossCode::FeatureExtrudeRecipeTargetsAssumed));
+    let (start, end) = limits(&stated);
+    assert_eq!(names(target(start).0), [131]);
+    assert_eq!(names(target(end).0), [121]);
+}

@@ -188,3 +188,30 @@ fn an_extrusion_through_all_to_a_face_ends_at_its_face_group() {
     let read = LimitGroups::read(extent, groups.iter());
     assert_eq!(read.end(), Some(&groups[0]));
 }
+
+#[test]
+fn recipe_targets_use_reference_order_and_require_the_repeated_first_target() {
+    use crate::records::feature::extrude::DesignExtrudeTargetOrdinal;
+    let mut form = to(DesignExtrudeExtent::TwoSidedToFaces);
+    if let DesignExtrudePrologue::ReferenceAware {
+        side_extent_discriminators,
+        side_extent_discriminator_offsets,
+        first_side_target_ordinal,
+        ..
+    } = &mut form
+    {
+        *side_extent_discriminators = [2, 2];
+        *side_extent_discriminator_offsets = [100, 114];
+        *first_side_target_ordinal = Some(DesignExtrudeTargetOrdinal {
+            scope_reference_ordinal: 4,
+            scope_reference_ordinal_offset: 95,
+        });
+    }
+    let role = DesignConstructionOperandRole::Other(DesignOperandRole::ROLE_0X5);
+    let groups = [group(7, 97, &[98], role), group(7, 94, &[95], role)];
+    let limits = LimitGroups::read(form, groups.iter());
+    assert_eq!(limits.two_ends(), [Some(&groups[1]), Some(&groups[0])]);
+    assert!(LimitGroups::read(form, groups[..1].iter()).ends.is_empty());
+    let wrong = [group(7, 95, &[96], role), group(7, 97, &[98], role)];
+    assert!(LimitGroups::read(form, wrong.iter()).ends.is_empty());
+}

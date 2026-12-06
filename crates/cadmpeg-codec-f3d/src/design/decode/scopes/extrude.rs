@@ -1565,7 +1565,20 @@ fn exact_current_extrude_prologue_with(
             )
         })
         .flatten();
-    let second_side_extent_offset = if first_side_extent == 2 {
+    let recipe_second =
+        (!typed && direction_face_extend_values[0] == 2 && first_side_target_ordinal.is_some())
+            .then(|| {
+                recipe_target_second_extent(
+                    bytes,
+                    first_side_extent_offset,
+                    reference_count_at,
+                    reference_members,
+                )
+            })
+            .flatten();
+    let second_side_extent_offset = if let Some(second) = recipe_second {
+        second
+    } else if first_side_extent == 2 {
         let target_option = first_target_option;
         let payload_second = first_side_extent_offset
             .checked_add(crate::layout::current_extrude_face_target_payload::SECOND_SIDE_EXTENT);
@@ -2603,3 +2616,46 @@ fn exact_class_338_two_sided_distance_extrude_prologue(
 
 #[cfg(test)]
 mod tests;
+
+pub(crate) fn is_recipe_target_pair(prologue: DesignExtrudePrologue) -> bool {
+    use crate::layout::repeated_ordinal_extrude_recipe_target_payload as recipe;
+    matches!(prologue, DesignExtrudePrologue::ReferenceAware {
+        extent: DesignExtrudeExtent::TwoSidedToFaces,
+        first_side_target_ordinal: Some(_),
+        side_extent_discriminators: [2, 2],
+        side_extent_discriminator_offsets: [first, second],
+        ..
+    } if second.checked_sub(first) == Some(u64_from_index(recipe::SECOND_SIDE_EXTENT)))
+}
+
+fn recipe_target_second_extent(
+    bytes: &[u8],
+    first: usize,
+    end: usize,
+    references: &[u32],
+) -> Option<usize> {
+    use crate::layout::repeated_ordinal_extrude_recipe_target_payload as recipe;
+    if first.checked_add(recipe::LEN)? > end {
+        return None;
+    }
+    for (offset, value) in [
+        (recipe::FIRST_SIDE_EXTENT, recipe::FIRST_SIDE_EXTENT_VALUE),
+        (recipe::FIRST_CONTROL, recipe::FIRST_CONTROL_VALUE),
+        (recipe::SECOND_CONTROL, recipe::SECOND_CONTROL_VALUE),
+        (recipe::SECOND_SIDE_EXTENT, recipe::SECOND_SIDE_EXTENT_VALUE),
+    ] {
+        if View::u32_le_at(bytes, first.checked_add(offset)?)? != value {
+            return None;
+        }
+    }
+    let zeros = first.checked_add(recipe::ZERO_RUN_2)?;
+    if bytes.get(zeros..zeros.checked_add(recipe::ZERO_RUN_2_VALUE.len())?)?
+        != recipe::ZERO_RUN_2_VALUE
+    {
+        return None;
+    }
+    let taper = marked_record_reference(bytes, first.checked_add(recipe::SECOND_TAPER_REFERENCE)?)?;
+    references
+        .contains(&taper)
+        .then_some(first.checked_add(recipe::SECOND_SIDE_EXTENT)?)
+}

@@ -206,11 +206,7 @@ struct ReferenceAwareLaneOwners {
     side_two_taper_angle: Option<u32>,
 }
 
-/// Read the seven nullable reference slots after the profile normal of a
-/// one-sided distance or to-face reference-aware Extrude.
-///
-/// The slot run must end at the stored first-side extent value, which
-/// excludes the shape-target form.
+/// Bind fixed scalar lanes to their reference-aware prologue roles.
 fn reference_aware_lane_owners(
     bytes: &[u8],
     prologue: DesignExtrudePrologue,
@@ -220,7 +216,7 @@ fn reference_aware_lane_owners(
         extent,
         side_extent_discriminators,
         side_extent_discriminator_offsets,
-        first_side_target_ordinal: None,
+        first_side_target_ordinal,
         ..
     } = prologue
     else {
@@ -250,15 +246,28 @@ fn reference_aware_lane_owners(
             _ => return None,
         }
     }
+    let recipe_pair = super::extrude::is_recipe_target_pair(prologue);
+    if let Some(target) = first_side_target_ordinal {
+        if !recipe_pair
+            || View::u32_le_at(bytes, at)? != target.scope_reference_ordinal
+            || bytes.get(at.checked_add(4)?) != Some(&0)
+        {
+            return None;
+        }
+        at = at.checked_add(5)?;
+    }
     if u64::try_from(at).ok()? != side_extent_discriminator_offsets[0] {
         return None;
     }
     let side_one_offset = match side_extent_discriminators[0] {
-        2 => Some(marked_record_reference(bytes, at.checked_add(4)?)?),
+        2 if !recipe_pair => Some(marked_record_reference(bytes, at.checked_add(4)?)?),
         _ => None,
     };
-    let (side_two_offset, side_two_taper_angle) = if extent == DesignExtrudeExtent::TwoSidedToFaces
-    {
+    let (side_two_offset, side_two_taper_angle) = if recipe_pair {
+        (None, Some(marked_record_reference(bytes, at.checked_add(
+            crate::layout::repeated_ordinal_extrude_recipe_target_payload::SECOND_TAPER_REFERENCE
+        )?)?))
+    } else if extent == DesignExtrudeExtent::TwoSidedToFaces {
         let second =
             at.checked_add(crate::layout::current_extrude_face_target_payload::SECOND_SIDE_EXTENT)?;
         if View::u32_le_at(bytes, second)? != 2 {

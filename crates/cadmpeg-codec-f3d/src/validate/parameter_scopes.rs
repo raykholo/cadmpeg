@@ -1900,7 +1900,14 @@ pub(super) fn validate_parameter_scopes(
                             crate::layout::current_extrude_non_target_extent_pair::TARGET_OPTION,
                         )) == Some(word.byte_offset)
                 });
-                let second_side_offset_valid = (if side_extent_discriminators == [2, 2]
+                let recipe_pair = scope
+                    .extrude_prologue()
+                    .is_some_and(design::decode::scopes::extrude::is_recipe_target_pair);
+                let second_side_offset_valid = (if recipe_pair {
+                    side_extent_discriminator_offsets[0].checked_add(u64_from_index(
+                        crate::layout::repeated_ordinal_extrude_recipe_target_payload::SECOND_SIDE_EXTENT,
+                    ))
+                } else if side_extent_discriminators == [2, 2]
                     || (side_extent_discriminators == [2, 1]
                         && extent == records::feature::extrude::DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero)
                 {

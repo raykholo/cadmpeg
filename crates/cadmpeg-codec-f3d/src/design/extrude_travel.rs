@@ -125,19 +125,22 @@ impl<'a> LimitGroups<'a> {
         let role = |role| {
             move |group: &&DesignConstructionOperandGroup| group.extrude_face_role() == Some(role)
         };
-        let shaped = matches!(
-            prologue.extent(),
-            Some(
-                DesignExtrudeExtent::OneSidedToFace
-                    | DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero
-                    | DesignExtrudeExtent::TwoSidedToTargetsOptionZero
-                    | DesignExtrudeExtent::TwoSidedToTargetsOptionTwo
-            )
-        );
+        let recipe_pair = crate::design::decode::scopes::extrude::is_recipe_target_pair(prologue);
+        let shaped = recipe_pair
+            || matches!(
+                prologue.extent(),
+                Some(
+                    DesignExtrudeExtent::OneSidedToFace
+                        | DesignExtrudeExtent::TwoSidedTargetToDistanceOptionZero
+                        | DesignExtrudeExtent::TwoSidedToTargetsOptionZero
+                        | DesignExtrudeExtent::TwoSidedToTargetsOptionTwo
+                )
+            );
         let shape = move |group: &&DesignConstructionOperandGroup| {
             shaped
                 && Self::shape(group)
-                && ordinal.is_none_or(|ordinal| group.scope_reference_ordinal == ordinal)
+                && (recipe_pair
+                    || ordinal.is_none_or(|ordinal| group.scope_reference_ordinal == ordinal))
         };
         let end = role(DesignExtrudeFaceRole::Termination);
         let targeted = !matches!(
@@ -153,14 +156,23 @@ impl<'a> LimitGroups<'a> {
                     | DesignExtrudeExtent::OneSidedThroughAll
             )
         );
+        let mut ends = groups
+            .clone()
+            .filter(|group| targeted && (end(group) || shape(group)))
+            .collect::<Vec<_>>();
+        if recipe_pair {
+            ends.sort_by_key(|group| group.scope_reference_ordinal);
+            if ends.len() != 2 || ends.first().map(|group| group.scope_reference_ordinal) != ordinal
+            {
+                ends.clear();
+            }
+        }
         Self {
             start: groups
                 .clone()
                 .filter(role(DesignExtrudeFaceRole::Start))
                 .collect(),
-            ends: groups
-                .filter(|group| targeted && (end(group) || shape(group)))
-                .collect(),
+            ends,
         }
     }
 
