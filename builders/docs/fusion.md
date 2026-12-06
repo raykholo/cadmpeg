@@ -81,6 +81,9 @@ and [UserParameters.add](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/
 ## F44: sheet-metal Face
 
 We keep F44a and F44b as `not_scripted`: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path. We do not substitute an Extrude or a Flange for the requested Face. This is a mapping limitation, not a claim that every Fusion release lacks the UI command. We need public documentation for Face creation, rule selection and material-side control before enabling either variant.
+## F47: assembly Constraint feature
+
+We make F47a–c manually with Assemble > Constraint on existing occurrences: one feature containing a plane mate, then an axis align, then a 5 mm offset distance. We do not substitute Joint or As-Built Joint. Coverage remains not yet: we have not verified a public creation API for this feature and its constraint rows. The reference pages to check are [Features](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Features.htm) and [Component](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Component.htm). This is not a claim that the API has no such collection; creation support needs verification before scripting. The booklet gives the complete manual procedure and analytic geometry.
 
 ## F43: nested external archive
 
