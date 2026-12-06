@@ -180,6 +180,71 @@ pub(crate) struct ExtrudeBindInputs<'a> {
     pub(crate) resolution: ExtrudeProfileResolution<'a>,
 }
 
+fn resolve_named_sketch_frame(
+    held: &crate::design::profiles::PlanarProfileRef,
+    scope: &DesignParameterScope,
+    sources: &SketchCurveSelectionResolution<'_>,
+    scoped: ScopedExtrudeProfileResolution<'_>,
+) -> Result<Option<crate::design::profiles::ProfileRef>, CodecError> {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    let PlanarProfileRef::SketchSelection { sketch, selections } = held else {
+        return Ok(None);
+    };
+    let Some(stream) = native_stream(&scope.id) else {
+        return Ok(None);
+    };
+    let Some(operand) = scope.extrude_profile() else {
+        return Ok(None);
+    };
+    let mut groups = sources.groups.iter().filter(|group| {
+        native_stream(&group.id) == Some(stream)
+            && group.scope_record_index == scope.record_index
+            && group.role() == DesignOperandRole::PROFILE
+    });
+    let Some(group) = groups.next().filter(|_| groups.next().is_none()) else {
+        return Ok(None);
+    };
+    if group
+        .members()
+        .iter()
+        .map(|member| member.value)
+        .ne([operand.record_index])
+    {
+        return Ok(None);
+    }
+    let frame = format!("{stream}:design-record-header#{}", operand.byte_offset());
+    if !selections
+        .iter()
+        .all(|name| name == &scope.id || name == &group.id || name == &frame)
+        || !sources.placements.iter().any(|placement| {
+            native_stream(&placement.id) == Some(stream)
+                && placement.entity_id == operand.entity_id
+                && crate::ids::neutral_sketch_id(placement) == *sketch
+        })
+    {
+        return Ok(None);
+    }
+    let Some(source) = sources.sketches.iter().find(|source| source.id == *sketch) else {
+        return Ok(None);
+    };
+    crate::design::profile_probe::emit(
+        &source.id,
+        Some(operand.record_index),
+        "named-sketch-frame-start",
+        &[],
+    );
+    Ok(region_members::resolve(
+        stream,
+        operand,
+        source,
+        sources.curve_identities,
+        sources.sketch_entities,
+        scoped,
+        true,
+    )?
+    .map(ProfileRef::Planar))
+}
+
 fn bind_one_extrude_profile_selection(
     extrusion: &mut Extrusion<'_>,
     inputs: &ExtrudeBindInputs<'_>,
@@ -486,6 +551,19 @@ fn bind_one_extrude_profile_selection(
                         }
                     }
                     break 'feature_edit;
+                }
+                if let ProfileRef::Planar(held @ PlanarProfileRef::SketchSelection { .. }) =
+                    &*profile
+                {
+                    if let Some(selected) = resolve_named_sketch_frame(
+                        held,
+                        scope,
+                        curve_resolution,
+                        scoped_resolution,
+                    )? {
+                        *profile = selected;
+                        break 'feature_edit;
+                    }
                 }
                 let ProfileRef::Planar(PlanarProfileRef::Sketch(sketch_id)) = profile else {
                     break 'feature_edit;
@@ -6328,16 +6406,21 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                         if let Some(sketch) =
                             resolution.sketches.iter().find(|sketch| sketch.id == id)
                         {
-                            region_members::resolve(
-                                stream,
-                                profile,
-                                sketch,
-                                resolution.curve_identities,
-                                resolution.sketch_entities,
-                                scoped,
-                                false,
-                            )?
-                            .map(ProfileRef::Planar)
+                            let (selected, assumed) = profile_work.assuming(|| {
+                                region_members::resolve(
+                                    stream,
+                                    profile,
+                                    sketch,
+                                    resolution.curve_identities,
+                                    resolution.sketch_entities,
+                                    scoped,
+                                    true,
+                                )
+                            });
+                            if assumed {
+                                inferred.insert(group.id.clone());
+                            }
+                            selected?.map(ProfileRef::Planar)
                         } else {
                             None
                         }
@@ -6443,7 +6526,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                                     resolution.curve_identities,
                                     resolution.sketch_entities,
                                     scoped,
-                                    false,
+                                    true,
                                 )
                             });
                             if assumed {

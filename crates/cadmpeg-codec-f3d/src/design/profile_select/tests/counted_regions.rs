@@ -319,7 +319,7 @@ fn counted_selection_binds_a_partial_interval_without_a_whole_curve_loop() {
             )
             .unwrap(),
             asset_id_offset: 32,
-            entity_id: placement.entity_id,
+            entity_id: placement.entity_id.clone(),
             entity_reference_offset: 80,
             compact_tail_flags: None,
             region_selection: Some(DesignSketchProfileRegionSelection {
@@ -353,6 +353,62 @@ fn counted_selection_binds_a_partial_interval_without_a_whole_curve_loop() {
         resolved_sketch_profile_regions("stream", &operand, &sketch, &identities, &entities, false)
             .expect("partial profile binds");
     assert_eq!(selected, sketch.regions);
+    let scope = scopes(&operand).into_iter().next().unwrap();
+    let mut profile_group = group();
+    profile_group.operand_role =
+        crate::records::topology::construction::DesignConstructionOperandRole::Other(
+            DesignOperandRole::PROFILE,
+        );
+    let held =
+        PlanarProfileRef::sketch_selection(sketch.id.clone(), vec![profile_group.id.clone()])
+            .unwrap();
+    profile_group
+        .try_set_members(vec![crate::records::identity::Located {
+            value: operand.record_index,
+            offset: 0,
+        }])
+        .unwrap();
+    let sources = super::super::SketchCurveSelectionResolution {
+        groups: std::slice::from_ref(&profile_group),
+        operands: &[],
+        profile_curves: &[],
+        placements: std::slice::from_ref(&placement),
+        curve_identities: &identities,
+        sketches: std::slice::from_ref(&sketch),
+        sketch_entities: &entities,
+        spatial_sketches: &[],
+        spatial_sketch_entities: &[],
+    };
+    crate::test_support::with_decode_context(|ctx| {
+        let work = ProfileGeometryWork::new();
+        let scoped = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        let selected =
+            super::super::resolve_named_sketch_frame(&held, &scope, &sources, scoped).unwrap();
+        assert!(matches!(
+            selected,
+            Some(crate::design::profiles::ProfileRef::Planar(
+                PlanarProfileRef::SketchRegions { .. }
+            ))
+        ));
+        let foreign = PlanarProfileRef::sketch_selection(
+            sketch.id.clone(),
+            vec!["stream:other-group".into()],
+        )
+        .unwrap();
+        assert!(
+            super::super::resolve_named_sketch_frame(&foreign, &scope, &sources, scoped)
+                .unwrap()
+                .is_none()
+        );
+    });
 }
 
 #[test]
@@ -623,6 +679,147 @@ fn counted_selection_combines_a_coincident_face_and_a_partial_interval_face() {
             ctx,
         };
         let selected = super::super::region_members::resolve(
+            "stream",
+            &operand,
+            &sketch,
+            &identities,
+            &entities,
+            resolution,
+            false,
+        )
+        .unwrap()
+        .expect("counted complete face");
+        let PlanarProfileRef::SketchRegions { regions, .. } = selected else {
+            panic!("selected regions")
+        };
+        assert_eq!(regions.len(), 2);
+    });
+}
+
+#[test]
+fn counted_nested_regions_share_a_directed_hole_without_identity_uniqueness() {
+    let placement = placement();
+    let id = neutral_sketch_id(&placement);
+    let outer = [
+        ((-1.0, 0.0), (4.0, 0.0)),
+        ((3.0, 0.0), (3.0, 3.0)),
+        ((3.0, 3.0), (1.5, 3.0)),
+        ((1.5, 3.0), (0.0, 3.0)),
+        ((0.0, 3.0), (0.0, 0.0)),
+    ];
+    let inner = [
+        ((1.0, 1.0), (2.0, 1.0)),
+        ((2.0, 1.0), (2.0, 2.0)),
+        ((2.0, 2.0), (1.0, 2.0)),
+        ((1.0, 2.0), (1.0, 1.0)),
+    ];
+    let spans = outer.into_iter().chain(inner).collect::<Vec<_>>();
+    let identities = (0..9)
+        .map(|i| curve(30 + i, 100 + u64::from(i), 0))
+        .collect::<Vec<_>>();
+    let entities = spans
+        .into_iter()
+        .enumerate()
+        .map(|(i, (a, b))| {
+            SketchEntity::new(
+                neutral_sketch_curve_id(&id, 100 + u64::try_from(i).unwrap(), 0),
+                id.clone(),
+                SketchGeometry::line(Point2::new(a.0, a.1), Point2::new(b.0, b.1)).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let closed = crate::test_support::with_decode_context(|ctx| {
+        crate::design::geometry::closed_sketch_profiles(ctx, &id, &entities, 1.0e-7)
+    })
+    .unwrap();
+    let sketch = Sketch {
+        id,
+        name: None,
+        visible: None,
+        native_ref: None,
+        frame: crate::design::test_support::sketch_frame(),
+        profiles: closed.profiles,
+        regions: closed.regions,
+        profile_tolerance: Some(1.0e-7),
+    };
+    let members = (105..109).map(profile_region_member).collect();
+    let mut operand = DesignSketchProfileOperand::try_new(
+        crate::records::topology::sketch_profile::DesignSketchProfileOperandDraft {
+            sketch_absent: false,
+            scope_reference_ordinal: 0,
+            record_index: 10,
+            byte_offset: 0,
+            class_tag: crate::records::references::DesignClassTag::try_from("300".to_owned())
+                .unwrap(),
+            asset_id: crate::records::mesh::DesignRelaxedGuidText::try_from(
+                "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".to_owned(),
+            )
+            .unwrap(),
+            asset_id_offset: 32,
+            entity_id: placement.entity_id,
+            entity_reference_offset: 80,
+            compact_tail_flags: None,
+            region_selection: Some(DesignSketchProfileRegionSelection {
+                atomic_regions: Vec::new(),
+                record_index: 11,
+                byte_offset: 0,
+                class_tag: crate::records::references::DesignClassTag::try_from("301".to_owned())
+                    .unwrap(),
+                region_count_offset: 0,
+                regions: vec![DesignSketchProfileRegion {
+                    member_count_offset: 0,
+                    region_ordinal: 0,
+                    hole: false,
+                    members,
+                }],
+                companion_class_tag: crate::records::references::DesignClassTag::try_from(
+                    "302".to_owned(),
+                )
+                .unwrap(),
+                companion_byte_offset: 0,
+            }),
+            paired_class_tag: crate::records::references::DesignClassTag::try_from(
+                "303".to_owned(),
+            )
+            .unwrap(),
+            paired_byte_offset: 512,
+        },
+    )
+    .unwrap();
+
+    let mut exterior = (100..105).map(profile_region_member).collect::<Vec<_>>();
+    exterior[0].incidence_values = [2_u32.try_into().unwrap(), 3_u32.try_into().unwrap()];
+    let mut hole = (105..109).map(profile_region_member).collect::<Vec<_>>();
+    for member in &mut hole {
+        member.incidence_flag = true;
+    }
+    let selection = operand.region_selection.as_mut().unwrap();
+    selection.regions.extend([
+        DesignSketchProfileRegion {
+            member_count_offset: 0,
+            region_ordinal: 1,
+            hole: false,
+            members: exterior,
+        },
+        DesignSketchProfileRegion {
+            member_count_offset: 0,
+            region_ordinal: 1,
+            hole: true,
+            members: hole,
+        },
+    ]);
+    crate::test_support::with_decode_context(|ctx| {
+        let work = ProfileGeometryWork::new();
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        let selected = super::super::region_members::resolve_exact_faces(
             "stream",
             &operand,
             &sketch,

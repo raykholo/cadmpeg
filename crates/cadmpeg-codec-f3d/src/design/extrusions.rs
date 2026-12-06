@@ -76,6 +76,26 @@ pub(crate) fn read<'a>(
             stream.unwrap_or(crate::ids::DEFAULT_STREAM),
             scope.record_index,
         );
+        if let Some((operand, placement)) = scope.extrude_profile().and_then(|operand| {
+            sources
+                .placements
+                .iter()
+                .find(|placement| {
+                    native_stream(&placement.id) == stream
+                        && placement.entity_id == operand.entity_id
+                })
+                .map(|placement| (operand, placement))
+        }) {
+            crate::design::profile_probe::emit(
+                &crate::ids::neutral_sketch_id(placement),
+                Some(operand.record_index),
+                "extrude-read-eligibility",
+                &[
+                    ("prologue", usize::from(scope.extrude_prologue().is_some())),
+                    ("authored", usize::from(authored.contains_key(&key))),
+                ],
+            );
+        }
         if scope.extrude_prologue().is_none() || !authored.contains_key(&key) {
             continue;
         }
@@ -91,6 +111,26 @@ pub(crate) fn read<'a>(
             sources.faces,
             sources.placements,
         )?;
+        if let Some((operand, placement)) = scope.extrude_profile().and_then(|operand| {
+            sources
+                .placements
+                .iter()
+                .find(|placement| {
+                    native_stream(&placement.id) == stream
+                        && placement.entity_id == operand.entity_id
+                })
+                .map(|placement| (operand, placement))
+        }) {
+            crate::design::profile_probe::emit(
+                &crate::ids::neutral_sketch_id(placement),
+                Some(operand.record_index),
+                "extrude-read-operands",
+                &[
+                    ("travel", usize::from(travel.is_some())),
+                    ("profile", usize::from(profile.is_some())),
+                ],
+            );
+        }
         if let (Some(travel), Some(profile)) = (travel, profile) {
             extrusions.push(Extrusion {
                 scope,

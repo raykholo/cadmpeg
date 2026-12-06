@@ -45,7 +45,15 @@ pub(super) fn resolve(
         "counted-prior-unbound",
         &[],
     );
-    let exact = resolve_exact_faces(stream, profile, sketch, curves, entities, resolution)?;
+    let exact = resolve_exact_faces(
+        stream,
+        profile,
+        sketch,
+        curves,
+        entities,
+        resolution,
+        allow_assumptions,
+    )?;
     if exact.is_some() || !allow_assumptions {
         return Ok(exact);
     }
@@ -63,13 +71,14 @@ pub(super) fn resolve(
     )
 }
 
-fn resolve_exact_faces(
+pub(super) fn resolve_exact_faces(
     stream: &str,
     profile: &DesignSketchProfileOperand,
     sketch: &Sketch,
     curves: &[SketchCurveIdentity],
     entities: &[SketchEntity],
     resolution: ScopedExtrudeProfileResolution<'_>,
+    allow_assumptions: bool,
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let Some(selection) = profile.planar_region_selection() else {
         return Ok(None);
@@ -84,6 +93,7 @@ fn resolve_exact_faces(
     let result = (|| {
         let mut found = Vec::new();
         let mut joined = false;
+        let mut coincident_direction = false;
         for (selected_ordinal, selected) in selection.selected_regions().into_iter().enumerate() {
             let Some(groups) = selected.resolution() else {
                 crate::design::profile_probe::emit(
@@ -175,12 +185,13 @@ fn resolve_exact_faces(
                                 ),
                             ],
                         );
-                        if !selected.identity_unique
+                        if selected.coincident && !selected.identity_unique && !allow_assumptions
                             || selected.island_absence
                             || selected.crossing_runs_assumed()
                         {
                             return Ok(None);
                         }
+                        coincident_direction |= selected.coincident && !selected.identity_unique;
                         let [region] = selected.regions.as_slice() else {
                             trace(
                                 "counted-partial-region-count",
@@ -229,6 +240,9 @@ fn resolve_exact_faces(
             }
         }
         let selected = PlanarProfileRef::sketch_regions(sketch.id.clone(), found).ok();
+        if selected.is_some() && coincident_direction {
+            resolution.profile_work.note_coincident_direction_assumed();
+        }
         if selected.is_some() && joined {
             resolution.profile_work.note_piece_partition_assumed();
         }

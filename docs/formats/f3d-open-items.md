@@ -32,9 +32,9 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Question.** Which participating curves define each member's piece partition when separate atomic regions share coincident carriers?
 
-**Known.** The counted profile stores selected-region loops and optional atomic-region loops. Atomic-region members cover the selected region's curve identities. Each member retains its traversal flag and piece ordinal and count. The complete selection can combine whole-member face proofs and counted-piece proofs for separate regions. Each partial-member region still requires a unique partition match.
+**Known.** A boundary can occur as an exterior ring of one selected face and a hole ring of another. Its identities then match more than one ring while its direction selects one. Counted partial-region proofs preserve that directed match. A coincident-carrier ambiguity remains subject to the existing assumption policy and `feature.profile-coincident-direction-assumed`.
 
-**Need.** Identify the selected-region ordinal and atomic-region ordinal of the first rejected partial ring. Count candidates with the same member count, curve identities and directions, then count those that fail the piece partition. Distinguish a missing ring from repeated candidate representations of one face, an island assumption, and a hole-count disagreement.
+**Need.** Compare directed candidate counts for each shared ring. Distinguish the same curve identities on an exterior and a hole from coincident carriers with several possible directions. Retain the region and hole counts and the complete member-piece program.
 
 ### DR-1203. Topology recipe as a swept profile
 
@@ -42,7 +42,7 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Known.** The recipe-selection type `5662F619-2281-4AD9-93DC-1FCFDA1062E7` derives from `6144EA59-3ACA-4172-9F14-A6531E94D69B` and serves topology selections. The `edge_recipe_data` envelope holds consecutive indexed records and a recipe program. A persistent selection identity of type `C46D3EEB-40E1-43FA-83DC-9CB204335417` stores ten zero bytes, a u64 local identity, asset and context GUIDs and a tail slot. Its local identity can name a source region. A face-profile operand with no active candidates can still resolve through an exact preceding-topology or transition proof. Empty active-candidate and support-context arrays alone do not determine whether a profile binds. A match between an integer in a recipe body and an indexed record number establishes no reference field.
 
-**Need.** Compare the decoded prefix references and the exact transition proof for a face selected from a copied body. Count direct and alternate-selector candidates for each prefix reference independently. Establish why the preceding-topology or cap proof supplies a resolved slot in one case and none in the other, including the surface bindings, changed faces and history-state qualification.
+**Need.** Identify the selected-face term of the decoded recipe program separately from its support-face prefix references. Establish the owning Design reference and selector for that term in the preceding topology. Prefix references with face candidates do not prove that the recipe's own selected-face term has a candidate. Retain the exact input-state or transition proof that resolves a face when the active candidate arrays are empty.
 
 **Note.** Extrude and Revolve share the projection of resolved face operands into input-state selections. Extrude also has a fallback that derives a planar profile face set from translated end caps or deleted faces. That fallback reports `feature.extrude-profile-face-set-disputed` when ambiguous or absent surface bindings prevent the geometric proof. Translation of the caps does not establish a Revolve profile. A Revolve fallback must prove the selected planar input face set independently, retain member order and reject multiple possible sets. A same-index paired header can have a different class tag from the primary header; a header test that requires the primary class tag cannot exclude such a paired header.
 
