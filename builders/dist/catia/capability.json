@@ -535,9 +535,41 @@
   "scripted": false,
   "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; thread build and read-back not implemented"
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented; thread build and read-back not implemented"
+ },
  "P18a": {
   "scripted": false,
   "why_not": "pattern_rect build and read-back not implemented"
+ },
+ "P20a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "P20b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
  },
  "S01a": {
   "scripted": false,

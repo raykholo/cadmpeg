@@ -2,6 +2,8 @@
 
 Builder version: 2026.12.06.2. Not yet checked on a real CATIA run.
 
+Download: [FixtureBuilder.CATScript](https://fixtures.dutchmancad.xyz/builders/catia/FixtureBuilder.CATScript).
+
 Run FixtureBuilder.CATScript with Tools → Macro → Macros in CATIA V5. Choose an existing parent folder. Each execution creates FixtureBuilder-CATIA-2026.12.06.2, then -2, -3 on collision. We never reuse, clear or overwrite an existing run folder.
 
 We script P01a/P01b pads and P04a/P04b/P04c constant-radius fillets: five recipes with volume, body-count and vertex bounding-box read-back from the recipe expectations. Fillets select a unique straight edge by measured midpoint, direction and chord length, never by its index. Failed checks raise before saving the CATPart. Each recipe runs independently; results.json records id, status, call and error.

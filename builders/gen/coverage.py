@@ -38,7 +38,7 @@ def all_results(specs):
 
 def additional_results(app, spec):
     emitter = core.load_emitter(app)
-    if app == 'catia':
+    if app == 'catia' and emitter is not None:
         return emitter.results()
     if emitter is None:
         ids = ([d['id'] for s in spec.values() for d in core.iter_recipes(s)]
