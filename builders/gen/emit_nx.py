@@ -8,7 +8,7 @@ try:
     from . import core, version_guard
 except ImportError:
     import core, version_guard
-BUILDER_VERSION = '2026.12.06.5'
+BUILDER_VERSION = '2026.12.06.6'
 LAST_PUBLISHED = '2026.11.28.1'
 SUPPORTED_OPS = ('sketch', 'extrude', 'revolve', 'fillet', 'chamfer', 'shell', 'sweep', 'loft', 'assembly')
 
@@ -65,6 +65,11 @@ def _op_reason(op, ctx):
         if params.get('color') not in ('red', 'blue') or not (params.get('target') == 'part' or isinstance(params.get('target'), dict) and 'face' in params['target']):
             return APP_SPECIFIC['appearance']
         return ''
+    if kind == 'app_specific' and op.get('op') == 'sketch3d':
+        entities = op['params'].get('entities', [])
+        if entities and all(e['type'] == 'line' and not e.get('construction') for e in entities):
+            return ''
+        return APP_SPECIFIC['sketch3d']
     if kind == 'app_specific':
         return APP_SPECIFIC.get(op.get('op'), 'This app-specific step is not covered by the NX journal.')
     if kind == 'sketch':

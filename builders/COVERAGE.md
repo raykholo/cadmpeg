@@ -13,7 +13,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Alibre Design | 148 | 82 | 66 |
 | Fusion | 424 | 345 | 79 |
 | Inventor | 229 | 219 | 10 |
-| NX | 146 | 32 | 114 |
+| NX | 146 | 34 | 112 |
 | Onshape | 221 | 203 | 18 |
 | Solid Edge | 262 | 246 | 16 |
 | SolidWorks | 187 | 166 | 21 |
@@ -55,8 +55,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P12b | scripted | scripted | scripted | not yet: A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open docu… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P12b in creo_recipes.creojs, or make p12b.prt by hand from its steps a… |
 | P13a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P13a in creo_recipes.creojs, or make p13a.prt by hand from its steps a… |
 | P13b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P13b in creo_recipes.creojs, or make p13b.prt by hand from its steps a… |
-| P14a | scripted | scripted | scripted | not yet: 3D sketches (curve-based paths in space) are not covered by this journal. | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P14a in creo_recipes.creojs, or make p14a.prt by hand from its steps a… |
-| P14b | scripted | scripted | scripted | not yet: 3D sketches (curve-based paths in space) are not covered by this journal. | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P14a is not built: run P14a first (it is in an earlier part, or failed), in this same folder |
+| P14a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P14a in creo_recipes.creojs, or make p14a.prt by hand from its steps a… |
+| P14b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P14a is not built: run P14a first (it is in an earlier part, or failed), in this same folder |
 | P15a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P15a in creo_recipes.creojs, or make p15a.prt by hand from its steps a… |
 | P15b | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… | scripted | scripted | scripted | not yet: face appearance: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P15b in creo_recipes.creojs, or make p15b.prt by hand from its steps a… |
 | P16a | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P16a in creo_recipes.creojs, or make p16a.prt by hand from its steps a… |
