@@ -3,8 +3,13 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.VisualBasic;
 
 // "--smoke <rule.vb>": run the iLogic rule's Main() on .NET 8 against stub objects with every FIXTURE_* variable unset.
+// "--ilogic2025 <rule.vb>": compile the rule the way Inventor 2025's iLogic wraps it (on .NET 8): the rule's class starts at
+// Sub Main, so anything above Sub Main stays at namespace level, and the Inventor namespace is imported, whose Path, File,
+// FileOptions and Environment hide System's (a volunteer's 2025 log, 12-06: 370 errors from exactly these).
 var smoke = args[0] == "--smoke";
-var path = Path.GetFullPath(args[smoke ? 1 : 0]);
+var ilogic2025 = args[0] == "--ilogic2025";
+var net8 = smoke || ilogic2025;
+var path = Path.GetFullPath(args[smoke || ilogic2025 ? 1 : 0]);
 // The Solid Edge program source (FixtureBuilder-SolidEdge.vb) is the console script's VB module plus a program entry: the same
 // Framework stubs, no here-string to cut out, and Windows Forms dialog stubs (the .NET 8 SDK has no Windows Forms).
 var program = path.EndsWith("FixtureBuilder-SolidEdge.vb", StringComparison.OrdinalIgnoreCase);
@@ -47,7 +52,7 @@ var header = options.Concat(imports.Distinct());
 // Compile, never execute. Stub the iLogic host and Framework-only serializer,
 // active COM lookup and type-library importer APIs absent from .NET 8.
 // Keep all builder statements and check VB10 semantics against those signatures.
-var smokeMembers = smoke ? """
+var smokeMembers = net8 ? """
 
 ' --- smoke run: dialogs never open; the first message of the run is recorded, Main() runs on the stub below ---
 Private Function InputBox(prompt As String, Optional title As String = "", Optional defaultResponse As String = "") As String
@@ -60,7 +65,7 @@ Private Function MsgBox(prompt As Object, Optional buttons As MsgBoxStyle = MsgB
     Return MsgBoxResult.Ok
 End Function
 """ : "";
-var serializerStub = smoke ? """
+var serializerStub = net8 ? """
         Public Function Serialize(value As Object) As String
             Return System.Text.Json.JsonSerializer.Serialize(value)
         End Function
@@ -105,7 +110,7 @@ var serializerStub = smoke ? """
             Throw New NotSupportedException()
         End Function
 """;
-var smokeStubs = smoke ? """
+var smokeStubs = net8 ? """
 Public Class SmokeLog
     Public Shared Messages As New System.Collections.Generic.List(Of String)()
     Public Shared Folder As String = ""
@@ -197,8 +202,29 @@ Public Class SmokeApp
     Public Property SilentOperation As Boolean
 End Class
 """ : "";
-var source = string.Join("\n", header) + (solidEdge ? "\n" : "\nPublic Class FixtureRule\nPrivate ThisApplication As Object\n") +
-    string.Join("\n", body) + (solidEdge ? "\n" : smokeMembers + "\nEnd Class\n") + smokeStubs + "\n" + """
+var mainAt = body.FindIndex(line => line.StartsWith("Sub Main("));
+if (ilogic2025 && mainAt < 0) throw new Exception("No Sub Main() in the rule");
+var classOpen = "\nPublic Class FixtureRule\nPrivate ThisApplication As Object\n";
+var inventor2025Stubs = """
+
+Namespace Inventor
+    Public Class Path
+    End Class
+    Public Class File
+    End Class
+    Public Enum FileOptions
+        kNone = 0
+    End Enum
+    Public Class Environment
+    End Class
+End Namespace
+""";
+var wrapped = ilogic2025
+    ? string.Join("\n", header) + "\nImports Inventor\n" + string.Join("\n", body.Take(mainAt)) + classOpen +
+      string.Join("\n", body.Skip(mainAt)) + smokeMembers + "\nEnd Class\n" + inventor2025Stubs + "\n"
+    : string.Join("\n", header) + (solidEdge ? "\n" : classOpen) +
+      string.Join("\n", body) + (solidEdge ? "\n" : smokeMembers + "\nEnd Class\n");
+var source = wrapped + smokeStubs + "\n" + """
 Namespace System.Web.Script.Serialization
     Public Class JavaScriptSerializer
         Public Property MaxJsonLength As Integer
@@ -268,7 +294,7 @@ End Namespace
 // them; System.Web.Extensions stays stubbed above. Without them an iLogic rule is refused, never checked against .NET 8.
 var netfx = Environment.GetEnvironmentVariable("NETFX45_REFS");
 IEnumerable<MetadataReference> refs;
-if (!solidEdge && !smoke) {
+if (!solidEdge && !net8) {
     if (string.IsNullOrEmpty(netfx) || !File.Exists(Path.Combine(netfx, "mscorlib.dll")))
         throw new Exception("NETFX45_REFS (the .NET Framework 4.5 reference assemblies) is required to check an iLogic rule");
     refs = Directory.GetFiles(netfx, "*.dll")
@@ -280,7 +306,7 @@ if (!solidEdge && !smoke) {
     refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
         .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
 }
-var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(Microsoft.CodeAnalysis.VisualBasic.LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : smoke ? " (iLogic smoke wrapper)" : " (iLogic stub wrapper)"));
+var tree = VisualBasicSyntaxTree.ParseText(source, options: new VisualBasicParseOptions(Microsoft.CodeAnalysis.VisualBasic.LanguageVersion.VisualBasic10), path: path + (solidEdge ? " (VB10 Framework host stubs)" : smoke ? " (iLogic smoke wrapper)" : ilogic2025 ? " (Inventor 2025 iLogic wrapper)" : " (iLogic stub wrapper)"));
 var compilation = VisualBasicCompilation.Create("FixtureRule", new[] { tree }, refs,
     new VisualBasicCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optionStrict: OptionStrict.Off));
 using var output = new MemoryStream();
@@ -288,7 +314,7 @@ var result = compilation.Emit(output);
 foreach (var d in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)) Console.Error.WriteLine(d);
 if (!result.Success) return 1;
 if (smoke) return RunSmoke(output.ToArray(), path);
-Console.WriteLine("PASS Roslyn VB.NET compile: " + path);
+Console.WriteLine((ilogic2025 ? "PASS Roslyn VB.NET compile as Inventor 2025 wraps it: " : "PASS Roslyn VB.NET compile: ") + path);
 // A script may also carry a C# here-string ($privacy = @' ... '@) that Windows PowerShell 5.1 compiles with its C# 5 compiler.
 var csMarker = "$privacy = @'\n";
 var csBegin = original.IndexOf(csMarker, StringComparison.Ordinal);
