@@ -303,8 +303,12 @@ fn plane_limits_keep_the_direct_plane_references() {
         ("solidedge:first_limit", 900),
         ("solidedge:second_limit", 901),
     ] {
-        assert!(native_options.iter().any(|(key, value)| key.as_str() == name
-            && matches!(value, NativeOption::Integer(Dimension::Literal(id)) if *id == expected)));
+        assert!(
+            native_options.iter().any(|(key, value)| key.as_str() == name
+                && matches!(value, NativeOption::Integer(Dimension::Literal(id)) if *id == expected)),
+            "expected {name} = {expected}; native option keys: {:?}",
+            native_options.keys().map(|key| key.as_str()).collect::<Vec<_>>()
+        );
     }
     // §6.5: the first limit stores the negated offset distance in metres.
     let offset = native_options

@@ -372,6 +372,20 @@ pub(crate) fn project(
             .is_ok_and(|kind| is(kind, 15.0))
         {
             if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
+                if matches!(
+                    feature.definition.operation,
+                    FeatureOperation::Unresolved { .. }
+                ) {
+                    let Some(kind) = CodecName::new(&cadmpeg_ir::codec_id!("solidedge"), function)
+                    else {
+                        continue;
+                    };
+                    feature.definition.operation = FeatureOperation::Native {
+                        kind,
+                        native_options: NativeOptions::new(),
+                        source_settings: NativeOptions::new(),
+                    };
+                }
                 let native_options = match &mut feature.definition.operation {
                     FeatureOperation::Native { native_options, .. } => native_options,
                     FeatureOperation::HelicalSweep(sweep) => &mut sweep.native_options,
