@@ -486,3 +486,156 @@ fn counted_coincident_members_select_one_complete_inner_face() {
         assert_eq!(regions.len(), 1);
     });
 }
+
+#[test]
+fn counted_selection_combines_a_coincident_face_and_a_partial_interval_face() {
+    let placement = placement();
+    let id = neutral_sketch_id(&placement);
+    let outer = [
+        ((0.0, 0.0), (3.0, 0.0)),
+        ((3.0, 0.0), (3.0, 3.0)),
+        ((3.0, 3.0), (0.0, 3.0)),
+        ((0.0, 3.0), (0.0, 0.0)),
+    ];
+    let inner = [
+        ((1.0, 1.0), (2.0, 1.0)),
+        ((2.0, 1.0), (2.0, 2.0)),
+        ((2.0, 2.0), (1.0, 2.0)),
+        ((1.0, 2.0), (1.0, 1.0)),
+    ];
+    let partial = [
+        ((4.0, 0.0), (8.0, 0.0)),
+        ((7.0, 0.0), (7.0, 2.0)),
+        ((7.0, 2.0), (5.0, 2.0)),
+        ((5.0, 2.0), (5.0, 0.0)),
+    ];
+    let spans = outer
+        .into_iter()
+        .chain(inner)
+        .chain(inner)
+        .chain(partial)
+        .collect::<Vec<_>>();
+    let identities = (0..16)
+        .map(|i| curve(30 + i, 100 + u64::from(i), 0))
+        .collect::<Vec<_>>();
+    let entities = spans
+        .into_iter()
+        .enumerate()
+        .map(|(i, (a, b))| {
+            SketchEntity::new(
+                neutral_sketch_curve_id(&id, 100 + u64::try_from(i).unwrap(), 0),
+                id.clone(),
+                SketchGeometry::line(Point2::new(a.0, a.1), Point2::new(b.0, b.1)).unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    let closed = crate::test_support::with_decode_context(|ctx| {
+        crate::design::geometry::closed_sketch_profiles(ctx, &id, &entities, 1.0e-7)
+    })
+    .unwrap();
+    let sketch = Sketch {
+        id,
+        name: None,
+        visible: None,
+        native_ref: None,
+        frame: crate::design::test_support::sketch_frame(),
+        profiles: closed.profiles,
+        regions: closed.regions,
+        profile_tolerance: Some(1.0e-7),
+    };
+    let members = (104..112).map(profile_region_member).collect();
+    let mut operand = DesignSketchProfileOperand::try_new(
+        crate::records::topology::sketch_profile::DesignSketchProfileOperandDraft {
+            sketch_absent: false,
+            scope_reference_ordinal: 0,
+            record_index: 10,
+            byte_offset: 0,
+            class_tag: crate::records::references::DesignClassTag::try_from("300".to_owned())
+                .unwrap(),
+            asset_id: crate::records::mesh::DesignRelaxedGuidText::try_from(
+                "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d".to_owned(),
+            )
+            .unwrap(),
+            asset_id_offset: 32,
+            entity_id: placement.entity_id,
+            entity_reference_offset: 80,
+            compact_tail_flags: None,
+            region_selection: Some(DesignSketchProfileRegionSelection {
+                atomic_regions: Vec::new(),
+                record_index: 11,
+                byte_offset: 0,
+                class_tag: crate::records::references::DesignClassTag::try_from("301".to_owned())
+                    .unwrap(),
+                region_count_offset: 0,
+                regions: vec![DesignSketchProfileRegion {
+                    member_count_offset: 0,
+                    region_ordinal: 0,
+                    hole: false,
+                    members,
+                }],
+                companion_class_tag: crate::records::references::DesignClassTag::try_from(
+                    "302".to_owned(),
+                )
+                .unwrap(),
+                companion_byte_offset: 0,
+            }),
+            paired_class_tag: crate::records::references::DesignClassTag::try_from(
+                "303".to_owned(),
+            )
+            .unwrap(),
+            paired_byte_offset: 512,
+        },
+    )
+    .unwrap();
+
+    let mut partial_members = (112..116).map(profile_region_member).collect::<Vec<_>>();
+    partial_members[0].incidence_values = [2_u32.try_into().unwrap(), 3_u32.try_into().unwrap()];
+    operand
+        .region_selection
+        .as_mut()
+        .unwrap()
+        .regions
+        .push(DesignSketchProfileRegion {
+            member_count_offset: 0,
+            region_ordinal: 1,
+            hole: false,
+            members: partial_members,
+        });
+
+    assert!(resolved_sketch_profile_regions(
+        "stream",
+        &operand,
+        &sketch,
+        &identities,
+        &entities,
+        false
+    )
+    .is_none());
+    crate::test_support::with_decode_context(|ctx| {
+        let work = ProfileGeometryWork::new();
+        let resolution = ScopedExtrudeProfileResolution {
+            entities: &entities,
+            spatial_entities: &[],
+            histories: &[],
+            linear_tolerance: 1.0e-7,
+            angular_tolerance: 1.0e-9,
+            profile_work: &work,
+            ctx,
+        };
+        let selected = super::super::region_members::resolve(
+            "stream",
+            &operand,
+            &sketch,
+            &identities,
+            &entities,
+            resolution,
+            false,
+        )
+        .unwrap()
+        .expect("counted complete face");
+        let PlanarProfileRef::SketchRegions { regions, .. } = selected else {
+            panic!("selected regions")
+        };
+        assert_eq!(regions.len(), 2);
+    });
+}

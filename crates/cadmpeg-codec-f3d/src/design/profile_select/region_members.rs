@@ -93,59 +93,87 @@ fn resolve_exact_faces(
             };
             for loops in groups {
                 let mut rings = Vec::new();
+                let mut counted = Vec::new();
                 for ring in loops {
                     let mut members = Vec::new();
+                    let mut pieces = Vec::new();
                     for member in &ring.members {
-                        if member.incidence_values.map(u32::from) != [1, 1] {
-                            crate::design::profile_probe::emit(
-                                &sketch.id,
-                                Some(profile.record_index),
-                                "counted-exact-piece-words",
-                                &[("members", ring.members.len())],
-                            );
-                            return Ok(None);
-                        }
                         let Some(entity) = sketch_profile_member_entity(
                             stream, owner, member, sketch, curves, entities,
                         ) else {
-                            crate::design::profile_probe::emit(
-                                &sketch.id,
-                                Some(profile.record_index),
-                                "counted-exact-identity-missing",
-                                &[],
-                            );
                             return Ok(None);
                         };
-                        members.push(SketchEntityUse {
+                        let usage = SketchEntityUse {
                             entity: entity.clone(),
                             reversed: member.incidence_flag,
-                        });
+                        };
+                        pieces.push((usage.clone(), member.incidence_values.map(u32::from)));
+                        members.push(usage);
                     }
                     rings.push((ring.hole, members));
+                    counted.push(pieces);
                 }
-                crate::design::profile_probe::emit(
-                    &sketch.id,
-                    Some(profile.record_index),
-                    "counted-exact-start",
-                    &[("rings", rings.len())],
-                );
-                let Some((region, face_joined)) =
-                    crate::design::geometry::cached_profiles::exact_member_face(
-                        sketch,
-                        entities,
-                        &rings,
-                        resolution.linear_tolerance,
-                        &work,
-                        resolution.ctx,
-                    )?
-                else {
-                    return Ok(None);
-                };
+                let (regions, face_joined) =
+                    if counted.iter().flatten().all(|(_, words)| *words == [1, 1]) {
+                        let Some((region, joined)) =
+                            crate::design::geometry::cached_profiles::exact_member_face(
+                                sketch,
+                                entities,
+                                &rings,
+                                resolution.linear_tolerance,
+                                &work,
+                                resolution.ctx,
+                            )?
+                        else {
+                            return Ok(None);
+                        };
+                        (vec![region], joined)
+                    } else {
+                        let Some(selected) =
+                            crate::design::geometry::arrangement_regions_matching_counted_rings(
+                                sketch,
+                                entities,
+                                &counted,
+                                &unnamed_curves(curves, sketch, entities),
+                                resolution.linear_tolerance,
+                                &work,
+                                resolution.ctx,
+                            )?
+                        else {
+                            return Ok(None);
+                        };
+                        if !selected.identity_unique
+                            || selected.island_absence
+                            || selected.crossing_runs_assumed()
+                        {
+                            return Ok(None);
+                        }
+                        let [region] = selected.regions.as_slice() else {
+                            return Ok(None);
+                        };
+                        let holes = match region {
+                            crate::design::profiles::SketchProfileRegion::Loops { loops } => {
+                                loops.holes().len()
+                            }
+                            crate::design::profiles::SketchProfileRegion::Trimmed {
+                                hole_boundaries,
+                                ..
+                            } => hole_boundaries.len(),
+                        };
+                        if rings.iter().filter(|(hole, _)| !hole).count() != 1
+                            || rings.iter().filter(|(hole, _)| *hole).count() != holes
+                        {
+                            return Ok(None);
+                        }
+                        (selected.regions, selected.joined_rings != 0)
+                    };
                 joined |= face_joined;
-                if found.contains(&region) {
-                    return Ok(None);
+                for region in regions {
+                    if found.contains(&region) {
+                        return Ok(None);
+                    }
+                    found.push(region);
                 }
-                found.push(region);
             }
         }
         let selected = PlanarProfileRef::sketch_regions(sketch.id.clone(), found).ok();
