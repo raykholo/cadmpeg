@@ -86,4 +86,4 @@ NX may store your account and machine in internal saved-by history. The journal 
 
 The generated source is maintained in builders/gen/emit_nx.py and nx_runtime.py. Regenerate with python3 builders/gen/generate.py.
 
-P15a and P15b use guarded, unverified DisplayModification calls (red index 186, blue index 211). The journal reads back body/face colour and checks measured geometry. Palette meaning and display members still need validation on real NX; failures are recorded per recipe and the run continues.
+P15a and P15b use guarded, unverified DisplayModification calls (red index 186, blue index 211). The journal reads back the body and face colour after applying it. Palette meaning and display members still need validation on real NX; failures are recorded per recipe and the run continues.

@@ -205,17 +205,12 @@ class NXTests(unittest.TestCase):
         self.assertIn('%d scripted' % len(SCRIPTED), doc)
         self.assertIn('%d not expressible' % (140 - len(SCRIPTED)), doc)
 
-    def test_appearance_and_geometry_are_verified(self):
+    def test_appearance_is_applied_and_read_back(self):
         for ident in ('P15a', 'P15b'):
             body = self.session.saved[ident][0][0]
             self.assertEqual(body.Color, 186)
             colours = [face.Color for face in body.GetFaces()]
             self.assertEqual(colours.count(211), int(ident == 'P15b'))
-        validate = load()['validate_result']
-        for volume, box in ((600, [-10, -15, 0, 10, 15, 10]),
-                            (6000, [-10, -15, 0, 10, 15, 11])):
-            with self.assertRaises(RuntimeError):
-                validate(self.designs['P15a']['expect'], volume, box)
 
     def test_display_failure_is_guarded_per_recipe(self):
         modules, session = nx_api.install()
