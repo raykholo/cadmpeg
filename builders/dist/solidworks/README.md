@@ -137,6 +137,11 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 - **No Desktop copy by default.** The zip stays only in the output folder (`C:\Users\Public\Documents\FixtureBuilder`) and Explorer opens with it selected; nothing is put on your Desktop. Set `COPY_ZIP_TO_DESKTOP` to `True` near the top of the macro to bring the Desktop copy back. The drawings package does the same. See **Where the zip appears** above.
 - **W02a to W02g, pattern pairs.** Seven new parts, built from the same block and seed: linear, circular and mirror patterns of a boss, and a pocket with and without a two-instance linear pattern at matching spacing. Each pair differs by one pattern feature, so the saved files show what that feature adds.
 
+### 2026.12.05.1
+
+- **P18a, a pattern beside a second body.** A plate and a separate block made as a new body are two solids. A seed cut on the plate is repeated by a linear feature pattern (3 in total, 10 mm apart along +X), and the block stays unchanged.
+- **P20a and P20b, a through-all cut across two bodies.** Two separate blocks (the second made with Merge result off) and one Through All cut whose sketch crosses both. P20a's Feature scope is All bodies; P20b scopes the same cut to the second block only, so the first keeps its material. The pair shows what the cut's body scope does.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
