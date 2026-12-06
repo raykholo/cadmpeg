@@ -10,6 +10,23 @@ class RestTest(unittest.TestCase):
         client = Application(model or design('P01a'))
         return runtime.Builder(client, 'd', 'w', 'e', []), client
 
+    def test_default_plane_and_origin_are_consuming_feature_queries(self):
+        b, c = self.builder()
+        rows = b.resolve([('plane', 'Right'), ('origin', None)])
+        self.assertEqual(rows[0]['ids'], [runtime.query_string(
+            'qCreatedBy(makeId("Right"), EntityType.FACE)')])
+        self.assertEqual(rows[1]['ids'], [runtime.query_string(
+            'qCreatedBy(makeId("Origin"), EntityType.VERTEX)')])
+        self.assertEqual(c.calls, 0)
+
+    def test_offset_plane_frame_follows_definition(self):
+        b, c = self.builder()
+        fid, ids, plane = b.construction_plane('YZ', 12)
+        self.assertEqual(plane, {'origin': [12, 0, 0], 'normal': [1, 0, 0], 'x': [0, 0, 1]})
+        self.assertEqual(ids, [runtime.query_string(
+            'qCreatedBy(makeId("%s"), EntityType.FACE)' % fid)])
+        self.assertFalse(any(path.endswith('/featurescript') for _, path in c.log))
+
     def test_boundingboxes_are_metres(self):
         b, c = self.builder({'expect': {'bbox': [[-10, 0, 2], [20, 30, 40]]}})
         status, box = c.call('GET', b.base + '/boundingboxes')

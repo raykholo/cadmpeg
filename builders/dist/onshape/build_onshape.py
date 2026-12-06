@@ -923,6 +923,30 @@ class Builder:
         return json.loads(json.dumps(self.evaluations[key]))
 
     def geometry_selector(self, kind, sel):
+        if kind == "cplane":
+            for fid, ids, plane in self.planes.values():
+                if fid == sel:
+                    return {"ids": ids, "plane": plane}
+            raise NotScripted("construction plane frame requires a builder-defined OFFSET plane")
+        if kind == "sketch_point":
+            fid, name = sel
+            features = self.rest("features").get("features", [])
+            sketch = next((f for f in features if f.get("featureId") == fid), None)
+            saved = next((s for s in self.sketches if s.fid == fid), None)
+            if sketch is None or saved is None:
+                raise NotScripted("sketch point requires a builder sketch and its REST feature geometry")
+            entity = next((e for e in sketch.get("entities", []) if e.get("entityId") == name), None)
+            if entity is None:
+                return {"ids": []}
+            g = entity.get("geometry", {})
+            xy = [entity["x"], entity["y"]] if "x" in entity else [g["xCenter"], g["yCenter"]]
+            return {"ids": [query_string("sketchEntityQuery(makeId(%s), EntityType.VERTEX, %s)" %
+                                         (json.dumps(fid), json.dumps(name)))],
+                    "at": [saved.frame.origin[i] + 1000 * (xy[0] * saved.frame.x[i] + xy[1] * saved.frame.y[i]) for i in range(3)]}
+        if kind in ("plane", "origin"):
+            fid, entity = (sel, "FACE") if kind == "plane" else ("Origin", "VERTEX")
+            return {"ids": [query_string("qCreatedBy(makeId(%s), EntityType.%s)" %
+                                         (json.dumps(fid), entity))]}
         # These queries are evaluated by the consuming feature in its own context.
         # Keep sketch entity names and picked-region predicates intact.
         if kind == "sketch_edge":
@@ -986,7 +1010,7 @@ class Builder:
                     xaxis = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
                     length = math.sqrt(dot(xaxis, xaxis))
                     plane = {"origin": origin, "normal": normal, "x": [v / length for v in xaxis]}
-            return {"ids": ids, "plane": plane} if faces else None
+            return {"ids": ids, "plane": plane}
         if kind not in ("edge", "vertex", "circle_axis"):
             return None
         bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
@@ -996,7 +1020,7 @@ class Builder:
         if kind == "edge" and any(e.get("curve", {}).get("type") != "LINE" for e in entities):
             return None
         if not entities:
-            return None
+            return {"ids": []}
         def vec(v):
             return [v[c] for c in "xyz"] if isinstance(v, dict) else v
         ids = []
@@ -1034,13 +1058,20 @@ class Builder:
         return {"ids": ids}
 
     def resolve(self, selectors):
+        expanded = []
+        for kind, sel in selectors:
+            if kind == "sketch_points":
+                expanded.extend(("sketch_point", (sel[0], name)) for name in sel[1])
+            else:
+                expanded.append((kind, sel))
+        selectors = expanded
         rows = [self.geometry_selector(kind, sel) for kind, sel in selectors]
         for (kind, _), row in zip(selectors, rows):
             if row is None:
                 raise NotScripted("this builder resolves selectors from bodydetails only; %s is not resolved there" % kind)
         for (kind, sel), row in zip(selectors, rows):
             ids = row.get("ids") or []
-            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_edge", "origin") and len(ids) != 1:
+            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_point", "sketch_edge", "origin") and len(ids) != 1:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
@@ -1108,10 +1139,14 @@ class Builder:
             params = [enum("cplaneType", "CPlaneType", "OFFSET"), qlist("entities", [ids_query(self.default_plane_ids(base))]),
                       qty("offset", mm(abs(signed))), boolean("oppositeDirection", signed < 0)]
             fid = self.add(feature("cPlane", name or "Plane %d" % (self.features + 1), params))
-            row = self.resolve([("cplane", fid)])[0]
-            if not row.get("plane"):
-                raise RuntimeError("construction plane %s is not planar" % fid)
-            self.planes[key] = (fid, row["ids"], row["plane"])
+            # An OFFSET plane's frame follows directly from its defining feature.
+            # Onshape chooses a perpendicular x axis for construction planes.
+            x = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+            length = math.sqrt(dot(x, x))
+            plane = {"origin": [v * signed for v in normal], "normal": list(normal),
+                     "x": [v / length for v in x]}
+            ids = [query_string("qCreatedBy(makeId(%s), EntityType.FACE)" % json.dumps(fid))]
+            self.planes[key] = (fid, ids, plane)
         return self.planes[key]
 
     # --- app-specific operations ---

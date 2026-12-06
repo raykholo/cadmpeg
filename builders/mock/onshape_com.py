@@ -581,9 +581,33 @@ class Application:
             if self.thicken and path.endswith("/" + self.thicken["id"]):
                 self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
+        if path.endswith("/features") and method == "GET":
+            return 200, {"features": list(getattr(self, "rest_features", {}).values())}
         if path.endswith("/features") and method == "POST":
             assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
-            feat = dict(body["feature"], featureId=self.next_id("F"))
+            feat = json.loads(json.dumps(dict(body["feature"], featureId=self.next_id("F"))))
+            # Resolve only the symbolic construction/default-plane queries needed
+            # by the mock's feature simulation, retaining the posted query string.
+            def resolve_queries(value):
+                if isinstance(value, dict):
+                    text = value.get("queryString", "")
+                    match = re.fullmatch(r'query=qCreatedBy\(makeId\("([^"\n]+)"\), EntityType.FACE\);', text)
+                    if match:
+                        pid = match[1]
+                        if pid in self.plane_names:
+                            self.plane_normals[pid] = self.plane_names[pid]
+                        elif pid in self.cplanes:
+                            self.id_planes[pid] = self.cplanes[pid]
+                        value["deterministicIds"] = [pid]
+                    for child in list(value.values()):
+                        resolve_queries(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        resolve_queries(child)
+            resolve_queries(feat)
+            if not hasattr(self, "rest_features"):
+                self.rest_features = {}
+            self.rest_features[feat["featureId"]] = json.loads(json.dumps(feat))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
             if feat.get("featureType") == "newSketch":
