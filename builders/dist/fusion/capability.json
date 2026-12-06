@@ -600,12 +600,12 @@
   "why_not": ""
  },
  "F11a": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F11b": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F12a": {
   "scripted": true,

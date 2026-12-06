@@ -9,7 +9,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 142 | 82 | 60 |
-| Fusion | 413 | 335 | 78 |
+| Fusion | 413 | 337 | 76 |
 | Inventor | 221 | 213 | 8 |
 | NX | 140 | 30 | 110 |
 | Onshape | 213 | 200 | 13 |
@@ -199,8 +199,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F10f | — | scripted | — | — | — | scripted | — | — | — |
 | F10g | — | scripted | — | — | — | scripted | — | — | — |
 | F10h | — | scripted | — | — | — | not yet: We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resol… | — | — | — |
-| F11a | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — | — | — | — | — |
-| F11b | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — | — | — | — | — |
+| F11a | — | scripted | — | — | — | — | — | — | — |
+| F11b | — | scripted | — | — | — | — | — | — | — |
 | F12a | — | scripted | — | — | — | — | — | — | — |
 | F12b | — | scripted | — | — | — | — | — | — | — |
 | F12c | — | scripted | — | — | — | — | — | — | — |
