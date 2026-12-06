@@ -142,6 +142,10 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 - **P18a, a pattern beside a second body.** A plate and a separate block made as a new body are two solids. A seed cut on the plate is repeated by a linear feature pattern (3 in total, 10 mm apart along +X), and the block stays unchanged.
 - **P20a and P20b, a through-all cut across two bodies.** Two separate blocks (the second made with Merge result off) and one Through All cut whose sketch crosses both. P20a's Feature scope is All bodies; P20b scopes the same cut to the second block only, so the first keeps its material. The pair shows what the cut's body scope does.
 
+### 2026.12.06.1
+
+- **S03a to S03f and S05a, corner reliefs, on SolidWorks 2022 and later.** The corner-relief parts now count their solid bodies after the build and before the save. A part that comes out as more than one body fails with `body_count` in its log line instead of being sent. Corner Relief exists from SolidWorks 2022 (revision 30); on an older release these parts still say they are not built there.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.

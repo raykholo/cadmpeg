@@ -3544,6 +3544,7 @@
       "source_text": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
       "expect": {
         "a": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
@@ -3580,6 +3581,7 @@
           ]
         },
         "b": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
@@ -3617,6 +3619,7 @@
           ]
         },
         "c": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
@@ -3654,6 +3657,7 @@
           ]
         },
         "d": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
@@ -3691,6 +3695,7 @@
           ]
         },
         "e": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
@@ -3728,6 +3733,7 @@
           ]
         },
         "f": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
@@ -4061,6 +4067,7 @@
       "source_text": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
       "expect": {
         "a": {
+          "body_count": 1,
           "solidworks_sheet": {
             "thickness": 2,
             "bend_radius": 1,
