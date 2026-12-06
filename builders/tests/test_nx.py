@@ -17,8 +17,7 @@ import emit_nx
 import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTED = ('P01a P01b P02a P02b P04a P04b P04c P05a P05b P05c P06a P06b P10a P10b P11a P11b P13a P13b P15a P15b P16a '
-            'A01a A11a A11b A11c A12a A12c A13a A13b A20a A20b A23a').split()
+SCRIPTED = [d['id'] for d in emit_nx.designs(core.load_spec('nx')) if not d.get('not_scripted')]
 TMP = os.environ.get('TMPDIR')
 
 
@@ -88,7 +87,7 @@ class NXTests(unittest.TestCase):
         ok = [r['id'] for r in self.rows if r['status'] == 'ok']
         self.assertEqual(sorted(ok), sorted(SCRIPTED))
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len(self.rows), 146)
+        self.assertEqual(len(self.rows), len(self.designs))
         for row in self.rows:
             if row['status'] == 'not_scripted':
                 self.assertTrue(row['error'].strip(), row['id'])
@@ -197,7 +196,7 @@ class NXTests(unittest.TestCase):
         self.assertIn('NOT EXPRESSIBLE', doc)
         reasons = {d['not_scripted'] for d in self.designs.values() if 'not_scripted' in d}
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 146 - len(SCRIPTED))
+        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), len(self.designs) - len(SCRIPTED))
         for why in reasons:
             self.assertNotIn('\n', why)
             self.assertIn(why, doc)
@@ -206,7 +205,7 @@ class NXTests(unittest.TestCase):
                 self.assertRegex(doc, r'\b%s\b' % ident)
         self.assertIn('%d scripted' % len(SCRIPTED), doc)
         # P17 r2 adds six declined thread designs.
-        self.assertIn('%d not expressible' % (146 - len(SCRIPTED)), doc)
+        self.assertIn('%d not expressible' % (len(self.designs) - len(SCRIPTED)), doc)
 
     def test_appearance_is_applied_and_read_back(self):
         for ident in ('P15a', 'P15b'):
@@ -224,6 +223,20 @@ class NXTests(unittest.TestCase):
         self.assertEqual(results['P15a']['status'], 'failed')
         self.assertEqual(results['P15b']['status'], 'failed')
         self.assertEqual(results['P16a']['status'], 'ok')
+
+    def test_spatial_paths_and_read_back_failures(self):
+        scope = load()
+        for ident in ('P14a', 'P14b'):
+            self.assertIn(ident, SCRIPTED)
+            row = self.designs[ident]
+            self.assertEqual(self.by_id[ident]['status'], 'ok')
+            box = self.by_id[ident]['bbox']
+            volume = self.by_id[ident]['volume']
+            for bad_volume, bad_box, count in ((volume * 2, box, 1), (volume, box, 2),
+                                                (volume, [0] * 6, 1)):
+                with self.subTest(ident=ident, count=count, volume=bad_volume):
+                    with self.assertRaises(RuntimeError):
+                        scope['verify_part'](row, bad_volume, bad_box, count)
 
     def test_no_stand_in_features(self):
         """A design with a hole, pattern, thread or sheet-metal step is declined, never built from other features."""
