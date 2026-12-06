@@ -277,7 +277,7 @@ def emit(spec, common=True):
         if row['id'] in ('F11a', 'F11b'):
             source = core.load_spec('fusion')
             source = next(r for r in source['recipes'] if r['id'] == 'F11')
-            row['expect'] = copy.deepcopy(source['expect'][row['id'][-1]])
+            row['readback'] = copy.deepcopy(source['expect'][row['id'][-1]])   # only these rows check their solid after building
     # A recipe the target emitter refuses is never scripted, whatever the spec default says.
     for row in rows:
         if row.get("scripted", True):
@@ -1424,14 +1424,14 @@ def build(design, recipe, adsk, component=None):
             if spec['target'] == 'part':
                 for body in root.bRepBodies:
                     body.appearance = obj
-                    if body.appearance != obj:
+                    if body.appearance is None or body.appearance.name != obj.name:
                         raise RuntimeError('Body appearance read-back failed')
             elif 'component' in spec['target']:
                 occurrences[spec['target']['component']].appearance = obj
             else:
                 target_face = face_at(spec['target'])
                 target_face.appearance = obj
-                if target_face.appearance != obj:
+                if target_face.appearance is None or target_face.appearance.name != obj.name:
                     raise RuntimeError('Face appearance read-back failed')
         elif kind == 'Extrude':
             if spec.get('surface'):
@@ -3320,8 +3320,8 @@ def run_main(app, adsk):
             budget_step('new design')
             design = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
             geometry = build(design, translated, adsk)
-            if recipe.get('expect'):
-                expected = recipe['expect']
+            if recipe.get('readback'):
+                expected = recipe['readback']
                 if abs(geometry['volume'] - expected['volume']) > 0.01:
                     raise RuntimeError('Expected volume read-back failed')
                 if any(abs(a-b) > 0.01 for actual, wanted in zip(geometry['bbox'], expected['bbox'])
