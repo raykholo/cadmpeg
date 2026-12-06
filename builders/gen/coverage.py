@@ -162,6 +162,8 @@ def coverage_table(specs, results=None):
             row = results[app].get(did)
             if row is None:
                 cell = '—'
+            elif app == 'creo' and did in ('P01a', 'P01b'):
+                cell = 'scripted (unverified: first Creo run reports what failed)'
             elif row['status'] == 'ok':
                 cell = 'scripted'
             else:
