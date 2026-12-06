@@ -306,8 +306,9 @@ fn plane_limits_keep_the_direct_plane_references() {
         assert!(
             native_options.iter().any(|(key, value)| key.as_str() == name
                 && matches!(value, NativeOption::Integer(Dimension::Literal(id)) if *id == expected)),
-            "expected {name} = {expected}; native option keys: {:?}",
-            native_options.keys().map(|key| key.as_str()).collect::<Vec<_>>()
+            "expected {name} = {expected}; native option keys: {:?}; losses: {:?}",
+            native_options.keys().map(|key| key.as_str()).collect::<Vec<_>>(),
+            codes(&result)
         );
     }
     // §6.5: the first limit stores the negated offset distance in metres.
