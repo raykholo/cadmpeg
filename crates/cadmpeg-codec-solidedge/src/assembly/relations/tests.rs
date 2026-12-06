@@ -64,9 +64,27 @@ fn decode_with(
 ) -> DecodeResult {
     let listed: Vec<u32> = relations.iter().map(RelationSpec::id).collect();
     let bytes = assembly_document_with_relations(occurrences, &sites(), &listed, relations, picks);
-    SolidEdgeCodec
-        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
-        .unwrap()
+    let prefixed = decode_document(bytes);
+    let unprefixed = decode_document(
+        crate::test_support::assembly_document_with_relation_classes(
+            occurrences,
+            &sites(),
+            Some(relation_list_body(&listed)),
+            relations,
+            picks,
+            true,
+        ),
+    );
+    assert_eq!(records(&unprefixed), records(&prefixed));
+    assert_eq!(
+        serde_json::to_value(&unprefixed.ir().model.assembly_joints).unwrap(),
+        serde_json::to_value(&prefixed.ir().model.assembly_joints).unwrap(),
+    );
+    assert_eq!(
+        serde_json::to_value(unprefixed.report()).unwrap(),
+        serde_json::to_value(prefixed.report()).unwrap(),
+    );
+    prefixed
 }
 
 fn decode(relations: &[RelationSpec]) -> DecodeResult {
@@ -913,5 +931,21 @@ fn gear_mode_byte_is_kept_apart_from_the_flags() {
         assert_eq!(records[1]["mode"], mode);
         assert_eq!(records[1]["flags"], 0x4321);
         assert_eq!(records[1]["ratio_values"], cadmpeg_core::json!([7.0, 11.0]));
+    }
+}
+
+#[test]
+fn relation_length_mismatches_charge_the_length_for_both_class_spellings() {
+    for form in [4, 5, 6, 7, 8, 10, 11, 13, 14, 15] {
+        let result = decode(&[RelationSpec::OperandSlots {
+            id: 30,
+            form,
+            len: 8,
+            words: Vec::new(),
+        }]);
+        assert!(records(&result).is_empty());
+        let notes = messages(&result, "assembly.relation-unread");
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("8 bytes"));
     }
 }
