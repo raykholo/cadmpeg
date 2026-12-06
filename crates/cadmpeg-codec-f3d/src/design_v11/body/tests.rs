@@ -372,7 +372,11 @@ impl Document {
             &self.records,
             &self.ir.model.assets,
             None,
-            (&self.ir.geometry.bodies, &self.ir.geometry.subds),
+            (
+                &self.ir.geometry.bodies,
+                &self.ir.geometry.subds,
+                &self.ir.geometry.procedural_surfaces,
+            ),
             &self.ir.design.features,
         );
         let read = Read::new(&index, &self.sketches, &ids, scope);

@@ -378,7 +378,11 @@ pub(crate) fn project(
         records,
         &ir.model.assets,
         sources.map(|sources| sources.scope_histories),
-        (&ir.geometry.bodies, &ir.geometry.subds),
+        (
+            &ir.geometry.bodies,
+            &ir.geometry.subds,
+            &ir.geometry.procedural_surfaces,
+        ),
         &ir.design.features,
     );
     let inserted = sources.is_none().then(|| combine_tools::Inserted {
