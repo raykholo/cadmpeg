@@ -19,7 +19,8 @@ use super::body::{Source, MM_PER_CM};
 use super::swept;
 use crate::records::feature::extrude::DesignExtrudeOperation;
 use crate::records::feature::path_features::{
-    DesignPipeConstruction, DesignPipeSection, DesignPipeSectionShape,
+    DesignPipeConstruction, DesignPipeSection, DesignPipeSectionShape, DesignSweepOrientation,
+    DesignSweepOrientationKind,
 };
 use crate::records::feature::scope::DesignSweepScope;
 use crate::records::topology::extrude_selection::DesignOperandRole;
@@ -123,8 +124,18 @@ pub(super) fn sweep(
         .next()
         .filter(|_| profiles.next().is_none())
         .and_then(|group| source.read.profile(source.scope, group, carrier));
-    let orientation = guide
-        .map(|guide| SweepOrientation::Surface(source.members(Some(guide), "the guide surface")));
+    let orientation = match guide {
+        Some(guide) => Some(SweepOrientation::Surface(
+            source.members(Some(guide), "the guide surface"),
+        )),
+        None => construction
+            .orientation
+            .and_then(DesignSweepOrientation::kind)
+            .map(|kind| match kind {
+                DesignSweepOrientationKind::Parallel => SweepOrientation::Fixed,
+                DesignSweepOrientationKind::Perpendicular => SweepOrientation::FollowPath,
+            }),
+    };
     if orientation.is_none() {
         source.unstated("the orientation");
     }

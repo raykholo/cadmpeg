@@ -28,6 +28,7 @@ fn sweep_input() -> (
                         .to_vec(),
                     record_indexes: vec![0; 6],
                     value_offsets: vec![128; 6],
+                    orientation: None,
                 }),
                 sweep_profile: None,
             }));
@@ -274,6 +275,7 @@ fn two_lane_sweep_projects_with_along_and_against_extents() {
                     values: vec![FiniteReal::new(1.0).unwrap(), FiniteReal::new(0.0).unwrap()],
                     record_indexes: vec![97580, 97583],
                     value_offsets: vec![1_152_647, 1_152_971],
+                    orientation: None,
                 }),
                 sweep_profile: None,
             }));
