@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#![allow(clippy::unwrap_used)]
 
 use std::io::Cursor;
 
@@ -866,11 +865,9 @@ fn face_with_no_loop_on_a_plane_is_stated_partial() {
 fn assert_geometry_valid(ir: &cadmpeg_ir::CadIr) {
     let mut geometry = ir.clone();
     geometry.source = None;
-    assert!(
-        cadmpeg_ir::validate::validate_neutral(&geometry, Vec::new())
-            .unwrap()
-            .is_ok()
-    );
+    assert!(cadmpeg_ir::validate::validate_neutral(&geometry)
+        .unwrap()
+        .is_ok());
 }
 
 #[test]
@@ -1299,7 +1296,7 @@ fn full_decode_states_the_document_unit_system() {
     let units = definitions[0].units.as_ref().unwrap();
     assert_eq!(
         (units.length, units.angle),
-        (UnitSymbol::In, UnitSymbol::Deg)
+        (UnitSymbol::In, Some(UnitSymbol::Deg))
     );
 }
 
@@ -1370,7 +1367,11 @@ fn full_decode_states_the_feature_order_as_one_timeline() {
                 .operation
         })
         .collect();
-    let family = |family| FeatureOperation::Unresolved { family };
+    let family = |family| FeatureOperation::Unresolved {
+        family,
+        native_options: std::collections::BTreeMap::new(),
+        source_settings: std::collections::BTreeMap::new(),
+    };
     assert_eq!(ordered.len(), 6);
     assert_eq!(*ordered[0], family(OperationFamily::Extrude));
     assert_eq!(*ordered[1], family(OperationFamily::Revolve));
