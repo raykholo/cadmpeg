@@ -1104,7 +1104,8 @@ outside the current geometry. The `Shape` of a member that stores `BaseFeature` 
 body's state after that member: each such state other than the `Tip`'s is an evaluation of the
 state after the member, based on the nearest earlier stored state of the body. Each
 state includes the carrier records its topology references, including carriers shared with
-another stored shape. Carrier references are closed before full-snapshot matching (§5.4). The `Tip`'s
+another stored shape. The same closure applies to the own-state evaluation of each
+document Group member. Carrier references are closed before full-snapshot matching (§5.4). The `Tip`'s
 `Shape` repeats the body's own `Shape`; where the body's own `Shape` holds no shape, the `Tip`'s
 holds the body's current state. The `AddSubShape` of `Pad`, `Pocket`, `Revolution`, `Groove`,
 `Hole`, and every `Additive` and `Subtractive` feature holds the feature's tool body, an

@@ -325,7 +325,7 @@ pub(crate) fn project(
         if bodies.is_empty() || ir.is_stateless(id, None).unwrap_or(true) {
             continue;
         }
-        current.push(CurrentState {
+        let state = CurrentState {
             at: Position::After(member.clone()),
             bodies: bodies.clone(),
             poses: BTreeMap::default(),
@@ -334,7 +334,9 @@ pub(crate) fn project(
                 .as_deref()
                 .map_or(EvaluationStatus::Current, |object| source.status(object)),
             native_ref: legacy.native_ref.clone(),
-        });
+        };
+        states::group_evaluation(ctx, ir, &definition, &state)?;
+        current.push(state);
     }
     ir.design.scopes.push(DesignScope {
         definition,
