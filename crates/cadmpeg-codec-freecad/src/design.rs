@@ -220,13 +220,6 @@ pub(crate) fn transfer(
         properties_by_owner: &properties_by_owner,
     };
     let expression_objects = ExpressionObjects::new(objects, &properties_by_owner);
-    let mut feature_ids = HashMap::new();
-    for object in objects
-        .iter()
-        .filter(|object| is_design_object(&object.type_name))
-    {
-        feature_ids.insert(object.id().as_str(), feature_id(object)?);
-    }
     let mut parent_by_member = HashMap::new();
     for body in objects.iter().filter(|object| is_body(&object.type_name)) {
         let Some(property) = properties_by_owner
@@ -244,6 +237,12 @@ pub(crate) fn transfer(
         {
             parent_by_member.insert(member, feature_id(body)?);
         }
+    }
+    let mut feature_ids = HashMap::new();
+    for object in objects.iter().filter(|object| {
+        is_design_object(&object.type_name) || parent_by_member.contains_key(object.id().as_str())
+    }) {
+        feature_ids.insert(object.id().as_str(), feature_id(object)?);
     }
     let mut sketch_ids = HashMap::new();
     for object in objects.iter().filter(|object| is_sketch(&object.type_name)) {
@@ -277,7 +276,7 @@ pub(crate) fn transfer(
     let mut ordinal_by_feature = HashMap::new();
     for object in objects
         .iter()
-        .filter(|object| is_design_object(&object.type_name))
+        .filter(|object| feature_ids.contains_key(object.id().as_str()))
     {
         ordinal_by_feature.insert(feature_id(object)?, feature_ordinals[object.id().as_str()]);
     }
@@ -297,7 +296,7 @@ pub(crate) fn transfer(
     let mut extrudes = BTreeMap::new();
 
     for object in objects {
-        if !is_design_object(&object.type_name) {
+        if !feature_ids.contains_key(object.id().as_str()) {
             continue;
         }
         let source = properties_by_owner
@@ -321,7 +320,7 @@ pub(crate) fn transfer(
                 children: TreeChildren::default(),
             })
         } else if is_body(&object.type_name) {
-            body_definition(object.id(), &owned, &feature_ids, &parent_map)?
+            body_definition(object.id(), &owned, &feature_ids, &parent_map, &mut losses)?
                 .map_or_else(|| native_definition(ctx, &object.type_name, &owned), Ok)?
         } else if is_datum(&object.type_name) {
             datum_definition(&object.type_name, &owned)
@@ -752,7 +751,10 @@ fn feature_native_losses(
                 " is retained natively but has no neutral semantics",
             )
         };
-        let message = ["FCStd design operation ", kind.as_str(), suffix].concat();
+        let message = format!(
+            "FCStd design object {:?} operation {kind}{suffix}",
+            feature.native_ref
+        );
         losses.push(
             code.note(message).with_provenance(
                 cadmpeg_ir::SourceProvenance::in_stream(
@@ -793,6 +795,7 @@ fn body_definition(
     properties: &[&PropertyRecord],
     feature_ids: &HashMap<&str, FeatureId>,
     parent_map: &crate::product::ParentMap<'_>,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Result<Option<FeatureDefinition>, CodecError> {
     if !body_membership_carrier_is_valid(properties) {
         return Ok(None);
@@ -816,6 +819,23 @@ fn body_definition(
         }
         BodyTipResolution::Invalid => return Ok(None),
     };
+    if active_child.is_none() {
+        if let Some(tip) = property(properties, "Tip") {
+            if tip
+                .links()
+                .iter()
+                .flatten()
+                .any(|link| link.object().is_some())
+            {
+                losses.push(
+                    crate::loss::FreecadLossCode::FeatureNativeValueOmitted.note(format!(
+                        "Body {body} Tip {:?} has no owned feature; rollback is unspecified",
+                        tip.values()
+                    )),
+                );
+            }
+        }
+    }
     Ok(
         cadmpeg_ir::features::tree::TreeChildren::new(children, active_child)
             .ok()
@@ -855,7 +875,7 @@ fn body_tip(
             };
             match feature_ids.get(target) {
                 Some(feature) => BodyTipResolution::Valid(Some(feature.clone())),
-                None => BodyTipResolution::Invalid,
+                None => BodyTipResolution::Valid(None),
             }
         }
         _ => BodyTipResolution::Invalid,
@@ -869,11 +889,9 @@ fn feature_ordinals<'a>(
     attachment_owners: &HashSet<&str>,
 ) -> Result<(HashMap<&'a str, u64>, BTreeSet<String>), CodecError> {
     let mut design_objects = Vec::new();
-    design_objects.extend(
-        objects
-            .iter()
-            .filter(|object| is_design_object(&object.type_name)),
-    );
+    design_objects.extend(objects.iter().filter(|object| {
+        is_design_object(&object.type_name) || parent_by_member.contains_key(object.id().as_str())
+    }));
     let expression_objects = ExpressionObjects::new(objects, properties_by_owner);
     let mut object_by_feature = HashMap::new();
 

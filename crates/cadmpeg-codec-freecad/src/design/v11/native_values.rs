@@ -78,6 +78,24 @@ pub(super) fn project(
         else {
             continue;
         };
+        if let Some(proxy) = source_feature
+            .native_ref
+            .as_deref()
+            .and_then(|object| source.property(object, "Proxy"))
+        {
+            for value in proxy.values() {
+                for (name, value) in &value.attributes {
+                    let key = match name.as_str() {
+                        "type" => cadmpeg_ir::codec_name!("fcstd:Proxy.type"),
+                        "module" => cadmpeg_ir::codec_name!("fcstd:Proxy.module"),
+                        _ => continue,
+                    };
+                    if let Some(value) = text(value.clone()) {
+                        native_options.insert(key, value);
+                    }
+                }
+            }
+        }
         let mut omitted = Vec::new();
         let anchor = |ids: &[&FeatureId]| {
             let links = ids
