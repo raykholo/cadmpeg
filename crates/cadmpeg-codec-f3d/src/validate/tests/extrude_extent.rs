@@ -292,6 +292,68 @@ fn two_sided_through_all_requires_absent_distance_lanes() {
     assert!(conflicts(&native));
     native.design_parameter_owners.push(last);
     assert!(!conflicts(&native));
+    let mut fixed_tapers = native.clone();
+    fixed_tapers.design_parameter_scopes[0]
+        .try_edit(|draft| {
+            draft.reference_members = ReferenceRun::unlocated(vec![
+                101, 102, 103, 104, 105, 131, 107, 108, 134, 110, 111,
+            ]);
+            draft.layout_fixture_references();
+        })
+        .unwrap();
+    if let crate::records::feature::scope::DesignScopePayloadMut::Extrude(Some(extrude)) =
+        fixed_tapers.design_parameter_scopes[0].payload_mut()
+    {
+        extrude.fixed_extrude_parameters = Some(DesignFixedExtrudeParameters {
+            taper_angle: Some(DesignFixedExtrudeScalar {
+                value: crate::test_support::real(0.0),
+                record_index: 131,
+                value_offset: 13_140,
+            }),
+            side_two_taper_angle: Some(DesignFixedExtrudeScalar {
+                value: crate::test_support::real(0.0),
+                record_index: 134,
+                value_offset: 13_440,
+            }),
+            ..Default::default()
+        });
+    }
+    assert!(!conflicts(&fixed_tapers));
+    let mut fixed_distance = fixed_tapers.clone();
+    if let crate::records::feature::scope::DesignScopePayloadMut::Extrude(Some(extrude)) =
+        fixed_distance.design_parameter_scopes[0].payload_mut()
+    {
+        extrude
+            .fixed_extrude_parameters
+            .as_mut()
+            .unwrap()
+            .along_distance = Some(DesignFixedExtrudeDistance::FixedScalar(distance(4.3, 11)));
+    }
+    assert!(conflicts(&fixed_distance));
+    let mut wrong_taper_owner = fixed_tapers.clone();
+    if let crate::records::feature::scope::DesignScopePayloadMut::Extrude(Some(extrude)) =
+        wrong_taper_owner.design_parameter_scopes[0].payload_mut()
+    {
+        extrude
+            .fixed_extrude_parameters
+            .as_mut()
+            .unwrap()
+            .taper_angle
+            .as_mut()
+            .unwrap()
+            .record_index = 134;
+    }
+    assert!(conflicts(&wrong_taper_owner));
+    if let crate::records::feature::scope::DesignScopePayloadMut::Extrude(Some(extrude)) =
+        fixed_tapers.design_parameter_scopes[0].payload_mut()
+    {
+        extrude
+            .fixed_extrude_parameters
+            .as_mut()
+            .unwrap()
+            .side_two_taper_angle = None;
+    }
+    assert!(conflicts(&fixed_tapers));
     let with_distance = fixed_extrude(
         DesignExtrudeExtent::TwoSidedThroughAll,
         DesignFixedExtrudeParameters {

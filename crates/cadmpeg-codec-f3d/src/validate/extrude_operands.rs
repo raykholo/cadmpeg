@@ -355,7 +355,13 @@ pub(super) fn validate_extrude_parameter_operands(ctx: &Ctx, findings: &mut Vec<
                 }
                 records::feature::extrude::DesignExtrudeExtent::TwoSidedThroughAll => {
                     along_count == 0
-                        && !has_fixed_extrude_parameters
+                        && fixed_lanes.is_none_or(|fixed| {
+                            fixed.along_distance.is_none()
+                                && fixed.against_distance.is_none()
+                                && fixed.profile_offset.is_none()
+                                && fixed.side_one_offset.is_none()
+                                && fixed.side_two_offset.is_none()
+                        })
                         && against_count == 0
                         && side_one_offset_count == 0
                         && side_two_offset_count == 0

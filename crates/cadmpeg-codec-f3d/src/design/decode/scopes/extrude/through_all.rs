@@ -181,7 +181,15 @@ pub(crate) fn taper_parameters_match<'a>(
             "Side2TaperAngle" => (1, 9),
             _ => return false,
         };
-        let owner = scope.reference_members().values().nth(ordinal).copied();
+        let owner = if let Some(fixed) = scope.fixed_extrude_parameters() {
+            match side {
+                0 => fixed.taper_angle.as_ref(),
+                _ => fixed.side_two_taper_angle.as_ref(),
+            }
+            .map(|lane| lane.record_index)
+        } else {
+            scope.reference_members().values().nth(ordinal).copied()
+        };
         if seen[side] || owner.is_none() || parameter.owner_record_index() != owner {
             return false;
         }
