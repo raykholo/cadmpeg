@@ -820,3 +820,25 @@ Spec §14.2 · layout: byte offsets · size: 16 B
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 8 | `height` | `f64` | little | spec | \| 0 \| `f64` height in metres \| |
 | 8 | 8 | `width` | `f64` | little | spec | \| 8 \| `f64` width in metres \| |
+
+## `sheet_name_header`
+
+Spec §14.2 · layout: byte offsets · size: 4 B
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `code_units` | `u32` | little | spec | the count is at offset 0 and the text starts |
+
+## `working_sheet_reference_prefix`
+
+Spec §14.2 · layout: byte offsets · size: 12 B
+
+The size ends after the first reference. Further references follow.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 8 | 4 | `first_reference` | `u32` | little | spec | sheet, the initial sequence of four-byte object references starts at object |
+
+Unstated regions:
+
+- `0..8` (8 B): PSM object frame.

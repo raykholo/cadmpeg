@@ -128,24 +128,25 @@
 
 **Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
 
-### DR-1245. Drawing sheet selection and variable fields
+### DR-1245. Drawing sheet selection and list framing
 
-**Question.** Which fields select working sheets and their order, and which
-count and string framing locate the dimension pair and sheet name?
+**Question.** Which fields select working sheets and their order? Which
+count frames the initial reference sequence, and which fields locate the
+name frame and dimensions for each sheet kind?
 
-**Known.** A `JSheet Object` can reference a background wrapper followed by
-drawing views. Other sheet objects reference lines, text boxes, balloons,
-draft profiles, and view tables. The height and width are consecutive
-little-endian `f64` values in metres. The pair has a variable position.
-Sheet names use UTF-16LE. A working sheet name and the dimension pair can
-have different separation distances.
+**Known.** A working sheet has an initial sequence of four-byte object
+references at object offset 8. The dimension pair starts 110 bytes after
+this sequence. The sequence includes background wrappers, drawing views,
+and text boxes. A sheet name stores a `u32` UTF-16 code-unit count directly
+before the text. The separation between the dimension pair and the name
+frame takes different values. Working sheets and view sections can have
+the same values in the scalar fields after the initial reference sequence.
+A sheet collection contains references to sheet objects and other classes.
 
 **Need.** Save a drawing with two working sheets, reverse their order, and
 rename each with a different length. Add a note and a view separately. Compare
-sheet references, list counts, kind fields, dimension positions, name counts,
-and the owning sheet collection and group records. Compare the background,
-2D model, and view-section records with the working-sheet records.
-
-**Note.** The identifier needs allocation. The installed allocator reads
-external pull requests and writes a shared cache and can update git refs.
-The lane permits neither operation.
+initial reference sequences and adjacent counts, scalar fields after each
+sequence, name-frame positions, and the owning collection and group records.
+Compare background, 2D model, and view-section records with working-sheet
+records. Identify the count and element class of each list before using its
+end to locate the next field.

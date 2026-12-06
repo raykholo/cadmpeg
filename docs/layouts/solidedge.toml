@@ -2023,3 +2023,37 @@ offset = 8
 type = "f64"
 source = "spec"
 anchor = "| 8 | `f64` width in metres |"
+
+[[record]]
+name = "sheet_name_header"
+kind = "byte"
+section = "14.2"
+anchor = "A sheet name has a four-byte little-endian `u32` count"
+size = 4
+
+[[record.field]]
+name = "code_units"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "the count is at offset 0 and the text starts"
+
+[[record]]
+name = "working_sheet_reference_prefix"
+kind = "byte"
+section = "14.2"
+anchor = "offset 8. It includes the background wrapper and drawing content."
+size = 12
+note = "The size ends after the first reference. Further references follow."
+
+[[record.gap]]
+offset = 0
+size = 8
+note = "PSM object frame."
+
+[[record.field]]
+name = "first_reference"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "sheet, the initial sequence of four-byte object references starts at object"

@@ -1103,6 +1103,17 @@ the dimension pair, the fields are:
 | 0 | `f64` height in metres |
 | 8 | `f64` width in metres |
 
-The dimension pair has a variable position in the sheet object. Sheet name
-text uses UTF-16LE. The fixed layout of the dimension pair is in
-[the layout table](../layouts/solidedge.md#sheet_dimension_pair).
+The dimension pair has a variable position in the sheet object. In a working
+sheet, the initial sequence of four-byte object references starts at object
+offset 8. It includes the background wrapper and drawing content. If `E` is
+the offset immediately after this sequence, the dimension pair starts at
+`E + 110`.
+
+A sheet name has a four-byte little-endian `u32` count immediately before
+its UTF-16LE text. The count gives the number of UTF-16 code units. Relative
+to the start of the name frame, the count is at offset 0 and the text starts
+at offset 4. The name frame has a variable position relative to the dimension
+pair.
+
+The fixed layouts are in [the layout table](../layouts/solidedge.md#sheet_dimension_pair)
+and [the name header table](../layouts/solidedge.md#sheet_name_header).
