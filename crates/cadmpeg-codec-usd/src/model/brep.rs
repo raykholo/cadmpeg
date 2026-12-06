@@ -9,7 +9,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cadmpeg_ir::features::geometry::FinitePoint3;
 use cadmpeg_ir::geometry::analytic::{
     CircleCurve, ConeSurface, CylinderSurface, EllipseCurve, HyperbolaCurve, LineCurve,
     ParabolaCurve, PlaneSurface, SphereSurface, TorusSurface,
@@ -36,6 +35,7 @@ use cadmpeg_ir::topology::{
     AnchoredVertexUse, BodyKind, Coedge, Edge, EdgeCarrier, Face, FaceLoops, Loop, LoopBoundary,
     LoopRing, PcurveUse, Point, Region, Sense, Shell, Vertex,
 };
+use cadmpeg_ir::units::FinitePoint3;
 
 use crate::brep::{
     AnalyticSurface, Brep, Catalog, CurveKind, Frame, PcurveKind, Reference, SurfaceKind,
@@ -1118,7 +1118,7 @@ impl super::Builder<'_, '_, '_, '_> {
                         target: target.into(),
                         appearance: appearance.clone(),
                         precedence: None,
-                        source_entity_id: Some(surface.material.clone()),
+                        source_entity_id: None,
                         visible: None,
                         channels: BTreeMap::new(),
                         native_ref: None,
@@ -1150,7 +1150,7 @@ impl super::Builder<'_, '_, '_, '_> {
                 target: cadmpeg_ir::appearance::AppearanceTarget::Body(body.clone()).into(),
                 appearance,
                 precedence: None,
-                source_entity_id: Some(surface.material),
+                source_entity_id: None,
                 visible: None,
                 channels: BTreeMap::new(),
                 native_ref: None,

@@ -12,10 +12,13 @@ use cadmpeg_ir::ids::{CurveId, OccurrenceId, PointId, SurfaceId};
 use cadmpeg_ir::pmi::PmiTarget;
 use cadmpeg_ir::references::InstanceTarget;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::tessellation::TessellationId;
 
 use super::super::topology::TopologyData;
 use super::super::{source_numeric_id, step_source_id, RecordExt, ValueExt};
-use super::{introduced, is_dimension_name, is_shape_aspect_name, references};
+use super::{
+    introduced, is_datum_target_name, is_dimension_name, is_shape_aspect_name, references,
+};
 use crate::ids::{self, kind};
 use crate::loss::StepLossCode;
 use crate::parse::{Exchange, RawRecord};
@@ -39,6 +42,7 @@ pub(super) struct Carriers {
     points: BTreeMap<u64, Vec<PointId>>,
     pub(super) curves: BTreeMap<u64, Vec<CurveId>>,
     surfaces: BTreeMap<u64, Vec<SurfaceId>>,
+    meshes: BTreeSet<TessellationId>,
 }
 
 impl Carriers {
@@ -62,13 +66,15 @@ impl Carriers {
                 ids.push(surface.id.clone());
             }
         }
+        let meshes = ir.model.tessellations.iter();
+        carriers.meshes = meshes.map(|mesh| mesh.id.clone()).collect();
         carriers
     }
 }
 
 /// The shape aspects of an exchange and the geometry that each identifies.
 pub(super) struct Aspects<'a> {
-    exchange: &'a Exchange,
+    pub(super) exchange: &'a Exchange,
     topology: &'a TopologyData,
     pub(super) carriers: Carriers,
     occurrences: BTreeSet<OccurrenceId>,
@@ -82,13 +88,22 @@ pub(super) struct Aspects<'a> {
     losses: Vec<LossNote>,
 }
 
+/// The component of an assembly that a resolution is in.
+struct Place {
+    location: u64,
+    path: OccurrencePath,
+}
+
 /// What one resolution found, in the order that the source states it.
 #[derive(Default)]
 struct Found {
     targets: Vec<InstanceTarget<PmiTarget>>,
-    items: BTreeSet<u64>,
-    visited: BTreeSet<u64>,
+    /// The items and the aspects found, each with the location that it has.
+    items: BTreeSet<(u64, Option<u64>)>,
+    visited: BTreeSet<(u64, Option<u64>)>,
     unresolved: Vec<u64>,
+    /// Whether a datum that only datum targets establish has no items.
+    without_targets: bool,
 }
 
 impl<'a> Aspects<'a> {
@@ -151,7 +166,29 @@ impl<'a> Aspects<'a> {
         aspect: u64,
         ctx: &DecodeContext<'_>,
     ) -> Result<Vec<InstanceTarget<PmiTarget>>, CodecError> {
-        let mut found = Found::default();
+        self.find(aspect, Found::default(), ctx)
+    }
+
+    /// The items of the features that establish `datum`. A datum that only
+    /// datum targets establish has none.
+    pub(super) fn members_of_datum(
+        &mut self,
+        datum: u64,
+        ctx: &DecodeContext<'_>,
+    ) -> Result<Vec<InstanceTarget<PmiTarget>>, CodecError> {
+        let found = Found {
+            without_targets: true,
+            ..Found::default()
+        };
+        self.find(datum, found, ctx)
+    }
+
+    fn find(
+        &mut self,
+        aspect: u64,
+        mut found: Found,
+        ctx: &DecodeContext<'_>,
+    ) -> Result<Vec<InstanceTarget<PmiTarget>>, CodecError> {
         self.collect(aspect, None, &mut found, ctx)?;
         for id in found.unresolved {
             found.targets.push(InstanceTarget::new(unresolved(id)));
@@ -196,6 +233,42 @@ impl<'a> Aspects<'a> {
         datums.next().is_none().then_some(datum)
     }
 
+    /// The datum that the datum target `target` establishes.
+    pub(super) fn datum_of_target(&mut self, target: u64) -> Option<u64> {
+        let is_datum = |link: &&Link| self.has_partial(link.aspect, |name| name == "DATUM");
+        let links = |map: &BTreeMap<u64, Vec<Link>>| {
+            let links = map.get(&target).into_iter().flatten();
+            links.filter(is_datum).copied().collect::<Vec<_>>()
+        };
+        let mut datums = links(&self.related);
+        let assumed = datums.is_empty();
+        if assumed {
+            datums = links(&self.relating);
+        }
+        match datums[..] {
+            [] => None,
+            [datum] => {
+                self.claims.insert(datum.id);
+                if assumed && self.assumed.insert(target) {
+                    self.losses
+                        .push(StepLossCode::PmiAspectDirectionAssumed.note(format!(
+                            "datum target #{target} relates to no datum; it establishes the datum #{} that relates to it the other way",
+                            datum.aspect
+                        )));
+                }
+                Some(datum.aspect)
+            }
+            _ => {
+                self.losses
+                    .push(StepLossCode::PmiDatumTargetParameterUnread.note(format!(
+                        "datum target #{target} relates to {} datums; it names none",
+                        datums.len()
+                    )));
+                None
+            }
+        }
+    }
+
     /// The records read and the losses charged.
     pub(super) fn finish(self) -> (HashSet<u64>, Vec<LossNote>) {
         (self.claims, self.losses)
@@ -204,7 +277,7 @@ impl<'a> Aspects<'a> {
     fn has_partial(&self, id: u64, matches: impl Fn(&str) -> bool) -> bool {
         self.exchange
             .records()
-            .get(&id)
+            .get(id)
             .is_some_and(|record| record.partials.iter().any(|part| matches(&part.name)))
     }
 
@@ -216,7 +289,7 @@ impl<'a> Aspects<'a> {
         if charged.next().is_some() || !self.charged.insert(id) {
             return;
         }
-        let name = match self.exchange.records().get(&id) {
+        let name = match self.exchange.records().get(id) {
             Some(record) => record.partials.first().name.as_str(),
             None => "unread record",
         };
@@ -226,40 +299,53 @@ impl<'a> Aspects<'a> {
         );
     }
 
-    /// Collects the items of `aspect`, each in the instance that `path` names.
+    /// Collects the items of `aspect`, each in the instance that `place` names.
+    /// Returns whether datum targets establish `aspect` or a part of it and
+    /// `found` is without them.
     fn collect(
         &mut self,
         aspect: u64,
-        path: Option<&OccurrencePath>,
+        place: Option<&Place>,
         found: &mut Found,
         ctx: &DecodeContext<'_>,
-    ) -> Result<(), CodecError> {
-        if !found.visited.insert(aspect) {
-            return Ok(());
+    ) -> Result<bool, CodecError> {
+        let location = place.map(|place| place.location);
+        if !found.visited.insert((aspect, location)) {
+            return Ok(false);
         }
         let _depth = ctx.enter_nested("step_pmi_composite_aspect_walk")?;
         let exchange = self.exchange;
-        let Some(record) = exchange.records().get(&aspect) else {
+        let Some(record) = exchange.records().get(aspect) else {
             found.unresolved.push(aspect);
-            return Ok(());
+            return Ok(false);
         };
         if let Some(component) = component_path(record) {
-            let path = self.occurrence_path(component.location);
-            self.collect(component.aspect, Some(&path), found, ctx)?;
+            let place = Place {
+                location: component.location,
+                path: self.occurrence_path(component.location),
+            };
+            let by_targets = self.collect(component.aspect, Some(&place), found, ctx)?;
             self.claims.insert(aspect);
             if self.has_partial(component.location, |name| {
                 name == "MULTI_LEVEL_REFERENCE_DESIGNATOR"
             }) {
                 self.claims.insert(component.location);
             }
-            return Ok(());
+            return Ok(by_targets);
         }
         if let Some(link) = self.target_features.get(&aspect).copied() {
             self.claims.insert(link.id);
-            return self.collect(link.aspect, path, found, ctx);
+            return self.collect(link.aspect, place, found, ctx);
         }
         let stated = found.targets.len() + found.unresolved.len();
-        self.own_items(aspect, path, found);
+        self.own_items(aspect, place, found);
+        if place.is_some() {
+            let added = found.targets.len() + found.unresolved.len() - stated;
+            ctx.charge_entities(
+                cadmpeg_core::decode::u64_from_index(added + 1),
+                "STEP shape aspect of a component",
+            )?;
+        }
         let mut parts = self.parts(aspect);
         if parts.is_empty() && !self.usages.contains_key(&aspect) {
             parts = self.assumed_parts(aspect);
@@ -271,30 +357,38 @@ impl<'a> Aspects<'a> {
                 )));
             }
         }
+        let mut by_targets = found.without_targets
+            && self.has_partial(aspect, |name| name == "DATUM")
+            && parts
+                .iter()
+                .any(|link| self.has_partial(link.aspect, is_datum_target_name));
         for link in parts {
-            self.collect(link.aspect, path, found, ctx)?;
             self.claims.insert(link.id);
+            if !by_targets || !self.has_partial(link.aspect, is_datum_target_name) {
+                by_targets |= self.collect(link.aspect, place, found, ctx)?;
+            }
         }
-        if found.targets.len() + found.unresolved.len() == stated {
+        if !by_targets && found.targets.len() + found.unresolved.len() == stated {
             found.unresolved.push(aspect);
         } else {
             self.claims.insert(aspect);
         }
-        Ok(())
+        Ok(by_targets)
     }
 
     /// Adds the items that usages of `aspect` identify.
-    fn own_items(&mut self, aspect: u64, path: Option<&OccurrencePath>, found: &mut Found) {
+    fn own_items(&mut self, aspect: u64, place: Option<&Place>, found: &mut Found) {
         let usages = self.usages.remove(&aspect).unwrap_or_default();
         for usage in &usages {
-            self.usage(usage, path, found);
+            self.usage(usage, place, found);
         }
         if !usages.is_empty() {
             self.usages.insert(aspect, usages);
         }
     }
 
-    fn usage(&mut self, usage: &Usage, path: Option<&OccurrencePath>, found: &mut Found) {
+    fn usage(&mut self, usage: &Usage, place: Option<&Place>, found: &mut Found) {
+        let location = place.map(|place| place.location);
         let mut complete = !usage.items.is_empty();
         let first = !self.charged.contains(&usage.id);
         for &item in &usage.items {
@@ -305,16 +399,16 @@ impl<'a> Aspects<'a> {
                 if first {
                     self.losses
                         .push(StepLossCode::PmiAspectUnresolved.note(format!(
-                        "item usage #{} identifies #{item}, which decodes as no topology or carrier",
+                        "item usage #{} identifies #{item}, which decodes as no topology, carrier or mesh",
                         usage.id
                     )));
                 }
-            } else if found.items.insert(item) {
+            } else if found.items.insert((item, location)) {
                 found
                     .targets
                     .extend(entities.into_iter().map(|entity| InstanceTarget {
                         entity,
-                        path: path.cloned(),
+                        path: place.map(|place| place.path.clone()),
                         state: None,
                     }));
             }
@@ -393,7 +487,7 @@ impl<'a> Aspects<'a> {
     }
 
     fn occurrence_path(&self, location: u64) -> OccurrencePath {
-        let record = self.exchange.records().get(&location);
+        let record = self.exchange.records().get(location);
         let multi = record.and_then(|record| {
             introduced(record, "MULTI_LEVEL_REFERENCE_DESIGNATOR", 6, 0).and_then(ValueExt::list)
         });
@@ -444,12 +538,16 @@ impl<'a> Aspects<'a> {
         targets.extend(surfaces.map(|surface| PmiTarget::Surface {
             surface: surface.clone(),
         }));
+        let mesh = TessellationId::from(ids::tessellation(kind!("mesh"), item));
+        if carriers.meshes.contains(&mesh) {
+            targets.push(PmiTarget::Tessellation { tessellation: mesh });
+        }
         targets
     }
 }
 
 fn is_aspect(exchange: &Exchange, id: u64) -> bool {
-    exchange.records().get(&id).is_some_and(|record| {
+    exchange.records().get(id).is_some_and(|record| {
         record
             .partials
             .iter()

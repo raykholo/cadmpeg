@@ -3,13 +3,12 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use crate::pmi_words;
 use crate::reader::instance_is_lost;
 use cadmpeg_core::decode::DecodeContext;
-use cadmpeg_core::text::NonBlankString;
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::pmi::zones::{ToleranceProjection, ToleranceZone, ToleranceZoneForm};
 use cadmpeg_ir::pmi::{PmiDefinition, PmiQuantity};
-use cadmpeg_ir::references::InstanceTarget;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::scalar::{Length, PositiveLength};
 use cadmpeg_ir::unknown::part::Cause;
@@ -19,8 +18,7 @@ use super::super::geometry::GeometryData;
 use super::super::string_text;
 use super::super::{named_parameter, RecordExt, ValueExt};
 use super::{
-    introduced, measure, measure_context, references, unresolved, Annotations, Aspects,
-    MeasureContext,
+    introduced, measure, measure_context, references, Annotations, Aspects, MeasureContext,
 };
 use crate::loss::StepLossCode;
 use crate::parse::{Exchange, RawRecord, Value};
@@ -98,7 +96,7 @@ pub(super) fn attach(
             "PROJECTED_ZONE_DEFINITION" | "PROJECTED_ZONE_DEFINITION_WITH_OFFSET"
         )
     }) {
-        let Some(record) = exchange.records().get(&id) else {
+        let Some(record) = exchange.records().get(id) else {
             continue;
         };
         match projection(id, record, exchange, geometry, aspects, &mut losses, ctx)? {
@@ -186,7 +184,7 @@ pub(super) fn attach(
         } else {
             let cause = if owners
                 .iter()
-                .all(|owner| exchange.records().get(owner).is_some_and(is_zone_target))
+                .all(|owner| exchange.records().get(*owner).is_some_and(is_zone_target))
             {
                 Cause::Undecoded
             } else {
@@ -233,7 +231,7 @@ fn zone_form_of(
     needs_lost(exchange, form_id)?;
     let name = exchange
         .records()
-        .get(&form_id)
+        .get(form_id)
         .and_then(|form| named_parameter(form, "TOLERANCE_ZONE_FORM", 0))
         .ok_or_else(|| {
             unreadable(format!(
@@ -247,13 +245,13 @@ fn zone_form_of(
                 "names TOLERANCE_ZONE_FORM #{form_id}, whose name is not a string"
             ))
         })?;
-    let name = NonBlankString::new(name).ok_or_else(|| {
+    let form = pmi_words::zone_form(&name).ok_or_else(|| {
         Untransferred::GiveUp(
             Cause::Undecoded,
             format!("names TOLERANCE_ZONE_FORM #{form_id}, whose name is blank"),
         )
     })?;
-    Ok((form_id, zone_form(&name)))
+    Ok((form_id, form))
 }
 
 /// Whether `record` is of a type that `TOLERANCE_ZONE.defining_tolerance`
@@ -300,7 +298,7 @@ fn settle_zone(
 /// projection end, is a shape aspect.
 fn projection_aspect(exchange: &Exchange, aspect: u64) -> Result<(), Untransferred> {
     needs_lost(exchange, aspect)?;
-    if exchange.records().get(&aspect).is_some_and(|record| {
+    if exchange.records().get(aspect).is_some_and(|record| {
         record
             .partials
             .iter()
@@ -397,28 +395,9 @@ fn projection(
         zone,
         ToleranceProjection {
             boundaries,
-            end: match <[_; 1]>::try_from(aspects.resolve(end, ctx)?) {
-                Ok([end]) => end,
-                Err(items) => {
-                    losses.push(StepLossCode::PmiZoneUnresolved.note(format!(
-                        "projected zone #{id} ends at shape aspect #{end}, which identifies {} items; the end stays unresolved",
-                        items.len()
-                    )));
-                    InstanceTarget::new(unresolved(end))
-                }
-            },
+            end: aspects.resolve(end, ctx)?,
             length,
             offset: offset.flatten(),
         },
     )))
-}
-
-/// A `TOLERANCE_ZONE_FORM` name: ISO 10303's `cylindrical or circular` and
-/// `spherical` are typed, and another name stays the source's.
-fn zone_form(name: &NonBlankString) -> ToleranceZoneForm {
-    match name.as_str().trim().to_ascii_lowercase().as_str() {
-        "cylindrical or circular" => ToleranceZoneForm::CylindricalOrCircular,
-        "spherical" => ToleranceZoneForm::Spherical,
-        _ => ToleranceZoneForm::Other(name.as_str().to_owned()),
-    }
 }

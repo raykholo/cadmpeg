@@ -6,7 +6,9 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 fn edge(name: &str, geometry: Value) -> Edge {
     let record = serde_json::Map::from_iter([("geometry".into(), geometry)]);
-    Edge::new(name.to_owned(), &Value::Object(record)).unwrap()
+    let id = SketchEntityId::mint(name)
+        .or_else(|_| SketchEntityId::mint(format!("synthetic:model:sketch-entity#{name}")));
+    Edge::new(id.unwrap(), &Value::Object(record)).unwrap()
 }
 
 fn half_ring(ellipse: bool, from: f64, to: f64, reverse: bool) -> Ring {
@@ -177,7 +179,7 @@ fn frame_sketches() -> Vec<super::super::sketch::SolvedSketch> {
 
 fn stored_frame_sketches(clockwise: bool) -> Vec<super::super::sketch::SolvedSketch> {
     use super::super::sketch::{SketchFrame, SolvedEntity, SolvedSketch};
-    use cadmpeg_ir::sketches::{SketchEntityId, SketchId};
+    use cadmpeg_ir::design::ids::{SketchEntityId, SketchId};
     let corners = if clockwise {
         [[-4.0, -1.0], [-4.0, 1.0], [-2.0, 1.0], [-2.0, -1.0]]
     } else {
@@ -234,14 +236,14 @@ fn unrelated_semicircle_does_not_enclose_the_rectangle_hole_witness() {
         &mut Recovery::default(),
     )
     .unwrap();
-    assert_eq!(region["outer_boundary"].as_array().unwrap().len(), 4);
-    assert_eq!(region["hole_boundaries"].as_array().unwrap().len(), 1);
+    assert_eq!(region.outer.len(), 4);
+    assert_eq!(region.holes.len(), 1);
 }
 
 #[test]
 fn long_escaped_ids_exhaust_bytes_before_boundary_expansion() {
     let mut sketches = frame_sketches();
-    sketches[0].entities[0].id = cadmpeg_ir::sketches::SketchEntityId::mint(format!(
+    sketches[0].entities[0].id = cadmpeg_ir::design::ids::SketchEntityId::mint(format!(
         "synthetic:model:sketch-entity#{}",
         "quoted\"".repeat(512)
     ))
@@ -328,30 +330,25 @@ fn cached_topology_still_charges_cumulative_output_and_work() {
 }
 
 /// Twice the signed area of a boundary made of line uses and one full circle.
-fn signed_area(sketches: &[super::super::sketch::SolvedSketch], boundary: &Value) -> f64 {
-    let uses = boundary.as_array().unwrap();
-    let find = |id: &Value| {
+fn signed_area(sketches: &[super::super::sketch::SolvedSketch], uses: &[RingUse]) -> f64 {
+    let find = |id: &SketchEntityId| {
         sketches
             .iter()
             .flat_map(|sketch| sketch.entities.iter())
-            .find(|entity| entity.id.as_str() == id.as_str().unwrap())
+            .find(|entity| entity.id == *id)
             .map(|entity| entity.geometry.json())
             .unwrap()
     };
-    if let [one] = uses.as_slice() {
-        let radius = find(&one["entity"])["radius"].as_f64().unwrap();
-        let sign = if one["reversed"].as_bool().unwrap() {
-            -1.0
-        } else {
-            1.0
-        };
+    if let [one] = uses {
+        let radius = find(&one.entity)["radius"].as_f64().unwrap();
+        let sign = if one.reversed { -1.0 } else { 1.0 };
         return sign * 2.0 * PI * radius * radius;
     }
     uses.iter()
         .map(|u| {
-            let g = find(&u["entity"]);
+            let g = find(&u.entity);
             let point = |key: &str| [g[key]["u"].as_f64().unwrap(), g[key]["v"].as_f64().unwrap()];
-            let (a, b) = if u["reversed"].as_bool().unwrap() {
+            let (a, b) = if u.reversed {
                 (point("end"), point("start"))
             } else {
                 (point("start"), point("end"))
@@ -376,11 +373,11 @@ fn exterior_region_orients_the_outer_ring_counterclockwise_and_the_hole_clockwis
             &mut Recovery::default(),
         )
         .unwrap();
-        let outer = signed_area(&sketches, &region["outer_boundary"]);
+        let outer = signed_area(&sketches, &region.outer);
         assert!((outer - 8.0).abs() < 1e-9, "outer {outer}");
-        let hole = signed_area(&sketches, &region["hole_boundaries"][0]);
+        let hole = signed_area(&sketches, &region.holes[0]);
         assert!(hole < 0.0, "hole {hole}");
-        assert_eq!(region["hole_boundaries"][0][0]["reversed"], json!(true));
+        assert!(region.holes[0][0].reversed);
     }
 }
 
@@ -395,15 +392,8 @@ fn oriented_returns_the_requested_sense_from_either_stored_sense() {
                 edges: uses
                     .iter()
                     .map(|u| {
-                        let (e, _) = ring
-                            .edges
-                            .iter()
-                            .find(|(e, _)| u["entity"].as_str() == Some(e.id.as_str()))
-                            .unwrap();
-                        (
-                            edge(&e.id, e.geometry.clone()),
-                            u["reversed"].as_bool().unwrap(),
-                        )
+                        let (e, _) = ring.edges.iter().find(|(e, _)| u.entity == e.id).unwrap();
+                        (edge(e.id.as_str(), e.geometry.clone()), u.reversed)
                     })
                     .collect(),
             };
@@ -414,8 +404,8 @@ fn oriented_returns_the_requested_sense_from_either_stored_sense() {
                 let flipped: Vec<_> = ring.boundary().into_iter().rev().collect();
                 assert_eq!(uses.len(), flipped.len());
                 for (got, old) in uses.iter().zip(&flipped) {
-                    assert_eq!(got["entity"], old["entity"]);
-                    assert_ne!(got["reversed"], old["reversed"]);
+                    assert_eq!(got.entity, old.entity);
+                    assert_ne!(got.reversed, old.reversed);
                 }
             }
         }
@@ -461,7 +451,7 @@ fn line_contact_far_past_an_endpoint_is_separate() {
 
 fn tangent_sketches(sketch: &str) -> Vec<super::super::sketch::SolvedSketch> {
     use super::super::sketch::{Relation, SketchFrame, SolvedRelation, SolvedSketch};
-    use cadmpeg_ir::sketches::{SketchConstraintId, SketchEntityId, SketchId};
+    use cadmpeg_ir::design::ids::{SketchConstraintId, SketchEntityId, SketchId};
     let entity = |id: &str| SketchEntityId::mint(id).unwrap();
     vec![SolvedSketch {
         id: SketchId::mint(sketch).unwrap(),
@@ -512,7 +502,7 @@ fn only_a_constraint_of_the_region_sketch_states_a_contact() {
         assert_eq!(
             edges[0]
                 .tangent_peers
-                .contains("synthetic:model:sketch-entity#1"),
+                .contains(&SketchEntityId::mint("synthetic:model:sketch-entity#1").unwrap()),
             attached,
             "{constraint_sketch}"
         );
@@ -600,4 +590,47 @@ fn a_shifted_biquadratic_keeps_its_four_roots() {
         assert!((root - (expected - shift)).abs() < 1e-9, "{roots:?}");
     }
     assert_eq!(roots.len(), 4);
+}
+
+/// Residual bound of a normalized conic equation `|n|^2 - 1` at an
+/// intersection point; the carriers are exact closed forms.
+const EPS_CONIC_RESIDUAL: f64 = 1e-12;
+
+#[test]
+fn rotated_ellipse_carriers_have_all_four_closed_form_intersections() {
+    for scale in [1.0, 10.0, 1000.0] {
+        let ellipse = |angle: f64| {
+            edge(
+                "ellipse",
+                json!({"kind":"ellipse","center":{"u":0.0,"v":0.0},
+                "major_radius":3.0 * scale,"minor_radius":scale,"major_angle":angle}),
+            )
+        };
+        let a = ellipse(0.0);
+        let b = ellipse(0.4);
+        let points = intersections(&a, &b).unwrap();
+        assert_eq!(points.len(), 4, "{points:?}");
+        for point in points {
+            for conic in [a.conic().unwrap().unwrap(), b.conic().unwrap().unwrap()] {
+                let normalized = conic.normalize(point);
+                assert!((dot(normalized, normalized) - 1.0).abs() < EPS_CONIC_RESIDUAL);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_stored_tangent_claim_cannot_hide_a_normal_gap_behind_line_length() {
+    let circle = edge(
+        "circle",
+        json!({"kind":"circle","center":{"u":0.0,"v":0.0},"radius":1.0}),
+    );
+    let mut line = edge(
+        "line",
+        json!({"kind":"line","start":{"u":-1e12,"v":10.0},"end":{"u":1e12,"v":10.0}}),
+    );
+    line.tangent_peers.insert(circle.id.clone());
+    assert!(intersections(&line, &circle)
+        .unwrap_err()
+        .contains("contradicts"));
 }
