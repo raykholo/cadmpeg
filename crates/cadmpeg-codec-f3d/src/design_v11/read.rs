@@ -83,6 +83,7 @@ pub(super) struct Index<'a> {
     direct_faces: HashMap<(&'a str, u32), Vec<&'a DesignFaceOperand>>,
     entities: HashMap<OperandKey<'a>, Option<&'a DesignEntitySelectionOperand>>,
     body_recipes: BTreeSet<OperandKey<'a>>,
+    body_members: HashMap<OperandKey<'a>, Option<(i64, i64)>>,
     pub(super) design_types: &'a [SegmentType],
     profile_curves: HashMap<OperandKey<'a>, Option<&'a DesignProfileCurveSelection>>,
     edges: HashMap<OperandKey<'a>, Option<EdgeSlot>>,
@@ -301,6 +302,29 @@ impl<'a> Index<'a> {
             threads,
             face_operands: &records.design_face_operands,
             design_types: &records.design_types,
+            body_members: unique(
+                records
+                    .design_construction_operand_groups
+                    .iter()
+                    .filter_map(|group| {
+                        let selected = group.selected.as_ref()?;
+                        let stream = native_stream(&group.id)?;
+                        (selected.entity == DesignGroupEntity::Body)
+                            .then_some((stream, group, selected))
+                    })
+                    .flat_map(|(stream, group, selected)| {
+                        group
+                            .members()
+                            .iter()
+                            .zip(&selected.member_slots)
+                            .filter_map(move |(member, slot)| {
+                                Some((
+                                    (stream, group.scope_record_index, member.value),
+                                    (selected.state_id, (*slot)?),
+                                ))
+                            })
+                    }),
+            ),
             body_recipes: records
                 .design_body_recipe_operands
                 .iter()
@@ -1145,6 +1169,10 @@ impl<'a> Read<'a> {
                 .map(|face| face.witness.clone());
         }
         let key = (native_stream(&scope.id)?, scope.record_index, record);
+        if let Some(Some((state, slot))) = self.index.body_members.get(&key) {
+            return Self::input(scope, *state, DesignGroupEntity::Body, *slot)
+                .map(|body| body.witness.clone());
+        }
         let (recipe, slot) = (*self.index.edges.get(&key)?)?;
         let state = recipe.or(scope.previous_history_state_id())?;
         Self::input(scope, state, DesignGroupEntity::Edge, slot).map(|edge| edge.witness.clone())

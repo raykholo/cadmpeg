@@ -1270,7 +1270,11 @@ fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
         group.selected = Some(DesignGroupSelection {
             entity,
             state_id: 4,
-            member_slots: vec![None],
+            member_slots: vec![if entity == DesignGroupEntity::Body {
+                Some(slot)
+            } else {
+                None
+            }],
             slots: vec![slot],
             inferred: false,
         });
@@ -1300,7 +1304,8 @@ fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
         "TaperAngle",
         0.1,
     );
-    let stated = angle(document, "Side2TaperAngle", 0.2).stated();
+    let mut document = angle(document, "Side2TaperAngle", 0.2);
+    let stated = document.stated();
     assert!(stated.complete());
     assert!(stated.definition_complete);
     assert!(!stated.noted(F3dLossCode::FeatureDesignOperandNative));
@@ -1352,6 +1357,27 @@ fn recipe_targets_admit_body_selections_and_name_the_side_order_assumption() {
         targets: Some(Targets::Selected(affected)),
         ..
     }) = &extrude(&stated).output.boolean
+    else {
+        panic!("expected selected affected bodies")
+    };
+    assert_eq!(names(affected), [111]);
+    let [body] = picks(affected) else {
+        panic!("expected one affected body")
+    };
+    assert_eq!(body.witness.as_ref().unwrap().point.unwrap().get().z, 7.0);
+    let affected_group = document
+        .records
+        .design_construction_operand_groups
+        .iter_mut()
+        .find(|group| group.role() == DesignOperandRole::BODIES_A)
+        .unwrap();
+    affected_group.selected.as_mut().unwrap().member_slots = vec![None];
+    let together = document.stated();
+    assert!(together.definition_complete);
+    let Some(Boolean::Apply {
+        targets: Some(Targets::Selected(affected)),
+        ..
+    }) = &extrude(&together).output.boolean
     else {
         panic!("expected selected affected bodies")
     };
