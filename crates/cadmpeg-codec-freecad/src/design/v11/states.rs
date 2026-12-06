@@ -227,7 +227,12 @@ pub(crate) fn state(
     if moving.is_empty() {
         return Ok(());
     }
+    let carriers = carrier_index(&ir.geometry)?;
     let mut drained = drain(&mut ir.geometry, &moving);
+    close_carriers(&mut ir.geometry, &carriers)?;
+    for topology in drained.values_mut() {
+        close_carriers(topology, &carriers)?;
+    }
 
     let mut evaluations = Vec::new();
     // Each record a state holds, by its id in the payload, and its id in
@@ -466,6 +471,46 @@ fn drain(geometry: &mut Topology, keys: &HashSet<&str>) -> HashMap<String, Topol
     out
 }
 
+type CarrierIndex = BTreeMap<String, (&'static str, Value)>;
+
+fn carrier_index(topology: &Topology) -> Result<CarrierIndex, CodecError> {
+    Ok(arenas(topology)?
+        .into_iter()
+        .filter(|(arena, _)| CARRIERS.contains(arena) && !matches!(*arena, "vertices" | "edges"))
+        .flat_map(|(arena, records)| {
+            records
+                .into_iter()
+                .map(move |(id, value)| (id, (arena, value)))
+        })
+        .collect())
+}
+
+fn close_carriers(topology: &mut Topology, carriers: &CarrierIndex) -> Result<(), CodecError> {
+    let mut wire =
+        cadmpeg_core::serde_erase::to_json_value(&*topology).map_err(CodecError::malformed)?;
+    let mut held = record_ids(topology).into_iter().collect::<HashSet<_>>();
+    let mut pending = Vec::new();
+    strings(&wire, &mut pending);
+    while let Some(id) = pending.pop() {
+        if held.contains(&id) {
+            continue;
+        }
+        let Some((arena, value)) = carriers.get(&id) else {
+            continue;
+        };
+        held.insert(id.clone());
+        strings(value, &mut pending);
+        let mut record = value.clone();
+        record["id"] = Value::String(id);
+        wire[*arena]
+            .as_array_mut()
+            .ok_or_else(|| CodecError::malformed("missing topology arena"))?
+            .push(record);
+    }
+    *topology = cadmpeg_core::serde_erase::from_json_value(&wire).map_err(CodecError::malformed)?;
+    Ok(())
+}
+
 /// The id of every record of `topology`.
 pub(crate) fn record_ids(topology: &Topology) -> Vec<String> {
     let mut ids = Vec::new();
@@ -605,6 +650,7 @@ impl Base {
             procedural_surfaces,
             procedural_curves
         );
+        close_carriers(&mut topology, &carrier_index(&ir.geometry)?)?;
         let mut resolved = Resolved::default();
         for (arena, records) in arenas(&topology)? {
             resolved

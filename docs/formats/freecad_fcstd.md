@@ -1102,7 +1102,9 @@ own GUI view provider. Shapes of members in `Group` or legacy `Model`, including
 all shape properties other than `Shape` (such as `AddSubShape`) are intermediate topology, held
 outside the current geometry. The `Shape` of a member that stores `BaseFeature` holds the
 body's state after that member: each such state other than the `Tip`'s is an evaluation of the
-state after the member, based on the nearest earlier stored state of the body. The `Tip`'s
+state after the member, based on the nearest earlier stored state of the body. Each
+state includes the carrier records its topology references, including carriers shared with
+another stored shape. Carrier references are closed before full-snapshot matching (§5.4). The `Tip`'s
 `Shape` repeats the body's own `Shape`; where the body's own `Shape` holds no shape, the `Tip`'s
 holds the body's current state. The `AddSubShape` of `Pad`, `Pocket`, `Revolution`, `Groove`,
 `Hole`, and every `Additive` and `Subtractive` feature holds the feature's tool body, an
