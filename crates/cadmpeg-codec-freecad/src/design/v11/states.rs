@@ -153,6 +153,7 @@ pub(crate) fn state(
     objects: &[ObjectRecord],
     properties: &[PropertyRecord],
     losses: &mut Vec<LossNote>,
+    state_ids: &mut HashMap<String, String>,
 ) -> Result<(), CodecError> {
     if intermediate.is_empty() {
         return Ok(());
@@ -283,6 +284,7 @@ pub(crate) fn state(
                 let snapshot = snapshot(&topology, base.as_ref())?;
                 let of = Evaluated::State(Position::After(Member::Feature(feature.clone())));
                 let id = evaluation_id(key)?;
+                state_ids.extend(snapshot.renamed.iter().cloned());
                 moved.extend(snapshot.renamed);
                 payload_states.insert((*key).to_owned());
                 evaluations.push(Evaluation {
@@ -1136,35 +1138,6 @@ fn restate_references(
         )));
     }
 
-    let bodies = ir
-        .geometry
-        .bodies
-        .iter()
-        .map(|body| body.id.as_str().to_owned())
-        .collect::<BTreeSet<_>>();
-    for feature in &mut ir.model.features {
-        if feature
-            .evaluation
-            .outputs()
-            .iter()
-            .all(|body| bodies.contains(body.as_str()))
-        {
-            continue;
-        }
-        let outputs = feature
-            .evaluation
-            .outputs()
-            .iter()
-            .filter(|body| bodies.contains(body.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
-        feature.evaluation.set_outputs(
-            outputs
-                .try_into()
-                .map_err(|_| CodecError::malformed("feature outputs repeat a body"))?,
-        );
-    }
-
     // A stored-geometry feature names the bodies of the state after it: an
     // evaluation's, or the current state's where it is the `Tip`.
     let tip_repeats = homes
@@ -1194,6 +1167,44 @@ fn restate_references(
         .first()
         .map(|scope| scope.current.clone())
         .unwrap_or_default();
+    let bodies = ir
+        .geometry
+        .bodies
+        .iter()
+        .map(|body| body.id.as_str().to_owned())
+        .collect::<BTreeSet<_>>();
+    for feature in &mut ir.model.features {
+        if feature
+            .evaluation
+            .outputs()
+            .iter()
+            .all(|body| bodies.contains(body.as_str()))
+        {
+            continue;
+        }
+        let outputs = feature
+            .evaluation
+            .outputs()
+            .iter()
+            .flat_map(|body| {
+                if bodies.contains(body.as_str()) {
+                    vec![body.clone()]
+                } else if let Some(state) =
+                    payload_of(body.as_str(), |key| tip_repeats.contains_key(key))
+                {
+                    current[tip_repeats[state]].bodies.clone()
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect::<Vec<_>>();
+        feature.evaluation.set_outputs(
+            outputs
+                .try_into()
+                .map_err(|_| CodecError::malformed("feature outputs repeat a body"))?,
+        );
+    }
+
     for feature in &mut ir.design.features {
         let FeatureOperation::Stored {
             bodies: Some(named),
