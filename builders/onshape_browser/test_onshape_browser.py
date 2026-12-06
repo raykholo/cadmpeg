@@ -9,6 +9,17 @@ from pathlib import Path
 import onshape_browser as ob
 from browser_mock import Application
 
+def setUpModule():
+    from unittest.mock import patch
+    global output_guard
+    output_guard = patch.object(ob.runtime, "require_output_outside_profile")
+    output_guard.start()
+
+
+def tearDownModule():
+    output_guard.stop()
+
+
 MID = "a" * 24
 
 
@@ -58,7 +69,7 @@ class FakePage:
         if "/m/" in path and path.endswith("/features"):
             return 200, {"features": [dict(f, featureId="F%d" % i) for i, f in enumerate(self.features)]}
         if path.endswith("/bodydetails"):
-            return 200, {"bodies": []}
+            return 200, {"bodies": [{"id": "solid", "type": "SOLID", "faces": [], "edges": []}]}
         if path.endswith("/configuration"):
             return 404, {"message": "none"}
         if path.endswith("/variables"):
@@ -73,7 +84,7 @@ class FakePage:
         if path.endswith("/sketches"):
             return 200, {"sketches": []}
         if "/m/" in path and path.endswith("/featurescript"):
-            return 200, {"result": {"bodies": []}}
+            return 200, {"result": {"bodies": [{"id": "solid", "type": "SOLID", "faces": [], "edges": []}]}}
         if path.startswith("/documents/") and method == "GET" and path.count("/") == 2:
             return 200, {"name": "Fixture Builder", "id": path.rsplit("/", 1)[1]}
         if path.endswith("/features") and method == "POST":
@@ -88,6 +99,65 @@ def p01a():
 
 def client_for(page, clock, max_calls=150):
     return ob.BrowserClient(page, max_calls, sleep=clock.sleep, clock=clock, log=lambda *_: None)
+
+
+class BundleTest(unittest.TestCase):
+    def test_standalone_member_bytes_match_legacy_writer(self):
+        import hashlib
+        page = FakePage(p01a())
+        page.features_element = "E"
+        page.features = [{"featureType": "extrude"}]
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "bundle.zip"
+            ob.fetch_bundle(client_for(page, Clock()), "D", "W", "E", out)
+            with zipfile.ZipFile(out) as z:
+                members = {n: z.read(n).decode() for n in z.namelist()}
+            manifest = json.loads(members["manifest.json"])
+            manifest.pop("fetched_at")
+            members["manifest.json"] = json.dumps(manifest, sort_keys=True)
+            # Legacy writer's complete member bytes, excluding only the fetch timestamp and the dropped
+            # featurescript-final member (with its source entry and one fewer call).
+            self.assertNotIn("partstudios/E/featurescript-final.json", members)
+            self.assertEqual(hashlib.sha256(json.dumps(members, sort_keys=True).encode()).hexdigest(),
+                             "1428e8c7f99d38c472c495ec59df332ba0138266221f465548efc71ba1368b12")
+
+    def test_assembly_bundle_deduplicates_studios_and_records_external_references(self):
+        page = FakePage(p01a())
+        page.features_element = "P"
+        page.features = [{"featureType": "extrude"}]
+        original = page.answer
+        def answer(method, path, body, accept):
+            if path.endswith("/elements"):
+                return 200, [{"id": e, "elementType": kind, "name": e}
+                             for e, kind in [("A", "ASSEMBLY"), ("S", "ASSEMBLY"), ("P", "PARTSTUDIO")]]
+            if path.startswith("/assemblies/"):
+                return page.app.call(method, path, body=body)
+            return original(method, path, body, accept)
+        page.answer = answer
+        part = {"type": "Part", "documentId": "D", "elementId": "P", "documentMicroversion": MID, "partId": "p"}
+        sub = {"type": "Assembly", "documentId": "D", "elementId": "S", "documentMicroversion": MID}
+        external = dict(part, documentId="OTHER", elementId="X", documentMicroversion="EXTERNAL")
+        page.app.assembly_definitions = {
+            "A": {"rootAssembly": {"instances": [dict(part, id="one"), dict(part, id="two"), dict(sub, id="sub"), dict(external, id="ext")],
+                                    "occurrences": [], "features": []},
+                  "subAssemblies": [dict(sub, instances=[dict(part, id="nested")])], "parts": [part, external]},
+            "S": {"rootAssembly": {"instances": [dict(part, id="nested")], "occurrences": [], "features": []},
+                  "subAssemblies": [], "parts": [part]}}
+        with tempfile.TemporaryDirectory() as directory:
+            files, calls = ob.bundle_fetcher(client_for(page, Clock()))(None, "https://cad.onshape.com/documents/D/w/W/e/A", Path(directory), "A11a")
+            self.assertEqual(files, ["A11a.onshape-bundle"])
+            with zipfile.ZipFile(Path(directory) / files[0]) as z:
+                manifest = json.loads(z.read("manifest.json"))
+                self.assertEqual(manifest["root_element"], "A")
+                self.assertEqual({e["id"] for e in manifest["elements"]}, {"A", "S", "P"})
+                self.assertEqual(manifest["external"], [{"documentId": "OTHER", "elementId": "X", "microversionId": "EXTERNAL"}])
+                for eid in ("A", "S"):
+                    for member in ("definition", "features"):
+                        self.assertIn("assemblies/%s/%s.json" % (eid, member), z.namelist())
+                self.assertEqual(manifest["calls"], calls)
+            feature_reads = [r for r in page.requests if "/partstudios/" in r["url"] and r["url"].split("?")[0].endswith("/features")]
+            self.assertEqual(len(feature_reads), 1)
+            self.assertEqual(sum("/currentmicroversion" in r["url"] for r in page.requests), 2)
 
 
 class BrowserClientTest(unittest.TestCase):
@@ -154,7 +224,17 @@ class SittingTest(unittest.TestCase):
             ob.select(["P01a", "Z99z"])
 
 
-class BuildTest(unittest.TestCase):
+class MockOutputTest(unittest.TestCase):
+    def setUp(self):
+        # Mock fixture outputs stay in the caller's TMPDIR, including lane worktrees.
+        # Profile-path enforcement is covered by the builder's own tests.
+        from unittest.mock import patch
+        guard = patch.object(ob.runtime, "require_output_outside_profile")
+        guard.start()
+        self.addCleanup(guard.stop)
+
+
+class BuildTest(MockOutputTest):
     def run_build(self, page, fetch=True):
         clock = Clock()
         original = ob.BrowserClient.__init__
@@ -240,7 +320,7 @@ class SignInTest(unittest.TestCase):
         self.assertTrue(ob.signed_in(P(ob.ORIGIN + "/documents", {"status": 200, "home": False}), quiet))
         self.assertTrue(ob.signed_in(P(ob.ORIGIN + "/documents?x=1", {"status": 204, "home": True}), quiet))
 
-class PublicTest(unittest.TestCase):
+class PublicTest(MockOutputTest):
     def public_page(self):
         page = FakePage(p01a())
         answer = page.answer
@@ -523,7 +603,9 @@ class StepBackfillTest(unittest.TestCase):
 class AllrunTest(unittest.TestCase):
     def test_recipes_come_from_repository_dist(self):
         import allrun
-        ids, version = allrun.recipe_ids()
+        from unittest.mock import patch
+        with patch.object(allrun, "D", Path(__file__).resolve().parents[1] / "dist" / "onshape"):
+            ids, version = allrun.recipe_ids()
         self.assertEqual(ids, [d["id"] for d in ob.runtime.DESIGNS])
         self.assertEqual(version, ob.runtime.BUILDER_VERSION)
 
@@ -560,14 +642,14 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class BucketIsolationTest(unittest.TestCase):
+class BucketIsolationTest(MockOutputTest):
     def test_spent_bucket_skips_known_recipe_but_builds_unknown_recipe(self):
         from unittest.mock import patch
         import allrun
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rates, history = root / 'rates.json', root / 'recipes.json'
-            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/featurescript'
+            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/features'
             rates.write_text(json.dumps({bucket: {'spent_until': 2000}}))
             history.write_text(json.dumps({'needs-script': [bucket]}))
             with patch.object(ob, 'RATE_FILE', rates), patch.object(ob, 'RECIPE_BUCKETS', history), \
@@ -586,7 +668,8 @@ class BucketIsolationTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             rates, history = root / 'rates.json', root / 'recipes.json'
-            bucket = '/partstudios/featurescript'
+            # Assembly fetching uses this bucket; the Part Studio recipe does not.
+            bucket = '/assemblies/d/<id>/<wvm>/e/<id>/features'
             rates.write_text(json.dumps({bucket: {'spent_until': 2000}}))
             history.write_text(json.dumps({'blocked': [bucket]}))
             blocked = dict(p01a(), id='blocked')
@@ -595,6 +678,27 @@ class BucketIsolationTest(unittest.TestCase):
                     patch.object(allrun, 'RATE_FILE', rates), patch.object(allrun, 'BACKOFF', root / 'backoff'), \
                     patch.object(allrun.time, 'time', return_value=1000):
                 rows = ob.build(page, root / 'out', [blocked, p01a()], 150, False)
+            self.assertEqual([r['id'] for r in rows], ['P01a'])
+            self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+            self.assertEqual([f['featureType'] for f in page.features], ['newSketch', 'extrude'])
+
+    def test_spent_featurescript_bucket_does_not_skip_recipe_or_delay_sitting(self):
+        from unittest.mock import patch
+        import allrun
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rates, history = root / 'rates.json', root / 'recipes.json'
+            bucket = '/partstudios/d/<id>/<wvm>/e/<id>/featurescript'
+            rates.write_text(json.dumps({bucket: {'remaining': 0, 'spent_until': 2000}}))
+            history.write_text(json.dumps({'P01a': [bucket]}))
+            page = FakePage(p01a())
+            with patch.object(ob, 'RECIPE_BUCKETS', history), patch.object(ob, 'RATE_FILE', rates), \
+                    patch.object(allrun, 'RATE_FILE', rates), patch.object(allrun, 'BACKOFF', root / 'backoff'), \
+                    patch.object(allrun.time, 'time', return_value=1000):
+                self.assertEqual(allrun.rate_wait(), 0)
+                self.assertEqual(allrun.rate_wait(by_bucket=True), {})
+                self.assertEqual(client_for(page, Clock()).begin_recipe('P01a'), 0)
+                rows = ob.build(page, root / 'out', [p01a()], 150, False)
             self.assertEqual([r['id'] for r in rows], ['P01a'])
             self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
             self.assertEqual([f['featureType'] for f in page.features], ['newSketch', 'extrude'])
@@ -622,3 +726,21 @@ class BucketIsolationTest(unittest.TestCase):
         with self.assertRaises(ob.Throttled) as caught:
             client.call('GET', '/x')
         self.assertEqual(fixture_app.throttle_until([{'error': str(caught.exception)}], 1000), 55000)
+
+
+def setUpModule():
+    from unittest.mock import patch
+    # Permit offline disposable output under a lane-local TMPDIR.
+    global _output_guard_patch
+    original = ob.runtime.output_refusal
+    root = Path(tempfile.gettempdir()).resolve()
+    def refusal(path):
+        if Path(path).resolve().is_relative_to(root):
+            return None
+        return original(path)
+    _output_guard_patch = patch.object(ob.runtime, "output_refusal", side_effect=refusal)
+    _output_guard_patch.start()
+
+
+def tearDownModule():
+    _output_guard_patch.stop()

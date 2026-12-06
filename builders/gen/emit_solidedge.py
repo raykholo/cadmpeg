@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.2'
-LAST_PUBLISHED='2026.12.02.1'
+BUILDER_VERSION = '2026.12.05.1'
+LAST_PUBLISHED='2026.12.04.1'
 
 
 def next_version(last_published=None, today=None):
@@ -40,7 +40,7 @@ def check_version_date(version=None, today=None, last_published=None):
 # is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
 # reported as not scripted. The answer keys come with the definition unchanged.
 COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
-                      [(r, 'fusion') for r in 'F01 F04 F10 D01 D02 D03 D08 D09 D10 D19'.split()] +
+                      [(r, 'fusion') for r in 'F01 F04 F10 F42 D01 D02 D03 D08 D09 D10 D19'.split()] +
                       [(r, 'inventor') for r in 'D11 D12 D13 D14 D15 D16 D17 D18'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
@@ -173,13 +173,28 @@ def ops_of(design):
     return result
 
 
+_R_BODY_SCOPE = "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
+
+
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    if any(o['type'] == 'thread' for o in ops_of(design)):
+        return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
+    ops = ops_of(design)
+    # A cut that names its bodies (P20) has its own, more specific reason; check it before the earlier-body rule.
+    if any(o.get('body_scope') for o in ops):return _R_BODY_SCOPE
+    for index, op in enumerate(ops):
+        if op['type'] == 'extrude' and op.get('op') == 'cut' and sum(
+                previous['type'] == 'extrude' and previous.get('op') == 'new'
+                for previous in ops[:index]) > 1:
+            return "Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it has not been run on our Solid Edge test PC yet, so a cut and its feature pattern aimed at an earlier body after a second new body are refused rather than built unchecked"
     seen_extrude=False;seen_before=False
     if any(o['type']=='drawing' for o in design['ops']):return draft_reason(design)
     for index,o in enumerate(ops_of(design)):
         t = o['type']
+        # A cut that chooses which solids it touches: no verified Solid Edge route, so refuse rather than cut every body.
+        if o.get('body_scope'):return _R_BODY_SCOPE
         if t == 'assembly':
             if 'break_link' in o:return _R_BREAK_LINK
             # The routes below were measured for these exact shapes; anything else is refused rather than built wrong.
@@ -1160,7 +1175,11 @@ def common_designs():
         for recipe in sorted(r for r in COMMON_RECIPES if r[0]==family):
             source=COMMON_RECIPES[recipe]
             for d in found[source].get(recipe,[]):
-                d=json.loads(json.dumps(d).replace('"app": "'+source+'"','"app": "solidedge"'))
+                # Common recipes can embed operations from another source app (F42).
+                d=json.loads(json.dumps(d))
+                for op in d['ops']:
+                    if op.get('type') == 'app_specific' and op.get('app') in ('inventor', 'fusion'):
+                        op['app'] = 'solidedge'
                 d['app']='solidedge'
                 result.append(d)
     return result

@@ -418,8 +418,21 @@ def build():
     return {'schema_version': 1, 'app': 'freecad', 'family': 'N', 'units': 'mm', 'recipes': rows}
 
 
+def steady(value):
+    """Floats rounded to 10 decimals (and -0.0 written as 0.0): math.sin/cos/cosh and friends may differ in the last bit
+    between C libraries, and the committed file must be what every machine writes."""
+    if isinstance(value, float):
+        value = round(value, 10)
+        return 0.0 if value == 0 else value
+    if isinstance(value, dict):
+        return {k: steady(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [steady(v) for v in value]
+    return value
+
+
 def render():
-    return json.dumps(build(), indent=1, sort_keys=True) + '\n'
+    return json.dumps(steady(build()), indent=1, sort_keys=True) + '\n'
 
 
 if __name__ == '__main__':

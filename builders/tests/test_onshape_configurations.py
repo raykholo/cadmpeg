@@ -21,8 +21,16 @@ class ConfigurationTables(unittest.TestCase):
                 self.assertEqual(table['payload'], expected)
                 self.assertEqual(table['suppressed_by_state'], {'master': [], 'second': ['ring']})
                 self.assertEqual(runtime.model_state_configuration(ROWS[recipe]['ops']), table)
-                self.assertIn('no suppressionConfigured or BTMSuppressionStateConfigured schema',
-                              ROWS[recipe]['not_scripted'])
+                reason = ROWS[recipe]['not_scripted']
+                for phrase in ('BTMSuppressionStateConfigured-2598', 'no endpoint this builder drives writes',
+                               'POST /modify suppressionStates', 'plain true/false'):
+                    self.assertIn(phrase, reason)
+                self.assertNotIn('Onshape has no', reason)
+                names = json.loads((Path(__file__).parent / 'onshape_bttypes.json').read_text())['btTypes']
+                for cited in ('BTMSuppressionStateConfigured-2598',
+                              'BTMConfiguredValueByEnum-1923', 'BTMConfigurationParameterEnum-105'):
+                    self.assertIn(cited, names)
+                    self.assertIn(cited, reason)
                 client = Application(ROWS[recipe])
                 self.assertEqual(runtime.post_configuration(client, 'doc', 'work', 'element', expected), expected)
                 self.assertEqual(client.log[-1], ('POST', '/elements/d/doc/w/work/e/element/configuration'))
@@ -65,7 +73,5 @@ class PartConfigurationTables(unittest.TestCase):
                 self.assertEqual(client.configurations, {'element': expected})
                 self.assertEqual(row['ops'][1]['insert']['config'], active)
                 self.assertEqual(row['ops'][2]['insert']['at'], [0, 0, z])
-                self.assertIn('no assembly instance configuration field or its encoding', row['not_scripted'])
-                self.assertIn('GET /assemblies/d/{did}/w/{wid}/e/{eid}', row['not_scripted'])
-                with self.assertRaisesRegex(runtime.NotScripted, 'instance configuration field'):
-                    runtime.parse_assembly(row['ops'])
+                self.assertNotIn('not_scripted', row)
+                self.assertIn('configuration', runtime.parse_assembly(row['ops']))

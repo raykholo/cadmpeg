@@ -2,6 +2,117 @@
  "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'solidworks_size' = the same for SolidWorks when its own start position turns the part (W01f/W01g: SolidWorks starts the helix and spiral at (0,0,10), booklet v1.74, so X and Z swap); SolidWorks checks it instead of 'size'. 'solidworks_volume' = the volume for SolidWorks where its kernel answer is proven deterministic and differs from the analytic value; SolidWorks checks it instead of 'volume', at the same tolerance. 'solidworks_why' says why. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies A01 to A10 have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in. ASSEMBLIES (A11 and up): each entry is under 'assemblies', keyed by file id. Assemblies are checked by a person today; these entries are the numbers a converter run is compared with. 'instances' lists every leaf part occurrence, flattened: 'path' = subassembly names joined by '/' (names are in the recipe), 'part' = the part file id, 't' = the translation of the part origin in the TOP assembly (mm), 'R' = the 3x3 rotation (or mirror) matrix, row-major, so a world point = R * local point + t; the part's own origin and axes are the ones in 'Coordinates' above. 'R' has determinant -1 for a mirrored instance. 'grounded' = fixed in the top assembly. 'suppressed' instances are listed but left out of 'bbox' and 'solids'. 'bbox' = [min, max] of all non-suppressed bodies in the top assembly's world frame (mm), exact (not a padded box), tolerance 0.01. 'solids' = count of non-suppressed part occurrences (one solid per occurrence). 'dof' = degrees of freedom left in the whole assembly with grounded parts fixed (a subassembly counts as one rigid body unless it is flexible or the recipe says otherwise; pattern and mirror results count 0); 'levels' = number of assembly files in the nesting, counting the top. 'joint' = rigid|revolute|slider|cylindrical|planar|ball, with 'joint_axis' / 'joint_normal' / 'joint_point' in world coordinates, 'pose' = the value the file is saved at, and 'limits' = the allowed range ('rotation_deg', 'travel_mm', 'u_mm', 'v_mm', 'cone_half_angle_deg'; null = unlimited). Rotation is counter-clockwise about +axis seen from +axis. 'probes' = [x, y, z, 'in'|'out'] points in the top frame that must be inside or outside the solids (used where a bbox cannot tell mirrored from unmirrored). 'pattern', 'mirror_plane', 'external' / 'external_refs' (part ids; each program uses its own part file for that id), 'flexible' / 'flexible_instances', 'config', 'mate_suppressed' describe the recipe state. 'source_edit' (A23c) = the change made to the source part file before the reference is updated; 'mirrored_part' true on an instance (A20c) = it is the new mirrored part file, not an instance of the original part. 'free' = per moving body (the instance path; a rigid subassembly is one body named by its sub path, e.g. 'sub'), the free rotations about world X/Y/Z ('rot') and free translations along world X/Y/Z ('trans'), e.g. {\"block\": {\"rot\": [\"Z\"], \"trans\": []}}; bodies fixed by the recipe are not listed. 'dof' stays as the total derived from 'free' (rot + trans counted). 'dof_scored' false (A20) = the program's DOF is recorded as reported and not compared. 'R_scored' false on an instance (P02a ring, P16 pin: revolved parts) = its 'R' is not compared, because a turn about its own axis cannot be seen in the geometry; those twins are checked through 'pose' and the block instances. 'score_R' and 'score_t' false on a twin (A20a, A20b) = no instance 'R' or 't' is compared there: a program may place a rotated copy of the same file or write a new mirrored part, both are fine, and the twin is scored on 'bbox' and 'probes' only; A20c (a new mirrored part file) keeps 't', 'bbox' and 'probes', but its mirrored instance has 'R_scored' false: the frame a program gives a new mirrored part file is its own convention (SolidWorks frames it with a half turn), while the shape and where it sits are what the twin checks. 'bbox_tol' = bbox tolerance in mm where it differs from 0.01 (A19b, A19c: 0.1). Check order: solids, bbox, then each 't' (tolerance 0.01 mm) and 'R' (0.0001) where scored, then 'free'/'dof' and limits where the program stores them. 'limits' and the flexible flag are separate keys: a program that cannot store them is skipped for that key, not failed.",
  "files": {
   "F43a": {"volume": 6000, "faces": 6, "bbox": [[109, 173, 325], [139, 193, 335]], "size": [30, 20, 10], "manual": "We check the three external links, hierarchy and composed placements by hand.", "placement": {"instances": [{"path": "mid/sub/block", "part": "P01a", "t": [124, 183, 325], "R": [[0, -1, 0], [1, 0, 0], [0, 0, 1]], "grounded": false, "external": true}], "bbox": [[109, 173, 325], [139, 193, 335]], "solids": 1, "levels": 3, "external_refs": ["F43-mid", "F43-sub", "P01a"]}},
+  "P17d": {
+   "volume": null,
+   "bbox": [
+    [
+     null,
+     null,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "manual": "Before Thread: volume 116.45138*pi, 3 faces, bbox [-2.413,-2.413,0] to [2.413,2.413,20]. Modeled #10-32 UNF, pitch 0.79375 mm: final volume, XY bounds and face count depend on the installed table; check helical faces by hand."
+  },
+  "P17e": {
+   "volume": null,
+   "bbox": [
+    [
+     null,
+     null,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "manual": "Before Thread: volume 116.45138*pi, 3 faces, bbox [-2.413,-2.413,0] to [2.413,2.413,20]. Cosmetic #10-32 UNF: 3 faces; check standard-table diameter adjustment by hand."
+  },
+  "P17f": {
+   "volume": null,
+   "bbox": [
+    [
+     null,
+     null,
+     0
+    ],
+    [
+     null,
+     null,
+     20
+    ]
+   ],
+   "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic 1/4-20 UNC: 3 faces; check standard-table diameter adjustment and live thread Length expression thread_len, standalone user parameter 8 mm, offset 0 from z=20. Changing thread_len to 6 mm must change length; restore 8 mm."
+  },
+  "F42a": {
+     "volume": 7700,
+     "bbox": [
+        [
+           0,
+           0,
+           0
+        ],
+        [
+           40,
+           20,
+           10
+        ]
+     ],
+     "faces": 12,
+     "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
+  },
+  "F44a": {
+   "volume": 4800,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     60,
+     40,
+     2
+    ]
+   ],
+   "size": [
+    60,
+    40,
+    2
+   ],
+   "solids": 1,
+   "faces": 6,
+   "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side One."
+  },
+  "F44b": {
+   "volume": 4800,
+   "bbox": [
+    [
+     0,
+     0,
+     -2
+    ],
+    [
+     60,
+     40,
+     0
+    ]
+   ],
+   "size": [
+    60,
+    40,
+    2
+   ],
+   "solids": 1,
+   "faces": 6,
+   "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
+  },
   "F47a": {
    "volume": 12000,
    "bbox": [
@@ -238,6 +349,54 @@
      12
     ]
    ]
+  },
+  "P17a": {
+     "volume": null,
+     "bbox": [
+        [
+           null,
+           null,
+           0
+        ],
+        [
+           null,
+           null,
+           20
+        ]
+     ],
+     "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic: 3 faces; standard-table diameter adjustment is checked by hand."
+  },
+  "P17b": {
+     "volume": null,
+     "bbox": [
+        [
+           null,
+           null,
+           0
+        ],
+        [
+           null,
+           null,
+           20
+        ]
+     ],
+     "manual": "Before Thread: volume 180*pi, 3 faces, bbox [-3,-3,0] to [3,3,20]. Final volume, XY bounds and face count depend on the installed standard-table profile. Check modeled helical faces, M6x1, pitch 1 mm by hand."
+  },
+  "P17c": {
+     "volume": null,
+     "bbox": [
+        [
+           -10,
+           -15,
+           0
+        ],
+        [
+           10,
+           15,
+           10
+        ]
+     ],
+     "manual": "Before Thread: volume 6000-62.5*pi, 7 faces. Cosmetic: 7 faces; standard-table minor-diameter adjustment is checked by hand. Thread must reference the inner cylindrical face, M6x1 class 6H."
   },
   "P02a": {
    "volume": 62831.85,
@@ -641,6 +800,22 @@
     20
    ]
   },
+ "P18a": {
+  "volume": 12811.5,
+  "bbox": [
+   [
+    0,
+    0,
+    0
+   ],
+   [
+    90,
+    40,
+    10
+   ]
+  ],
+  "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10)."
+ },
   "X01a": {
    "volume": 2000,
    "bbox": [
@@ -5707,6 +5882,50 @@
     ]
    ],
    "manual": "If the pitch changes steadily between the two regions, the helix is 26 mm tall (top at y 26.99 with the tube) and the volume is about 793.9 mm³ (tube area π times a 252.69 mm curve). If SolidWorks changes it in steps or differently, the height and volume differ (constant pitch 5 gives 792.06 mm³ and a height of 20; constant 8 gives 795.94 mm³ and 32), so we compare it by hand and use the Height you wrote down."
+  },
+  "P20a": {
+   "volume": 3500,
+   "bbox": [
+    [
+     -20,
+     0,
+     0
+    ],
+    [
+     20,
+     20,
+     10
+    ]
+   ],
+   "size": [
+    40,
+    20,
+    10
+   ],
+   "solids": 2,
+   "faces": 16
+  },
+  "P20b": {
+   "volume": 3750,
+   "bbox": [
+    [
+     -20,
+     0,
+     0
+    ],
+    [
+     20,
+     20,
+     10
+    ]
+   ],
+   "size": [
+    40,
+    20,
+    10
+   ],
+   "solids": 2,
+   "faces": 14
   }
  },
  "assemblies": {
@@ -10576,6 +10795,14 @@
  },
  "revisions": {
   "F43": [{"rev": 2, "booklet": "1.85", "kind": "remake", "what": "Add a third linked insertion level.", "files": {"F43a": {"redo": "Rebuild with F43-sub between F43-mid and P01a and the three placements in r2."}}}],
+  "P17": [
+   {
+    "rev": 2,
+    "booklet": "1.85",
+    "kind": "added",
+    "what": "d/e: modeled and cosmetic #10-32 UNF; f: standalone thread_len parameter driving partial cosmetic thread length."
+   }
+  ],
   "W01": [{"rev": 2, "booklet": "1.74", "kind": "wording", "what": "a: the helix start is where the circle is at angle 0 in your program's own Top plane coordinates, not always (10, 0, 0); SolidWorks 2026 starts it at (0, 0, 10), because its Top plane is XZ. The intended file is unchanged."}],
   "F30": [{"rev": 2, "booklet": "1.71", "kind": "wording", "what": "a: the second Move/Copy of Owner B says the pivot is still turned 180 degrees, so enter X -110, Y -130, Z 170; Inspect -> Measure then reads Owner B's corner at (100, 130, 170) and Owner A's at (10, 0, 0). The intended file is unchanged."}],
   "F17": [{"rev": 2, "booklet": "1.69", "kind": "wording", "what": "e: the thread on the hole uses Class 6H (an internal class); 6g is external and Fusion does not offer it on a hole.", "files": {"F17e": {"redo": "Only if your F17e used another class than 6H: set the hole thread to Class 6H."}}}],

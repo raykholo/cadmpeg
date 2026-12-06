@@ -400,16 +400,44 @@
   "why_not": "3D sketches (curve-based paths in space) are not covered by this journal."
  },
  "P15a": {
-  "scripted": false,
-  "why_not": "Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "P15b": {
-  "scripted": false,
-  "why_not": "Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation."
+  "scripted": true,
+  "why_not": ""
  },
  "P16a": {
   "scripted": true,
   "why_not": ""
+ },
+ "P17a": {
+  "scripted": false,
+  "why_not": "Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documentation, and a cut extrude would not be a Hole feature."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "A user parameter that drives a sketch dimension needs sketch dimension builders, not confirmed in public NX Open documentation; the journal makes fixed sketches only."
+ },
+ "P18a": {
+  "scripted": false,
+  "why_not": "Only a new body extruded a distance in the positive sketch normal direction is made."
  },
  "S01a": {
   "scripted": false,
