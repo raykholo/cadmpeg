@@ -15,7 +15,7 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.05.3'
+BUILDER_VERSION = '2026.12.06.1'
 LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'

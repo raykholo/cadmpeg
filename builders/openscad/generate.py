@@ -69,6 +69,7 @@ def exclusion(rid,twin,text):
         'F11':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'P15':'a face-specific appearance override cannot be stored on a CSG solid without splitting the face/body.',
         'F44':'a sheet-metal Face feature and the side its material goes to are native sheet-metal rules; OpenSCAD keeps only the resulting solid.',
+        'F47':'assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.',
         'F43':'three levels of linked external designs, each placed with its own rotation and offset, are native component links; OpenSCAD keeps only the resulting solid.',
         'P17':'an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.',
         'F45':'native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.',
