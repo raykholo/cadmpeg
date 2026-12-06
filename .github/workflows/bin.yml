@@ -1,0 +1,27 @@
+name: bin
+on:
+  push:
+    branches: ['bin/**']
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_BUILD_JOBS: 2
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup toolchain install 1.97.0 --profile minimal && rustup default 1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Regenerate the FreeCAD profile
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cargo run -q -p cadmpeg-codec-freecad --example fcstd-profile -- corpus/freecad_fcstd/fixtures corpus/manifest.toml docs/formats/freecad_fcstd-profile.json 2>&1 | tail -20
+          cp docs/formats/freecad_fcstd-profile.json "$RUNNER_TEMP/out/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: profile
+          path: ${{ runner.temp }}/out
+          retention-days: 3
