@@ -77,11 +77,14 @@ fn resolve_exact_faces(
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
         return Ok(None);
     };
+    let trace = |stage: &str, counts: &[(&str, usize)]| {
+        crate::design::profile_probe::emit(&sketch.id, Some(profile.record_index), stage, counts);
+    };
     let work = crate::design::geometry::ProfileGeometryWork::new();
     let result = (|| {
         let mut found = Vec::new();
         let mut joined = false;
-        for selected in selection.selected_regions() {
+        for (selected_ordinal, selected) in selection.selected_regions().into_iter().enumerate() {
             let Some(groups) = selected.resolution() else {
                 crate::design::profile_probe::emit(
                     &sketch.id,
@@ -91,7 +94,16 @@ fn resolve_exact_faces(
                 );
                 return Ok(None);
             };
-            for loops in groups {
+            for (atomic_ordinal, loops) in groups.into_iter().enumerate() {
+                trace(
+                    "counted-region-start",
+                    &[
+                        ("selected_region", selected_ordinal),
+                        ("atomic_region", atomic_ordinal),
+                        ("rings", loops.len()),
+                        ("members", loops.iter().map(|ring| ring.members.len()).sum()),
+                    ],
+                );
                 let mut rings = Vec::new();
                 let mut counted = Vec::new();
                 for ring in loops {
@@ -101,6 +113,7 @@ fn resolve_exact_faces(
                         let Some(entity) = sketch_profile_member_entity(
                             stream, owner, member, sketch, curves, entities,
                         ) else {
+                            trace("counted-region-identity-missing", &[]);
                             return Ok(None);
                         };
                         let usage = SketchEntityUse {
@@ -129,6 +142,13 @@ fn resolve_exact_faces(
                         };
                         (vec![region], joined)
                     } else {
+                        trace(
+                            "counted-partial-start",
+                            &[
+                                ("rings", counted.len()),
+                                ("members", counted.iter().map(Vec::len).sum()),
+                            ],
+                        );
                         let Some(selected) =
                             crate::design::geometry::arrangement_regions_matching_counted_rings(
                                 sketch,
@@ -140,8 +160,21 @@ fn resolve_exact_faces(
                                 resolution.ctx,
                             )?
                         else {
+                            trace("counted-partial-unmatched", &[]);
                             return Ok(None);
                         };
+                        trace(
+                            "counted-partial-result",
+                            &[
+                                ("regions", selected.regions.len()),
+                                ("identity_unique", usize::from(selected.identity_unique)),
+                                ("island_absence", usize::from(selected.island_absence)),
+                                (
+                                    "crossing_assumed",
+                                    usize::from(selected.crossing_runs_assumed()),
+                                ),
+                            ],
+                        );
                         if !selected.identity_unique
                             || selected.island_absence
                             || selected.crossing_runs_assumed()
@@ -149,6 +182,10 @@ fn resolve_exact_faces(
                             return Ok(None);
                         }
                         let [region] = selected.regions.as_slice() else {
+                            trace(
+                                "counted-partial-region-count",
+                                &[("regions", selected.regions.len())],
+                            );
                             return Ok(None);
                         };
                         let holes = match region {
@@ -163,6 +200,20 @@ fn resolve_exact_faces(
                         if rings.iter().filter(|(hole, _)| !hole).count() != 1
                             || rings.iter().filter(|(hole, _)| *hole).count() != holes
                         {
+                            trace(
+                                "counted-partial-hole-count",
+                                &[
+                                    ("boundary_holes", holes),
+                                    (
+                                        "stated_holes",
+                                        rings.iter().filter(|(hole, _)| *hole).count(),
+                                    ),
+                                    (
+                                        "stated_exteriors",
+                                        rings.iter().filter(|(hole, _)| !hole).count(),
+                                    ),
+                                ],
+                            );
                             return Ok(None);
                         }
                         (selected.regions, selected.joined_rings != 0)
@@ -170,6 +221,7 @@ fn resolve_exact_faces(
                 joined |= face_joined;
                 for region in regions {
                     if found.contains(&region) {
+                        trace("counted-region-duplicate", &[("regions", found.len())]);
                         return Ok(None);
                     }
                     found.push(region);

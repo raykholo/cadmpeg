@@ -1684,6 +1684,16 @@ fn match_member_rings(
     work: &ProfileGeometryWork,
     fallback: bool,
 ) -> Result<Option<MemberRingRegions>, CodecError> {
+    let trace_sketch = rings
+        .first()
+        .and_then(|ring| ring.first())
+        .and_then(|usage| entities.iter().find(|entity| entity.id() == &usage.entity))
+        .map(|entity| &entity.sketch);
+    let trace = |stage: &str, counts: &[(&str, usize)]| {
+        if let Some(sketch) = trace_sketch {
+            crate::design::profile_probe::emit(sketch, None, stage, counts);
+        }
+    };
     if fallback {
         let count = faces
             .iter()
@@ -1714,6 +1724,10 @@ fn match_member_rings(
     let mut identity_unique = true;
     for (ring_index, members) in rings.iter().enumerate() {
         let mut found = None;
+        let mut sized = 0;
+        let mut identities = 0;
+        let mut directions = 0;
+        let mut piece_rejections = 0;
         for crossing in [false, true] {
             if crossing && !fallback {
                 break;
@@ -1739,6 +1753,7 @@ fn match_member_rings(
                 if *curves != members.len() {
                     continue;
                 }
+                sized += 1;
                 let charged = members
                     .len()
                     .checked_mul(members.len())
@@ -1760,17 +1775,31 @@ fn match_member_rings(
                 }
                 let has_curves = ring.has_curves(members);
                 identity_matches += usize::from(has_curves);
+                identities += usize::from(has_curves);
                 coincident |= ring.shared_fragments() != 0 && has_curves;
                 if !ring.matches_members(members) {
                     continue;
                 }
+                directions += 1;
                 if *joined {
                     let program = geometric!(counted.and_then(|counted| counted.get(ring_index)));
                     if !counted_incidence::ring_holds(ring, program, entities, tolerance, work)? {
+                        piece_rejections += 1;
                         continue;
                     }
                 }
                 if found.is_some() {
+                    trace(
+                        "member-ring-ambiguous",
+                        &[
+                            ("ring", ring_index),
+                            ("members", members.len()),
+                            ("sized_candidates", sized),
+                            ("identity_matches", identities),
+                            ("direction_matches", directions),
+                            ("piece_rejections", piece_rejections),
+                        ],
+                    );
                     return Ok(None);
                 }
                 found = Some((*index, *hole, *joined));
@@ -1781,7 +1810,20 @@ fn match_member_rings(
                 break;
             }
         }
-        let (face, hole, joined) = geometric!(found);
+        let Some((face, hole, joined)) = found else {
+            trace(
+                "member-ring-unmatched",
+                &[
+                    ("ring", ring_index),
+                    ("members", members.len()),
+                    ("sized_candidates", sized),
+                    ("identity_matches", identities),
+                    ("direction_matches", directions),
+                    ("piece_rejections", piece_rejections),
+                ],
+            );
+            return Ok(None);
+        };
         joined_rings += usize::from(joined);
         match hole {
             None if !outers.contains(&face) => outers.push(face),

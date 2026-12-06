@@ -106,6 +106,38 @@ fn resolve_with_work(
     let Some((id, candidates)) =
         profile_curve_selection_candidates(group, stream, resolution, true, true)
     else {
+        let selections = resolution
+            .profile_curves
+            .iter()
+            .filter(|selection| {
+                crate::ids::native_stream(&selection.id) == Some(stream)
+                    && selection.scope_record_index == group.scope_record_index
+                    && selection.group_record_index == group.record_index
+            })
+            .collect::<Vec<_>>();
+        let mut placements = resolution.placements.iter().filter(|placement| {
+            crate::ids::native_stream(&placement.id) == Some(stream)
+                && selections.iter().any(|selection| {
+                    selection.owner_text.parse::<u64>().ok() == Some(placement.entity_id.suffix())
+                })
+        });
+        if let Some(placement) = placements.next().filter(|_| placements.next().is_none()) {
+            crate::design::profile_probe::emit(
+                &crate::ids::neutral_sketch_id(placement),
+                group.members().first().map(|member| member.value),
+                "boundary-candidates-unbound",
+                &[
+                    ("selections", selections.len()),
+                    (
+                        "invalid_layouts",
+                        selections
+                            .iter()
+                            .filter(|selection| !selection.valid_layout())
+                            .count(),
+                    ),
+                ],
+            );
+        }
         return Ok(None);
     };
     let Some(sketch) = resolution.sketches.iter().find(|sketch| sketch.id == id) else {
@@ -121,6 +153,15 @@ fn resolve_with_work(
     let Ok(owner) = u32::try_from(placement.entity_id.suffix()) else {
         return Ok(None);
     };
+    let trace = |stage: &str, counts: &[(&str, usize)]| {
+        crate::design::profile_probe::emit(
+            &sketch.id,
+            group.members().first().map(|member| member.value),
+            stage,
+            counts,
+        );
+    };
+    trace("boundary-start", &[("candidate_members", candidates.len())]);
     let mut cursor = 0usize;
     let mut regions = Vec::new();
     let mut skipped = 0usize;
@@ -165,9 +206,11 @@ fn resolve_with_work(
                         continue;
                     }
                     let [entity] = ids.as_slice() else {
+                        trace("boundary-identity-count", &[("candidates", ids.len())]);
                         return Ok(None);
                     };
                     let [direction @ (0 | 1), ordinal, count] = entry.entry_fields else {
+                        trace("boundary-direction-unread", &[]);
                         return Ok(None);
                     };
                     members.push((
@@ -183,6 +226,14 @@ fn resolve_with_work(
                 }
                 rings.push(members);
             }
+            trace(
+                "boundary-region-start",
+                &[
+                    ("rings", rings.len()),
+                    ("members", rings.iter().map(Vec::len).sum()),
+                    ("holes", roles.iter().filter(|hole| **hole).count()),
+                ],
+            );
             if rings.iter().flatten().all(|(_, words)| *words == [1, 1]) {
                 let uses = roles
                     .into_iter()
@@ -225,6 +276,36 @@ fn resolve_with_work(
                     && !selected.crossing_runs_assumed()
             });
             if !exact {
+                trace(
+                    "boundary-counted-rejected",
+                    &[
+                        ("matched", usize::from(selected.is_some())),
+                        (
+                            "identity_unique",
+                            usize::from(
+                                selected
+                                    .as_ref()
+                                    .is_some_and(|region| region.identity_unique),
+                            ),
+                        ),
+                        (
+                            "island_absence",
+                            usize::from(
+                                selected
+                                    .as_ref()
+                                    .is_some_and(|region| region.island_absence),
+                            ),
+                        ),
+                        (
+                            "crossing_assumed",
+                            usize::from(
+                                selected
+                                    .as_ref()
+                                    .is_some_and(|region| region.crossing_runs_assumed()),
+                            ),
+                        ),
+                    ],
+                );
                 return Ok(None);
             }
             let Some(selected) = selected.take() else {
@@ -239,6 +320,10 @@ fn resolve_with_work(
         }
     }
     if cursor != candidates.len() {
+        trace(
+            "boundary-member-count",
+            &[("consumed", cursor), ("candidates", candidates.len())],
+        );
         return Ok(None);
     }
     let profile = PlanarProfileRef::sketch_regions(id, regions)
