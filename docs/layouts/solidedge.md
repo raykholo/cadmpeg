@@ -699,13 +699,13 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 4 | `operand_first` | `u32` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
-| 12 | 4 | `pick_first` | `u32` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
-| 16 | 1 | `selector_first` | `u8` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
-| 17 | 4 | `operand_second` | `u32` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
-| 21 | 4 | `pick_second` | `u32` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
-| 25 | 1 | `selector_second` | `u8` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
-| 30 | 4 | `flags` | `u32` | little | spec | A `CLSID_JAsmPointConstraint` object is 62 bytes long. |
+| 8 | 4 | `operand_first` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 12 | 4 | `pick_first` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 16 | 1 | `selector_first` | `u8` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 17 | 4 | `operand_second` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 21 | 4 | `pick_second` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 25 | 1 | `selector_second` | `u8` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
+| 30 | 4 | `flags` | `u32` | little | spec | An object of class `CLSID_JAsmPointConstraint` or `JAsmPointConstraint` is 62 bytes long. |
 
 Unstated regions:
 
@@ -722,15 +722,15 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 4 | `operand_first` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 12 | 4 | `operand_second` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 16 | 4 | `pick_first` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 20 | 4 | `pick_second` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 24 | 4 | `ratio_first` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 28 | 4 | `ratio_second` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 32 | 4 | `one` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 36 | 4 | `flags` | `u32` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
-| 40 | 1 | `mode` | `u8` | little | spec | A `CLSID_JAsmGearConstraint` object is 41 bytes long. |
+| 8 | 4 | `operand_first` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 12 | 4 | `operand_second` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 16 | 4 | `pick_first` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 20 | 4 | `pick_second` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 24 | 4 | `ratio_first` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 28 | 4 | `ratio_second` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 32 | 4 | `one` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 36 | 4 | `flags` | `u32` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
+| 40 | 1 | `mode` | `u8` | little | spec | An object of class `CLSID_JAsmGearConstraint` or `JAsmGearConstraint` is 41 bytes long. |
 
 Unstated regions:
 
@@ -762,8 +762,8 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 4 | `state` | `u32` | little | spec | A `CLSID_SEAssemblyRigidSetConstraint` object is 28 bytes long. |
-| 20 | 8 | `references` | `u32[2]` | little | spec | A `CLSID_SEAssemblyRigidSetConstraint` object is 28 bytes long. |
+| 8 | 4 | `state` | `u32` | little | spec | An object of class `CLSID_SEAssemblyRigidSetConstraint` or `SEAssemblyRigidSetConstraint` is 28 bytes long. |
+| 20 | 8 | `references` | `u32[2]` | little | spec | An object of class `CLSID_SEAssemblyRigidSetConstraint` or `SEAssemblyRigidSetConstraint` is 28 bytes long. |
 
 Unstated regions:
 
@@ -779,13 +779,13 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 8 | `references_first` | `u32[2]` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
-| 16 | 8 | `picks_first` | `u32[2]` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
-| 24 | 4 | `state` | `u32` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
-| 60 | 8 | `references_second` | `u32[2]` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
-| 68 | 8 | `picks_second` | `u32[2]` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
-| 124 | 8 | `references_third` | `u32[2]` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
-| 132 | 8 | `picks_third` | `u32[2]` | little | spec | A `CLSID_JAsmCoordinateSystemConstraint` object is 180 bytes long. |
+| 8 | 8 | `references_first` | `u32[2]` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
+| 16 | 8 | `picks_first` | `u32[2]` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
+| 24 | 4 | `state` | `u32` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
+| 60 | 8 | `references_second` | `u32[2]` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
+| 68 | 8 | `picks_second` | `u32[2]` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
+| 124 | 8 | `references_third` | `u32[2]` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
+| 132 | 8 | `picks_third` | `u32[2]` | little | spec | An object of class `CLSID_JAsmCoordinateSystemConstraint` or `JAsmCoordinateSystemConstraint` is 180 bytes long. |
 
 Unstated regions:
 
@@ -803,8 +803,8 @@ Parsed by:
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
-| 8 | 16 | `references` | `u32[4]` | little | spec | A `CLSID_SECenterPlaneConstraint` object is 52 bytes long. |
-| 24 | 16 | `picks` | `u32[4]` | little | spec | A `CLSID_SECenterPlaneConstraint` object is 52 bytes long. |
+| 8 | 16 | `references` | `u32[4]` | little | spec | An object of class `CLSID_SECenterPlaneConstraint` or `SECenterPlaneConstraint` is 52 bytes long. |
+| 24 | 16 | `picks` | `u32[4]` | little | spec | An object of class `CLSID_SECenterPlaneConstraint` or `SECenterPlaneConstraint` is 52 bytes long. |
 
 Unstated regions:
 

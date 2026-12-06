@@ -60,6 +60,30 @@ const RIGID_CLASS: &str = "CLSID_SEAssemblyRigidSetConstraint";
 const COORDINATE_CLASS: &str = "CLSID_JAsmCoordinateSystemConstraint";
 const CENTER_CLASS: &str = "CLSID_SECenterPlaneConstraint";
 const ANGULAR_CLASS: &str = "CLSID_JAsmAngularConstraint";
+const RELATION_CLASSES: &[&str] = &[
+    GROUND_CLASS,
+    PLANAR_CLASS,
+    AXIAL_CLASS,
+    TANGENT_CLASS,
+    POINT_CLASS,
+    GEAR_CLASS,
+    RIGID_CLASS,
+    COORDINATE_CLASS,
+    CENTER_CLASS,
+    ANGULAR_CLASS,
+];
+
+fn relation_class(class: &str) -> Option<&'static str> {
+    RELATION_CLASSES
+        .iter()
+        .copied()
+        .find(|canonical| class == *canonical || Some(class) == canonical.strip_prefix("CLSID_"))
+}
+
+fn same_class(class: Option<&str>, canonical: &str) -> bool {
+    class.is_some_and(|class| class == canonical || Some(class) == canonical.strip_prefix("CLSID_"))
+}
+
 /// The `u32` words of a relation object that the specification states as `1`.
 const ONE: u32 = 1;
 /// The `u32` word at offset 52 of a tangent relation (§9.7).
@@ -298,9 +322,10 @@ fn pick(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<u32, String
     let object = cluster
         .object(id)
         .ok_or_else(|| format!("the pick object {id:#x} is not in the cluster"))?;
-    match types.class_name(object.form, object.flags) {
-        Some(PICK_CLASS) => Ok(id),
-        _ => Err(format!("the object {id:#x} is not a {PICK_CLASS}")),
+    if same_class(types.class_name(object.form, object.flags), PICK_CLASS) {
+        Ok(id)
+    } else {
+        Err(format!("the object {id:#x} is not a {PICK_CLASS}"))
     }
 }
 
@@ -555,7 +580,10 @@ fn placement(
                 let value = cluster
                     .object(id)
                     .ok_or_else(|| format!("ratio object {id:#x} is absent"))?;
-                if types.class_name(value.form, value.flags) != Some("CLSID_JDoubleValue") {
+                if !same_class(
+                    types.class_name(value.form, value.flags),
+                    "CLSID_JDoubleValue",
+                ) {
                     return Err(format!("ratio object {id:#x} has another class"));
                 }
                 if value.bytes.len() < assembly_ratio_value::LEN {
@@ -706,15 +734,18 @@ fn read_relation(
     let object = cluster
         .object(id)
         .ok_or_else(|| "the object is not in the cluster".to_owned())?;
-    match types.class_name(object.form, object.flags) {
+    let class = types.class_name(object.form, object.flags);
+    match class.and_then(relation_class) {
         Some(GROUND_CLASS) => ground(placements, &object),
         Some(
             class @ (PLANAR_CLASS | AXIAL_CLASS | TANGENT_CLASS | POINT_CLASS | GEAR_CLASS
             | RIGID_CLASS | COORDINATE_CLASS | CENTER_CLASS),
         ) => placement(cluster, types, placements, &object, class),
         Some(ANGULAR_CLASS) => angular(cluster, types, placements, &object),
-        Some(other) => Err(format!("the object is of class {other}")),
-        None => Err("the object has no class".into()),
+        _ => Err(match class {
+            Some(other) => format!("the object is of class {other}"),
+            None => "the object has no class".into(),
+        }),
     }
 }
 
