@@ -20,13 +20,29 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1204. Compact profile chains with partial coincident members
+
+**Question.** Which participating curve partition defines the piece ordinal and count when a compact selected region has coincident members and several atomic boundaries?
+
+**Known.** Compact curve entries retain their primary and secondary identities, traversal operand and incidence words. The profile join binds them through one Sketch placement. Complete-loop membership requires operands `[f, 1, 1]`; a partial interval requires its piece ordinal and count to agree with the curve partition. A complete analytic transition can certify a union of atomic regions. Curve identity coverage alone supplies neither the selected intervals nor the union certificate.
+
+**Need.** Draw two overlapping rectangles in one Sketch, with one pair of horizontal edges on the same carrier and with different endpoints. Extrude only the overlap as a blind Cut through a backing box and save. Edit only the selected regions to include the adjacent non-overlap region and save again. Compare complete compact entry operands, initial and further region groups, selected curve intervals and the changed cap boundaries.
+
+### DR-1205. Counted selections with mixed whole and partial atomic rings
+
+**Question.** Which directed pieces belong to each atomic region when a counted selected region combines whole-curve and partial-curve rings?
+
+**Known.** The counted profile stores its selected-region loops and optional atomic-region loops. Atomic-region members cover the selected region's curve identities. Each counted member retains its traversal flag and piece ordinal and count. A complete-face match for one atomic region supplies no incidence proof for another atomic region. The exact whole-member face matcher admits `[1, 1]`; the counted matcher checks other values against the curve partition.
+
+**Need.** Draw a rectangle with one edge extended beyond both perpendicular sides, add two crossing divider lines, and put a construction axis outside the rectangle in the same Sketch. Revolve one cell through 90 degrees as a new body and save. Add an adjacent cell to the profile, with the Sketch, axis, operation and angle unchanged, and save again. Compare the selected-region and atomic-region rings, including every incidence pair and traversal flag.
+
 ### DR-1203. Topology recipe as a swept profile
 
 **Question.** Which persistent face identity resolves a topology-recipe profile when the decoded face program has no unique candidate in the preceding topology?
 
 **Known.** The recipe-selection type `5662F619-2281-4AD9-93DC-1FCFDA1062E7` derives from `6144EA59-3ACA-4172-9F14-A6531E94D69B` and serves topology selections. The `edge_recipe_data` envelope holds consecutive indexed records and a recipe program. A persistent selection identity of type `C46D3EEB-40E1-43FA-83DC-9CB204335417` stores ten zero bytes, a u64 local identity, asset and context GUIDs and a tail slot. Its local identity can name a source region. A match between an integer in a recipe body and an indexed record number establishes no reference field.
 
-**Need.** Compare complete bounded-face recipe programs for the same planar face before and after a Fillet trims it. Retain the producer-scope references and map each persistent face selector to the preceding topology. Distinguish a missing identity from several faces with the same surface support.
+**Need.** Make a box, Fillet one edge of its top face, and make a blind Join Extrude from the trimmed planar top face. Save. Suppress only the Fillet and save again. Compare every face-recipe selector and producer reference with persistent face tags in the active and preceding topologies. Retain the Extrude operation and distance. This comparison must show whether the trimmed face loses its persistent identity or whether its recipe selects a preceding face without an active-face tag.
 
 **Note.** Extrude and Revolve share the projection of resolved face operands into input-state selections. Extrude also has a fallback that derives a planar profile face set from translated end caps or deleted faces. That fallback reports `feature.extrude-profile-face-set-disputed` when ambiguous or absent surface bindings prevent the geometric proof. Translation of the caps does not establish a Revolve profile. A Revolve fallback must prove the selected planar input face set independently, retain member order and reject multiple possible sets. A same-index paired header can have a different class tag from the primary header; a header test that requires the primary class tag cannot exclude such a paired header.
 
