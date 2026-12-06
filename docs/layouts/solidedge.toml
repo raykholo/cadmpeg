@@ -2057,3 +2057,37 @@ offset = 8
 type = "u32"
 source = "spec"
 anchor = "sheet, the initial sequence of four-byte object references starts at object"
+
+[[record]]
+name = "sheet_collection_prefix"
+kind = "byte"
+section = "14.3"
+anchor = "`JSheets Object` stores a background-sheet list"
+size = 36
+note = "Prefix through the view-section count; variable view-section references follow."
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "Object frame and unresolved prefix."
+
+[[record.field]]
+name = "background_count"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "The background count is at object offset 12;"
+
+[[record.field]]
+name = "background_references"
+offset = 16
+type = "u32[4]"
+source = "spec"
+anchor = "its four references start at offset 16."
+
+[[record.field]]
+name = "view_section_count"
+offset = 32
+type = "u32"
+source = "spec"
+anchor = "The view-section count is at offset 32;"

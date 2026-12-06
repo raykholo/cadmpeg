@@ -842,3 +842,19 @@ The size ends after the first reference. Further references follow.
 Unstated regions:
 
 - `0..8` (8 B): PSM object frame.
+
+## `sheet_collection_prefix`
+
+Spec §14.3 · layout: byte offsets · size: 36 B
+
+Prefix through the view-section count; variable view-section references follow.
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 12 | 4 | `background_count` | `u32` | little | spec | The background count is at object offset 12; |
+| 16 | 16 | `background_references` | `u32[4]` | little | spec | its four references start at offset 16. |
+| 32 | 4 | `view_section_count` | `u32` | little | spec | The view-section count is at offset 32; |
+
+Unstated regions:
+
+- `0..12` (12 B): Object frame and unresolved prefix.

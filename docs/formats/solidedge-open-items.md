@@ -130,24 +130,28 @@
 
 ### DR-1245. Drawing sheet selection and list framing
 
-**Question.** Which fields select working sheets and their order? Does a count or a terminator frame the initial reference sequence, and and which fields locate the
-name frame and dimensions for each sheet kind?
+**Question.** Which fields select working sheets and tab order? What frames
+the five-byte collection entries, and what does their fifth byte store?
+What frames the initial sheet reference sequence and locates each name?
 
-**Known.** A working sheet has an initial sequence of four-byte object
-references at object offset 8. The dimension pair starts 110 bytes after
-this sequence. The sequence includes background wrappers, drawing views,
-and text boxes. A sheet name stores a `u32` UTF-16 code-unit count directly
-before the text. The separation between the dimension pair and the name
-frame takes different values. Working sheets and view sections can have
-the same values in the scalar fields after the initial reference sequence.
-A sheet collection contains references to sheet objects and other classes.
+**Known.** A working sheet has four-byte references from object offset 8.
+Its dimensions start 110 bytes after that sequence. Sheet names have a
+`u32` UTF-16 code-unit count. Their position varies. The collection stores
+counted background and view-section lists, then references at five-byte
+intervals. A three-view form has three view-section references, eleven
+five-byte sheet references, and a later singleton reference to the model
+sheet. A form with the view removed has six five-byte references and retains
+the model reference. Reordering three working sheet numbers changes no
+sheet object bytes. It changes three positions in `CLSID_JSheetGroup` and
+a later collection reference. The later reference changes from the third
+working sheet to the first working sheet. Its active-sheet meaning and the
+group count and targets remain unresolved. The fifth collection-entry byte
+has no established section mapping.
 
-**Need.** Save three working sheets with distinct sizes. Change the third
-sheet number to one while retaining collection index order. Rename the first
-sheet with equal and longer UTF-16 lengths. Delete its view separately and
-change its background separately. Compare
-initial reference sequences and adjacent counts, scalar fields after each
-sequence, name-frame positions, and the owning collection and group records.
-Compare background, 2D model, and view-section records with working-sheet
-records. Identify the count and element class of each list before using its
-end to locate the next field.
+**Need.** Read all scalar fields and reference targets in the collection,
+group, and view-set records for the three-sheet reorder and view-removal
+controls. Compare entry framing and fifth bytes across all sheet sections.
+Save a separate active-sheet change with sheet numbers fixed; compare its
+collection reference with the reorder change. Save a background change with
+working-sheet content fixed. Compare leading reference counts and name
+positions for each sheet section.

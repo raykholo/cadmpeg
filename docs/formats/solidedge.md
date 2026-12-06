@@ -1118,3 +1118,15 @@ sheet objects. The count delimits the text; a trailing NUL is optional.
 
 The fixed layouts are in [the layout table](../layouts/solidedge.md#sheet_dimension_pair)
 and [the name header table](../layouts/solidedge.md#sheet_name_header).
+
+### 14.3 Sheet list and order
+
+`JSheets Object` stores a background-sheet list followed by a view-section
+sheet list. Each list has a little-endian `u32` count followed by that many
+four-byte sheet references. The background count is at object offset 12;
+its four references start at offset 16. The view-section count is at offset 32;
+its references start at offset 36. The view-section list has one entry per
+view-section sheet. A sheet collection also stores sheet references at a
+five-byte stride, in collection order.
+
+The fixed prefix is in [the layout table](../layouts/solidedge.md#sheet_collection_prefix).
