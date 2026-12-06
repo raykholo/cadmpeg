@@ -128,7 +128,7 @@
 
 **Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
 
-### DR-XXXX. Drawing sheet selection and variable fields
+### DR-1245. Drawing sheet selection and variable fields
 
 **Question.** Which fields select working sheets and their order, and which
 count and string framing locate the dimension pair and sheet name?
