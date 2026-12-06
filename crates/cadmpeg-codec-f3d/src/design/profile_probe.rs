@@ -64,3 +64,49 @@ pub(super) fn full_enabled() -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[derive(serde::Serialize)]
+struct ScopedEvent<'a> {
+    stream: &'a str,
+    scope_record: u32,
+    record: u32,
+    stage: &'a str,
+    counts: &'a [(&'a str, usize)],
+}
+
+pub(crate) fn scoped(
+    stream: &str,
+    scope_record: u32,
+    record: u32,
+    stage: &str,
+    counts: &[(&str, usize)],
+) {
+    if !full_enabled() {
+        return;
+    }
+    if let Ok(event) = serde_json::to_string(&ScopedEvent {
+        stream,
+        scope_record,
+        record,
+        stage,
+        counts,
+    }) {
+        eprintln!("cadmpeg-f3d-profile {event}");
+    }
+}
+
+pub(crate) fn face(
+    operand: &crate::records::topology::face::DesignFaceOperand,
+    stage: &str,
+    counts: &[(&str, usize)],
+) {
+    if let Some(stream) = crate::ids::native_stream(&operand.id) {
+        scoped(
+            stream,
+            operand.scope_record_index,
+            operand.record_index(),
+            stage,
+            counts,
+        );
+    }
+}

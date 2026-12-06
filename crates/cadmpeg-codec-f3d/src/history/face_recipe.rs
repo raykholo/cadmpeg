@@ -354,17 +354,23 @@ impl FaceRecipeIndex {
     fn prepare<'a>(&self, operand: &'a DesignFaceOperand) -> Option<BoundaryRecipe<'a>> {
         use crate::design::decode::operands::{face_recipe_program_kind, FaceRecipeProgramKind};
         if operand.recipe_kind != crate::records::recipes::ConstructionRecipeKind::BoundedFace {
+            crate::design::profile_probe::face(operand, "guard-face-kind", &[]);
             return None;
         }
         let FaceRecipeProgramKind::Counted { header_value } =
             face_recipe_program_kind(&operand.recipe_program)?
         else {
+            crate::design::profile_probe::face(operand, "guard-face-not-counted", &[]);
             return None;
         };
         if header_value != operand.recipe_nodes.len() || header_value == 0 {
+            crate::design::profile_probe::face(operand, "guard-face-node-count", &[]);
             return None;
         }
-        let ordinals = prefix_operand_ordinals(&operand.recipe_references)?;
+        let ordinals = prefix_operand_ordinals(&operand.recipe_references).or_else(|| {
+            crate::design::profile_probe::face(operand, "guard-face-prefix-ordinals", &[]);
+            None
+        })?;
         let mut lanes = Vec::<BTreeSet<i64>>::new();
         for (reference, &ordinal) in operand.recipe_references.iter().zip(&ordinals) {
             if ordinal == lanes.len() {
@@ -382,26 +388,53 @@ impl FaceRecipeIndex {
                 }
             }
         }
+        for (ordinal, lane) in lanes.iter().enumerate() {
+            crate::design::profile_probe::face(
+                operand,
+                "program-face-lane",
+                &[("lane", ordinal), ("topology_faces", lane.len())],
+            );
+        }
         let nodes = operand
             .recipe_nodes
             .iter()
             .map(|node| node.recipe_structure.as_ref())
-            .collect::<Option<Vec<_>>>()?;
+            .collect::<Option<Vec<_>>>()
+            .or_else(|| {
+                crate::design::profile_probe::face(operand, "guard-face-node-structure", &[]);
+                None
+            })?;
         if nodes
             .iter()
             .any(|node| !node.has_valid_boundary_edge_ordinals(&operand.recipe_references))
         {
+            crate::design::profile_probe::face(operand, "guard-face-node-ordinals", &[]);
             return None;
         }
         let mut candidates = None::<BTreeSet<i64>>;
-        for node in &nodes {
+        for (ordinal, node) in nodes.iter().enumerate() {
             let mut incident = lanes[usize::try_from(node.root).ok()?].clone();
             incident.extend(&lanes[usize::try_from(node.prelude[0]).ok()?]);
+            crate::design::profile_probe::face(
+                operand,
+                "program-face-node-lanes",
+                &[
+                    ("node", ordinal),
+                    ("root", usize::try_from(node.root).ok()?),
+                    ("other", usize::try_from(node.prelude[0]).ok()?),
+                    ("incident_faces", incident.len()),
+                ],
+            );
             candidates = Some(match candidates {
                 Some(previous) => previous.intersection(&incident).copied().collect(),
                 None => incident,
             });
         }
+        crate::design::profile_probe::face(
+            operand,
+            "program-face-candidate-intersection",
+            &[("candidates", candidates.as_ref().map_or(0, BTreeSet::len))],
+        );
         Some(BoundaryRecipe {
             lanes,
             nodes,
@@ -410,13 +443,14 @@ impl FaceRecipeIndex {
     }
 
     fn resolve_boundary(&self, operand: &DesignFaceOperand, single_loop: bool) -> Option<i64> {
-        self.resolve_prepared_boundary(self.prepare(operand)?, single_loop)
+        self.resolve_prepared_boundary(self.prepare(operand)?, single_loop, operand)
     }
 
     fn resolve_prepared_boundary(
         &self,
         recipe: BoundaryRecipe<'_>,
         single_loop: bool,
+        operand: &DesignFaceOperand,
     ) -> Option<i64> {
         let BoundaryRecipe {
             lanes,
@@ -424,7 +458,7 @@ impl FaceRecipeIndex {
             candidates,
         } = recipe;
         let mut resolved = None;
-        for face in candidates {
+        for (face_ordinal, face) in candidates.into_iter().enumerate() {
             let boundary = self.boundaries.get(&face)?;
             let loops = self.loops.get(&face)?;
             let whole = 0..boundary.len();
@@ -438,6 +472,15 @@ impl FaceRecipeIndex {
                 if boundary.len() != nodes.len()
                     || boundary.iter().collect::<HashSet<_>>().len() != boundary.len()
                 {
+                    crate::design::profile_probe::face(
+                        operand,
+                        "guard-face-boundary-size",
+                        &[
+                            ("face", face_ordinal),
+                            ("edges", boundary.len()),
+                            ("nodes", nodes.len()),
+                        ],
+                    );
                     continue;
                 }
                 let mut covered = HashSet::new();
@@ -447,9 +490,23 @@ impl FaceRecipeIndex {
                         .copied()
                         .filter(|edge| self.node_matches(node, *edge, &lanes));
                     let Some(edge) = matches.next() else {
+                        crate::design::profile_probe::face(
+                            operand,
+                            "guard-face-node-no-edge",
+                            &[("face", face_ordinal), ("covered", covered.len())],
+                        );
                         return false;
                     };
-                    matches.next().is_none() && covered.insert(edge)
+                    let unique = matches.next().is_none();
+                    let inserted = unique && covered.insert(edge);
+                    if !inserted {
+                        crate::design::profile_probe::face(
+                            operand,
+                            "guard-face-node-ambiguous-or-reused",
+                            &[("face", face_ordinal), ("unique", usize::from(unique))],
+                        );
+                    }
+                    inserted
                 });
                 if complete && covered.len() == boundary.len() {
                     if resolved.is_some_and(|previous| previous != face) {

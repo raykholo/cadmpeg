@@ -53,7 +53,22 @@ pub(in crate::design) fn counted(sketch: &SketchId, profile: &DesignSketchProfil
     if !super::full_enabled() {
         return;
     }
-    let Some(selection) = profile.planar_region_selection() else {
+    super::program(
+        sketch,
+        profile.record_index,
+        "program-counted-admission",
+        &[
+            (
+                "frame_present",
+                u64::from(profile.region_selection.is_some()),
+            ),
+            (
+                "planar_admitted",
+                u64::from(profile.planar_region_selection().is_some()),
+            ),
+        ],
+    );
+    let Some(selection) = profile.region_selection.as_ref() else {
         super::program(
             sketch,
             profile.record_index,

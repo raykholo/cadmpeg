@@ -1032,8 +1032,38 @@ fn bind_one_extrude_profile_selection(
         edit_result?;
         let assumed_before_retry = resolution.profile_work.assumed_flags();
         let inferred_before_retry = resolution.profile_work.inferred_counts();
+        if let Some(stream) = native_stream(&scope.id) {
+            crate::design::profile_probe::scoped(
+                stream,
+                scope.record_index,
+                scope.record_index,
+                "program-retry-admission",
+                &[
+                    ("source", usize::from(retry_source.is_some())),
+                    (
+                        "needed",
+                        usize::from(matches!(
+                            &*profile,
+                            ProfileRef::Planar(
+                                PlanarProfileRef::Native(_)
+                                    | PlanarProfileRef::SketchSelection { .. }
+                            )
+                        )),
+                    ),
+                ],
+            );
+        }
         let added = add_profile_binding(profile, || {
             let Some(held) = retry_source.as_ref() else {
+                if let Some(stream) = native_stream(&scope.id) {
+                    crate::design::profile_probe::scoped(
+                        stream,
+                        scope.record_index,
+                        scope.record_index,
+                        "guard-retry-no-sketch-source",
+                        &[],
+                    );
+                }
                 return Ok(None);
             };
             let histories =

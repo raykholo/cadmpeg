@@ -554,6 +554,11 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         operand.undetermined_continuity_edge_slots = continuities.undetermined;
     }
     if direct_face_candidates.is_some() {
+        crate::design::profile_probe::face(
+            operand,
+            "program-face-direct-candidates",
+            &[("preceding", operand.preceding_candidate_faces.len())],
+        );
         operand.resolved_face_slots = operand
             .preceding_candidate_faces
             .iter()
@@ -637,6 +642,17 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
             }
         }
     };
+    crate::design::profile_probe::face(
+        operand,
+        "program-face-history-fallback",
+        &[
+            ("candidates", operand.candidate_faces.len()),
+            ("preceding", operand.preceding_candidate_faces.len()),
+            ("supports", operand.historical_support_contexts.len()),
+            ("resolved", operand.resolved_face_slots.len()),
+            ("boundary_match", usize::from(recipe_face.is_some())),
+        ],
+    );
     let fallback_slots = operand.resolved_face_slots.clone();
     if let Some(candidates) = &thread_face_candidates {
         // Thread's first prefix reference is its exclusive selection lane.
@@ -791,5 +807,16 @@ pub(super) fn bind_historical_face_operand_candidates<'a>(
         operand.resolved_face_slots = vec![face];
     }
 
+    crate::design::profile_probe::face(
+        operand,
+        "program-face-history-final",
+        &[
+            ("resolved", operand.resolved_face_slots.len()),
+            (
+                "active",
+                usize::from(operand.resolved_active_face.is_some()),
+            ),
+        ],
+    );
     Ok(())
 }

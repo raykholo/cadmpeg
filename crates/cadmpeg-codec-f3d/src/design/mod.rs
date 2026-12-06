@@ -26,7 +26,7 @@ pub(crate) mod patch;
 pub(crate) mod position;
 pub(crate) mod presentation;
 pub(crate) mod primitive;
-mod profile_probe;
+pub(crate) mod profile_probe;
 pub(crate) mod profile_select;
 pub(crate) mod profiles;
 mod relation_kinds;
