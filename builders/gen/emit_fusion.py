@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.05.4'
+BUILDER_VERSION = '2026.12.06.1'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -284,6 +284,12 @@ def _refusal(ops):
 def emit(spec, common=True):
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     rows = _rows(spec, common)
+    # These newly enabled appearance twins must preserve their specified solid.
+    for row in rows:
+        if row['id'] in ('F11a', 'F11b'):
+            source = core.load_spec('fusion')
+            source = next(r for r in source['recipes'] if r['id'] == 'F11')
+            row['readback'] = copy.deepcopy(source['expect'][row['id'][-1]])   # only these rows check their solid after building
     # A recipe the target emitter refuses is never scripted, whatever the spec default says.
     for row in rows:
         if row.get("scripted", True):
@@ -1430,10 +1436,15 @@ def build(design, recipe, adsk, component=None):
             if spec['target'] == 'part':
                 for body in root.bRepBodies:
                     body.appearance = obj
+                    if body.appearance is None or body.appearance.name != obj.name:
+                        raise RuntimeError('Body appearance read-back failed')
             elif 'component' in spec['target']:
                 occurrences[spec['target']['component']].appearance = obj
             else:
-                face_at(spec['target']).appearance = obj
+                target_face = face_at(spec['target'])
+                target_face.appearance = obj
+                if target_face.appearance is None or target_face.appearance.name != obj.name:
+                    raise RuntimeError('Face appearance read-back failed')
         elif kind == 'Extrude':
             if spec.get('surface'):
                 lines = [c for c in sketches[-1].sketchCurves if not c.isConstruction]
@@ -3124,6 +3135,8 @@ def translate(ops):
             elif action == 'appearance':
                 color = params.get('color')
                 target = params.get('target')
+                if target == 'body':
+                    target = 'part'
                 if set(params) != {'target', 'color'} or color not in APPEARANCES:
                     reject('Appearance needs a target and a color with a known Fusion library appearance')
                 if isinstance(target, dict) and set(target) == {'component'} and isinstance(target['component'], str):
@@ -3327,6 +3340,15 @@ def run_main(app, adsk):
             budget_step('new design')
             design = adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
             geometry = build(design, translated, adsk)
+            if recipe.get('readback'):
+                expected = recipe['readback']
+                if abs(geometry['volume'] - expected['volume']) > 0.01:
+                    raise RuntimeError('Expected volume read-back failed')
+                if any(abs(a-b) > 0.01 for actual, wanted in zip(geometry['bbox'], expected['bbox'])
+                       for a, b in zip(actual, wanted)):
+                    raise RuntimeError('Expected bounding box read-back failed')
+                if design.rootComponent.bRepBodies.count != 1:
+                    raise RuntimeError('Expected one body')
             budget_step('after the features')
             row['observations'] = [f['observations'] for f in geometry['features'] if f['observations']]
             extra = []
