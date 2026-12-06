@@ -453,6 +453,17 @@ pub(crate) fn assembly_document_with_list(
     relations: &[RelationSpec],
     picks: &[u32],
 ) -> Vec<u8> {
+    assembly_document_with_relation_classes(occurrences, sites, list, relations, picks, false)
+}
+
+pub(crate) fn assembly_document_with_relation_classes(
+    occurrences: &[OccurrenceSpec],
+    sites: &[SiteSpec<'_>],
+    list: Option<Vec<u8>>,
+    relations: &[RelationSpec],
+    picks: &[u32],
+    unprefixed: bool,
+) -> Vec<u8> {
     let mut extra: Vec<Object> = list
         .into_iter()
         .map(|body| Object {
@@ -483,7 +494,13 @@ pub(crate) fn assembly_document_with_list(
     }
     extra.extend(picks.iter().map(|id| pick_object(*id)));
     let ids: Vec<u32> = occurrences.iter().map(|spec| spec.id).collect();
-    assembly_document_full(&ids, occurrences, sites, None, extra)
+    let mut classes = ASSEMBLY_CLASSES;
+    if unprefixed {
+        for class in &mut classes[4..] {
+            *class = class.strip_prefix("CLSID_").unwrap_or(class);
+        }
+    }
+    assembly_document_with_classes(&ids, occurrences, sites, None, extra, &classes)
 }
 
 fn assembly_document_full(
