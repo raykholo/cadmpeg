@@ -46,7 +46,7 @@ function creoProbe(version) {
     report.checks[name] = row;
     return row.status === 'ok';
   }
-  const BUILDER_CALLS = ["CopyAndRetrieve", "Create", "CreateAssembly", "CreateComponentPath", "CreateFromFileName", "CreateParam", "CreatePart", "Delete", "Erase", "ExportIntf3D", "GetConfigOption", "GetCurrentDirectory", "GetMassProperty", "GetModelFromDescr", "GetParam", "GetPrincipalUnits", "GetUnit", "ListFeaturesByType", "ListItems", "ListParams", "ListUnitSystems", "Regenerate", "RetrieveModel", "RunMacro", "Save", "SetConfigOption", "SetPrincipalUnits"];
+  const BUILDER_CALLS = ["CopyAndRetrieve", "Create", "CreateAssembly", "CreateComponentPath", "CreateFromFileName", "CreateParam", "CreatePart", "Delete", "Display", "Erase", "ExportIntf3D", "GetConfigOption", "GetCurrentDirectory", "GetMassProperty", "GetModelFromDescr", "GetParam", "GetPrincipalUnits", "GetUnit", "ListFeaturesByType", "ListItems", "ListParams", "ListUnitSystems", "Regenerate", "RetrieveModel", "RunMacro", "Save", "SetConfigOption", "SetPrincipalUnits"];
   const keep = {};
   check('globals', () => ({
     pfcGetCurrentSession: typeof pfcGetCurrentSession, pfcCreate: typeof pfcCreate,

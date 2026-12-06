@@ -58,8 +58,9 @@ DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a
             "to the cloud, which this builder never does")
 COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
-    **dict.fromkeys('P%02d' % n for n in range(1, 17)),
+    **dict.fromkeys('P%02d' % n for n in range(1, 18)),
     'P18': None,
+    'P20': None,
     # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
     # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
@@ -118,7 +119,18 @@ def common_rows(spec, common=True):
         return []
     own = {r['id'] for r in spec['recipes']}
     shared = core.load_spec(COMMON_SOURCE)
-    return [r for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+    rows = [copy.deepcopy(r) for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
+    for recipe in rows:
+        if recipe['id'] == 'P17':
+            for variant in recipe['variants'].values():
+                variant.pop('scripted', None)
+                variant.pop('why_not', None)
+                settings = variant['ops'][-1]['spec']
+                settings['profile'] = settings.pop('family')
+                settings['size'] = {'1/4-20 UNC': 0.25, '#10-32 UNF': 0.190}.get(settings['designation'], 6)
+                settings['hand'] = 'right' if settings.pop('right_handed') else 'left'
+                settings.pop('start_edge')
+    return rows
 
 
 MIRROR_POINTS = ('c', 'p', 'p1', 'p2', 'a', 'b', 'through', 'contains', 'at', 'pick', 'tangent')
@@ -1486,6 +1498,13 @@ def build(design, recipe, adsk, component=None):
             if spec.get('thin'):
                 if not inp.setThinExtrude(fusion.ThinExtrudeWallLocation.Center, V(spec['thickness'])):
                     raise RuntimeError('Thin extrude input failed')
+            if spec.get('body_scope'):
+                bodies = [root.bRepBodies.item(i) for i in range(root.bRepBodies.count)]
+                if len(bodies) != 2:
+                    raise RuntimeError('Scoped cut requires exactly two bodies')
+                inp.participantBodies = bodies if spec['body_scope'] == 'all' else [b for b in bodies if b.boundingBox.minPoint.x > 0]
+                if spec['body_scope'] == 'second' and len(inp.participantBodies) != 1:
+                    raise RuntimeError('Scoped cut requires one positive-X body')
             try:
                 if 'participant_bodies' in spec:
                     inp.participantBodies = []
@@ -1878,7 +1897,8 @@ def build(design, recipe, adsk, component=None):
                 inp.isRightHanded = settings.get('hand','right') == 'right'
             inp.isFullLength = settings.get('full_length', True)
             if not inp.isFullLength:
-                inp.threadLength = V(settings['length'])
+                inp.threadLength = (core.ValueInput.createByString(settings['length_expression'])
+                                    if 'length_expression' in settings else V(settings['length']))
                 inp.threadOffset = V(settings.get('offset', 0))
             obj = features.add(inp)
         else:
@@ -2303,7 +2323,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets', 'text'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper', 'taper2', 'extent2', 'participant_bodies',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'thin', 'thickness', 'wall_location'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface', 'body_scope', 'thin', 'thickness', 'wall_location'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -2834,7 +2854,7 @@ def translate(ops):
         elif kind == 'thread':
             face(op['face'])
             settings = op['spec']
-            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal'}:
+            if set(settings)-{'profile','size','designation','hand','full_length','modeled','class','length','offset','internal','pitch','length_expression'}:
                 reject('Thread settings are not implemented')
             if settings.get('hand','right') not in ('right','left'):
                 reject('Thread hand is not implemented')

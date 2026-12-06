@@ -142,6 +142,21 @@ def apply_op(part, nx, uf, op, state):
     if kind == 'sketch':
         sketch = make_sketch(part, nx, op)
         state['sketches'][op.get('name', 'last')] = state['sketches']['last'] = sketch
+    elif kind == 'app_specific' and op['op'] == 'appearance':
+        # Guarded by run(): display members and palette indices need a real NX run.
+        params = op['params']
+        bodies = list(part.Bodies)
+        targets = bodies if params['target'] == 'part' else [find_face(uf, bodies[0], params['target']['face'])]
+        colour = {'red': 186, 'blue': 211}[params['color']]
+        modification = nx.Session.GetSession().DisplayManager.NewDisplayModification()
+        try:
+            modification.ApplyToAllFaces = params['target'] == 'part'
+            modification.NewColor = colour
+            modification.Apply(targets)
+        finally:
+            modification.Dispose()
+        if not targets or any(target.Color != colour for target in targets):
+            raise RuntimeError('appearance verification failed')
     elif kind == 'extrude':
         sketch = state['sketches']['last']
         builder = part.Features.CreateExtrudeBuilder(None)
