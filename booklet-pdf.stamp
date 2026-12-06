@@ -1,6 +1,6 @@
 {
- "version": "1.87",
- "sha256": "04bafb2b6b6b10a570ccf68e7b460fb0f0015e80f4e1d72d8ab9532ec4047982",
+ "version": "1.88",
+ "sha256": "aa885f1bdf4d6bb99df9b1c389e4dca4f3204cc91f79e37f85d2cb4d42d31797",
  "inputs": [
   "recipes.html",
   "portal/assets/fonts/archivo-v25-latin.woff2",

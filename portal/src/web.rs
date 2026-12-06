@@ -2330,12 +2330,22 @@ fn vurl(_v: &Volunteer, rest: &str) -> String {
     format!("/me{rest}")
 }
 
-fn top_right(v: &Volunteer) -> String {
+/// The version of the booklet PDF the portal serves, for labelling its links ("Booklet v1.87 (PDF)").
+fn pdf_version(st: &AppState) -> Option<String> {
+    latest_pdf(st).map(|(_, ver)| ver)
+}
+
+fn top_right(v: &Volunteer, pdf: Option<&str>) -> String {
+    let label = match pdf {
+        Some(ver) => format!("Booklet v{} (PDF)", esc(ver)),
+        None => "Booklet (PDF)".to_string(),
+    };
     format!(
-        r#"<a href="{base}/booklet.pdf" download>Booklet (PDF)</a> · <a href="{base}/recipes">Recipes</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
+        r#"<a href="{base}/booklet.pdf" download>{label}</a> · <a href="{base}/recipes">Recipes</a> · <a href="{}">My progress</a> · <a href="/me/files">Your own files</a> · <a href="/me/signout" class="muted">Sign out</a>{}"#,
         vurl(v, ""),
         crate::intercom::loader(v),
         base = esc(&crate::base_url()),
+        label = label,
     )
 }
 
@@ -2343,7 +2353,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     let v = st.volunteer(&token)?;
     let content = st.content();
     if v.card.is_none() {
-        return Ok(Html(card_page(&v, &content.booklet)).into_response());
+        return Ok(Html(card_page(&v, &content.booklet, pdf_version(&st).as_deref())).into_response());
     }
     if steps::parse_apps(&v.apps).is_empty() {
         return Ok(Html(apps_page(
@@ -2353,6 +2363,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 &st.content().booklet,
                 &steps::parse_apps(&v.apps),
             ),
+            pdf_version(&st).as_deref(),
         ))
         .into_response());
     }
@@ -2546,7 +2557,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
             false,
         ));
     }
-    Ok(Html(page("My progress", &top_right(&v), &body)).into_response())
+    Ok(Html(page("My progress", &top_right(&v, pdf_version(&st).as_deref()), &body)).into_response())
 }
 
 /// One volunteer's own batch: recipe ids they're asked to do first, in order. Set with
@@ -2964,7 +2975,7 @@ fn card_json(v: &Volunteer) -> serde_json::Value {
 }
 
 /// The welcome page (first visit) and the "about you" settings page (later visits).
-fn card_page(v: &Volunteer, b: &Booklet) -> String {
+fn card_page(v: &Volunteer, b: &Booklet, pdf: Option<&str>) -> String {
     let card = card_json(v);
     let first = v.card.is_none();
     let credit = card.get("credit").and_then(|x| x.as_str()).unwrap_or("");
@@ -3004,7 +3015,7 @@ fn card_page(v: &Volunteer, b: &Booklet) -> String {
     );
     page(
         if first { "Welcome" } else { "About you" },
-        &top_right(v),
+        &top_right(v, pdf),
         &body,
     )
 }
@@ -3056,7 +3067,7 @@ async fn vol_card(State(st): St, Path(token): Path<String>, Form(f): Form<CardFo
 
 async fn vol_about(State(st): St, Path(token): Path<String>) -> R {
     let v = st.volunteer(&token)?;
-    Ok(Html(card_page(&v, &st.content().booklet)).into_response())
+    Ok(Html(card_page(&v, &st.content().booklet, pdf_version(&st).as_deref())).into_response())
 }
 
 #[derive(Default, Serialize)]
@@ -3299,7 +3310,7 @@ fn coverage_html(c: &Connection, b: &Booklet, mine: &[App]) -> String {
     )
 }
 
-fn apps_page(v: &Volunteer, coverage: &str) -> String {
+fn apps_page(v: &Volunteer, coverage: &str, pdf: Option<&str>) -> String {
     let have: Vec<String> = steps::parse_apps(&v.apps)
         .into_iter()
         .map(|a| a.key())
@@ -3399,7 +3410,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
     }
     page(
         "Your apps",
-        &top_right(v),
+        &top_right(v, pdf),
         &format!(
             r#"<h1>Which apps, and which years?</h1><p>Pick each app and year you can use. The year matters a lot to us: each year stores files a little differently, and that's exactly what we're testing. If you have two years of Inventor, tick both: you'll get two separate sets, "Inventor 2022" and "Inventor 2025".</p>
 {coverage}<form method="post" action="{}">{boxes}<div class="row"><button>Continue</button></div></form>
@@ -3418,6 +3429,7 @@ async fn vol_apps_page(State(st): St, Path(token): Path<String>) -> R {
             &st.content().booklet,
             &steps::parse_apps(&v.apps),
         ),
+        pdf_version(&st).as_deref(),
     ))
     .into_response())
 }
@@ -3719,7 +3731,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
                 Kind::Catia => "3DEXPERIENCE R2024x, saved as V5-6R2024",
             }
         );
-        return Ok(Html(page(&app.label(), &top_right(&v), &body)).into_response());
+        return Ok(Html(page(&app.label(), &top_right(&v, pdf_version(&st).as_deref()), &body)).into_response());
     }
     let content = st.content();
     let c = st.conn()?;
@@ -4684,7 +4696,7 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
     let v = st.volunteer(&token)?;
     let app = app_of(&v, &app)?;
     if app.kind == Kind::Onshape {
-        return Ok(Html(page("Onshape", &top_right(&v), &onshape_own_designs(&v))).into_response());
+        return Ok(Html(page("Onshape", &top_right(&v, pdf_version(&st).as_deref()), &onshape_own_designs(&v))).into_response());
     }
     let content = st.content();
     let c = st.conn()?;
@@ -4711,7 +4723,7 @@ async fn vol_toc(State(st): St, Path((token, app)): Path<(String, String)>) -> R
         toc = toc_html(&p, &v, app, None),
         fresh = fresh_release_note(app),
     );
-    Ok(Html(page_with("Contents", &top_right(&v), &body, true)).into_response())
+    Ok(Html(page_with("Contents", &top_right(&v, pdf_version(&st).as_deref()), &body, true)).into_response())
 }
 
 const UPLOAD_ICON: &str = r##"<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M14 44v8h36v-8" fill="none" stroke="#1f6f5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 40V12M20 24l12-12 12 12" fill="none" stroke="#1f6f5c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
@@ -4731,7 +4743,7 @@ async fn vol_step(State(st): St, Path((token, key)): Path<(String, String)>) -> 
                 body.push_str(&outcome_html(u, &o, &v, &s, &content));
             }
         }
-        return Ok(Html(page("Onshape", &top_right(&v), &body)).into_response());
+        return Ok(Html(page("Onshape", &top_right(&v, pdf_version(&st).as_deref()), &body)).into_response());
     }
     let qs = db::questions_for(&c, v.id, Some(&s.key()))?;
     let samples = db::uploads_for(&c, v.id)?;
@@ -4960,7 +4972,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
             if figs.is_empty() { " nofig" } else { "" }
         ));
 
-        return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
+        return Ok(Html(page_with(&s.file_id(), &top_right(&v, pdf_version(&st).as_deref()), &body, true)).into_response());
     }
     // Fusion updates itself: once a session, confirm the build before dropping files.
     if version_stale(&v, s.app) {
@@ -4977,7 +4989,7 @@ document.addEventListener("keydown",function(e){{var t=e.target.tagName;if(t==="
             r#"<div class="stepgrid{}">{steps_col}{fig_col}{drop_col}</div>"#,
             if figs.is_empty() { " nofig" } else { "" }
         ));
-        return Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response());
+        return Ok(Html(page_with(&s.file_id(), &top_right(&v, pdf_version(&st).as_deref()), &body, true)).into_response());
     }
     // Creo numbers its saves; CATIA and Alibre use mixed-case extensions. Let these through file
     // pickers with case-sensitive filters; the drop box and server check the extension.
@@ -5076,7 +5088,7 @@ return r.text().then(function(t){{var p=new DOMParser().parseFromString(t,"text/
         .unwrap_or_default(),
     ));
 
-    Ok(Html(page_with(&s.file_id(), &top_right(&v), &body, true)).into_response())
+    Ok(Html(page_with(&s.file_id(), &top_right(&v, pdf_version(&st).as_deref()), &body, true)).into_response())
 }
 
 /// A question's context: a file screen, or "general" (the progress page).
@@ -18061,8 +18073,12 @@ esac
                 assert!(text.contains("Part Design → Pad"));
             }
         }
-        let html = apps_page(&v, "");
+        let html = apps_page(&v, "", None);
         assert!(html.contains("catia-r2024") && html.contains("V5-6R2024"));
+        // the signed-in top bar names the booklet version it links to, when the PDF is there
+        assert!(html.contains(">Booklet (PDF)</a>"));
+        let labelled = apps_page(&v, "", Some("1.87"));
+        assert!(labelled.contains(">Booklet v1.87 (PDF)</a>"));
         assert!(html.contains("3DEXPERIENCE R2024x, saved as V5-6R2024"));
         let e = Expect {
             volume: Some(6000.0),
@@ -18093,7 +18109,7 @@ esac
         for expected in ["Our builder", ".onshape-bundle", "CAD Lifeboat", "cad.onshape.com/documents/.../w/.../e/...", "keys stay on your computer", &vurl(&v, "/files")] {
             assert!(text.contains(expected), "{expected}");
         }
-        let html = apps_page(&v, "");
+        let html = apps_page(&v, "", None);
         assert!(html.contains(r#"name="onshape" value="yes" checked"#));
         assert!(html.contains("Onshape plan") && !html.contains("name=\"onshape-"));
         let e = Expect {
@@ -18152,7 +18168,7 @@ esac
                 "{text}"
             );
         }
-        let html = apps_page(&v, "");
+        let html = apps_page(&v, "", None);
         assert!(html.contains("nx-2412") && html.contains("NX 2412"));
         assert!(html.contains("placeholder=\"e.g. NX 2412\""));
         assert!(html.find("name=\"nx-2506\"").unwrap() < html.find("name=\"nx-2412\"").unwrap());
@@ -20603,7 +20619,7 @@ esac
                     "{text}"
                 );
             }
-            let html = apps_page(&v, "");
+            let html = apps_page(&v, "", None);
             assert!(html.contains(&app.label()));
             assert!(html.contains(&format!("placeholder=\"e.g. {}\"", app.label())));
             assert!(

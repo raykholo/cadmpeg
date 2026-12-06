@@ -1,3 +1,6 @@
+## v1.88 — 2026-12-06
+- The booklet's program list says we build the standard Onshape and FreeCAD sets ourselves, and that Onshape users can still send their own designs.
+
 ## v1.87 — 2026-12-05
 - We ask Onshape volunteers for bundles of their own problem designs; our builder makes the fixtures. Keep the O recipes as reference.
 
@@ -23,6 +26,7 @@
 - We add F42: a split top face with a pocket whose sketch uses the left split face. Analytic volume is 7700 mm³, with twelve final faces. Inventor, Fusion, Solid Edge and Onshape script it; SolidWorks reports the missing documented Split Line adapter.
 - The booklet PDF awaits rebuilding.
 - We add F44, a synthetic Fusion sheet-metal Face on a 60 × 40 mm rectangle with 2 mm rule thickness: Side One (a) and Side Two (b). Both have analytic volume 4800 mm³ and six faces; their bounding boxes distinguish the material sides. We record both variants as not yet scripted because we have no verified public Face creation and material-side mapping. The PDF still needs rebuilding.
+- We add F47a–c: two block components with one Assemble > Constraint feature containing one, two or three constraints. We include exact placement, analytic geometry and manual steps. Fusion coverage is not yet scripted pending verification of the public constraint-feature creation API. The PDF needs rebuilding.
 
 ## v1.84 — 2026-12-02
 - We add F45a/b: one-sided Extrude from the profile plane To Object, ending on another body’s planar face in the same component or a cylinder’s side face in another component. Exact geometry and analytic expectations accompany both. The Fusion builder scripts both with ToEntityExtentDefinition and a component-context face proxy. The PDF still needs rebuilding.

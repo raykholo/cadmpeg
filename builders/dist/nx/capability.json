@@ -392,12 +392,12 @@
   "why_not": ""
  },
  "P14a": {
-  "scripted": false,
-  "why_not": "3D sketches (curve-based paths in space) are not covered by this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P14b": {
-  "scripted": false,
-  "why_not": "3D sketches (curve-based paths in space) are not covered by this journal."
+  "scripted": true,
+  "why_not": ""
  },
  "P15a": {
   "scripted": true,

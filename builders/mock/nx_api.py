@@ -345,9 +345,9 @@ def install():
     return {'NXOpen': nx, 'NXOpen.UF': uf}, session
 
 
-def run_source(source, folder):
+def run_source(source, folder, ident=None):
     modules, session = install()
     scope = {'__name__': 'nx_mock', '__file__': 'FixtureBuilderNX.py'}
     with patch.dict('sys.modules', modules):
         exec(compile(source, scope['__file__'], 'exec'), scope)
-        return scope['run'](session, folder)[1]
+        return scope['run'](session, folder, ident=ident)[1]

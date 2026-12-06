@@ -6,42 +6,8 @@ Imports System.IO
 Imports System.IO.Compression
 Imports System.Text.RegularExpressions
 ' Generated original iLogic rule. Paste the entire file in the iLogic editor.
-Private app As Object
-Private cd As Object
-Private tg As Object
-Private sk As Object
-Private last As Object
-Private lastProfile As Object
-Private refs As Dictionary(Of String, Object)
-Private opIndex As Integer
-Private surfaceNames As New List(Of String)()
-Private openPathSketches As New List(Of Integer)()
-Private smThickness As Double = 0
-Private outputRoot As String
-' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
-' output folder. An existing folder is never reused, cleared or overwritten.
-Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.12.06.1"
-Private planes As Dictionary(Of String, Object)
-' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
-Private joints As New List(Of Object)()
-Private projected As New List(Of Object)()
-Private recipeWatch As System.Diagnostics.Stopwatch
-Private Const RecipeSeconds As Integer = 120
-
-Function Legacy() As Boolean
-    ' Inventor 2016 to 2021 (major 20 to 21).
-    Return CInt(app.SoftwareVersion.Major) < 22
-End Function
-
-Sub CheckClock()
-    ' One recipe never runs for more than 2 minutes (checked between steps): it is stopped, recorded as skipped, and the batch carries on.
-    ' A single call that hangs inside Inventor cannot be interrupted from a rule; the parts option limits what that costs.
-    If recipeWatch IsNot Nothing AndAlso recipeWatch.Elapsed.TotalSeconds > RecipeSeconds Then
-        Throw New TimeoutException("skipped: stopped after " & RecipeSeconds & " seconds, over the time budget of one recipe; Inventor was too slow on it")
-    End If
-End Sub
-
+' Sub Main comes first: Inventor 2025's iLogic puts the rule's class around Sub Main and everything after it,
+' so a member declared above Sub Main stays outside the class ("Statement is not valid in a namespace").
 Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
@@ -110,6 +76,42 @@ Sub Main()
             End Try
         End If
     End Try
+End Sub
+
+Private app As Object
+Private cd As Object
+Private tg As Object
+Private sk As Object
+Private last As Object
+Private lastProfile As Object
+Private refs As Dictionary(Of String, Object)
+Private opIndex As Integer
+Private surfaceNames As New List(Of String)()
+Private openPathSketches As New List(Of Integer)()
+Private smThickness As Double = 0
+Private outputRoot As String
+' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
+' output folder. An existing folder is never reused, cleared or overwritten.
+Private Const ScriptName As String = "build_inventor"
+Private Const BuilderVersion As String = "2026.12.06.2"
+Private planes As Dictionary(Of String, Object)
+' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
+Private joints As New List(Of Object)()
+Private projected As New List(Of Object)()
+Private recipeWatch As System.Diagnostics.Stopwatch
+Private Const RecipeSeconds As Integer = 120
+
+Function Legacy() As Boolean
+    ' Inventor 2016 to 2021 (major 20 to 21).
+    Return CInt(app.SoftwareVersion.Major) < 22
+End Function
+
+Sub CheckClock()
+    ' One recipe never runs for more than 2 minutes (checked between steps): it is stopped, recorded as skipped, and the batch carries on.
+    ' A single call that hangs inside Inventor cannot be interrupted from a rule; the parts option limits what that costs.
+    If recipeWatch IsNot Nothing AndAlso recipeWatch.Elapsed.TotalSeconds > RecipeSeconds Then
+        Throw New TimeoutException("skipped: stopped after " & RecipeSeconds & " seconds, over the time budget of one recipe; Inventor was too slow on it")
+    End If
 End Sub
 
 Function Stamp() As String
@@ -265,11 +267,11 @@ Sub RunRecipes(major As Integer, output As String)
     ' Optional subset and shared folder (environment: FIXTURE_RECIPES, FIXTURE_SHARED_FOLDER): see RecipeFilter.
     Dim only As List(Of String) = RecipeFilter()
     designs = SelectDesigns(designs, only)
-    Dim sharedFolder As Boolean = (If(Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER"), "").Trim() = "1")
-    Dim unattended As Boolean = sharedFolder OrElse (If(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED"), "").Trim() = "1")
+    Dim sharedFolder As Boolean = (If(System.Environment.GetEnvironmentVariable("FIXTURE_SHARED_FOLDER"), "").Trim() = "1")
+    Dim unattended As Boolean = sharedFolder OrElse (If(System.Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED"), "").Trim() = "1")
     ' Run in parts: FIXTURE_PART_SIZE (recipes per part), else a question for a person; every part is its own folder and zip, "part k of N" in results.json.
     Dim partSize As Integer = 0
-    Dim sizeText As String = If(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"), "").Trim()
+    Dim sizeText As String = If(System.Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"), "").Trim()
     If sizeText = "" AndAlso Not unattended Then
         sizeText = InputBox("Recipes per part? About 20 takes about 5 minutes, and every part gives its own zip to send. Leave empty to run everything in one go.", "Inventor fixtures", "")
     End If
@@ -297,7 +299,7 @@ Sub RunRecipes(major As Integer, output As String)
                 partDone.Add(CInt(doneNumber))
             Next
         End If
-        Integer.TryParse(If(Environment.GetEnvironmentVariable("FIXTURE_PART"), "").Trim(), partK)
+        Integer.TryParse(If(System.Environment.GetEnvironmentVariable("FIXTURE_PART"), "").Trim(), partK)
         If partK > partN Then
             Throw New InvalidOperationException(StopPrefix & "There are only " & CStr(partN) & " parts: FIXTURE_PART must be 1 to " & CStr(partN) & ".")
         End If
@@ -325,9 +327,9 @@ Sub RunRecipes(major As Integer, output As String)
         root = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion & If(partK > 0, "-part-" & CStr(partK) & "-of-" & CStr(partN), ""))
     End If
     outputRootNow = root
-    Dim logPath As String = Path.Combine(root, "run.log")
-    If Not (sharedFolder AndAlso File.Exists(logPath)) Then
-        File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
+    Dim logPath As String = System.IO.Path.Combine(root, "run.log")
+    If Not (sharedFolder AndAlso System.IO.File.Exists(logPath)) Then
+        System.IO.File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
     End If
     outputRoot = root
     Dim prior As List(Of Object) = If(sharedFolder, LoadPriorResults(root, serializer), New List(Of Object)())
@@ -338,24 +340,24 @@ Sub RunRecipes(major As Integer, output As String)
         End If
     Next
     If only IsNot Nothing OrElse sharedFolder Then
-        File.AppendAllText(logPath, Stamp() & " run mode: " & CStr(CType(designs, System.Collections.ICollection).Count) & " recipes selected" & If(sharedFolder, ", shared folder", "") & vbCrLf)
+        System.IO.File.AppendAllText(logPath, Stamp() & " run mode: " & CStr(CType(designs, System.Collections.ICollection).Count) & " recipes selected" & If(sharedFolder, ", shared folder", "") & vbCrLf)
     End If
     Dim results As New List(Of Object)()
     Dim archiveFiles As New List(Of String)()
     Dim stoppedText As String = ""
     If partK > 0 Then
-        File.AppendAllText(logPath, Stamp() & " part " & CStr(partK) & " of " & CStr(partN) & vbCrLf)
+        System.IO.File.AppendAllText(logPath, Stamp() & " part " & CStr(partK) & " of " & CStr(partN) & vbCrLf)
     End If
     For Each design As Object In designs
         If built.ContainsKey(CStr(design("id"))) Then
-            results.Add(New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "skipped_built"}, {"error", ""}, {"built_in", Path.GetFileName(root)}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"seconds", 0}, {"output_folder", Path.GetFileName(root)}})
-            File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " skipped_built: built in " & Path.GetFileName(root) & vbCrLf)
+            results.Add(New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "skipped_built"}, {"error", ""}, {"built_in", System.IO.Path.GetFileName(root)}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"seconds", 0}, {"output_folder", System.IO.Path.GetFileName(root)}})
+            System.IO.File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " skipped_built: built in " & System.IO.Path.GetFileName(root) & vbCrLf)
             Continue For
         End If
         Dim watch As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
         recipeWatch = watch
-        File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
-        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", Path.GetFileName(root)}}
+        System.IO.File.AppendAllText(logPath, Stamp() & " START " & CStr(design("id")) & vbCrLf)
+        Dim row As New Dictionary(Of String, Object) From {{"id", design("id")}, {"status", "failed"}, {"error", ""}, {"files", New String() {}}, {"app", "Inventor"}, {"version", version}, {"build", build}, {"output_folder", System.IO.Path.GetFileName(root)}}
         Dim doc As Object = Nothing
         Try
             If major < 20 Then
@@ -417,7 +419,7 @@ Sub RunRecipes(major As Integer, output As String)
                     Dim stepName As String = CStr(operation("type"))
                     If operation.ContainsKey("op") Then stepName &= "." & CStr(operation("op"))
                     If operation.ContainsKey("action") Then stepName &= "." & CStr(operation("action"))
-                    File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " failing step " & CStr(opIndex + 1) & " " & stepName & vbCrLf)
+                    System.IO.File.AppendAllText(logPath, Stamp() & " " & CStr(design("id")) & " failing step " & CStr(opIndex + 1) & " " & stepName & vbCrLf)
                     Throw
                 End Try
             Next
@@ -430,8 +432,8 @@ Sub RunRecipes(major As Integer, output As String)
             End If
             Dim native As String = CStr(design("id")) & If(docType = 12291, ".iam", ".ipt")
             Dim stepFile As String = CStr(design("id")) & ".step"
-            doc.SaveAs(Path.Combine(root, native), False)
-            ExportStep(doc, Path.Combine(root, stepFile))
+            doc.SaveAs(System.IO.Path.Combine(root, native), False)
+            ExportStep(doc, System.IO.Path.Combine(root, stepFile))
             row("files") = New String() {native, stepFile}
             archiveFiles.Add(native)
             archiveFiles.Add(stepFile)
@@ -464,15 +466,15 @@ Sub RunRecipes(major As Integer, output As String)
         PrivacyCheckRow(root, row, archiveFiles)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
-        File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
+        System.IO.File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
         If sharedFolder Then
             ' a batch that dies half way still leaves every finished recipe in results.json
-            File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(MergeResults(prior, results)), New System.Text.UTF8Encoding(False))
+            System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), serializer.Serialize(MergeResults(prior, results)), New System.Text.UTF8Encoding(False))
         End If
         If RepeatedFailure(results) Then
             ' one cause for everything: say it once instead of failing every recipe the same way
             stoppedText = "Stopped after 3 recipes failed with the same error, so the rest were not tried: " & CStr(results(0)("error"))
-            File.AppendAllText(logPath, Stamp() & " " & stoppedText & vbCrLf)
+            System.IO.File.AppendAllText(logPath, Stamp() & " " & stoppedText & vbCrLf)
             Exit For
         End If
     Next
@@ -492,28 +494,28 @@ Sub RunRecipes(major As Integer, output As String)
             End If
         Next
     End If
-    File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
+    System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
     Dim stuckFiles As Integer = SweepOutput(root, archiveFiles, finalRows)
     ' the sweep may have failed rows: results.json says so (and is looked at once more)
-    File.WriteAllText(Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
+    System.IO.File.WriteAllText(System.IO.Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
     stuckFiles += SweepOutput(root, archiveFiles, finalRows)
     outputSwept = True
     If stuckFiles > 0 Then
         MsgBox("Some files of this run carry your user profile and could not be removed: delete this folder, do not send it: " & ScrubText(root))
     End If
-    Dim zipPath As String = Path.Combine(root, folderName & ".zip")
+    Dim zipPath As String = System.IO.Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
             For Each fileName As String In archiveFiles
                 Dim zipEntry As ZipArchiveEntry = archive.CreateEntry(folderName & "/" & fileName, CompressionLevel.Optimal)
-                Using source As New FileStream(Path.Combine(root, fileName), FileMode.Open, FileAccess.Read, FileShare.Read), target As Stream = zipEntry.Open()
+                Using source As New FileStream(System.IO.Path.Combine(root, fileName), FileMode.Open, FileAccess.Read, FileShare.Read), target As Stream = zipEntry.Open()
                     source.CopyTo(target)
                 End Using
             Next
         End Using
     End Using
-    File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
+    System.IO.File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
     Dim okCount As Integer = 0, failCount As Integer = 0, skipCount As Integer = 0
     For Each finalRow As Object In finalRows
         Select Case CStr(finalRow("status"))
@@ -547,13 +549,13 @@ Sub RunRecipes(major As Integer, output As String)
         progressData("key") = partKey
         progressData("done") = partDone.ToArray()
         Try
-            File.WriteAllText(Path.Combine(output, PartsFile), serializer.Serialize(progressData), New System.Text.UTF8Encoding(False))
+            System.IO.File.WriteAllText(System.IO.Path.Combine(output, PartsFile), serializer.Serialize(progressData), New System.Text.UTF8Encoding(False))
         Catch ex As Exception
         End Try
         extraText &= If(extraText <> "", vbLf, "") & "Part " & CStr(partK) & " of " & CStr(partN) & " is done." & If(nextPart > 0, " Attach the file below, then run this rule again for part " & CStr(nextPart) & ".", " That was the last part.")
     End If
     ' The log keeps the neutral path; only the person's own box shows the Desktop path.
-    File.AppendAllText(logPath, FinishMessage(finalRows.Count, okCount, failCount, skipCount, zipPath, extraText).Replace(vbLf, vbCrLf) & vbCrLf)
+    System.IO.File.AppendAllText(logPath, FinishMessage(finalRows.Count, okCount, failCount, skipCount, zipPath, extraText).Replace(vbLf, vbCrLf) & vbCrLf)
     ' Unattended (FIXTURE_UNATTENDED=1 or a shared-folder batch): no Desktop copy, no Explorer window and no message box, only the log line above.
     If Not unattended Then
         Dim shownPath As String = HandOff(zipPath)
@@ -578,10 +580,10 @@ Function ProfilePaths() As List(Of String)
     Dim found As New List(Of String)()
     Dim values As New List(Of String)()
     For Each key As String In New String() {"USERPROFILE", "HOMESHARE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
-        values.Add(If(Environment.GetEnvironmentVariable(key), ""))
+        values.Add(If(System.Environment.GetEnvironmentVariable(key), ""))
     Next
     Try
-        values.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+        values.Add(System.Environment.GetFolderPath(System.Environment.SpecialFolder.MyDocuments))
     Catch ex As Exception
     End Try
     For Each raw As String In values
@@ -603,9 +605,9 @@ End Function
 Function UserNames() As List(Of String)
     ' looked for as a path part: the user name, the profile folder's leaf (often not the user name: jsmith.ACME), the domain
     Dim found As New List(Of String)()
-    Dim profile As String = If(Environment.GetEnvironmentVariable("USERPROFILE"), "").Trim().TrimEnd("\"c, "/"c).Replace("/", "\")
+    Dim profile As String = If(System.Environment.GetEnvironmentVariable("USERPROFILE"), "").Trim().TrimEnd("\"c, "/"c).Replace("/", "\")
     Dim leaf As String = If(profile.Contains("\"), profile.Substring(profile.LastIndexOf("\"c) + 1), "")
-    For Each candidate As String In New String() {If(Environment.GetEnvironmentVariable("USERNAME"), ""), leaf, If(Environment.GetEnvironmentVariable("USERDOMAIN"), "")}
+    For Each candidate As String In New String() {If(System.Environment.GetEnvironmentVariable("USERNAME"), ""), leaf, If(System.Environment.GetEnvironmentVariable("USERDOMAIN"), "")}
         Dim value As String = GuardedName(candidate)
         If value <> "" AndAlso Not found.Exists(Function(x) String.Equals(x, value, StringComparison.OrdinalIgnoreCase)) Then
             found.Add(value)
@@ -616,7 +618,7 @@ End Function
 Function ComputerWords() As List(Of String)
     ' looked for as a whole word: the computer name and the logon server
     Dim found As New List(Of String)()
-    For Each candidate As String In New String() {If(Environment.GetEnvironmentVariable("COMPUTERNAME"), ""), If(Environment.GetEnvironmentVariable("LOGONSERVER"), "").TrimStart("\"c, "/"c)}
+    For Each candidate As String In New String() {If(System.Environment.GetEnvironmentVariable("COMPUTERNAME"), ""), If(System.Environment.GetEnvironmentVariable("LOGONSERVER"), "").TrimStart("\"c, "/"c)}
         Dim value As String = GuardedName(candidate)
         If value.Length >= 4 AndAlso Not found.Exists(Function(x) String.Equals(x, value, StringComparison.OrdinalIgnoreCase)) Then
             found.Add(value)
@@ -687,7 +689,7 @@ Function PrivacyPatterns() As List(Of Regex)
 End Function
 Function PrivacyHits(path As String) As Integer
     Dim patterns As List(Of Regex) = PrivacyPatterns()
-    Dim data As Byte() = File.ReadAllBytes(path)
+    Dim data As Byte() = System.IO.File.ReadAllBytes(path)
     Dim total As Integer = PrivacyHitsInBytes(data, patterns)
     For position As Integer = 0 To data.Length - 3
         Dim isZlib As Boolean = data(position) = &H78 AndAlso (data(position + 1) = &H1 OrElse data(position + 1) = &H5E OrElse data(position + 1) = &H9C OrElse data(position + 1) = &HDA)
@@ -719,8 +721,8 @@ Function RemoveFile(path As String) As Boolean
     ' fail closed: the file does not stay with its content. Delete (three tries), and if it cannot be deleted, truncate it.
     For attempt As Integer = 1 To 3
         Try
-            If File.Exists(path) Then
-                File.Delete(path)
+            If System.IO.File.Exists(path) Then
+                System.IO.File.Delete(path)
             End If
             Return True
         Catch ex As Exception
@@ -732,7 +734,7 @@ Function RemoveFile(path As String) As Boolean
         End Using
     Catch ex As Exception
     End Try
-    Return Not File.Exists(path) OrElse New FileInfo(path).Length = 0
+    Return Not System.IO.File.Exists(path) OrElse New FileInfo(path).Length = 0
 End Function
 Function FileLeaks(path As String) As Integer
     Try
@@ -748,8 +750,8 @@ Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of Strin
     Dim bad As String = ""
     Dim hits As Integer = 0
     For Each name As String In CType(row("files"), String())
-        Dim target As String = Path.Combine(root, name)
-        If Not File.Exists(target) Then
+        Dim target As String = System.IO.Path.Combine(root, name)
+        If Not System.IO.File.Exists(target) Then
             Continue For
         End If
         Dim found As Integer = FileLeaks(target)
@@ -760,7 +762,7 @@ Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of Strin
     Next
     If bad <> "" Then
         For Each kept As String In CType(row("files"), String())
-            RemoveFile(Path.Combine(root, kept))
+            RemoveFile(System.IO.Path.Combine(root, kept))
             archiveFiles.Remove(kept)
         Next
         row("status") = "failed"
@@ -775,7 +777,7 @@ Function SweepOutput(root As String, archiveFiles As List(Of String), rows As Li
         If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
             Continue For
         End If
-        If (Array.IndexOf(New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}, Path.GetExtension(target).ToLowerInvariant()) >= 0) Then
+        If (Array.IndexOf(New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}, System.IO.Path.GetExtension(target).ToLowerInvariant()) >= 0) Then
             Try
                 RedactProfile(target)
             Catch ex As Exception
@@ -797,7 +799,7 @@ Function SweepOutput(root As String, archiveFiles As List(Of String), rows As Li
                     Next
                     If listed Then
                         For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
-                            If Not RemoveFile(Path.Combine(root, CStr(name))) Then
+                            If Not RemoveFile(System.IO.Path.Combine(root, CStr(name))) Then
                                 stuck += 1
                             End If
                             archiveFiles.Remove(CStr(name))
@@ -842,7 +844,7 @@ Function ScrubText(text As String) As String
     Return text
 End Function
 Sub RedactProfile(path As String)
-    File.WriteAllText(path, ScrubText(File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
+    System.IO.File.WriteAllText(path, ScrubText(System.IO.File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
 End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String, extra As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & If(extra <> "", extra & vbLf, "") & "Attach this file in the DM:" & vbLf & zipPath
@@ -851,14 +853,14 @@ End Function
 Function RecipeFilter() As List(Of String)
     ' FIXTURE_RECIPES: recipe ids separated by spaces, commas or lines ('#' starts a comment), or the path of a text file
     ' holding them. Nothing set: every recipe runs.
-    Dim value As String = Environment.GetEnvironmentVariable("FIXTURE_RECIPES")
+    Dim value As String = System.Environment.GetEnvironmentVariable("FIXTURE_RECIPES")
     If value Is Nothing OrElse value.Trim() = "" Then
         Return Nothing
     End If
     value = value.Trim()
     Try
-        If File.Exists(value) Then
-            value = File.ReadAllText(value)
+        If System.IO.File.Exists(value) Then
+            value = System.IO.File.ReadAllText(value)
         End If
     Catch ex As Exception
     End Try
@@ -906,8 +908,8 @@ Function LoadPriorResults(root As String, serializer As FixtureJson) As List(Of 
     Dim rows As New List(Of Object)()
     Dim resultsPath As String = System.IO.Path.Combine(root, "results.json")
     Try
-        If File.Exists(resultsPath) Then
-            For Each row As Object In CType(serializer.DeserializeObject(File.ReadAllText(resultsPath)), System.Collections.IEnumerable)
+        If System.IO.File.Exists(resultsPath) Then
+            For Each row As Object In CType(serializer.DeserializeObject(System.IO.File.ReadAllText(resultsPath)), System.Collections.IEnumerable)
                 If TypeOf row Is Dictionary(Of String, Object) AndAlso CType(row, Dictionary(Of String, Object)).ContainsKey("id") Then
                     rows.Add(row)
                 End If
@@ -926,7 +928,7 @@ Function IsBuilt(root As String, row As Object) As Boolean
         Return False
     End If
     For Each fileName As Object In CType(row("files"), System.Collections.IEnumerable)
-        If Not File.Exists(System.IO.Path.Combine(root, CStr(fileName))) Then
+        If Not System.IO.File.Exists(System.IO.Path.Combine(root, CStr(fileName))) Then
             Return False
         End If
         found += 1
@@ -962,8 +964,8 @@ Function NewOutputFolder(parent As String, baseName As String) As String
     Directory.CreateDirectory(parent)
     Dim number As Integer = 1
     Do
-        Dim candidate As String = Path.Combine(parent, If(number = 1, baseName, baseName & "-" & CStr(number)))
-        If Not Directory.Exists(candidate) AndAlso Not File.Exists(candidate) Then
+        Dim candidate As String = System.IO.Path.Combine(parent, If(number = 1, baseName, baseName & "-" & CStr(number)))
+        If Not Directory.Exists(candidate) AndAlso Not System.IO.File.Exists(candidate) Then
             Directory.CreateDirectory(candidate)
             Return candidate
         End If
@@ -1167,7 +1169,7 @@ Function MetricTemplate(docType As Integer) As String
     Const kMetricSystemOfMeasure As Integer = 8962
     Try
         Dim template As String = CStr(app.FileManager.GetTemplateFile(docType, kMetricSystemOfMeasure))
-        If String.IsNullOrEmpty(template) OrElse Not File.Exists(template) Then
+        If String.IsNullOrEmpty(template) OrElse Not System.IO.File.Exists(template) Then
             Return ""
         End If
         Return template
@@ -1179,7 +1181,7 @@ End Function
 Function DefaultTemplate(docType As Integer) As String
     Try
         Dim template As String = CStr(app.FileManager.GetTemplateFile(docType))
-        If String.IsNullOrEmpty(template) OrElse Not File.Exists(template) Then
+        If String.IsNullOrEmpty(template) OrElse Not System.IO.File.Exists(template) Then
             Return ""
         End If
         Return template
@@ -1254,22 +1256,22 @@ Function TemplateSearchRoots() As List(Of String)
     Try
         Dim install As String = CStr(app.InstallPath)
         If Not String.IsNullOrEmpty(install) Then
-            roots.Add(Path.Combine(install, "Templates"))
-            roots.Add(Path.Combine(Path.GetDirectoryName(install.TrimEnd("\"c, "/"c)), "Templates"))
+            roots.Add(System.IO.Path.Combine(install, "Templates"))
+            roots.Add(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(install.TrimEnd("\"c, "/"c)), "Templates"))
         End If
     Catch ex As Exception
     End Try
-    Dim common As String = If(Environment.GetEnvironmentVariable("PROGRAMDATA"), "")
+    Dim common As String = If(System.Environment.GetEnvironmentVariable("PROGRAMDATA"), "")
     If Not String.IsNullOrEmpty(common) Then
-        roots.Add(Path.Combine(common, "Autodesk"))
+        roots.Add(System.IO.Path.Combine(common, "Autodesk"))
     End If
-    Dim publicRoot As String = If(Environment.GetEnvironmentVariable("PUBLIC"), "")
+    Dim publicRoot As String = If(System.Environment.GetEnvironmentVariable("PUBLIC"), "")
     If Not String.IsNullOrEmpty(publicRoot) Then
-        roots.Add(Path.Combine(Path.Combine(publicRoot, "Documents"), "Autodesk"))
+        roots.Add(System.IO.Path.Combine(System.IO.Path.Combine(publicRoot, "Documents"), "Autodesk"))
     End If
-    Dim programs As String = If(Environment.GetEnvironmentVariable("PROGRAMFILES"), "")
+    Dim programs As String = If(System.Environment.GetEnvironmentVariable("PROGRAMFILES"), "")
     If Not String.IsNullOrEmpty(programs) Then
-        roots.Add(Path.Combine(programs, "Autodesk"))
+        roots.Add(System.IO.Path.Combine(programs, "Autodesk"))
     End If
     Dim kept As New List(Of String)()
     For Each root As String In roots
@@ -1302,7 +1304,7 @@ Function FindTemplates(roots As List(Of String), suffix As String) As List(Of St
         looked += files.Length + folders.Length + 1
         For Each file As String In files
             If file.ToLowerInvariant().EndsWith(suffix) Then
-                Dim key As String = If(IsMetricName(file), "0", "1") & If(Path.GetFileName(file).ToLowerInvariant().StartsWith("standard"), "0", "1") & file.ToLowerInvariant()
+                Dim key As String = If(IsMetricName(file), "0", "1") & If(System.IO.Path.GetFileName(file).ToLowerInvariant().StartsWith("standard"), "0", "1") & file.ToLowerInvariant()
                 If Not ranked.ContainsKey(key) Then
                     ranked.Add(key, file)
                 End If
@@ -1354,9 +1356,9 @@ Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Bool
     ' One template kind, once per run: configured, default, a bounded search of the known folders, the remembered choice or one picker, the API's
     ' blank document. Each choice after Inventor's own default is proved with a test document. When all of that fails the run stops once.
     Dim kind As String = TemplateKind(docType)
-    Dim configured As String = If(Environment.GetEnvironmentVariable("FIXTURE_TEMPLATE_" & kind.ToUpperInvariant()), "").Trim().Trim(""""c)
+    Dim configured As String = If(System.Environment.GetEnvironmentVariable("FIXTURE_TEMPLATE_" & kind.ToUpperInvariant()), "").Trim().Trim(""""c)
     If configured <> "" Then
-        If Not File.Exists(configured) Then
+        If Not System.IO.File.Exists(configured) Then
             Throw New InvalidOperationException(StopPrefix & "FIXTURE_TEMPLATE_" & kind.ToUpperInvariant() & " names a file that is not there. Fix the name or clear the setting, then run this again.")
         End If
         If TemplateWorks(docType, configured, IsMetricName(configured), "configured") Then
@@ -1390,8 +1392,8 @@ Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Bool
     Dim remembered As String = ""
     Dim memory As New Dictionary(Of String, Object)()
     Try
-        If File.Exists(memoryFile) Then
-            memory = CType(serializer.DeserializeObject(File.ReadAllText(memoryFile)), Dictionary(Of String, Object))
+        If System.IO.File.Exists(memoryFile) Then
+            memory = CType(serializer.DeserializeObject(System.IO.File.ReadAllText(memoryFile)), Dictionary(Of String, Object))
             If memory.ContainsKey(kind) Then
                 remembered = CStr(memory(kind))
             End If
@@ -1399,15 +1401,15 @@ Sub ResolveTemplate(docType As Integer, memoryFile As String, unattended As Bool
     Catch ex As Exception
         memory = New Dictionary(Of String, Object)()
     End Try
-    If remembered <> "" AndAlso File.Exists(remembered) AndAlso TemplateWorks(docType, remembered, IsMetricName(remembered), "remembered") Then
+    If remembered <> "" AndAlso System.IO.File.Exists(remembered) AndAlso TemplateWorks(docType, remembered, IsMetricName(remembered), "remembered") Then
         Return
     End If
     If Not unattended Then
         Dim picked As String = PickTemplateFile(docType)
-        If picked <> "" AndAlso File.Exists(picked) AndAlso TemplateWorks(docType, picked, IsMetricName(picked), "remembered") Then
+        If picked <> "" AndAlso System.IO.File.Exists(picked) AndAlso TemplateWorks(docType, picked, IsMetricName(picked), "remembered") Then
             Try
                 memory(kind) = picked
-                File.WriteAllText(memoryFile, serializer.Serialize(memory), New System.Text.UTF8Encoding(False))
+                System.IO.File.WriteAllText(memoryFile, serializer.Serialize(memory), New System.Text.UTF8Encoding(False))
             Catch ex As Exception
             End Try
             Return
@@ -1447,8 +1449,8 @@ Sub Preflight(output As String, designs As Object, unattended As Boolean, serial
     ' The first broken precondition stops the run with one message that names the exact menu or setting.
     Try
         Directory.CreateDirectory(output)
-        Dim probe As String = Path.Combine(output, "write-test-" & CStr(System.Diagnostics.Process.GetCurrentProcess().Id) & ".tmp")
-        Using test As New FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose)
+        Dim probe As String = System.IO.Path.Combine(output, "write-test-" & CStr(System.Diagnostics.Process.GetCurrentProcess().Id) & ".tmp")
+        Using test As New FileStream(probe, FileMode.Create, FileAccess.Write, FileShare.None, 1, System.IO.FileOptions.DeleteOnClose)
             test.WriteByte(1)
         End Using
     Catch ex As Exception
@@ -1482,7 +1484,7 @@ Sub Preflight(output As String, designs As Object, unattended As Boolean, serial
     templateChosen.Clear()
     templateMetric.Clear()
     templateStep.Clear()
-    Dim memoryFile As String = Path.Combine(output, "fixture-templates.json")
+    Dim memoryFile As String = System.IO.Path.Combine(output, "fixture-templates.json")
     If wantPart Then
         ResolveTemplate(12290, memoryFile, unattended, serializer)
     End If
@@ -1511,9 +1513,9 @@ End Function
 
 Function ReadParts(output As String, serializer As FixtureJson) As Dictionary(Of String, Object)
     Try
-        Dim partsPath As String = Path.Combine(output, PartsFile)
-        If File.Exists(partsPath) Then
-            Return CType(serializer.DeserializeObject(File.ReadAllText(partsPath)), Dictionary(Of String, Object))
+        Dim partsPath As String = System.IO.Path.Combine(output, PartsFile)
+        If System.IO.File.Exists(partsPath) Then
+            Return CType(serializer.DeserializeObject(System.IO.File.ReadAllText(partsPath)), Dictionary(Of String, Object))
         End If
     Catch ex As Exception
     End Try
@@ -1545,15 +1547,15 @@ Function HandOff(zipPath As String) As String
     ' into its files). The path to attach: the Desktop copy, or the zip where it is when there is no Desktop or the copy fails.
     Try
         CheckZip(zipPath)
-        Dim desktopFolder As String = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+        Dim desktopFolder As String = System.Environment.GetFolderPath(System.Environment.SpecialFolder.DesktopDirectory)
         If String.IsNullOrEmpty(desktopFolder) OrElse Not Directory.Exists(desktopFolder) Then
             Return zipPath
         End If
-        Dim stem As String = Path.GetFileNameWithoutExtension(zipPath)
+        Dim stem As String = System.IO.Path.GetFileNameWithoutExtension(zipPath)
         For number As Integer = 1 To 999
-            Dim target As String = Path.Combine(desktopFolder, If(number = 1, stem, stem & "-" & CStr(number)) & ".zip")
-            If Not File.Exists(target) Then
-                File.Copy(zipPath, target, False)
+            Dim target As String = System.IO.Path.Combine(desktopFolder, If(number = 1, stem, stem & "-" & CStr(number)) & ".zip")
+            If Not System.IO.File.Exists(target) Then
+                System.IO.File.Copy(zipPath, target, False)
                 CheckZip(target)
                 Return target
             End If
@@ -2694,8 +2696,8 @@ Function BuildAssembly(o As Object) As Object
         If insert.ContainsKey("file") Then
             Throw New NotSupportedException("assembly external files: supply a generated recipe reference for privacy")
         End If
-        Dim target As String = Path.Combine(outputRoot, CStr(insert("recipe")) & ".ipt")
-        If Not File.Exists(target) Then
+        Dim target As String = System.IO.Path.Combine(outputRoot, CStr(insert("recipe")) & ".ipt")
+        If Not System.IO.File.Exists(target) Then
             Throw New NotSupportedException("assembly dependency unavailable: " & CStr(insert("recipe")))
         End If
         Dim matrix As Object = tg.CreateMatrix()
@@ -3311,7 +3313,7 @@ Sub SanitizeStep(target As String)
     ' the STEP header's FILE_NAME holds the full output path, the author and the organization: the bare file name, Fixture Builder for both
     ' and no authorization text, so a custom output folder never travels in the file
     Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
-    Dim data As Byte() = File.ReadAllBytes(target)
+    Dim data As Byte() = System.IO.File.ReadAllBytes(target)
     Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
     Dim found As Match = Regex.Match(head, "FILE_NAME\s*\((.*?)\)\s*;", RegexOptions.Singleline)
     If Not found.Success Then
@@ -3321,7 +3323,7 @@ Sub SanitizeStep(target As String)
     If fields.Count < 4 Then
         Return
     End If
-    fields(0) = "'" & Path.GetFileName(target).Replace("'", "") & "'"
+    fields(0) = "'" & System.IO.Path.GetFileName(target).Replace("'", "") & "'"
     fields(2) = "('Fixture Builder')"
     fields(3) = "('Fixture Builder')"
     If fields.Count >= 7 Then
@@ -3329,7 +3331,7 @@ Sub SanitizeStep(target As String)
     End If
     Dim entity As String = "FILE_NAME(" & String.Join(",", fields.ToArray()) & ");"
     Dim text As String = latin.GetString(data)
-    File.WriteAllBytes(target, latin.GetBytes(text.Substring(0, found.Index) & entity & text.Substring(found.Index + found.Length)))
+    System.IO.File.WriteAllBytes(target, latin.GetBytes(text.Substring(0, found.Index) & entity & text.Substring(found.Index + found.Length)))
 End Sub
 
 

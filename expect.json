@@ -113,6 +113,69 @@
    "faces": 6,
    "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
   },
+  "F47a": {
+   "volume": 12000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     20
+    ]
+   ],
+   "size": [
+    20,
+    30,
+    20
+   ],
+   "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 1 constraints; no joints. Moving origin (0, 0, 10)."
+  },
+  "F47b": {
+   "volume": 12000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     20
+    ]
+   ],
+   "size": [
+    20,
+    30,
+    20
+   ],
+   "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 2 constraints; no joints. Moving origin (0, 0, 10)."
+  },
+  "F47c": {
+   "volume": 12000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     20,
+     20
+    ]
+   ],
+   "size": [
+    20,
+    35,
+    20
+   ],
+   "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 3 constraints; no joints. Moving origin (0, 5, 10)."
+  },
   "F45a": {
    "volume": 2560,
    "bbox": [
