@@ -99,7 +99,7 @@ mod tests {
         let history = crate::records::FeatureHistory {
             id: "history".into(),
             part_name: None,
-            properties: Default::default(),
+            properties: std::collections::BTreeMap::default(),
             content: vec![],
             configurations: vec![],
             features: vec![],
