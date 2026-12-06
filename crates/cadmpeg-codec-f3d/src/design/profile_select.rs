@@ -180,6 +180,30 @@ pub(crate) struct ExtrudeBindInputs<'a> {
     pub(crate) resolution: ExtrudeProfileResolution<'a>,
 }
 
+fn add_profile_binding(
+    profile: &mut crate::design::profiles::ProfileRef,
+    retry: impl FnOnce() -> Result<Option<crate::design::profiles::ProfileRef>, CodecError>,
+) -> Result<bool, CodecError> {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    if !matches!(
+        profile,
+        ProfileRef::Planar(PlanarProfileRef::Native(_) | PlanarProfileRef::SketchSelection { .. })
+    ) {
+        return Ok(false);
+    }
+    let Some(candidate) = retry()? else {
+        return Ok(false);
+    };
+    if matches!(
+        candidate,
+        ProfileRef::Planar(PlanarProfileRef::Native(_) | PlanarProfileRef::SketchSelection { .. })
+    ) {
+        return Ok(false);
+    }
+    *profile = candidate;
+    Ok(true)
+}
+
 fn resolve_named_sketch_frame(
     held: &crate::design::profiles::PlanarProfileRef,
     scope: &DesignParameterScope,
@@ -302,6 +326,12 @@ fn bind_one_extrude_profile_selection(
         // A same-sketch profile group whose bind-time loss was deferred stays
         // unresolved unless its regions compose below.
         let mut unresolved_profile_group = false;
+        let retry_source = match &*profile {
+            ProfileRef::Planar(
+                held @ (PlanarProfileRef::Sketch(_) | PlanarProfileRef::SketchSelection { .. }),
+            ) => Some(held.clone()),
+            _ => None,
+        };
         let edit_result = (|| -> Result<(), CodecError> {
             'feature_edit: {
                 unresolved_profile_group = scope
@@ -574,20 +604,6 @@ fn bind_one_extrude_profile_selection(
                         }
                     }
                     break 'feature_edit;
-                }
-                if let ProfileRef::Planar(
-                    held @ (PlanarProfileRef::Sketch(_) | PlanarProfileRef::SketchSelection { .. }),
-                ) = &*profile
-                {
-                    if let Some(selected) = resolve_named_sketch_frame(
-                        held,
-                        scope,
-                        curve_resolution,
-                        scoped_resolution,
-                    )? {
-                        *profile = selected;
-                        break 'feature_edit;
-                    }
                 }
                 let ProfileRef::Planar(PlanarProfileRef::Sketch(sketch_id)) = profile else {
                     break 'feature_edit;
@@ -1014,6 +1030,54 @@ fn bind_one_extrude_profile_selection(
             Ok(())
         })();
         edit_result?;
+        let assumed_before_retry = resolution.profile_work.assumed_flags();
+        let inferred_before_retry = resolution.profile_work.inferred_counts();
+        let added = add_profile_binding(profile, || {
+            let Some(held) = retry_source.as_ref() else {
+                return Ok(None);
+            };
+            let histories =
+                histories_for_scope(&scope.id, resolution.scope_histories, resolution.histories);
+            let Some(candidate) = resolve_named_sketch_frame(
+                held,
+                scope,
+                curve_resolution,
+                resolution.scoped(histories),
+            )?
+            else {
+                return Ok(None);
+            };
+            let ProfileRef::Planar(PlanarProfileRef::SketchRegions { sketch, regions }) =
+                &candidate
+            else {
+                return Ok(None);
+            };
+            let Some(source) = sketches.iter().find(|source| source.id == *sketch) else {
+                return Ok(None);
+            };
+            let arrangements = cadmpeg_ir::design::regions::Arrangements::default();
+            if crate::design::swept_selections::regions(
+                source,
+                (curve_resolution.sketch_entities, &arrangements),
+                regions.iter(),
+            )
+            .is_none()
+            {
+                return Ok(None);
+            }
+            Ok(Some(candidate))
+        });
+        if !matches!(added, Ok(true)) {
+            resolution
+                .profile_work
+                .set_assumed_flags(assumed_before_retry);
+            resolution
+                .profile_work
+                .set_inferred_counts(inferred_before_retry);
+        }
+        if added? {
+            unresolved_profile_group = false;
+        }
         if let Some((sk_id, prof_indices)) = historical_face_sketch_info {
             properties
                 .entry(cadmpeg_core::nonblank_literal!("historical_face_sketch"))

@@ -321,7 +321,7 @@ fn profile(profile: &PlanarProfileRef, sources: &Sources<'_>) -> Option<DesignSe
 }
 
 /// The regions of `sketch` that `selected` bounds.
-fn regions<'a>(
+pub(super) fn regions<'a>(
     sketch: &Sketch,
     (entities, arrangements): (&[SketchEntity], &Arrangements),
     selected: impl IntoIterator<Item = &'a SketchProfileRegion>,

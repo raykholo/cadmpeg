@@ -67,3 +67,45 @@ fn partial_or_holed_selection_is_not_the_whole_sketch() {
         &holed, &sketch
     ));
 }
+
+#[test]
+fn an_earlier_holed_profile_keeps_binding_when_a_retry_would_fail() {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+    use std::cell::Cell;
+
+    let sketch = whole_sketch_test_sketch(2);
+    let earlier = ProfileRef::Planar(
+        PlanarProfileRef::sketch_regions(
+            sketch.id,
+            vec![SketchProfileRegion::loops(0, vec![1]).unwrap()],
+        )
+        .unwrap(),
+    );
+    let mut profile = earlier.clone();
+    let attempted = Cell::new(false);
+    let added = super::super::add_profile_binding(&mut profile, || {
+        attempted.set(true);
+        Ok(None)
+    })
+    .unwrap();
+    assert!(!added);
+    assert!(!attempted.get());
+    assert_eq!(profile, earlier);
+}
+
+#[test]
+fn an_unsuccessful_retry_retains_the_original_native_selection() {
+    use crate::design::profiles::{PlanarProfileRef, ProfileRef};
+
+    let earlier = ProfileRef::Planar(PlanarProfileRef::Native("stream:original-profile".into()));
+    let mut profile = earlier.clone();
+    assert!(!super::super::add_profile_binding(&mut profile, || Ok(None)).unwrap());
+    assert_eq!(profile, earlier);
+    assert!(!super::super::add_profile_binding(&mut profile, || {
+        Ok(Some(ProfileRef::Planar(PlanarProfileRef::Native(
+            "stream:rejected-profile".into(),
+        ))))
+    })
+    .unwrap());
+    assert_eq!(profile, earlier);
+}
