@@ -169,6 +169,7 @@ fn a_root_group_excludes_unplaced_member_bodies() {
             &["f3d:member.f3d@brep:entity#1"],
         ),
     ];
+    use cadmpeg_ir::design::feature::{Feature, FeatureDefinition};
     let feature = Feature {
         id: FeatureId::mint("f3d:model:feature#sketch").unwrap(),
         name: None,
