@@ -29,6 +29,7 @@ fn state(count: usize) -> (Topology, BodyId) {
         color: None,
         visible: None,
         unstated: None,
+        native_ref: None,
     });
     state.regions.push(Region::new(
         region.clone(),
@@ -53,6 +54,7 @@ fn state(count: usize) -> (Topology, BodyId) {
             name: None,
             color: None,
             tolerance: None,
+            native_ref: None,
         });
     }
     (state, body)
