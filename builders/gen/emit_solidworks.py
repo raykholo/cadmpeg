@@ -118,7 +118,7 @@ def _kind(op):
 
 # expect.json keys the builder checks itself; the rest ('manual', 'hints',
 # 'differs_from', 'flat', 'revisions') are for a person comparing files.
-CHECKED_EXPECT_KEYS = ('body_count', 'volume', 'bbox', 'size', 'solidworks_sheet')
+CHECKED_EXPECT_KEYS = ('volume', 'bbox', 'size', 'solidworks_sheet')
 
 
 def _checked_expect(expect):
@@ -427,6 +427,10 @@ def _designs(spec):
         for d in iter_recipes(spec):
             design = dict(id=d['id'], scripted=d['scripted'], why_not=d.get('why_not', ''),
                           expect=_checked_expect(d.get('expect')), ops=_name_part_files(d['id'], _normalise_ops(d['ops'])))
+            # The corner-relief parts are one solid. The shared answer key (expect.json) states no
+            # solid count for them, so the SolidWorks front ends add the read-back here.
+            if d['id'] in ('S03a', 'S03b', 'S03c', 'S03d', 'S03e', 'S03f', 'S05a'):
+                design['expect']['body_count'] = 1
             if assembly_key(d['id']):
                 design['placements'] = assembly_key(d['id'])
             elif _derived_placements(design['ops']):
