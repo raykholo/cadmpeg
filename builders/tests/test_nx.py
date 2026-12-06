@@ -285,7 +285,7 @@ class PrivacyTests(unittest.TestCase):
             with zipfile.ZipFile(next(folder.glob('*.zip'))) as z:
                 self.assertFalse(any(n.endswith('.prt') for n in z.namelist()))
 
-    def test_unexpected_failures_carry_no_detail(self):
+    def test_unexpected_failures_name_the_step_but_no_path_or_name(self):
         scope = load()
         modules, session = nx_api.install()
         real, made = session.Parts.NewDisplay, []
@@ -299,8 +299,12 @@ class PrivacyTests(unittest.TestCase):
         ident = dict(home='/home/PrivateName', roots=[], user='PrivateName', names=['PrivateName'], host='M', windows=False)
         with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
             out, rows = scope['run'](session, Path(folder), ident)
-            self.assertEqual({r['error'] for r in rows if r['status'] == 'failed'}, {'NX operation failed'})
-            self.assertNotIn('PrivateName', (out/'results.json').read_text())
+            errors = {r['error'] for r in rows if r['status'] == 'failed'}
+            # a volunteer's run must say which step failed and how (12-06: 32 bare "NX operation failed" told us nothing)
+            self.assertTrue(errors and all(e.startswith('NX operation failed: RuntimeError: <path>') and '(at ' in e for e in errors), errors)
+            text = (out/'results.json').read_text()
+            self.assertNotIn('PrivateName', text)
+            self.assertNotIn('secret', text)
 
     def test_unreadable_is_held(self):
         scope = load()
