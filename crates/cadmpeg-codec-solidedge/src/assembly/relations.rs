@@ -169,6 +169,8 @@ struct RelationRecord {
     /// The plane offset in millimetres.
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unread_controls: Option<Vec<u8>>,
     /// The angle in radians.
     #[serde(skip_serializing_if = "Option::is_none")]
     angle: Option<f64>,
@@ -468,6 +470,25 @@ fn placement(
         dimension: None,
         ..RelationRecord::default()
     };
+    if matches!(
+        (class, bytes.len()),
+        (PLANAR_CLASS, 40) | (AXIAL_CLASS, 32 | 52)
+    ) {
+        record.kind = if class == PLANAR_CLASS {
+            "planar"
+        } else {
+            "axial"
+        };
+        record.operands = pair(cluster, types, placements, bytes)?;
+        record.unread_controls = Some(bytes[assembly_planar::PICK_SECOND + 4..].to_vec());
+        return Ok(Relation {
+            record,
+            grounded: None,
+            frame: None,
+            mismatch: false,
+            notes: Vec::new(),
+        });
+    }
     match class {
         RIGID_CLASS | COORDINATE_CLASS | CENTER_CLASS => {
             let (len, kind, state, groups): (usize, &str, Option<usize>, &[OperandGroup]) =
@@ -771,6 +792,11 @@ pub(super) fn project(
         }
         match read_relation(cluster, types, placements, id) {
             Ok(relation) => {
+                if relation.record.unread_controls.is_some() {
+                    losses.push(SolidEdgeLossCode::AssemblyOldRelationPrefixAssumed.note(format!(
+                        "relation object {id:#x}: the four operand and pick slots use the current prefix; control bytes are kept without interpretation"
+                    )));
+                }
                 if relation
                     .record
                     .ratio_values

@@ -733,6 +733,10 @@ A planar, axial or tangent relation object starts with four `u32` values:
 | 16 | identifier of the `CLSID_JMembassy` pick object of the first operand |
 | 20 | identifier of the `CLSID_JMembassy` pick object of the second operand |
 
+A short planar relation has length 40. A short axial relation has length 32 or 52.
+These forms use the four operand and pick slots above. The decoder assumes
+this shared prefix and keeps the remaining control bytes in `unread_controls`.
+
 A pick object selects the entity of the referenced document that the
 relation constrains on its operand.
 

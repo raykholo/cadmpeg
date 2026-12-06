@@ -949,3 +949,50 @@ fn relation_length_mismatches_charge_the_length_for_both_class_spellings() {
         assert!(notes[0].contains("8 bytes"));
     }
 }
+
+#[test]
+fn short_relations_keep_operand_slots_and_control_bytes() {
+    for (spec, len, kind) in [
+        (planar(0x3002, 0.005), 40, "planar"),
+        (
+            RelationSpec::Axial {
+                id: 31,
+                operands: [SECOND, FIRST],
+                picks: PICKS,
+                flags: 0x3000,
+                offset: 0.0,
+            },
+            32,
+            "axial",
+        ),
+        (
+            RelationSpec::Axial {
+                id: 31,
+                operands: [SECOND, FIRST],
+                picks: PICKS,
+                flags: 0x3000,
+                offset: 0.0,
+            },
+            52,
+            "axial",
+        ),
+    ] {
+        let result = decode(&[
+            ground_first(),
+            RelationSpec::Short {
+                spec: Box::new(spec),
+                len,
+            },
+        ]);
+        let rows = records(&result);
+        let row = rows.iter().find(|r| r["kind"] == kind).unwrap();
+        assert_eq!(row["operands"][0]["reference"], SECOND);
+        assert_eq!(row["operands"][1]["reference"], FIRST);
+        assert_eq!(row["operands"][0]["pick"], PICKS[0]);
+        assert_eq!(row["operands"][1]["pick"], PICKS[1]);
+        assert_eq!(row["unread_controls"].as_array().unwrap().len(), len - 24);
+        assert!(row.get("offset").is_none());
+        assert!(row.get("flags").is_none());
+        assert_eq!(count(&result, "assembly.old-relation-prefix-assumed"), 1);
+    }
+}
