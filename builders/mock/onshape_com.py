@@ -391,6 +391,7 @@ VIEW_NAMES_BACK = {"base": "front", "top": "top", "right": "right"}
 
 class Application:
     def __init__(self, design=None):
+        self.feature_state = {}  # Optional server diagnostics for offline tests.
         self.design = design or {}
         # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
         self.model = self.design.get("model") or self.design
@@ -634,7 +635,7 @@ class Application:
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
                     self.bodies += 1
-            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
+            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat), **self.feature_state}}
         if method == "GET" and path.endswith("/boundingboxes"):
             measured = self.evaluate("evVolume")
             mirrored = getattr(self, "mirrored", None)
