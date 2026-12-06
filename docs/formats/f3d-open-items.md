@@ -106,11 +106,11 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ### DR-523. Saved timeline marker position
 
-**Question.** Which field places the saved timeline marker when the item before the first item with `s1 = 1` stores no tail state?
+**Question.** Which field places the saved timeline marker when an item stores no tail state, including a timeline with no item with `s1 = 1`?
 
 **Known.** `f3d.md` §3.1 "In every form, the state bytes" places the marker before the first item with `s1 = 1`. An occurrence item can follow the last item with `s1 = 0`. The scope item tails are byte-identical when the marker is directly before that occurrence item and when it is directly after it. The Browser segment is 270 bytes longer when the occurrence item is before the marker. A feature timeline can store one item run and two empty item runs, with a `Combine` scope as the final item. That `Combine` stores null current and preceding history-state identities and has a companion `RemoveBody` scope. Two earlier `Move` scopes store result states, and an `Assemble` scope directly follows the later `Move` scope. One of the two bound ASM histories terminates at the result state of the later `Move` scope. A built item after an item with `s1 = 1`, or an item with unread flags after it, makes the decoder state the timeline built through its last item or before that first item with `history.rollback-unread`. An item with unread flags immediately before that first item adds `history.rollback-bound-unread`.
 
-**Need.** The record outside the scope item tails that changes when the marker moves across an occurrence item, bound to that occurrence item.
+**Need.** Save one design at three marker positions: immediately before a component-creation item, immediately after that item, and after the final feature. Keep the feature definitions and component activation fixed. Compare the records outside the scope tails and bind each changed marker field to the component-creation item. Repeat with the marker before a Sketch to separate a component boundary from a feature boundary.
 
 **Note.** Joint activation remains under DR-249.
 
@@ -4340,3 +4340,13 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 **Conflict.** None.
 
 **Note.** The decoder names the feature with the kind spelling directly followed by the ordinal and charges `feature.construction-name-composed`.
+
+### DR-1206. Component-creation timeline operation
+
+**Question.** Which records state the editable operation of a component-creation timeline item?
+
+**Known.** The timeline type dispatch maps `54F9ACE8-B5B8-4A6E-B582-64F629511DE4` to `NewComponent`. This item type has no parameter scope. Its projected native operation has empty native options and source settings. Its absent scope supplies no rollback flag. The scope-tail reader and the typed feature-family dispatch therefore supply neither a marker position nor an editable component-creation operation for this item.
+
+**Need.** Build a component with one Sketch and one Extrude. Save before and after component creation, with the marker directly before and directly after the creation item. Repeat with a second component and a different active component. Compare the item references, component and occurrence records, and marker records to establish the operation operands and their owner.
+
+**Note.** DR-523 covers the saved marker field. The decoder retains `f3d:NewComponent` and charges `history.rollback-unread` when missing item flags leave an assumed end marker.

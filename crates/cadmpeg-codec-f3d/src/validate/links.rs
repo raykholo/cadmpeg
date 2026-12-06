@@ -86,7 +86,10 @@ pub(super) fn validate_subentity_tags(ctx: &Ctx<'_, '_>, findings: &mut Vec<Find
             );
             continue;
         };
-        subentity_tags.entry(target_key).or_default().push(tag);
+        subentity_tags
+            .entry((target_key, subentity_attribute(&tag.id)))
+            .or_default()
+            .push(tag);
     }
     for tags in subentity_tags.values_mut() {
         tags.sort_by_key(|left| left.ordinal);
@@ -102,6 +105,56 @@ pub(super) fn validate_subentity_tags(ctx: &Ctx<'_, '_>, findings: &mut Vec<Find
                 tags.first().map(|tag| tag.id.clone()),
             );
         }
+    }
+}
+
+fn subentity_attribute(id: &str) -> &str {
+    id.rsplit_once(':')
+        .filter(|(_, ordinal)| ordinal.parse::<u32>().is_ok())
+        .map_or(id, |(attribute, _)| attribute)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{validate_subentity_tags, Ctx};
+    use crate::native::F3dNative;
+    use crate::records::sketch_links::PersistentSubentityTag;
+    use cadmpeg_ir::codec::{Codec, DecodeOptions};
+    use std::io::Cursor;
+
+    #[test]
+    fn tag_ordinals_restart_in_each_attribute_on_one_target() {
+        let source = crate::test_support::zip_fixture::f3d_with_smbh_and_protein(
+            &crate::test_support::smbh_geometry_fixture::synthetic_geometry_smbh(),
+        );
+        let decoded = crate::F3dCodec
+            .decode(&mut Cursor::new(source), &DecodeOptions::default())
+            .unwrap();
+        let (ir, _, _) = decoded.into_parts();
+        let target = cadmpeg_ir::attributes::AttributeTarget::Face(ir.geometry.faces[0].id.clone());
+        let tag = |attribute, ordinal| PersistentSubentityTag {
+            id: format!("f3d:design:persistent-subentity-tag#{attribute}:{ordinal}"),
+            target: target.clone(),
+            selector: 1,
+            token: cadmpeg_core::text::NonBlankString::new("0".to_owned()).unwrap(),
+            token_integer: 0,
+            design_references: vec![1],
+            ordinal,
+        };
+        let mut native = F3dNative::default();
+        native.persistent_subentity_tags = vec![tag(10, 0), tag(11, 0), tag(11, 1)];
+        let check = |native: &F3dNative| {
+            crate::test_support::with_decode_context(|decode| {
+                let mut findings = Vec::new();
+                validate_subentity_tags(&Ctx::new(&ir, native, decode), &mut findings);
+                findings
+            })
+        };
+        assert!(check(&native).is_empty());
+        native.persistent_subentity_tags[2] = tag(11, 2);
+        assert_eq!(check(&native).len(), 1);
+        native.persistent_subentity_tags[2] = tag(11, 0);
+        assert_eq!(check(&native).len(), 1);
     }
 }
 

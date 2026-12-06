@@ -380,3 +380,39 @@ fn an_item_after_a_hole_with_a_thread_companion_takes_no_feature_of_another_reco
         ]
     );
 }
+
+#[test]
+fn component_items_have_no_scope_flags_and_keep_the_marker_unread() {
+    let component = "54F9ACE8-B5B8-4A6E-B582-64F629511DE4";
+    let mut sketch = scope(STREAM, DesignFeatureKind::Sketch, 20);
+    sketch.tail_flags = Some(tail_flags([false, false], false, false));
+    let (documents, losses) = documents(
+        &[sketch],
+        &[timeline(STREAM, 0, &[10, 20, 30])],
+        &[record_type(component, vec![10, 30])],
+    );
+    let projected = &documents[""];
+    for index in [0, 2] {
+        let FeatureOperation::Native {
+            kind,
+            native_options,
+            source_settings,
+        } = &projected.features[index].definition.operation
+        else {
+            panic!("native component")
+        };
+        assert_eq!(kind.as_str(), "f3d:NewComponent");
+        assert!(native_options.is_empty());
+        assert!(source_settings.is_empty());
+    }
+    assert!(matches!(
+        &projected.containers[0],
+        Container::Ordered {
+            rollback: Some(Rollback::End),
+            ..
+        }
+    ));
+    assert!(losses
+        .iter()
+        .any(|loss| loss.code == crate::loss::F3dLossCode::HistoryRollbackUnread.kind()));
+}
