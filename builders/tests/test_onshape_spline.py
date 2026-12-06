@@ -87,6 +87,41 @@ class SplineTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             builder.run(design('P01a')['ops'][0])
 
+    def test_server_messages_reach_error_and_log(self):
+        for status in ('ERROR', 'WARNING'):
+            with self.subTest(status=status):
+                client = Recorder(design('P01a'))
+                client.status = lambda feat: status
+                client.feature_state = {'inactive': False, 'message': 'Spline cannot be solved',
+                                        'notices': [{'message': 'Coincident fit points'}]}
+                builder = runtime.Builder(client, 'd', 'w', 'e', [])
+                with self.assertRaises(RuntimeError) as error:
+                    builder.run(design('P01a')['ops'][0])
+                for message in ('Spline cannot be solved', 'Coincident fit points', 'inactive'):
+                    self.assertIn(message, str(error.exception))
+                    self.assertIn(message, builder.log[-1]['detail'])
+                self.assertTrue(str(error.exception).endswith(builder.log[-1]['detail']))
+
+    def test_accepted_warning_records_server_message(self):
+        client = Recorder(design('X09a'))
+        client.feature_state = {'message': 'Spline has no region'}
+        builder = runtime.Builder(client, 'd', 'w', 'e', [])
+        builder.app_specific(design('X09a')['ops'][0])
+        self.assertIn('Spline has no region', builder.log[-1]['detail'])
+        self.assertEqual(builder.log[-1]['accepted'], 'fit-point spline sketch WARNING')
+
+    def test_diagnostics_include_entity_status_and_are_bounded(self):
+        detail = runtime.Builder.regeneration_detail({
+            'featureState': {'inactive': False},
+            'feature': {'solveStatus': 'FAILED', 'entities': [
+                {'entityId': 'e1', 'status': 'ERROR', 'message': 'Bad fit point'}]}})
+        for value in ('FAILED', 'e1', 'ERROR', 'Bad fit point'):
+            self.assertIn(value, detail)
+        self.assertEqual(len(runtime.Builder.regeneration_detail({
+            'featureState': {'message': 'x' * 500}})), 400)
+        self.assertEqual(runtime.Builder.regeneration_detail({
+            'featureState': {'featureStatus': 'OK'}}), '')
+
     def test_spiral_has_no_cached_native_mode(self):
         # The cached helix spec has no flat path mode, so X10f is drawn as a fit-point spline instead.
         self.assertEqual(SPECS['helix']['pathType']['options'], ['TURNS', 'PITCH', 'TURNS_PITCH'])
