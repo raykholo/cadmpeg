@@ -8,7 +8,7 @@ use crate::loss::F3dLossCode;
 use crate::records::feature::scope::{
     DesignFeatureKind, DesignParameterScope, DesignScopePayload, DesignScopePayloadMut,
 };
-use crate::records::feature::sheet_metal::DesignBaseFlangeOperation;
+use crate::records::feature::sheet_metal::{DesignBaseFlangeOperation, DesignFlangeSide};
 use crate::records::sheet_metal_settings::DesignSheetMetalSettings;
 use crate::test_support::real;
 use cadmpeg_core::serde_erase::json;
@@ -935,7 +935,7 @@ fn a_bend_states_its_line_and_one_positive_angle() {
 }
 
 #[test]
-fn each_stored_side_selects_its_normal_side() {
+fn stored_side_selects_the_thickness_direction() {
     use crate::records::feature::sheet_metal::DesignFlangeSide;
     use crate::records::identity::Located;
     for (stored, expected) in [
@@ -956,5 +956,39 @@ fn each_stored_side_selects_its_normal_side() {
                 "{stored:?} read={read}"
             );
         }
+    }
+}
+
+#[test]
+fn base_face_projects_each_stored_side() {
+    for (side, expected) in [
+        (DesignFlangeSide::SideOne, NormalSide::Along),
+        (DesignFlangeSide::SideTwo, NormalSide::Against),
+        (DesignFlangeSide::Centered, NormalSide::Symmetric),
+    ] {
+        let mut document = Document::new([scope(DesignFeatureKind::Face)]);
+        document.records.design_parameter_scopes[0].flange_side = Some(Located {
+            value: side,
+            offset: 45,
+        });
+        document.records.design_sheet_metal_settings = vec![settings(Some(0.125))];
+        let (stated, _) = wall(&document);
+        let SheetMetalKind::Wall {
+            side: projected,
+            thickness,
+            rule,
+            ..
+        } = &sheet(&stated).kind
+        else {
+            panic!("base face");
+        };
+        assert_eq!(*projected, Some(expected));
+        assert_eq!(*thickness, None);
+        assert_eq!(*rule, Some(rule_id()));
+        crate::test_support::with_decode_context(|ctx| {
+            let definitions = BTreeMap::from([(String::new(), crate::tree::file_root_id())]);
+            let rules = rules(ctx, &document.records, &definitions, &mut Vec::new()).unwrap();
+            assert_eq!(rules[0].thickness, length_mm(1.25));
+        });
     }
 }

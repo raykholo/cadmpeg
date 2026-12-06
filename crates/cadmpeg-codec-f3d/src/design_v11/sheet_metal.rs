@@ -36,8 +36,8 @@ use crate::records::feature::sheet_metal::edge::{
 use crate::records::feature::sheet_metal::fold::{DesignRefoldOperation, DesignUnfoldOperation};
 use crate::records::feature::sheet_metal::{
     DesignBendPosition, DesignEdgeFlangeHeightExtent, DesignEdgeFlangeOperation,
-    DesignEdgeFlangeShape, DesignEdgeFlangeWidthParameterSource, DesignFlangeSide,
-    DesignHemGapForm, DesignHemOperation, DesignHemParameterOwners, DesignSheetMetalHeightDatum,
+    DesignEdgeFlangeShape, DesignEdgeFlangeWidthParameterSource, DesignHemGapForm,
+    DesignHemOperation, DesignHemParameterOwners, DesignSheetMetalHeightDatum,
 };
 use crate::records::identity::Located;
 use crate::records::sheet_metal_settings::DesignSheetMetalSettings;
@@ -172,15 +172,6 @@ fn wall_thickness(
     thickness
 }
 
-/// The side of the profile's normal that a stored flange side selects.
-fn normal_side(stored: DesignFlangeSide) -> NormalSide {
-    match stored {
-        DesignFlangeSide::SideOne => NormalSide::Along,
-        DesignFlangeSide::SideTwo => NormalSide::Against,
-        DesignFlangeSide::Centered => NormalSide::Symmetric,
-    }
-}
-
 /// A base flange: a flat sheet from a closed profile. The scope states its
 /// side when its frame stores an admitted side pair; otherwise a base flange
 /// whose operation frame is read lies on the profile's normal.
@@ -201,7 +192,7 @@ pub(super) fn base_flange(source: &mut Source<'_>) -> FeatureOperation {
         source,
     );
     let side = if let Some(side) = source.scope.flange_side {
-        Some(normal_side(side.value))
+        Some(side.value.thickness_side())
     } else if stored.is_some() {
         source.assume(
             F3dLossCode::BaseFlangeSideAssumed,
@@ -234,7 +225,10 @@ pub(super) fn face(source: &mut Source<'_>) -> FeatureOperation {
         .collect();
     let profile = source.selection(picks, "the profile");
     let thickness = wall_thickness(None, None, source);
-    let side = source.scope.flange_side.map(|side| normal_side(side.value));
+    let side = source
+        .scope
+        .flange_side
+        .map(|side| side.value.thickness_side());
     if side.is_none() {
         source.unstated("the material side");
     }

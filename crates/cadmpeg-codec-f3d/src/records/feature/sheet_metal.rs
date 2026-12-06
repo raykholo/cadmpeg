@@ -53,13 +53,11 @@ impl DesignFlangeSide {
 
     /// The side as the neutral thickness direction along the sketch normal.
     #[must_use]
-    pub(crate) fn thickness_side(
-        self,
-    ) -> cadmpeg_ir::features::sheet_metal_forms::SheetMetalThicknessSide {
-        use cadmpeg_ir::features::sheet_metal_forms::SheetMetalThicknessSide as Side;
+    pub(crate) fn thickness_side(self) -> cadmpeg_ir::design::ops::sheet_metal::NormalSide {
+        use cadmpeg_ir::design::ops::sheet_metal::NormalSide as Side;
         match self {
-            Self::SideOne => Side::Forward,
-            Self::SideTwo => Side::Reverse,
+            Self::SideOne => Side::Along,
+            Self::SideTwo => Side::Against,
             Self::Centered => Side::Symmetric,
         }
     }
