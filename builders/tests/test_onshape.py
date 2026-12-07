@@ -194,7 +194,7 @@ class PartOpsTest(unittest.TestCase):
         p = params(shell)
         self.assertEqual(p['thickness']['expression'], '1.5 mm')
         self.assertFalse(p['oppositeDirection']['value'])
-        self.assertEqual(len(p['entities']['queries'][0]['deterministicIds']), 1)
+        self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', p['entities']['queries'][0]['queryString'])
 
     def test_loft_takes_its_profiles_as_an_array_parameter(self):
         loft = [f for f in self.ok('P11a') if f['featureType'] == 'loft'][0]
@@ -210,8 +210,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('A04a', 'angle')):
+        for design_id, text in (('S04c', 'no double hem'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
@@ -237,7 +236,7 @@ def spec_errors(parameters, table, where):
         if spec['kind'] == 'quantity' and default:
             if p['btType'] != default['btType']:
                 errors.append('%s: %s differs from default quantity type' % (where, p['parameterId']))
-            # Check literal expressions only; formulas need FeatureScript evaluation.
+            # Check literal expressions only; formulas are evaluated by the posted native feature.
             literal = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*',
                                    p.get('expression', ''))
             if literal:
@@ -322,23 +321,37 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertNotEqual(ids[0], ids[1])
         self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
 
+    def test_multibody_through_all_cut_scopes(self):
+        for twin in ('a', 'b'):
+            features = self.features('P20' + twin, 'extrude')
+            self.assertEqual([params(f)['operationType']['value'] for f in features],
+                             ['NEW', 'NEW', 'REMOVE'])
+            cut = params(features[-1])
+            self.assertEqual(cut['endBound']['value'], 'THROUGH_ALL')
+            self.assertEqual(cut['defaultScope']['value'], twin == 'a')
+            if twin == 'b':
+                # The cut names only the second body (sketch F1, "first" F2, sketch F3, "second" F4).
+                query, = cut['booleanScope']['queries']
+                self.assertEqual(query['queryString'], 'query=qCreatedBy(makeId("F4"), EntityType.BODY);')
+            else:
+                self.assertNotIn('booleanScope', cut)
+
     def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
         for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):
             p = params(self.features(design_id, 'extrude')[1])
             self.assertEqual((p['operationType']['enumName'], p['operationType']['value']), ('NewBodyOperationType', kind))
             self.assertTrue(p['defaultScope']['value'])
 
-    def test_fewer_featurescript_calls_per_design(self):
+    def test_no_featurescript_calls_per_design(self):
         row, client = build('S02a')
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
-        # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
-        self.assertEqual(len(evaluations), 1)
+        self.assertEqual(len(evaluations), 0)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
         runtime.Builder(shared, 'd', 'w', 'f', []).default_plane_ids('YZ')
-        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 1)
+        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 0)
 
     def test_a_rectangular_pattern_repeats_the_hole_feature_along_plane_normals(self):
         pattern, = self.features('P07a', 'linearPattern')
@@ -355,7 +368,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         pattern, = self.features('P08a', 'circularPattern')
         p = params(pattern)
         self.assertEqual((p['instanceCount']['expression'], p['angle']['expression']), ('6', '360.0 deg'))
-        self.assertEqual(len(p['axis']['queries'][0]['deterministicIds']), 1)
+        self.assertIn('qCoaxial(qGeometry(', p['axis']['queries'][0]['queryString'])
 
     def test_a_mirror_takes_the_named_features_and_the_plane(self):
         mirror, = self.features('X14a', 'mirror')
@@ -370,13 +383,12 @@ class FeatureFamiliesTest(unittest.TestCase):
         radii = [i['parameters'][1]['expression'] for i in p['vertexSettings']['items']]
         self.assertEqual(radii, ['1.0 mm', '3.0 mm'])
 
-    def test_distance_angle_chamfer_is_rebuilt_flipped_when_it_trims_the_other_face(self):
-        chamfer, = self.features('P05e', 'chamfer')
-        self.assertEqual(params(chamfer)['chamferType']['value'], 'OFFSET_ANGLE')
-        self.assertFalse(params(chamfer)['oppositeDirection']['value'])
-        row, client = build('P05f')
-        self.assertEqual(row['status'], 'ok', row['error'])
-        self.assertTrue(params(client.features[-1])['oppositeDirection']['value'])
+    def test_distance_angle_chamfer_names_the_unavailable_measurement(self):
+        for ident in ('P05e', 'P05f'):
+            self.assertIn('reference-face area and edge-length probes', design(ident)['not_scripted'])
+            row, client = build(ident)
+            self.assertEqual(row['status'], 'not_scripted')
+            self.assertEqual(client.features, [])
 
     def test_split_trim_keeps_the_side_the_recipe_keeps(self):
         keep = lambda i: params(self.features(i, 'splitPart')[0])

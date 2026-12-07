@@ -32,7 +32,7 @@ Each run creates ONE new Onshape document with `isPublic: false` and one Part St
 
 Every run writes to a new folder `build_onshape-Onshape-<builder version>` inside the output folder; if that name exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted or overwritten. The folder holds `results.json`, `run.log` (first line: the full folder path) and `trace.json` (each added feature and Onshape's regeneration status).
 
-API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, one FeatureScript evaluation before each feature that selects existing geometry (faces, edges, sketch points, bodies), and one measurement.
+API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, bodydetails requests for enumerating solid bodies, and measurement requests. The builder makes no FeatureScript calls: it uses ordinary requests from the signed-in browser session. Selection predicates are posted as standard query strings and evaluated by the consuming feature, including assembly occurrence queries. Face sketch frames follow the recipe point and normal. Offset-and-angle chamfers remain NotScripted because selecting entities does not return the area and length probes needed to verify their reference side.
 
 A revolve about a world axis turns the profile about a construction line that the profile sketch draws on that axis, as a UI user draws a centerline; Onshape has no default axes to select.
 
@@ -43,7 +43,7 @@ Every feature's parameter ids, kinds and enum values are checked by the tests ag
 - `extrude`: `endBound` (BLIND, THROUGH_ALL, UP_TO_SURFACE with `endBoundEntityFace`), `symmetric`, a second direction (`hasSecondDirection`, `secondDirectionBound`, `secondDirectionDepth`), a start plane (`startOffset`, `startOffsetBound` ENTITY, `startOffsetEntity`), a draft (`hasDraft`, `draftAngle`, `draftPullDirection`; the answer key decides if the sign is right), a symmetric surface extrude for a split tool, and picked sketch regions. `revolve` is `fullRevolve`, or `fullRevolve` false with `endBound` BLIND and `angle`, plus `oppositeDirection`.
 - `shell`, `loft` (`sheetProfilesArray` of `sheetProfileEntities`), `sweep` (`profiles`, `path`; a 3D path is one planar sketch per line), `fillet` (also variable: `isVariable` with a `vertexSettings` array), `chamfer` (also OFFSET_ANGLE).
 - Feature patterns and mirrors: `linearPattern`, `circularPattern` and `mirror` with `patternType` FEATURE and an `instanceFunction` feature list. A linear direction is a default plane (its normal), a circular axis is the circular edge that lies on the axis, and a mirror plane is a default or offset plane.
-- `splitPart` (split solid, trim with `keepBothSides` and `keepFront`, split face), `helix` plus `sweep` for a coil, and `assignVariable` for a user parameter; `#name` expressions in a dimension or depth refer to it.
+- `splitPart` (split solid, trim with `keepBothSides` and `keepFront`, split face), `helix` plus `sweep` for a coil (a flat spiral coil, X10f, is a fit-point spline sketched on the plane through the profile center square to the axis, sampled from the Archimedean spiral at 128 points a turn so every chord stays within 0.01 mm of it, then the same `sweep`: the cached helix spec has no flat path mode), and `assignVariable` for a user parameter; `#name` expressions in a dimension or depth refer to it.
 - Sheet metal: the sketch is extruded to the thickness and converted with `sheetMetalStart` (CONVERT, thickness, radius, K factor, corner relief rule), then `sheetMetalFlange`, `sheetMetalHem` and `sheetMetalCornerBreak`. The `sheetMetalFlange` spec has no height measurement datum, so a flange height measured from the inner face (S02d) is posted as the BLIND distance from the outer virtual sharp, height + thickness x tan(bend angle / 2) (20 on a 2 mm sheet at 90 degrees: 22), with `flangeAlignment` OUTER (material inside); any other datum is not scripted.
 - S02i (bend transition Arc or Straight Line) is built as S02a with the builder's default transition: the `sheetMetalFlange` and `sheetMetalStart` feature specs carry no bend-transition parameter. Its answer key is S02a's volume and bounding box (the flange spans the whole edge, so the transition does not change the folded solid), and its `results.json` row carries `answer_key_note` saying the requested transition was not applied. This is the only Onshape answer-key exception (`answer_key` in `builders/spec/schema.md`).
 
@@ -51,7 +51,7 @@ Onshape's offset-and-angle chamfer and its flange name no reference face or dire
 
 The part appearance override (P15a) is posted after geometry exists as part Appearance metadata through the part metadata endpoint. It has offline payload coverage; the rendered color still needs a live check. It adds no modeling features. The face appearance override (P15b) is not scripted: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/pi), so it writes no face appearance.
 
-Not scripted, each with its reason in `results.json`: a spline sketch entity, a flat spiral coil, the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle constraints, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
+Not scripted, each with its reason in `results.json`: the flat pattern (Refold needs the unfolded faces), part-width flanges and bend or corner reliefs that differ from the model's rule, and the assembly rows that need more than instances, transforms and mates (angle constraints, model states, view representations, linked or virtual parts, flexible subassemblies, part configurations, and a joint along an axis other than Z).
 
 **Assemblies.** An assembly design (A01 to A03, A05, A11 to A15, A17 to A19, A25) builds each component part in its own Part Studio, named by the recipe id and built by the same code as a part design (held to the part's answer key), then one Assembly element per assembly. A subassembly is an Assembly element of its own, inserted as an instance. The calls, in order:
 
@@ -90,6 +90,11 @@ Native CAD files carry your Windows user and computer name inside them; we keep 
 The recording mock (`builders/mock/onshape_com.py`) answers the calls the runtime makes. Mock coverage means implemented dispatch, not a real Onshape build. See [coverage](../COVERAGE.md).
 
 **Unattended runs.** The script only prints the outcome and the next step (and writes them to `run.log`); it never opens a window, with or without `FIXTURE_UNATTENDED=1`. Onshape builds in the cloud, so there is no zip: send `results.json`.
+
+P20 makes two NEW extrudes and a REMOVE extrude with endBound THROUGH_ALL.
+We use defaultScope for all bodies. The selected-body twin disables
+defaultScope and supplies booleanScope with the BODY query of the named
+second extrude, resolved through qCreatedBy before adding the cut.
 
 ## Browser builder on macOS
 
@@ -139,3 +144,33 @@ Three failed attempts leave the row for manual inspection. The queue contains
 document identifiers and local bundle paths: keep it private, together with
 profiles, proof files and developer-page captures. Request logs redact long
 identifiers; these operational files are not publication artifacts.
+
+### Remaining coverage audit (2026-12-06)
+
+The generator remains the source of the scripted recipe set. We reviewed the
+remaining gaps against the checked-in public feature specifications; none can
+be promoted using those specifications alone:
+
+- P15b: the part metadata Appearance property does not establish a face write
+  target. A documented face appearance write endpoint and target field are needed.
+- P17a–P17f: native thread feature parameters and standard-table designation
+  lookup are missing. Substituting a helix would lose the requested thread semantics.
+- S02h: `sheetMetalStart.defaultBendReliefDepthScale` requires 1–5; the
+  requested depth/thickness ratio is 0.5. Clamping would change the recipe.
+- S04c: `sheetMetalHem.hemType` (`SMHemType`) has no double option. Two
+  consecutive hems have no specified dimensions or geometric key proving equivalence.
+- A04a, A04b: `mate.mateType` has no angle-only option preserving five
+  freedoms. PLANAR and FASTENED remove additional freedoms.
+- A08a, A08b: a writable instance `suppressionState` using
+  `BTMSuppressionStateConfigured-2598` is not grounded by the available write schema.
+- A09a, A09b: saved display-state write endpoint and fields are unverified;
+  transient hidden flags do not implement saved representations.
+- A23b: no documented write operation in the adapter detaches the instance's
+  source reference into a virtual component.
+- A24a, A24b: the subassembly instance flexibility write endpoint and property
+  name remain ungrounded.
+
+Read-back now also compares explicit `solids`, `faces`, and `size` expectations.
+Topology counts come from SOLID entries and their faces in REST `bodydetails`;
+size comes from the measured bounds. Offline mock topology counts are answer-key
+fixtures, not evidence of a live Onshape execution. Live validation is still needed.

@@ -59,9 +59,7 @@
       "queries": [
         {
           "btType": "BTMIndividualQuery-138",
-          "deterministicIds": [
-            "selected-edge"
-          ]
+          "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
         }
       ]
     }
@@ -126,9 +124,7 @@
       "queries": [
         {
           "btType": "BTMIndividualQuery-138",
-          "deterministicIds": [
-            "selected-edge"
-          ]
+          "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
         }
       ]
     }
@@ -193,9 +189,7 @@
       "queries": [
         {
           "btType": "BTMIndividualQuery-138",
-          "deterministicIds": [
-            "selected-edge"
-          ]
+          "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
         }
       ]
     }
@@ -207,9 +201,7 @@
       "queries": [
         {
           "btType": "BTMIndividualQuery-138",
-          "deterministicIds": [
-            "selected-edge"
-          ]
+          "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
         }
       ]
     },
@@ -327,9 +319,7 @@
       "queries": [
         {
           "btType": "BTMIndividualQuery-138",
-          "deterministicIds": [
-            "selected-edge"
-          ]
+          "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
         }
       ]
     }

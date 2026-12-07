@@ -456,12 +456,12 @@
   "why_not": ""
  },
  "P05e": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measurements and REST has no mapped probe endpoint"
  },
  "P05f": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measurements and REST has no mapped probe endpoint"
  },
  "P06a": {
   "scripted": true,
@@ -547,7 +547,39 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe."
+ },
  "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20b": {
   "scripted": true,
   "why_not": ""
  },
@@ -800,8 +832,8 @@
   "why_not": ""
  },
  "X10f": {
-  "scripted": false,
-  "why_not": "coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly"
+  "scripted": true,
+  "why_not": ""
  },
  "X10g": {
   "scripted": true,

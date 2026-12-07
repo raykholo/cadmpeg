@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.04.5'
+BUILDER_VERSION = '2026.12.05.1'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -173,10 +173,17 @@ def ops_of(design):
     return result
 
 
+_R_BODY_SCOPE = "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
+
+
 def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
+    if any(o['type'] == 'thread' for o in ops_of(design)):
+        return 'Thread feature adapter and standard-table designation lookup are not implemented in this builder.'
     ops = ops_of(design)
+    # A cut that names its bodies (P20) has its own, more specific reason; check it before the earlier-body rule.
+    if any(o.get('body_scope') for o in ops):return _R_BODY_SCOPE
     for index, op in enumerate(ops):
         if op['type'] == 'extrude' and op.get('op') == 'cut' and sum(
                 previous['type'] == 'extrude' and previous.get('op') == 'new'
@@ -186,6 +193,8 @@ def reason(design):
     if any(o['type']=='drawing' for o in design['ops']):return draft_reason(design)
     for index,o in enumerate(ops_of(design)):
         t = o['type']
+        # A cut that chooses which solids it touches: no verified Solid Edge route, so refuse rather than cut every body.
+        if o.get('body_scope'):return _R_BODY_SCOPE
         if t == 'assembly':
             if 'break_link' in o:return _R_BREAK_LINK
             # The routes below were measured for these exact shapes; anything else is refused rather than built wrong.

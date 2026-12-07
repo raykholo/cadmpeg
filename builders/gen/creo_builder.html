@@ -396,12 +396,57 @@ function obtain(ctx, design, opts) {
   }
   if (change && base) throw new NotScripted('its base ' + base + ' is not built: run ' + base + ' first (it is in an earlier part, or ' +
                                             'failed), in this same folder');
+  if (design.why_not) throw new NotScripted(design.why_not);
   throw new NotScripted('no Creo.JS function for this design yet: write ' + design.id + ' in creo_recipes.creojs, or make ' +
                         design.file + ' by hand from its steps and run the builder again');
 }
 
 // One run: a part of the kit (opts.part, 1-based; 0 = everything) or the designs in opts.only.
 // Returns JSON {finish, saved, results, log, slow, part, parts, who, stopped}.
+// Each call returns to Creo before the page submits the next call. No busy wait in Creo.
+var MAPKEYS = __MAPKEYS__;
+var mapkeyState = {};
+var MAPKEY_LABEL = 'scripted (unverified: first Creo run reports what failed)';
+function mapkeyStep(text) {
+  var arg = JSON.parse(text), session = pfcGetCurrentSession();
+  var design = KIT.designs.filter(function (d) { return d.id === arg.id; })[0];
+  var state = mapkeyState[arg.id];
+  try {
+    if (personalFolder(String(session.GetCurrentDirectory() || ''))) throw new Error(PERSONAL_FOLDER);
+    if (arg.step === 'start') {
+      var run = {units: {}, notes: [], template: '', budget: 120};
+      var ctx = makeContext(session, design, {}, function () {}, run);
+      var model = ctx.newPart(); model.Display();
+      state = mapkeyState[arg.id] = {model: model, ctx: ctx};
+      return JSON.stringify({ok: true, returned: 'new millimeter part displayed'});
+    }
+    if (!state) throw new Error('start failed; no model for this recipe');
+    if (arg.check) {
+      state.model.Regenerate(void 0);
+      var features = seq(state.model.ListItems(pfcModelItemType.ITEM_FEATURE)).map(function (f) { return String(f.FeatType); });
+      var faces = seq(state.model.ListItems(pfcModelItemType.ITEM_SURFACE)).length;
+      var measured = measure(state.model, design.expect);
+      var found = {features: features, feature_count: features.length, faces: faces, geometry: measured.found};
+      if (arg.step === 'sketch' && !features.some(function (f) { return /SKETCH|CURVE/i.test(f); }))
+        throw new Error('no sketch feature: ' + JSON.stringify(found));
+      if (arg.step === 'rectangle') {
+        var dims = seq(state.model.ListItems(pfcModelItemType.ITEM_DIMENSION)).map(function (d) { return d.DimValue; });
+        if (dims.indexOf(20) < 0 || dims.indexOf(30) < 0) throw new Error('rectangle dimensions not confirmed: ' + JSON.stringify(dims));
+      }
+      if (arg.step === 'extrude' && (measured.problems.length || faces !== 6 || !features.some(function (f) { return /PROTRUSION|EXTRUDE/i.test(f); })))
+        throw new Error('extrude read-back failed: ' + JSON.stringify(found) + ' ' + measured.problems.join('; '));
+      return JSON.stringify({ok: true, returned: found});
+    }
+    if (!MAPKEYS[arg.step]) throw new Error('No mapkey route yet for ' + arg.step);
+    state.ctx.mapkey(MAPKEYS[arg.step].replace('{depth}', arg.id === 'P01b' ? '12' : '10'));
+    return JSON.stringify({ok: true, returned: 'queued; read-back required'});
+  } catch (e) { return JSON.stringify({ok: false, error: errorText(e)}); }
+}
+function saveMapkeyProbe(text) {
+  writeFileAsString('probe-results.json', scrubText(text));
+  return 'probe-results.json';
+}
+
 function runBuilder(optionsText) {
   var opts = JSON.parse(optionsText || '{}');
   if (opts.useExisting === undefined) opts.useExisting = true;
@@ -442,14 +487,17 @@ function runBuilder(optionsText) {
       var t0 = Date.now();
       var row = { id: design.id, status: 'not_scripted', error: '', files: [], app: 'Creo', version: opts.version || 'unknown',
                   build: opts.build || '', builder: BUILDER_VERSION, output_folder: opts.folder || '', part: part ? part + '/' + parts : '' };
+      if (design.id === 'P01a' || design.id === 'P01b') row.route = MAPKEY_LABEL;
       var ctx = makeContext(session, design, built, log, run);
       try {
         // The booklet's Creo tool table says Creo cannot make this one; the reason is its skip line.
         if (design.creo_skip) throw new NotScripted('Creo cannot make this: ' + design.creo_skip + ' (booklet, Creo tools)');
         if (skip.indexOf(design.id) >= 0) throw new NotScripted('skipped: it ran over the ' + run.budget + ' s budget in an earlier run ' +
                                                                 '(tick "Retry slow designs" to try it again)');
-        var got = obtain(ctx, design, opts);
-        row.made = got.how;
+        if (opts.mapkeyFailed && opts.mapkeyFailed.indexOf(design.id) >= 0) throw new Error('Guarded mapkey failed; run the probe and send probe-results.json');
+        var got = opts.mapkeyIds && opts.mapkeyIds.indexOf(design.id) >= 0 ? {model: mapkeyState[design.id].model, how: MAPKEY_LABEL} : obtain(ctx, design, opts);
+        row.made = opts.mapkeyIds && opts.mapkeyIds.indexOf(design.id) >= 0 ? MAPKEY_LABEL : got.how;
+        if (design.id === 'P01a' || design.id === 'P01b') row.route = MAPKEY_LABEL;
         ctx.log('made ' + got.how);
         if (lengthUnit(got.model) && lengthUnit(got.model) !== 'mm') {
           throw new Error('it is in ' + lengthUnit(got.model) + ', not millimeters: make it from a mmns template (' + design.template + ')');
@@ -556,11 +604,39 @@ function runBuilder(optionsText) {
     ['version', 'build', 'template'].forEach(function (k) { if (m[k]) el(k).value = m[k]; });
     el('slowcount').textContent = (m.slow || []).length ? ' (' + m.slow.length + ' skipped so far: ' + m.slow.join(' ') + ')' : '';
   }
-  function run() {
+  async function run() {
     var m = memory();
     var opts = { version: el('version').value.trim(), build: el('build').value.trim(), only: el('only').value.trim(),
                  part: +el('part').value, template: el('template').value.trim(), useExisting: el('existing').checked,
                  skip: el('retry').checked ? [] : (m.slow || []) };
+    opts.probe = el('probe').checked;
+    var ids = opts.probe ? ['P01a', 'P01b', 'P02a', 'P03a'] : (opts.only ? opts.only.split(/[\s,]+/) : (opts.part ? PARTS[opts.part - 1] : PARTS.flat()).slice());
+    var records = [], passed = [];
+    for (var id of ids.filter(function (id) { return (opts.probe ? ['P01a', 'P01b', 'P02a', 'P03a'] : ['P01a', 'P01b']).indexOf(id) >= 0; })) {
+      var steps = id === 'P02a' ? ['start', 'revolve'] : id === 'P03a' ? ['start', 'hole'] : ['start', 'sketch', 'rectangle', 'extrude'];
+      var good = true;
+      for (var step of steps) {
+        for (var check of (step === 'start' ? [false] : [false, true])) {
+          var result;
+          try { result = JSON.parse(await CreoJS.mapkeyStep(JSON.stringify({id: id, step: step, check: check}))); }
+          catch (e) { result = {ok: false, error: pageScrub(String(e))}; }
+          records.push({id: id, step: step, check: check, result: result});
+          good = good && result.ok;
+          if (!result.ok && !opts.probe) break;
+        }
+        if (!good && !opts.probe) break;
+      }
+      if (good) passed.push(id);
+    }
+    if (opts.probe) {
+      var report = JSON.stringify({builder: 'mapkey-probe', route: 'scripted (unverified: first Creo run reports what failed)', steps: records}, null, 2);
+      try { await CreoJS.saveMapkeyProbe(report); } catch (e) { report += '\nCould not save: ' + pageScrub(String(e)); }
+      el('out').value = report;
+      el('summary').textContent = 'Probe finished. Send probe-results.json from the working folder.';
+      return;
+    }
+    opts.mapkeyIds = passed;
+    opts.mapkeyFailed = ids.filter(function (id) { return ['P01a', 'P01b'].indexOf(id) >= 0 && passed.indexOf(id) < 0; });
     m.version = opts.version; m.build = opts.build; m.template = opts.template;
     remember(m);
     el('summary').textContent = 'Running. Leave Creo alone until this line changes.';
@@ -633,6 +709,7 @@ function runBuilder(optionsText) {
    <label>Build (optional) <input id="build" placeholder=""></label></p>
 <p><label>Run <select id="part"></select></label>
    <span class="muted">Each part is about 20 designs. Send each part's zip before the next.</span></p>
+<p><label><input type="checkbox" id="probe"> Probe run (P01a, P01b, P02a, P03a)</label></p>
 <p><label>Only these designs (optional, instead of a part) <input id="only" size="30" placeholder="P01a P01b"></label></p>
 <p><label>Part template (optional) <input id="template" size="40" placeholder="full path of mmns_part_solid_abs.prt"></label></p>
 <p><label><input id="existing" type="checkbox" checked> Use files already in the folder (made by hand)</label>

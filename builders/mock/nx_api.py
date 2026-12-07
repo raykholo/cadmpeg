@@ -98,10 +98,12 @@ class Edge(Rec):
 
 
 class Face(Rec):
+    FIELDS = ('Color',)
     def __init__(self, tag): self.Tag = tag
 
 
 class Body(Rec):
+    FIELDS = ('Color',)
     def __init__(self, box, volume, lo=None, hi=None, uf_faces=None):
         self.Tag, self.volume, self.lo, self.hi = list(box), volume, lo, hi
         self.faces = []
@@ -299,9 +301,20 @@ class Part(Rec):
     def Close(self, *a): self._session.closed += 1
 
 
+class DisplayModification(Disposable):
+    FIELDS = ('NewColor', 'ApplyToAllFaces')
+    def Apply(self, targets):
+        for target in targets:
+            target.Color = self.NewColor
+            if self.ApplyToAllFaces:
+                for face in target.GetFaces():
+                    face.Color = self.NewColor
+
+
 class Session(Rec):
     def __init__(self):
         self.planted, self.closed, self.saved = b'', 0, {}
+        self.DisplayManager = ns(NewDisplayModification=DisplayModification)
         self.Parts = ns(NewDisplay=lambda name, units: Part(self, name), OpenBase=self.open_base)
         self.DexManager = ns(CreateStepCreator=lambda: Step())
         self.shown = []
@@ -332,9 +345,9 @@ def install():
     return {'NXOpen': nx, 'NXOpen.UF': uf}, session
 
 
-def run_source(source, folder):
+def run_source(source, folder, ident=None):
     modules, session = install()
     scope = {'__name__': 'nx_mock', '__file__': 'FixtureBuilderNX.py'}
     with patch.dict('sys.modules', modules):
         exec(compile(source, scope['__file__'], 'exec'), scope)
-        return scope['run'](session, folder)[1]
+        return scope['run'](session, folder, ident=ident)[1]
