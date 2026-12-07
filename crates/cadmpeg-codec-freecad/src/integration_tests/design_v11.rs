@@ -111,12 +111,19 @@ fn python_body_member_resolves_tip_and_unresolved_tip_keeps_body() {
                     .unwrap()
             })
             .collect::<Vec<_>>();
-        assert_eq!(names, ["Sketch", "Pad", "Bend"]);
+        assert_eq!(
+            names,
+            [
+                "fcstd:native:object#Sketch",
+                "fcstd:native:object#Pad",
+                "fcstd:native:object#Bend"
+            ]
+        );
         let bend = ir
             .design
             .features
             .iter()
-            .find(|feature| feature.native_ref.as_deref() == Some("Bend"))
+            .find(|feature| feature.native_ref.as_deref() == Some("fcstd:native:object#Bend"))
             .unwrap();
         assert!(
             matches!(&bend.definition.operation, FeatureOperation::Native { kind, .. } if kind.as_str() == "fcstd:PartDesign::FeaturePython")
@@ -145,7 +152,7 @@ fn python_body_member_resolves_tip_and_unresolved_tip_keeps_body() {
         assert!(!ir.design.scopes[0]
             .current
             .iter()
-            .any(|state| state.native_ref.as_deref() == Some("Pad")));
+            .any(|state| state.native_ref.as_deref() == Some("fcstd:native:object#Pad")));
         let findings = cadmpeg_ir::validate_neutral(ir, Vec::new())
             .expect("validation")
             .findings;
@@ -257,17 +264,15 @@ So 1001000 +2 0 *
         .unwrap();
     assert!(!state.records().curves.is_empty());
     assert!(!state.records().surfaces.is_empty());
-    assert!(state.records().curves.iter().any(|curve| {
-        ir.geometry
-            .curves
-            .iter()
-            .any(|current| current.id == curve.id)
-    }));
-    assert!(state.records().surfaces.iter().any(|surface| {
-        ir.geometry
+    let records = state.records();
+    assert!(records.edges.iter().all(|edge| edge
+        .curve()
+        .is_none_or(|id| { records.curves.iter().any(|curve| &curve.id == id) })));
+    assert!(records.faces.iter().all(|face| {
+        records
             .surfaces
             .iter()
-            .any(|current| current.id == surface.id)
+            .any(|surface| surface.id == face.surface)
     }));
     let findings = cadmpeg_ir::validate_neutral(ir, Vec::new())
         .unwrap()
@@ -331,7 +336,7 @@ So 1001000 +2 0 *
     let document = br#"<Document SchemaVersion="4" FileVersion="1">
 <Objects Count="2">
 <Object type="PartDesign::Body" name="Body"/>
-<Object type="PartDesign::FeaturePython" name="FlatPattern"/>
+<Object type="Part::Feature" name="FlatPattern"/>
 </Objects><ObjectData Count="2">
 <Object name="Body"><Properties Count="1">
 <Property name="Shape" type="Part::PropertyPartShape"><Part file="Body.Shape.brp"/></Property>
@@ -349,26 +354,21 @@ So 1001000 +2 0 *
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap();
     let ir = decoded.ir();
-    let evaluation = ir
-        .design
-        .evaluations
+    let scope = &ir.design.scopes[0];
+    let current = scope
+        .current
         .iter()
-        .find(|evaluation| {
-            evaluation.id.as_str()
-                == "fcstd:design:evaluation#FlatPattern:Shape:FlatPattern.Shape.brp"
-        })
-        .expect("Group member own state");
+        .find(|state| state.native_ref.as_deref() == Some("fcstd:native:object#FlatPattern"))
+        .expect("Group member current state");
     let state = ir
-        .resolved_evaluation_state(
-            &evaluation.id,
-            &cadmpeg_core::decode::ResourceLimits::default(),
-        )
+        .resolved_current_state(&scope.definition, &current.at)
         .unwrap();
     let records = state.records();
     assert!(records.edges.iter().any(|edge| {
         edge.id.as_str().contains("%40location")
             && edge.curve().is_some_and(|id| {
-                id.as_str().contains("#Body:Shape:Body.Shape.brp:")
+                id.as_str()
+                    .contains("#FlatPattern:Shape:FlatPattern.Shape.brp:")
                     && records.curves.iter().any(|curve| &curve.id == id)
             })
     }));
@@ -377,7 +377,7 @@ So 1001000 +2 0 *
             && face
                 .surface
                 .as_str()
-                .contains("#Body:Shape:Body.Shape.brp:")
+                .contains("#FlatPattern:Shape:FlatPattern.Shape.brp:")
             && records
                 .surfaces
                 .iter()
