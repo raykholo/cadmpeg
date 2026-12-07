@@ -226,6 +226,38 @@
    ],
    "manual": "One solid, four faces: two cylinders and two annular planes. Volume = π(20² − 10²) × 40 = 12000π mm³. Only region A is revolved; B remains sketch geometry."
   },
+  "F50a": {
+   "volume": 6231.415926535898,
+   "bbox": [
+      [
+         -10,
+         -15,
+         0
+      ],
+      [
+         10,
+         15,
+         15
+      ]
+   ],
+   "manual": "We expect one solid and 12 faces. Volume = 6000 − (2² − π·2²/4)·10 + 8·6·5 = 6200 + 10π mm³. Check that Sketch2 precedes Fillet1 in the timeline despite being created later; Extrude2 uses Sketch2."
+},
+  "F50b": {
+   "volume": 6000,
+   "bbox": [
+      [
+         -10,
+         -15,
+         0
+      ],
+      [
+         10,
+         15,
+         10
+      ]
+   ],
+   "manual": "We expect one solid and 6 faces. Volume = 20 × 30 × 10 = 6000 mm³. The XY sketch made with history off has no timeline entry; the Extrude made after enabling history does have one."
+},
   "F51a": {
    "volume": null,
    "bbox": null,
@@ -10814,6 +10846,7 @@
  },
  "revisions": {
   "F43": [{"rev": 2, "booklet": "1.85", "kind": "remake", "what": "Add a third linked insertion level.", "files": {"F43a": {"redo": "Rebuild with F43-sub between F43-mid and P01a and the three placements in r2."}}}],
+  "F50": [{"rev": 2, "booklet": "1.85", "kind": "added", "what": "We add F50b: a sketch created with history off, then extruded after enabling history. F50a is unchanged."}],
   "P17": [
    {
     "rev": 2,

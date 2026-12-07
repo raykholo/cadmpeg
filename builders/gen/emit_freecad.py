@@ -44,6 +44,8 @@ UNSUPPORTED_OPS = {
 }
 # app_specific operations: name -> None (built) or the reason it is not.
 APP_OPS = {
+    'design_type': 'FreeCAD has no Fusion direct-to-parametric design history switch that leaves a sketch without a timeline entry while recording its Extrude',
+    'timeline_marker': 'FreeCAD has no Fusion capture-design-history timeline marker or at Current sketch insertion context; rebuilding the same solid would omit the requested history',
     'work_plane': None, 'parameter': None, 'sketch3d': None, 'interpolation_spline_sketch': None,
     'mirror': None, 'appearance': None, 'coil': None,
     'split': None,

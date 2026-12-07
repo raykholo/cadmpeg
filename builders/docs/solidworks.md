@@ -148,7 +148,7 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 ### 2026.12.07.1
 
-- **P19a, a cut up to a face.** A cylinder with an Extruded Cut from its top end face down to its bottom end face, end condition Up To Surface, so the terminal face reference stays in the feature history.
+- **P19a, a cut up to a face.** A cylinder with an Extruded Cut from its top end face down to its bottom end face, end condition Up To Surface, so the terminal face reference stays in the feature history. Not yet checked on a real SolidWorks: if your run shows P19a failed, please send the zip as usual.
 
 ## Running in parts
 

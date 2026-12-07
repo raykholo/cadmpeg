@@ -11,11 +11,13 @@
 - Program chips: Inventor and SolidWorks accept any year the portal lists, like the other programs (Inventor 2025+ stays ideal). The Fixture Builders section adds Solid Edge and its guide. Send them: large files wait in a queue, and a format we cannot read yet is kept and marked "not checkable yet".
 
 ## v1.85 — 2026-12-02
+- F50 r2 preserves F50a and adds F50b: an XY sketch drawn with history off, then extruded after enabling history. We specify exact geometry and distinguish the absent sketch timeline entry from F50a’s inserted entry. Fusion scripts both variants; FreeCAD reports the history limitation. The PDF awaits rebuilding.
 - We extend P17 to r2 with modeled and cosmetic #10-32 UNF rods (d/e), and a cosmetic thread driven by the standalone thread_len = 8 mm user parameter (f). Fusion scripts d/e/f; Inventor scripts e/f and reports its cosmetic-only limitation for d.
 - The booklet PDF has not been rebuilt.
 - Extend F43 to three linked insertion levels (top → component → subcomponent → part), with rotation and translation on every occurrence and updated analytic placements and bounds. Correct its manual-check text so the portal can load the answer key. The PDF is not rebuilt yet.
 
 ## v1.84 — 2026-12-02
+- New Fusion-only F50: sketch insertion at Current (a) and history-off sketch creation (b), followed by extrusion. Fusion scripts both; FreeCAD reports the history limitation.
 - New P17a/b/c: cosmetic 1/4-20 UNC, modeled standard-table M6x1, and cosmetic M6x1 on a hole wall. We record the selected table and keep table-dependent geometry checks manual, as for F17. Fusion scripts all three; Inventor scripts a/c. Other adapters report precise not-yet reasons.
 - The booklet PDF has not been rebuilt.
 - Add F43: a three-design Fusion .f3z with two nested external references, each rotated and translated, with analytic placement, volume, face count and bounds. Our Fusion builder supplies P01a; cloud insertion and .f3z export remain manual. The PDF is not rebuilt yet; the updated recipe is in the booklet HTML.
