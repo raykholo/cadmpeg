@@ -223,4 +223,4 @@ Sub CheckBlock(doc, volume, expectedLo, expectedHi, bodies)
   sel.Clear
 End Sub
 '''
-    return {'builders/dist/catia/FixtureBuilder.CATScript': runtime.replace('@@VERSION@@', BUILDER_VERSION).replace('Option Explicit', "' Builder version: "+BUILDER_VERSION+'\nOption Explicit').replace('@@CALLS@@','\n'.join(calls))+'\n'+'\n'.join(routines)}
+    return {'builders/dist/catia/FixtureBuilder.CATScript': runtime.replace('@@VERSION@@', BUILDER_VERSION).replace('Option Explicit', "' Builder version: "+BUILDER_VERSION+'\nOption Explicit\nConst BuilderVersion = "'+BUILDER_VERSION+'"', 1).replace('@@CALLS@@','\n'.join(calls))+'\n'+'\n'.join(routines)}

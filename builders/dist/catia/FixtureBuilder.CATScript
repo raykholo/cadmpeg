@@ -1,6 +1,7 @@
 Language="VBSCRIPT"
 ' Builder version: 2026.12.06.2
 Option Explicit
+Const BuilderVersion = "2026.12.06.2"
 Dim output, report, stage, first
 Sub CATMain()
   Dim fs, parent, base, number
