@@ -26,13 +26,6 @@ fn generated_revolve_with(
     generated_revolve_with_losses(extent, configure, &mut Vec::new())
 }
 
-type RevolveConfigure = dyn FnOnce(
-    &mut PmDcFeature,
-    &mut Vec<PmDcFeatureProperty>,
-    &mut Vec<DesignParameter>,
-    &mut Vec<crate::feature::revolve::Dimension>,
-);
-
 fn generated_revolve_with_losses(
     extent: u16,
     configure: impl FnOnce(
@@ -43,7 +36,7 @@ fn generated_revolve_with_losses(
     ),
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
-    generated_revolve_projection(extent, Box::new(configure), losses, false)
+    generated_revolve_projection(extent, configure, losses, false)
 }
 
 /// `generated_revolve_with_losses`, also charging the operand refusal of an
@@ -58,12 +51,17 @@ fn generated_revolve_with_refusal(
     ),
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
 ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
-    generated_revolve_projection(extent, Box::new(configure), losses, true)
+    generated_revolve_projection(extent, configure, losses, true)
 }
 
 fn generated_revolve_projection(
     extent: u16,
-    configure: Box<RevolveConfigure>,
+    configure: impl FnOnce(
+        &mut PmDcFeature,
+        &mut Vec<PmDcFeatureProperty>,
+        &mut Vec<DesignParameter>,
+        &mut Vec<crate::feature::revolve::Dimension>,
+    ),
     losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
     charge_refusal: bool,
 ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
