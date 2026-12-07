@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 424 | 345 | 79 |
+| Fusion | 425 | 346 | 79 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
 | Onshape | 221 | 203 | 18 |
@@ -315,6 +315,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F47a | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — |
 | F47b | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — |
 | F47c | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — |
+| F49a | — | scripted | — | — | — | — | — | — | — |
 | F43a | — | not yet: Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs… | — | — | — | — | — | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — |
 | F45b | — | scripted | — | — | — | — | — | — | — |
