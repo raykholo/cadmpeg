@@ -693,11 +693,7 @@ pub(super) fn matches(
                 .is_some_and(|planar| *profile == ProfileRef::Planar(planar))
         });
     }
-    if label.class_id() == super::sheet_cut::CLASS_ID
-        && (!super::sheet_cut::accepts(source, index)
-            || (source.properties.references().len() != 20
-                && source.properties.references().get(23) != source.properties.references().get(1)))
-    {
+    if label.class_id() == super::sheet_cut::CLASS_ID && !super::sheet_cut::accepts(source, index) {
         return false;
     }
     if matches!(profile, ProfileRef::Planar(PlanarProfileRef::Native(_))) {
@@ -708,11 +704,7 @@ pub(super) fn matches(
         });
     }
     if label.class_id() == super::sheet_cut::CLASS_ID {
-        return super::sheet_cut::accepts(source, index)
-            && super::BoundaryProfile::new(source, label, 1, index)
-                .and_then(|boundary| boundary.resolve(index))
-                .and_then(|expected| expected.arena_planar())
-                .is_some_and(|expected| *profile == ProfileRef::Planar(expected));
+        return true;
     }
     source.properties.references().get(23) == source.properties.references().get(1)
 }
