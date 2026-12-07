@@ -17,7 +17,14 @@ import emit_nx
 import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTED = [d['id'] for d in emit_nx.designs(core.load_spec('nx')) if not d.get('not_scripted')]
+# Explicit coverage pin: a recipe silently dropped by the classifier must fail this test.
+SCRIPTED = [
+    'P01a', 'P01b', 'P02a', 'P02b', 'P04a', 'P04b', 'P04c',
+    'P05a', 'P05b', 'P05c', 'P06a', 'P06b', 'P10a', 'P10b',
+    'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a',
+    'P15b', 'P16a', 'A01a', 'A11a', 'A11b', 'A11c', 'A12a',
+    'A12c', 'A13a', 'A13b', 'A20a', 'A20b', 'A23a',
+]
 TMP = os.environ.get('TMPDIR')
 
 
