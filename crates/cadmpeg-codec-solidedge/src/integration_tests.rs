@@ -291,11 +291,12 @@ fn sketch_free_wires_project_two_line_edges() {
     assert_eq!(ir.geometry.vertices.len(), 3);
     assert_eq!(ir.geometry.curves.len(), 2);
     assert_eq!(ir.geometry.shells[0].wire_edges().count(), 2);
-    assert!(ir
-        .geometry
-        .curves
-        .iter()
-        .all(|curve| curve.parameter_range.is_some()));
+    for edge in &ir.geometry.edges {
+        let ends = edge.ends.as_ref().expect("wire edge vertices");
+        assert_ne!(ends.start, ends.end);
+        assert!(edge.curve().is_some());
+        assert!(edge.param_range().is_some());
+    }
     assert!(!charged(
         &result,
         crate::loss::SolidEdgeLossCode::WireTopologyUnsupported
