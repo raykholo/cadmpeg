@@ -4068,7 +4068,7 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
     params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
-              {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
+              {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    **occurrence_selection(ids)}]},
               boolean("flipPrimary", bool(flip))]
@@ -4086,10 +4086,11 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
 
 
 def mate_feature(name, mate_type, connectors, suppressed, limits=None, kind=None):
-    """A mate between two connector features, as the entities they created. All names: sitting."""
-    queries = [{"btType": "BTMIndividualQuery-138", "queryString": 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % fid}
+    """A mate referencing two assembly connector feature ids. All names: sitting."""
+    queries = [{"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": fid, "path": [], "queryData": ""}
                for fid in connectors]
-    params = [{"btType": "BTMParameterQueryList-148", "parameterId": "matedEntities", "queries": queries}]
+    params = [enum("mateType", "Mate type", mate_type),
+              {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "mateConnectorsQuery", "queries": queries}]
     if limits:
         params.append(boolean("limitsEnabled", True))
         for key, value in limits.items():
@@ -4098,8 +4099,7 @@ def mate_feature(name, mate_type, connectors, suppressed, limits=None, kind=None
             for pid, v in zip((low, high), pair):
                 if pid and v is not None:
                     params.append(qty(pid, mm(v) if unit == "mm" else "%r deg" % float(v)))
-    return {"btType": "BTMMate-64", "featureType": "mate", "name": name, "suppressed": bool(suppressed), "mateType": mate_type,
-            "parameters": params}
+    return {"btType": "BTMMate-64", "featureType": "mate", "name": name, "suppressed": bool(suppressed), "parameters": params}
 
 
 class AsmInfo:
