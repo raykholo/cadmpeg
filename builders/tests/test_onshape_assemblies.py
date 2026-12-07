@@ -607,6 +607,20 @@ class PlacementTest(unittest.TestCase):
         top = top_instances(client)
         self.assertEqual([i['type'] for i in top], ['Assembly', 'Assembly'])
 
+    def test_nested_leaf_offsets_survive_relative_parent_placement(self):
+        for design_id, path, expected in (('A12a', 'sub/pin', [60, 0, 10]),
+                                           ('A12c', 'sub/pin', [60, 0, 10]),
+                                           ('A13b', 'mid2/pair/pin', [80, 0, 10])):
+            with self.subTest(design=design_id):
+                _, client, _ = build(design_id)
+                moves = bodies(client, 'transforms')
+                self.assertTrue(moves)
+                self.assertTrue(all(move['isRelative'] for move in moves))
+                # The check uses world-space transforms from GET, already composed
+                # by the mock as parent * child; it must not compose them again.
+                key = next(item for item in KEYS[design_id]['instances'] if item['path'] == path)
+                self.assertEqual(key['t'], expected)
+
     def test_state_of_the_instances(self):
         def flags(design_id, field):
             _, client, _ = build(design_id)

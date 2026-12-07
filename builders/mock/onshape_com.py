@@ -729,7 +729,9 @@ class Application:
             if any(asm["instances"][occ["path"][0]].get("fixed") for occ in body["occurrences"]):
                 return 400, {"message": "Attempt to transform a fixed instance(s) failed.", "code": 9999, "status": 400}
             for occ in body["occurrences"]:
-                asm["instances"][occ["path"][0]]["transform"] = list(body["transform"])
+                inst = asm["instances"][occ["path"][0]]
+                inst["transform"] = (compose(body["transform"], inst["transform"]) if body.get("isRelative")
+                                     else list(body["transform"]))
             return 200, ""
         if suffix == "/features":
             assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
