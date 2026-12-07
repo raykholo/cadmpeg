@@ -1300,6 +1300,7 @@ offset = 436
 type = "u32"
 source = "spec"
 anchor = "| 436 | `Double Value Object`"
+note = "DeltaPitch is dimensionless; the most likely axial law has a quadratic term."
 
 [[record.gap]]
 offset = 440

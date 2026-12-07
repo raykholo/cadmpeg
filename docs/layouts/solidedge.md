@@ -530,7 +530,7 @@ Parsed by:
 | 352 | 4 | `taper_angle` | `u32` | little | spec | \| 352 \| `Double Value Object` |
 | 380 | 4 | `taper_side` | `u32` | little | spec | \| 380 \| `Double Value Object` taper side \| |
 | 408 | 4 | `end_pitch` | `u32` | little | spec | \| 408 \| `Double Value Object` |
-| 436 | 4 | `pitch_increment` | `u32` | little | spec | \| 436 \| `Double Value Object` |
+| 436 | 4 | `pitch_increment` | `u32` | little | spec | DeltaPitch is dimensionless; the most likely axial law has a quadratic term. |
 | 464 | 4 | `start_radius` | `u32` | little | spec | \| 464 \| `Double Value Object` |
 | 492 | 4 | `end_radius` | `u32` | little | spec | \| 492 \| `Double Value Object` |
 | 520 | 4 | `option_selector` | `u32` | little | spec | \| 520 \| `Double Value Object` |

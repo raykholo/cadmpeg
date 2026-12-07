@@ -482,10 +482,18 @@ these object identifiers after the end of its function name (§4.2):
 | 520 | `Double Value Object`, `1` |
 
 A positive taper angle decreases the radius along the advance direction.
-The angle is in radians. A radius taper stores its start and end radii in
+The angle is in radians. At axial distance `z`, the radius decreases by
+`z*tan(angle)`. A radius taper stores its start and end radii in
 metres and varies the radius linearly along the advance. Zero radii select
-the angle taper; a zero angle gives a constant radius. The end pitch and
-pitch increment are lengths in metres.
+the angle taper; a zero angle gives a constant radius. The end pitch is a length in metres. The pitch increment is the
+dimensionless `DeltaPitch` argument of `Models.AddFiniteBaseHelix`.
+For axial distance `z` and turns `t`, the most likely pitch law is
+`z(t) = p*t + (e-p)*t²/(2*N) + p*d*t²/2`, where `p` is start pitch,
+`e` is end pitch, `N` is the revolution count and `d` is `DeltaPitch`.
+Zero end pitch selects `e = p`. The end-pitch term gives total height
+`(p+e)*N/2`; the DeltaPitch term gives a quadratic height increment.
+This reading carries `feature.helix-pitch-assumed`. The native law retains
+the expression and the stored height remains `stored_height`.
 
 The `HelixProtrusions` add-method arguments write these slots:
 `TaperAngle` the object at 352, `TaperSide` the object at 380, `EndPitch`
@@ -506,11 +514,15 @@ metres, negated. Offset 21 is the second coordinate of the plane point that
 24-byte stride in `[102, 221)`. Both limit objects change at 924,
 `[926, 928)` and 966 also when only the first plane moves.
 
-The helix starts at the profile and turns about the axis. The profile is
+The helix starts at the profile and turns about the axis. The profile
+frame stores the start rotation through its plane normal (§5.1). The
+radial direction from the axis to the profile centre sets the helix
+frame x axis. The scalar at 520 is `1` in a 52-byte object.
+Changing `ProfileSide` leaves this scalar and the taper geometry unchanged. The profile is
 the swept section. The start-end value `29` advances the helix along the axis
 direction and `30` advances it against the axis direction. The hand is `1` for
 a left-hand helix and `2` for a right-hand helix. The height is the
-advance along the axis, equal to the pitch times the revolution count. The
+advance along the axis. For constant pitch it equals pitch times revolution count. The
 file stores all three values and does not state which two the user entered.
 The initial helix radius is the distance from the axis to the section.
 

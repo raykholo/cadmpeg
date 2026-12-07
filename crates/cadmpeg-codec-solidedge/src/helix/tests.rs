@@ -129,7 +129,7 @@ fn the_revolutions_and_unsettled_slots_stay_native() {
         other => panic!("expected a real option {name}, found {other:?}"),
     };
     assert!((real("revolutions") - 4.0).abs() <= EPS_VALUE);
-    assert!((real("slot_352")).abs() <= EPS_VALUE);
+    assert!((real("taper_angle")).abs() <= EPS_VALUE);
     assert!((real("slot_520") - 1.0).abs() <= EPS_VALUE);
 }
 
@@ -269,7 +269,7 @@ fn radius_taper_converts_metres_to_millimetres() {
 }
 
 #[test]
-fn variable_pitch_names_the_nominal_law_assumption() {
+fn variable_pitch_keeps_the_assumed_native_law() {
     for pitch_options in [[0.009, 0.0], [0.0, 0.0008]] {
         let result = helix(&HelixSpec {
             pitch_options,
@@ -277,7 +277,7 @@ fn variable_pitch_names_the_nominal_law_assumption() {
         });
         assert!(codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
         let sweep = sweep_of(&result);
-        for name in ["slot_408", "slot_436"] {
+        for name in ["end_pitch", "delta_pitch"] {
             let expected = format!("solidedge:{name}");
             assert!(sweep
                 .native_options
@@ -385,4 +385,57 @@ fn a_taper_side_field_naming_another_class_is_unread() {
     assert!(found.contains(&"feature.helix-taper-side-unread".to_owned()));
     assert!(!found.contains(&"feature.helix-taper-side-assumed".to_owned()));
     assert!(!found.contains(&"feature.extent-unread".to_owned()));
+}
+
+#[test]
+fn end_pitch_and_delta_pitch_keep_the_axial_law() {
+    for (options, expected) in [
+        (
+            [0.011, 0.0],
+            "z(t) = 7*t + (11 - 7)*t^2/(2*5) + 7*0*t^2/2 mm; 0 <= t <= 5",
+        ),
+        (
+            [0.0, 0.001],
+            "z(t) = 7*t + (7 - 7)*t^2/(2*5) + 7*0.001*t^2/2 mm; 0 <= t <= 5",
+        ),
+    ] {
+        let result = helix(&HelixSpec {
+            pitch: 0.007,
+            turns: 5.0,
+            height: 0.035,
+            pitch_options: options,
+            ..HelixSpec::default()
+        });
+        let HelixShape::Helix {
+            law: Some(HelixLaw::Native(law)),
+            ..
+        } = &sweep_of(&result).helix.shape
+        else {
+            panic!("native pitch law")
+        };
+        assert_eq!(law.as_str(), expected);
+        assert!(codes(&result).contains(&"feature.helix-pitch-assumed".to_owned()));
+        assert!(!codes(&result).contains(&"feature.extent-unread".to_owned()));
+    }
+}
+
+#[test]
+fn profile_rotation_sets_the_radial_start_direction() {
+    for angle in [0.3_f64, 0.8] {
+        let result = decode(helix_document(
+            &XY,
+            &[Member2d::Circle([
+                0.010 * angle.cos(),
+                0.010 * angle.sin(),
+                0.001,
+            ])],
+            &HelixSpec {
+                axis_direction: [0.0, 0.0, 1.0],
+                ..HelixSpec::default()
+            },
+        ));
+        let frame = sweep_of(&result).helix.placement.resolved.as_ref().unwrap();
+        let x = cadmpeg_ir::math::Vector3::from(frame.x_axis);
+        assert_vector([x.x, x.y, x.z], [angle.cos(), angle.sin(), 0.0]);
+    }
 }

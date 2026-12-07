@@ -11,6 +11,7 @@
 
 use std::collections::BTreeMap;
 
+use cadmpeg_core::text::NonBlankString;
 use cadmpeg_ir::design::construction::{kinds, Construction, FrameValue};
 use cadmpeg_ir::design::dimension::Dimension;
 use cadmpeg_ir::design::feature::FeatureOperation;
@@ -49,7 +50,14 @@ const PITCH_AFTER_NAME: usize = 212;
 const TURNS_AFTER_NAME: usize = 240;
 const HAND_AFTER_NAME: usize = 268;
 /// The additional stored options (§6.5).
-const UNSETTLED_AFTER_NAME: [usize; 6] = [352, 408, 436, 464, 492, 520];
+const OPTION_SLOTS: [(usize, &str); 6] = [
+    (crate::layout::helix_options::TAPER_ANGLE, "taper_angle"),
+    (crate::layout::helix_options::END_PITCH, "end_pitch"),
+    (crate::layout::helix_options::PITCH_INCREMENT, "delta_pitch"),
+    (crate::layout::helix_options::START_RADIUS, "start_radius"),
+    (crate::layout::helix_options::END_RADIUS, "end_radius"),
+    (crate::layout::helix_options::OPTION_SELECTOR, "slot_520"),
+];
 
 /// The values of the slot that names the end of the profile plane the helix
 /// runs from.
@@ -163,7 +171,25 @@ fn helix(
     if !(height > 0.0 && pitch > 0.0 && turns > 0.0) {
         return Err("the height, pitch or revolutions is not positive".to_owned());
     }
-    if (pitch * turns - height).abs() > EPS_LAW * height {
+    let end_pitch = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        crate::layout::helix_options::END_PITCH,
+        "end pitch",
+    )
+    .unwrap_or(0.0);
+    let delta_pitch = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        crate::layout::helix_options::PITCH_INCREMENT,
+        "delta pitch",
+    )
+    .unwrap_or(0.0);
+    if end_pitch == 0.0 && delta_pitch == 0.0 && (pitch * turns - height).abs() > EPS_LAW * height {
         return Err("the pitch times the revolutions is not the height".to_owned());
     }
     let axis = axis_at(cluster, types, object, end, AXIS_AFTER_NAME)?;
@@ -176,21 +202,45 @@ fn helix(
         "revolutions",
         NativeOption::Real(Dimension::Literal(revolutions)),
     );
-    for after in UNSETTLED_AFTER_NAME {
+    for (after, name) in OPTION_SLOTS {
         // A slot that holds no number states nothing.
         if let Ok(value) = double_slot(cluster, types, object, end, after, "unsettled slot") {
             if let Some(value) = FiniteReal::new(value) {
                 insert(
                     &mut native_options,
-                    &format!("slot_{after}"),
+                    name,
                     NativeOption::Real(Dimension::Literal(value)),
                 );
             }
         }
     }
-    let angle = double_slot(cluster, types, object, end, 352, "taper angle").unwrap_or(0.0);
-    let start_radius = double_slot(cluster, types, object, end, 464, "start radius").unwrap_or(0.0);
-    let end_radius = double_slot(cluster, types, object, end, 492, "end radius").unwrap_or(0.0);
+    let angle = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        crate::layout::helix_options::TAPER_ANGLE,
+        "taper angle",
+    )
+    .unwrap_or(0.0);
+    let start_radius = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        crate::layout::helix_options::START_RADIUS,
+        "start radius",
+    )
+    .unwrap_or(0.0);
+    let end_radius = double_slot(
+        cluster,
+        types,
+        object,
+        end,
+        crate::layout::helix_options::END_RADIUS,
+        "end radius",
+    )
+    .unwrap_or(0.0);
     let taper = taper(angle, start_radius, end_radius)?;
     let taper_side = match taper_side(cluster, types, object, end) {
         Ok(None) => TaperSide::Absent,
@@ -208,6 +258,34 @@ fn helix(
         }
         Err(reason) => TaperSide::Unread(reason),
     };
+    let law = if end_pitch != 0.0 || delta_pitch != 0.0 {
+        insert(
+            &mut native_options,
+            "stored_height",
+            NativeOption::Length(Dimension::Literal(
+                Length::new(height * MM_PER_M)
+                    .ok_or_else(|| "the height is not finite".to_owned())?,
+            )),
+        );
+        HelixLaw::Native(
+            NonBlankString::new(format!(
+                "z(t) = {}*t + ({} - {})*t^2/(2*{}) + {}*{}*t^2/2 mm; 0 <= t <= {}",
+                pitch * MM_PER_M,
+                if end_pitch == 0.0 { pitch } else { end_pitch } * MM_PER_M,
+                pitch * MM_PER_M,
+                turns,
+                pitch * MM_PER_M,
+                delta_pitch,
+                turns
+            ))
+            .ok_or_else(|| "the pitch law is empty".to_owned())?,
+        )
+    } else {
+        HelixLaw::PitchHeight {
+            pitch: positive_length(pitch, "pitch")?,
+            height: positive_length(height, "height")?,
+        }
+    };
     let operation = FeatureOperation::HelicalSweep(Box::new(HelicalSweep {
         section: HelicalSection::Profile(profile_selection(&profile.id)?),
         helix: Helix {
@@ -217,10 +295,7 @@ fn helix(
             },
             start: None,
             shape: HelixShape::Helix {
-                law: Some(HelixLaw::PitchHeight {
-                    pitch: positive_length(pitch, "pitch")?,
-                    height: positive_length(height, "height")?,
-                }),
+                law: Some(law),
                 taper,
             },
             hand: Some(Dimension::Literal(hand)),
@@ -355,7 +430,7 @@ pub(crate) fn project(
                 });
                 if variable_pitch {
                     losses.push(SolidEdgeLossCode::FeatureHelixPitchAssumed.note(
-                        "The helix uses the stored nominal pitch and height; the end pitch and pitch increment remain native options.",
+                        "The native helix law assumes pitch linear in turns for end pitch and a quadratic axial term p*DeltaPitch*t^2/2; stored_height, end_pitch and delta_pitch retain the stored values.",
                     ));
                 }
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
