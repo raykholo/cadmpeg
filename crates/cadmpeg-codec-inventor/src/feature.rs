@@ -60,6 +60,7 @@ pub(crate) mod operation;
 pub(crate) mod pattern;
 pub(crate) mod profile;
 pub(crate) mod revolve;
+pub(crate) mod sheet_cut;
 pub(crate) mod sheet_metal;
 pub(crate) mod split;
 pub(crate) mod stitch;
@@ -1897,6 +1898,13 @@ const SHELL_CLASS_ID: ClassId = ClassId(NativeBytes::new([
 const NATIVE_CLASSES: &[([u8; 16], &str)] = &[
     (
         [
+            0x82, 0xdf, 0x98, 0x9f, 0xd3, 0x11, 0x00, 0x5b, 0x00, 0x08, 0x92, 0x8f, 0x8b, 0x1f,
+            0x0f, 0x69,
+        ],
+        "SheetMetalCornerSeam",
+    ),
+    (
+        [
             0x08, 0x43, 0xc7, 0xc2, 0x24, 0x4c, 0x2d, 0xee, 0x62, 0xb9, 0x5a, 0xb0, 0x11, 0x18,
             0xd1, 0x08,
         ],
@@ -2073,7 +2081,7 @@ impl FeatureFamily {
     pub(crate) fn class_ids(self) -> &'static [ClassId] {
         match self {
             Self::Base => &[BASE_CLASS_ID, derived::CLASS_ID],
-            Self::Extrusion => &[EXTRUSION_CLASS_ID],
+            Self::Extrusion => &[EXTRUSION_CLASS_ID, sheet_cut::CLASS_ID],
             Self::SurfaceExtrusion => &[SURFACE_EXTRUSION_CLASS_ID],
             Self::Fillet => &[FILLET_CLASS_ID, CORNER_ROUND_CLASS_ID],
             Self::Chamfer => &[CHAMFER_CLASS_ID],
@@ -2100,6 +2108,7 @@ impl FeatureFamily {
     pub(crate) fn output_slot(self, source: &PmDcFeature) -> usize {
         match self {
             Self::Base => 1,
+            Self::Extrusion if source.properties.references().len() == 20 => 19,
             Self::Extrusion => ResultSlots::EXTRUSION.slot(source),
             Self::SurfaceExtrusion => 16,
             Self::Fillet => ResultSlots::FILLET.slot(source),
@@ -3631,7 +3640,9 @@ fn project_extrusion(
     label: &PmDcFeatureLabel,
     index: &ProjectionIndex<'_>,
 ) -> Option<Result<(Feature, FeatureResultTopology), CodecError>> {
-    if source.properties.references().get(23)? != source.properties.references().get(1)? {
+    if !(label.class_id() == sheet_cut::CLASS_ID && source.properties.references().len() == 20)
+        && source.properties.references().get(23)? != source.properties.references().get(1)?
+    {
         return None;
     }
     let boundary = BoundaryProfile::new(source, label, 1, index);
@@ -3646,7 +3657,13 @@ fn project_extrusion(
         start,
         extent,
     } = extrusion::indexed_operands(source, label, index, extrusion::Output::Solid)?;
-    let (feature_id, result) = match versioned_result(ctx, source, ResultSlots::EXTRUSION, index)? {
+    let (feature_id, result) = match if label.class_id() == sheet_cut::CLASS_ID
+        && source.properties.references().len() == 20
+    {
+        feature_result(ctx, source, 19, index)
+    } else {
+        versioned_result(ctx, source, ResultSlots::EXTRUSION, index)
+    }? {
         Ok(value) => value,
         Err(error) => return Some(Err(error)),
     };

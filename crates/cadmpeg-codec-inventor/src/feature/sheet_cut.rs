@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Sheet-metal Cut operand interpretation.
+
+use super::{ClassId, PmDcFeature, PmDcFeatureEnumFamily, ProjectionIndex};
+
+pub(crate) const CLASS_ID: ClassId = ClassId(cadmpeg_ir::native::bytes::NativeBytes::new([
+    0x55, 0xdb, 0xdf, 0x16, 0xd3, 0x11, 0x8c, 0x9b, 0x60, 0x00, 0xf2, 0xb2, 0x1d, 0x6e, 0xef, 0xb0,
+]));
+
+pub(super) fn accepts(source: &PmDcFeature, index: &ProjectionIndex<'_>) -> bool {
+    matches!(source.properties.references().len(), 20 | 34)
+        && super::enum16(source, 0, PmDcFeatureEnumFamily::PartOperation, index) == Some(2)
+}
+
+pub(super) fn losses() -> [cadmpeg_ir::report::loss::LossNote; 2] {
+    use crate::loss::InventorLossCode;
+    [
+        InventorLossCode::FeatureSheetMetalCutLayoutAssumed.note(
+            "Sheet-metal Cut assumes the extrusion profile, direction polarity, distance, extent, origin, and result slots.",
+        ),
+        InventorLossCode::FeatureSheetMetalCutControlsNative.note(
+            "Sheet-metal Cut retains cut_across_bends and cut_normal_to_flat in native options; the neutral extrusion drops these controls.",
+        ),
+    ]
+}
+
+pub(super) fn extent(source: &PmDcFeature, index: &ProjectionIndex<'_>) -> Option<u16> {
+    if super::boolean(source, 16, index) == Some(true) {
+        Some(super::EXTENT_THROUGH_ALL)
+    } else {
+        super::enum16(source, 6, PmDcFeatureEnumFamily::Extent, index)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distance_extent_and_across_bends_termination() {
+        use super::super::tests::{test_feature, test_projection_index, test_property};
+        for (value, across, expected) in [(1, false, 1), (5, false, 5), (1, true, 5)] {
+            let properties = [
+                test_property(
+                    7,
+                    super::super::PmDcFeaturePropertyKind::Enumeration {
+                        family: PmDcFeatureEnumFamily::Extent,
+                        type_value: 11,
+                        value,
+                    },
+                ),
+                test_property(
+                    8,
+                    super::super::PmDcFeaturePropertyKind::Boolean {
+                        name: String::new(),
+                        name_value: 0,
+                        value: across,
+                    },
+                ),
+            ];
+            let source = test_feature(100, 20, &[(6, 7), (16, 8)]);
+            let index = test_projection_index(&properties, &[], &[], &[], &[], &[], &[], &[]);
+            assert_eq!(extent(&source, &index), Some(expected));
+        }
+    }
+    #[test]
+    fn cut_class_selects_extrusion_and_pins_assumption_losses() {
+        assert!(matches!(
+            super::super::FeatureFamily::from_class_id(CLASS_ID),
+            Some(super::super::FeatureFamily::Extrusion)
+        ));
+        let notes = losses();
+        assert_eq!(
+            notes[0].code.local_code(),
+            "feature.sheet-metal-cut-layout-assumed"
+        );
+        assert_eq!(
+            notes[1].code.local_code(),
+            "feature.sheet-metal-cut-controls-native"
+        );
+    }
+}

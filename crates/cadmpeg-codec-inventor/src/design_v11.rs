@@ -115,6 +115,7 @@ fn finish(
     datums::project(ctx, ir)?;
     sheet_metal::project(ctx, ir, features, parameters, losses)?;
     operations::project(ctx, ir, &features.features, parameters, reads, losses)?;
+    operations::sheet_controls::project(ir, features, parameters, losses);
     sheet_metal::attachments::project(ir, features)?;
     losses.extend(sheet_metal::feature_reliefs(ir, features, parameters));
     place_current_bodies(ir)?;
