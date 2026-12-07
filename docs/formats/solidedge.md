@@ -905,6 +905,15 @@ case. No other path is a primary partition: a stream below a deeper storage,
 a leaf with a non-digit in the index, and a leaf with another extension are
 not. Each stream has its own transmit header and node-index space.
 
+`PARASOLID/SKETCH.P_B` stores sketch bodies. `PARASOLID/CNSTRCT<n>.P_B`
+stores construction bodies, where `<n>` has one or more ASCII decimal digits.
+These streams use the partition transmit envelope and separate node-index
+spaces. Auxiliary partitions supply body records only when the document has
+no primary partition. Their bodies retain their stored dimensional kind. CADIR has
+no body role field for these roles; `body.sketch` and `body.construction`
+record the role loss. A document with no PARASOLID storage and no body partition stream is an
+empty part; `body.partition-absent` identifies this state.
+
 `JSitesList` also names document sites. Site storages use the name pattern
 `JSite<n>`. Assembly sites carry reference and physical-property streams,
 including `JAsmRefAttr` and `JAsmPhysicalPropertiesAttr`.

@@ -87,6 +87,13 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             },
             None => std::collections::BTreeMap::new(),
         };
+        let has_primary = snapshot.entries().iter().any(|entry| {
+            matches!(entry, CompoundEntry::Stream(_)) && partition::is_primary(entry.path())
+        });
+        let has_storage = snapshot.entries().iter().any(|entry| {
+            matches!(entry, CompoundEntry::Storage(_))
+                && entry.path().eq_ignore_ascii_case("PARASOLID")
+        });
         let mut found = false;
         let mut kernels = Vec::new();
         let mut given_up = Vec::new();
@@ -94,15 +101,24 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             let CompoundEntry::Stream(entry) = entry else {
                 continue;
             };
-            if !partition::is_primary(entry.path()) {
+            let auxiliary = partition::auxiliary(entry.path());
+            if !partition::is_primary(entry.path()) && (has_primary || auxiliary.is_none()) {
                 continue;
             }
             found = true;
             // The losses of a partition that does not decode leave no body
             // to describe, so they join the report only with the partition.
-            let mut partition_losses = vec![SolidEdgeLossCode::PrimaryStateAssumed.note(
-                "primary partition supplies the saved body state; delta selection is unresolved",
-            )];
+            let mut partition_losses = match auxiliary {
+                Some(true) => vec![SolidEdgeLossCode::BodySketch.note(
+                    "sketch partition body records are transferred without a sketch role; free wire geometry is not transferred",
+                )],
+                Some(false) => vec![SolidEdgeLossCode::BodyConstruction.note(
+                    "construction partition body records are transferred without a construction role; free wire geometry is not transferred",
+                )],
+                None => vec![SolidEdgeLossCode::PrimaryStateAssumed.note(
+                    "primary partition supplies the saved body state; delta selection is unresolved",
+                )],
+            };
             let source = match ctx.run_part(|| snapshot.open(ctx, entry))? {
                 Ok(source) => source,
                 Err(error) => {
@@ -248,9 +264,27 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             }
         }
         if !found {
-            body.losses.push(
-                SolidEdgeLossCode::BodiesPending.note("document has no primary partition stream"),
-            );
+            let code = if has_storage {
+                SolidEdgeLossCode::BodiesPending
+            } else {
+                SolidEdgeLossCode::BodyPartitionAbsent
+            };
+            body.losses
+                .push(code.note("document has no body partition stream"));
+        }
+        for code in [
+            SolidEdgeLossCode::BodySketch,
+            SolidEdgeLossCode::BodyConstruction,
+        ] {
+            let mut seen = false;
+            body.losses.retain(|loss| {
+                if loss.code != code.note("").code {
+                    return true;
+                }
+                let keep = !seen;
+                seen = true;
+                keep
+            });
         }
         let mut layers = dialect::layers();
         for message in cadmpeg_parasolid::push_extras(

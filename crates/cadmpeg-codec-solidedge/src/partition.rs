@@ -96,6 +96,21 @@ pub(crate) fn is_primary(path: &str) -> bool {
             })
 }
 
+pub(crate) fn auxiliary(path: &str) -> Option<bool> {
+    let (storage, name) = path.split_once('/')?;
+    if !storage.eq_ignore_ascii_case("PARASOLID") {
+        return None;
+    }
+    let name = name.to_ascii_uppercase();
+    if name == "SKETCH.P_B" {
+        return Some(true);
+    }
+    name.strip_prefix("CNSTRCT")?
+        .strip_suffix(".P_B")
+        .filter(|index| !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
+        .map(|_| false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +152,20 @@ mod tests {
                 .value(),
             "SCH_999_13006"
         );
+    }
+
+    #[test]
+    fn auxiliary_paths_select_only_partition_leaves() {
+        assert_eq!(auxiliary("parasolid/sketch.p_b"), Some(true));
+        assert_eq!(auxiliary("PARASOLID/CNSTRCT12.P_B"), Some(false));
+        for path in [
+            "PARASOLID/sub/SKETCH.P_B",
+            "PARASOLID/CNSTRCT.P_B",
+            "PARASOLID/CNSTRCT1.D_B",
+            "other/SKETCH.P_B",
+        ] {
+            assert_eq!(auxiliary(path), None);
+        }
     }
 
     #[test]

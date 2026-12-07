@@ -11,6 +11,7 @@ cadmpeg_ir::loss_codes! {
 pub(crate) enum SolidEdgeLossCode {
     ContainerNoncanonical,
     BodiesPending,
+    BodyPartitionAbsent,
     UnitsUnread,
     UnitCodeUnknown,
     UnitNotNeutral,
@@ -70,6 +71,7 @@ pub(crate) enum SolidEdgeLossCode {
     RegionFacesUntransferred,
     BodyPlacementUnread,
     BodyConstruction,
+    BodySketch,
 }
 }
 
@@ -249,6 +251,8 @@ impl SolidEdgeLossCode {
             ),
             Self::BodyConstruction => ("body.construction", LossTaxonomy::MetadataNotTransferred),
             Self::BodiesPending => ("body.decode-pending", LossTaxonomy::MissingGeometryStream),
+            Self::BodyPartitionAbsent => ("body.partition-absent", LossTaxonomy::DecodeDiagnostic),
+            Self::BodySketch => ("body.sketch", LossTaxonomy::MetadataNotTransferred),
         };
         LossNote::new(
             NamespacedLossKind::new(NAMESPACE, code, taxonomy)

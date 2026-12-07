@@ -1089,10 +1089,17 @@ pub(crate) use assembly::{
 };
 
 pub(crate) fn with_partitions(streams: &[Vec<u8>]) -> Vec<u8> {
-    named_partitions(streams, &[])
+    let named: Vec<_> = streams
+        .iter()
+        .enumerate()
+        .map(|(index, stream)| (format!("STREAM{index}.P_B"), stream.clone()))
+        .collect();
+    with_named_partitions(&named)
 }
 
-pub(crate) fn named_partitions(streams: &[Vec<u8>], names: &[&str]) -> Vec<u8> {
+pub(crate) fn with_named_partitions(streams: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut streams: Vec<_> = streams.iter().collect();
+    streams.sort_by_key(|(name, _)| name_key(name));
     let fat = 2 + 8 * streams.len();
     let mut file = vec![0u8; (fat + 2) * 512];
     let base = compound();
@@ -1109,25 +1116,15 @@ pub(crate) fn named_partitions(streams: &[Vec<u8>], names: &[&str]) -> Vec<u8> {
     entry(directory, 2, "JSitesList", 2, u32::MAX, None);
     put_u32(directory, 384 + 72, 2);
     entry(directory, 3, "PARASOLID", 1, 4, None);
-    for (index, stream) in streams.iter().enumerate() {
+    for (index, (name, stream)) in streams.iter().enumerate() {
         assert!(stream.len() <= 4096);
         let slot = 4 + index;
-        entry(
-            directory,
-            slot,
-            names
-                .get(index)
-                .copied()
-                .unwrap_or(&format!("STREAM{index}.P_B")),
-            2,
-            u32::MAX,
-            Some(2 + 8 * index),
-        );
+        entry(directory, slot, name, 2, u32::MAX, Some(2 + 8 * index));
         if index + 1 < streams.len() {
             put_u32(directory, slot * 128 + 72, u32::try_from(slot + 1).unwrap());
         }
     }
-    for (index, stream) in streams.iter().enumerate() {
+    for (index, (_, stream)) in streams.iter().enumerate() {
         let start = (3 + 8 * index) * 512;
         file[start..start + stream.len()].copy_from_slice(stream);
     }
