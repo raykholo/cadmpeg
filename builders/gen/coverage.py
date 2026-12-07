@@ -4,6 +4,8 @@ import contextlib
 import importlib.util
 import io
 import os
+import json
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -26,6 +28,50 @@ def neutral_temp_root():
     return None
 
 
+REPORT_APPS = core.APPS + ('freecad', 'creo', 'catia')
+
+
+def all_results(specs):
+    # Recording mocks may write inside a lane under the real home directory.
+    # Give only this mock batch a synthetic home; volunteer runtime guards stay intact.
+    with patch.object(Path, 'home', return_value=Path(neutral_temp_root()) / 'mock-home'):
+        return {app: {row['id']: row for row in mock_results(app, specs if app == 'freecad' else specs.get(app))}
+                for app in REPORT_APPS}
+
+
+def additional_results(app, spec):
+    emitter = core.load_emitter(app)
+    if app == 'catia' and emitter is not None:
+        return emitter.results()
+    if emitter is None:
+        ids = ([d['id'] for s in spec.values() for d in core.iter_recipes(s)]
+               if app == 'freecad' else [d['id'] for d in core.iter_recipes(core.load_spec('alibre'))])
+        return [dict(id=did, status='not_scripted', error='emitter pending') for did in dict.fromkeys(ids)]
+    if app == 'freecad':
+        # The assembly stand-in does not implement the part, drawing or sheet-metal APIs.
+        # Do not turn an emitter capability declaration into execution evidence.
+        return [dict(id=did, status='not_scripted', error=entry['why_not'] or
+                     'recording mock lacks the complete FreeCAD build and read-back APIs')
+                for did, entry in emitter.capability(spec).items()]
+    with tempfile.TemporaryDirectory(prefix='coverage-creo-', dir=neutral_temp_root()) as folder:
+        folder = Path(folder)
+        outputs = emitter.emit()
+        page = folder/'build_creo.html'
+        page.write_text(outputs['builders/dist/creo/build_creo.html'], encoding='utf-8')
+        scenario = folder/'scenario.json'
+        scenario.write_text(json.dumps(dict(options=dict(useExisting=False),
+                            recipes=outputs['builders/dist/creo/creo_recipes.creojs'])), encoding='utf-8')
+        done = subprocess.run(['node', str(core.BUILDERS/'mock/creo_js.js'), str(page), str(scenario)],
+                              check=True, capture_output=True, text=True)
+        rows = json.loads(json.loads(done.stdout)['result']['results'])
+    if [r['id'] for r in rows] != [d['id'] for d in emitter.designs()]:
+        raise ValueError('Creo mock coverage omitted or reordered designs')
+    if any(r['status'] not in ('ok', 'not_scripted') or
+           (r['status'] == 'not_scripted' and not r['error'].strip()) for r in rows):
+        raise ValueError('Creo mock execution failed: '+str(rows))
+    return rows
+
+
 def mock_results(app, spec):
     """Use the app contract tests' topology, dependencies and execution order.
 
@@ -33,6 +79,8 @@ def mock_results(app, spec):
     SolidWorks and Fusion run a full batch, preserving their dependency checks.
     A failed mock execution is a regression, never evidence of scripted support.
     """
+    if app in ('freecad', 'creo', 'catia'):
+        return additional_results(app, spec)
     emitter = core.load_emitter(app)
     if emitter is None:
         return [dict(id=d['id'], status='not_scripted', error='emitter pending')
@@ -42,7 +90,9 @@ def mock_results(app, spec):
         mock = importlib.util.module_from_spec(mock_spec)
         mock_spec.loader.exec_module(mock)
         with tempfile.TemporaryDirectory(prefix='coverage-nx-', dir=neutral_temp_root()) as folder:
-            rows = mock.run_source(emitter.emit(spec)['builders/dist/nx/FixtureBuilderNX.py'], folder)
+            rows = mock.run_source(emitter.emit(spec)['builders/dist/nx/FixtureBuilderNX.py'], folder,
+                                   ident=dict(home=str(Path(folder) / 'mock-home'), roots=[],
+                                              user='', names=[], windows=False, host=''))
         if any(row['status'] == 'failed' for row in rows):
             raise ValueError('NX mock execution failed')
         return rows
@@ -69,11 +119,17 @@ def mock_results(app, spec):
             api, application, _, _ = mock.make_api()
             scope['FIXTURE_OUTPUT'] = folder
             exec(compile(source, relative, 'exec'), scope)
+            # The recording batch uses a synthetic account, so its lane path is
+            # permitted without changing the generated volunteer privacy guard.
+            scope['privacy_identity'] = lambda: dict(
+                home=str(Path(neutral_temp_root()) / 'mock-home'), roots=[],
+                user='', names=[], windows=False, host='')
             rows = scope['main'](application, api)
         elif app == 'solidworks':
             with patch.dict(sys.modules, mock.install_pywin32()):
                 exec(compile(source, relative, 'exec'), scope)
-                application = mock.Application()
+                # Corner Relief is documented from revision 30 (SolidWorks 2022).
+                application = mock.Application('30.0.0')
                 mock.prepare_topology(scope, application)
                 rows = scope['run'](application, folder)
         else:
@@ -101,23 +157,27 @@ def mock_results(app, spec):
 
 
 def coverage_table(specs, results=None):
-    results = results if results is not None else {app: {row['id']: row for row in mock_results(app, specs[app])} for app in core.APPS}
+    results = results if results is not None else all_results(specs)
     lines = ['# Fixture builder coverage', '',
              'Generated by `python3 builders/gen/generate.py --coverage-only`.',
              'Scripted means a generated front end or (Solid Edge) its shared emitted COM call plan completed against its recording mock; real CAD execution is not verified.',
              'Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks and Fusion run complete batches.', '',
+             'SolidWorks coverage uses revision 30 (2022); older installations retain explicit API version gates.', '',
+             'FreeCAD capability declarations alone are not execution evidence; incomplete recording APIs remain not yet.', '',
              '| App | Designs | Scripted | Not yet |', '|---|---:|---:|---:|']
-    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design', nx='NX')
+    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design', nx='NX', freecad='FreeCAD', creo='Creo', catia='CATIA')
     for app, rows in results.items():
         count = sum(row['status'] == 'ok' for row in rows.values())
         lines.append(f'| {labels[app]} | {len(rows)} | {count} | {len(rows)-count} |')
-    lines += ['', '| Recipe | '+' | '.join(labels[app] for app in core.APPS)+' |', '|---'*(len(core.APPS)+1)+'|']
+    lines += ['', '| Recipe | '+' | '.join(labels[app] for app in REPORT_APPS)+' |', '|---'*(len(REPORT_APPS)+1)+'|']
     for did in dict.fromkeys(did for rows in results.values() for did in rows):
         cells = []
-        for app in core.APPS:
+        for app in REPORT_APPS:
             row = results[app].get(did)
             if row is None:
                 cell = '—'
+            elif app == 'creo' and did in ('P01a', 'P01b'):
+                cell = 'scripted (unverified: first Creo run reports what failed)'
             elif row['status'] == 'ok':
                 cell = 'scripted'
             else:

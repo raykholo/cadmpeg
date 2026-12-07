@@ -184,7 +184,7 @@ METHODS = {
         # CustomBendAllowance (13).
         'InsertSheetMetalEdgeFlange2': 'OOIDDIDIDDDIO',
     },
-    'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI', 'GetSpecificFeature2': '',
+    'IFeature': {'GetFaces': '', 'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI', 'GetSpecificFeature2': '',
                  'GetDefinition': '', 'IsSuppressed2': 'IO',
                  # Round 5: IFeature.ModifyDefinition(Data, TopDoc, Component) -> Boolean;
                  # IFeature.GetFirstDisplayDimension -> IDisplayDimension (an extrusion's depth).
@@ -228,7 +228,7 @@ METHODS = {
     'IEntity': {'Select4': 'BO'},
     'IMassProperty2': {'Recalculate': ''},  # Round 15
     # Round 20: IBody2.GetBodyBox() -> Variant (x low, y low, z low, x high, y high, z high; metres).
-    'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR', 'GetBodyBox': ''},
+    'IBody2': {'Select2': 'BO', 'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR', 'GetBodyBox': ''},
     # S02j: the flange's own bend allowance. IEdgeFlangeFeatureData.GetCustomBendAllowance() -> CustomBendAllowance and
     # SetCustomBendAllowance(CustomBendAllowance) -> Void exist in both interop assemblies (25.5.0 and 32.1.0).
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO', 'SetCustomBendAllowance': 'O', 'GetCustomBendAllowance': ''},
@@ -258,7 +258,7 @@ METHODS = {
     'IChamferFeatureData2': {},
     'ICustomBendAllowance': {},
     # Round 6: IFace2.GetSurface() -> ISurface.
-    'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': '', 'GetBox': ''},
+    'IFace2': {'GetBody': '', 'GetClosestPointOn': 'DDD', 'GetSurface': '', 'GetBox': ''},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': '', 'GetTwoAdjacentFaces2': ''},
     'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': '', 'GetEndParams': 'OOOO', 'GetLength3': 'DD'},
     # Round 10: IFeature.GetSpecificFeature2 of a helix is its IReferenceCurve; GetFirstSegment is its first edge.
@@ -280,7 +280,8 @@ PROPERTIES = {
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
     'ISheet': {'TitleBlock': ('', None)},
     # Round 7: ISelectData.View is the drawing view an edge is selected in.
-    'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', None)},
+    # W02 (EV-05 pairs): IFeature.Name is read-write ("Gets or sets the name of the feature"); the pairs name their block and seed features.
+    'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', 'S')},
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
     'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},

@@ -60,10 +60,10 @@ if __name__ == '__main__':
 
 
 class VersionPin(unittest.TestCase):
-    def test_this_release_is_2026_12_01_2(self):
+    def test_this_release_is_2026_12_06_1(self):
         # The one literal pin: every other test reads the version from the emitter, so a wrong bump is caught here.
-        self.assertEqual(sw.BUILDER_VERSION, '2026.12.02.1')
-        self.assertEqual(sw.LAST_PUBLISHED, '2026.12.01.1')
+        self.assertEqual(sw.BUILDER_VERSION, '2026.12.06.1')
+        self.assertEqual(sw.LAST_PUBLISHED, '2026.12.04.1')
 
 
 class TempFolderNotice(unittest.TestCase):

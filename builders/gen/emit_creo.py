@@ -32,7 +32,7 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.12.01.1'
-BUILDER_VERSION = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.05.2'
 LAST_PUBLISHED = '2026.11.26.3'
 PROBE_LAST_PUBLISHED = '2026.11.26.2'
 GEN = Path(__file__).resolve().parent
@@ -151,8 +151,24 @@ def designs(spec=None):
         if d['id'] in skips:
             row['creo_skip'] = skips[d['id']]
         row['ops'] = copy.deepcopy(d['ops'])
+        row['why_not'] = recipe_blocker(row)
         rows.append(row)
     return rows
+
+
+def recipe_blocker(row):
+    """A recipe's own Creo skip reason, or '' so the builder page gives its usual help (write a Creo.JS function, or
+    make the file from its steps)."""
+    return row.get('creo_skip') or ''
+
+
+# Original candidate command strings: ALL are guesses; the first Creo probe confirms them.
+# Keep command corrections here so a recorded command can replace a candidate in one line.
+MAPKEYS = {
+    'sketch': '~ Command `ProCmdSketDatumCurve` ;~ Select `main_dlg_cur` `PHTLeft.AssyTree` 1 `node0:FRONT`;~ Activate `Odui_Dlg_01` `stdbtn_1`;',
+    'rectangle': '~ Command `ProCmdSketRectangle` ;~ Input `main_dlg_cur` `IP_MESSAGE` `-10,-15`;~ Input `main_dlg_cur` `IP_MESSAGE` `10,15`;~ Command `ProCmdSketDimension` ;~ Input `main_dlg_cur` `IP_MESSAGE` `20`;~ Input `main_dlg_cur` `IP_MESSAGE` `30`;~ Command `ProCmdSketDone` ;',
+    'extrude': '~ Command `ProCmdFtExtrude` ;~ Input `main_dlg_cur` `maindashInst0.def_depth` `{depth}`;~ Activate `main_dlg_cur` `dashInst0.Done`;',
+}
 
 
 UNPROBED = {'Item', 'Append', 'Set', 'GetTransform', 'TransformPoint', 'TransformVector', 'GetEnvironmentVariable', 'GetFileName'}
@@ -221,6 +237,8 @@ def recipes_file(rows):
             lines += ['  // Template route, as an example: a block you made once by hand and saved as template_block.prt in this',
                       '  // folder (20 x 30 x 10, the extrude depth its only 10 mm dimension), copied and edited to the recipe.',
                       "  // P01a: (ctx) => ctx.fromTemplate('template_block.prt', [[10, 10]]),"]
+        elif any(op['type'] == 'thread' for op in row['ops']):
+            lines.append("  // %s: (ctx) => ctx.notScripted('No standard-table thread creation or thread-length parameter adapter is implemented in this Creo builder')," % row['id'])
         else:
             lines.append("  // %s: (ctx) => ctx.notScripted('not written yet')," % row['id'])
     lines.append('};')
@@ -259,7 +277,7 @@ def emit(spec=None):
             or builder.count(PACK_MARKER) != 1:
         raise ValueError('creo builder page lost a marker')
     # The kit goes into the page as a JSON literal; "</" is escaped so no string can close the script element.
-    builder = builder.replace('__BUILDER_VERSION__', BUILDER_VERSION).replace(
+    builder = builder.replace('__MAPKEYS__', json.dumps(MAPKEYS)).replace('__BUILDER_VERSION__', BUILDER_VERSION).replace(
         '__KIT__', json.dumps(data, sort_keys=True, ensure_ascii=False).replace('</', '<\\/')).replace(
         '__PARTS__', json.dumps(data['parts'])).replace(PACK_MARKER, _read(GEN/'creo_pack.js').rstrip('\n'))
     if '</script' in _read(GEN/'creo_pack.js'):

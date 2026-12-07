@@ -14,7 +14,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.1'
+BUILDER_VERSION = '2026.12.06.1'
 LAST_PUBLISHED = '2026.11.30.2'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.py')
@@ -74,19 +74,28 @@ COLORS = frozenset(('red', 'green', 'blue'))
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside."""
+    if any(o['type'] == 'thread' for o in design['ops']):
+        return 'No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature.'
     sketched = False
+    # A missing sheet-metal base blocks its later holes, patterns and mirrors too.
+    # Report that prerequisite consistently for the entire sheet-metal group.
+    if any(op['type'] == 'sheetmetal' for op in design['ops']):
+        return R_SM
     for op in design['ops']:   # an API fact that stops the whole recipe is named before any limit of this builder
         if op['type'] == 'app_specific' and op.get('op') == 'mirror':
             return R_MIRROR
         if op['type'] in ('pattern_rect', 'pattern_circ'):
             return R_PATTERN
+    drags = [op['drag'] for op in asm_ops(design['ops']) if 'drag' in op]
+    if drags:
+        return R_ASM_FLEX + '; this recipe requires ' + ', '.join(
+            '%s/%s translated by %s mm relative to its saved subassembly pose'
+            % (d['component'], d['child'], json.dumps(d['by'])) for d in drags)
     for op in asm_ops(design['ops']):
         if 'pattern' in op:
             return R_ASM_PATTERN
         if 'break_link' in op:
             return R_ASM_NO_EMBED
-        if 'drag' in op:
-            return R_ASM_FLEX
     for op in design['ops']:
         t = op['type']
         if t == 'pattern_rect' or t == 'pattern_circ':
@@ -101,7 +110,8 @@ def reason(design):
                     return 'a user parameter %s is not scripted for Alibre Design (only a length in mm)' % json.dumps(p)
                 continue
             if kind == 'model_state':
-                return R_ASM_STATE
+                return (R_ASM_STATE + '; this recipe requires %s suppressed only in %s, saved with %s active'
+                        % (', '.join(p.get('suppress', [])), p.get('name'), p.get('active')))
             if kind == 'sketch3d':
                 if any(e['type'] != 'line' for e in p.get('entities', [])):
                     return '3D sketch entity %s is not scripted for Alibre Design' % json.dumps(p['entities'])

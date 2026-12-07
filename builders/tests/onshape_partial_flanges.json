@@ -1,0 +1,394 @@
+{
+  "S02f": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "cPlane",
+      "name": "Plane 3",
+      "parameters": [
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "cplaneType",
+          "enumName": "CPlaneType",
+          "value": "OFFSET"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "entities",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J5"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "offset",
+          "expression": "20.0 mm"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        }
+      ]
+    },
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "cPlane",
+      "name": "Plane 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "cplaneType",
+          "enumName": "CPlaneType",
+          "value": "OFFSET"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "entities",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J5"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "offset",
+          "expression": "70.0 mm"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        }
+      ]
+    },
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalFlange",
+      "name": "Flange 5",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J4"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "flangeAlignment",
+          "enumName": "SMFlangeAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "limitType",
+          "enumName": "SMFlangeBoundingType",
+          "value": "BLIND"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "distance",
+          "expression": "20.0 mm"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "angleControlType",
+          "enumName": "SMFlangeAngleControlType",
+          "value": "BEND_ANGLE"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "bendAngle",
+          "expression": "90.0 deg"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useDefaultRadius",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "autoMiter",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "holdAdjacentEdges",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "isPartialFlange",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "chainType",
+          "enumName": "SMPartialFlangeChainType",
+          "value": "PER_EDGE"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "hasSecondBound",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "flipFlangeBounds",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "firstBoundType",
+          "enumName": "SMFlangeBoundingType",
+          "value": "UP_TO_ENTITY"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "firstBoundingEntity",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J7"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "secondBoundType",
+          "enumName": "SMFlangeBoundingType",
+          "value": "UP_TO_ENTITY"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "secondBoundingEntity",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J9"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "S02g": [
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "cPlane",
+      "name": "Plane 3",
+      "parameters": [
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "cplaneType",
+          "enumName": "CPlaneType",
+          "value": "OFFSET"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "entities",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J5"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "offset",
+          "expression": "10.0 mm"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        }
+      ]
+    },
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "cPlane",
+      "name": "Plane 4",
+      "parameters": [
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "cplaneType",
+          "enumName": "CPlaneType",
+          "value": "OFFSET"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "entities",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J5"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "offset",
+          "expression": "70.0 mm"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        }
+      ]
+    },
+    {
+      "btType": "BTMFeature-134",
+      "featureType": "sheetMetalFlange",
+      "name": "Flange 5",
+      "parameters": [
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "edges",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J4"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "flangeAlignment",
+          "enumName": "SMFlangeAlignment",
+          "value": "OUTER"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "limitType",
+          "enumName": "SMFlangeBoundingType",
+          "value": "BLIND"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "distance",
+          "expression": "20.0 mm"
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "angleControlType",
+          "enumName": "SMFlangeAngleControlType",
+          "value": "BEND_ANGLE"
+        },
+        {
+          "btType": "BTMParameterQuantity-147",
+          "parameterId": "bendAngle",
+          "expression": "90.0 deg"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "oppositeDirection",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "useDefaultRadius",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "autoMiter",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "holdAdjacentEdges",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "isPartialFlange",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "chainType",
+          "enumName": "SMPartialFlangeChainType",
+          "value": "PER_EDGE"
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "hasSecondBound",
+          "value": true
+        },
+        {
+          "btType": "BTMParameterBoolean-144",
+          "parameterId": "flipFlangeBounds",
+          "value": false
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "firstBoundType",
+          "enumName": "SMFlangeBoundingType",
+          "value": "UP_TO_ENTITY"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "firstBoundingEntity",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J7"
+              ]
+            }
+          ]
+        },
+        {
+          "btType": "BTMParameterEnum-145",
+          "parameterId": "secondBoundType",
+          "enumName": "SMFlangeBoundingType",
+          "value": "UP_TO_ENTITY"
+        },
+        {
+          "btType": "BTMParameterQueryList-148",
+          "parameterId": "secondBoundingEntity",
+          "queries": [
+            {
+              "btType": "BTMIndividualQuery-138",
+              "deterministicIds": [
+                "J9"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

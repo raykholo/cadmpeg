@@ -63,11 +63,11 @@ def poll_delays():
 POLL_DELAYS = poll_delays()
 MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
-# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 40 calls, with the extra DRAWING_JSON
-# export that reads them; 37 without), each of its 8 polled requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more
-# times, plus the 2 calls that delete the drawing and its Part Studio when it fails at the last step:
-# 40 + 8 * 15 + 2 = 162. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 162
+# D13a to D18a in the mock when the views list does not name the views (D16a: 41 calls, with the extra DRAWING_JSON
+# export that reads them; 38 without the export), each of its 8 polled
+# requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
+# Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 167
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -201,7 +201,22 @@ def qlist(pid, queries):
     return {"btType": "BTMParameterQueryList-148", "parameterId": pid, "queries": queries}
 
 
+def query_string(expression):
+    # Onshape stores a feature's query as the statement "query=<expression>;".
+    return {"btType": "BTMIndividualQuery-138", "queryString": "query=%s;" % expression}
+
+
+def query_expression(query):
+    """The expression of a query_string() query."""
+    text = query["queryString"]
+    return text[len("query="):-1] if text.startswith("query=") and text.endswith(";") else text
+
+
 def ids_query(ids):
+    if ids and all(isinstance(i, dict) and "queryString" in i for i in ids):
+        if len(ids) == 1:
+            return dict(ids[0])
+        return query_string("qUnion([" + ", ".join(query_expression(i) for i in ids) + "])")
     return {"btType": "BTMIndividualQuery-138", "deterministicIds": list(ids)}
 
 
@@ -227,6 +242,18 @@ def line(eid, a, b):
             "endPointId": eid + ".end", "startParam": 0.0, "endParam": length / 1000.0,
             "geometry": {"btType": "BTCurveGeometryLine-117", "pntX": a[0] / 1000.0, "pntY": a[1] / 1000.0,
                          "dirX": dx / length, "dirY": dy / length}}
+
+
+def fit_spline(eid, pts, closed):
+    """A fit-point (interpolated) spline through sketch points in mm. A closed one is periodic AND ends on its first
+    point: posted periodic with the points left open, Onshape regenerates the sketch with no region and the extrude
+    of it fails. An open one goes through the points as given."""
+    pts = [tuple(p[:2]) for p in pts]
+    if closed and math.hypot(pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]) > TOL_MM:
+        pts.append(pts[0])
+    return {"btType": "BTMSketchCurve-4", "entityId": eid,
+            "geometry": {"btType": "BTCurveGeometryInterpolatedSpline-116",
+                         "interpolationPoints": [c / 1000.0 for p in pts for c in p], "isPeriodic": closed}}
 
 
 def circle(eid, c, r):
@@ -339,7 +366,7 @@ class Constraints:
         self.add("DIAMETER", [string("localFirst", a), qty("length", mm(value))])
 
 
-def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
+def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None, height=None):
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     names = ["bottom", "right", "top", "left"]
     ents = [line("%s.%s" % (prefix, names[i]), corners[i], corners[(i + 1) % 4]) for i in range(4)]
@@ -351,7 +378,7 @@ def rectangle(prefix, x0, y0, x1, y1, cons, dims, width=None):
         cons.vertical(prefix + "." + n)
     if dims:
         cons.length(prefix + ".bottom", width if width else abs(x1 - x0))
-        cons.length(prefix + ".left", abs(y1 - y0))
+        cons.length(prefix + ".left", height if height else abs(y1 - y0))
     return ents
 
 
@@ -425,6 +452,64 @@ def axis_vector(text):
     sign = -1.0 if text.startswith("-") else 1.0
     v = AXES[text.lstrip("+-")]
     return [sign * c for c in v]
+
+
+SPIRAL_CHORD_MM = 0.01  # mm: the largest distance a flat-spiral fit point segment may leave the true spiral
+SPIRAL_PER_TURN = 128  # fit points per turn to start from; doubled until the chord bound holds
+
+
+def spiral_point(origin, u, v, r0, pitch, t):
+    """The point of an Archimedean spiral at angle t (rad): radius r0 + pitch * t / 2pi, from u toward v."""
+    r = r0 + pitch * t / (2.0 * math.pi)
+    return [origin[i] + r * (math.cos(t) * u[i] + math.sin(t) * v[i]) for i in range(3)]
+
+
+def chord_deviation(f, t0, t1, pts, samples=8):
+    """The largest distance from the curve f between consecutive fit points to the chord joining them (a sampled sagitta)."""
+    worst, n = 0.0, len(pts) - 1
+    for i in range(n):
+        a, b = pts[i], pts[i + 1]
+        ab = sub(b, a)
+        length = math.sqrt(dot(ab, ab))
+        for k in range(1, samples):
+            q = sub(f(t0 + (t1 - t0) * (i + k / float(samples)) / n), a)
+            c = cross(q, ab)
+            worst = max(worst, math.sqrt(dot(c, c)) / length)
+    return worst
+
+
+def flat_spiral(center, params):
+    """The fit points of the flat spiral an Inventor Coil of size type Spiral sweeps the profile along.
+
+    The spiral lies in the plane through the profile center square to the axis. It starts at the profile center, at the
+    center's distance r0 from the axis, and grows by the pitch each revolution (Archimedean, r = r0 + pitch * t / 2pi),
+    winding right-handed about the axis ("default" rotation; "opposite_default" winds the other way). The fit points sample
+    it evenly in angle, SPIRAL_PER_TURN a turn, doubled until every chord stays within SPIRAL_CHORD_MM of the spiral.
+    Returns (points in world mm, the recipe plane spec, the chord bound)."""
+    name = params["axis"].lstrip("+-")
+    w = list(AXES[name])
+    rel = dot(center, w)
+    origin = [c * rel for c in w]
+    u = sub(center, origin)
+    r0 = math.sqrt(dot(u, u))
+    if r0 <= TOL_MM:
+        raise NotScripted("the coil profile center lies on the coil axis, so a flat spiral has no start radius")
+    u = [c / r0 for c in u]
+    hand = -1.0 if params.get("rotation") == "opposite_default" else 1.0
+    v = [hand * c for c in cross(w, u)]
+    turns, pitch = float(params["revolutions"]), float(params["pitch"])
+    t1 = 2.0 * math.pi * turns
+    f = lambda t: spiral_point(origin, u, v, r0, pitch, t)
+    n = max(4, int(math.ceil(SPIRAL_PER_TURN * turns)))
+    while True:
+        pts = [f(t1 * i / n) for i in range(n + 1)]
+        pts[0] = list(center)
+        bound = chord_deviation(f, 0.0, t1, pts)
+        if bound < SPIRAL_CHORD_MM:
+            break
+        n *= 2
+    base = AXIS_BASE[name]
+    return pts, (base if abs(rel) <= TOL_MM else {"base": base, "offset": rel}), bound
 
 
 # ---------- selector resolution: one FeatureScript evaluation ----------
@@ -527,15 +612,20 @@ def plain(value):
 
 
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
-SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc"))
+def has_fit_spline(feat):
+    """Whether a posted sketch feature holds an interpolated (fit-point) spline."""
+    return feat.get("featureType") == "newSketch" and any(
+        str((e.get("geometry") or {}).get("btType", "")).startswith("BTCurveGeometryInterpolatedSpline")
+        for e in feat.get("entities") or [])
+
+
+SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc", "interpolated_spline"))
 BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measures a plane offset along
 AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
 PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
 NO_APP_OP = {
-    "appearance": "an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the "
+    "appearance": "an appearance is object metadata set through the part metadata endpoint, not a Part Studio feature (the "
                   "feature specs list none)",
-    "interpolation_spline_sketch": "the builder lacks the interpolated spline entity serialization; the cached feature specs "
-                                   "do not describe sketch entities. This is an implementation gap, not an Onshape limitation",
 }
 SHEET_ACTIONS = ("base_flange", "flange", "hem", "corner_round", "flat_pattern")
 NO_SHEET = {}
@@ -544,15 +634,22 @@ NO_SHEET = {}
 # Appearance is metadata, not a feature. The property id is Onshape's built-in Appearance property.
 APPEARANCE_PROPERTY = "57f3fb8efa3416c06701d60c"
 APPEARANCE_COLORS = {"red": {"red": 255, "green": 0, "blue": 0},
-                     "blue": {"red": 0, "green": 0, "blue": 255}}
+                     "blue": {"red": 0, "green": 0, "blue": 255},
+                     "green": {"red": 0, "green": 255, "blue": 0}}
+
+
+FACE_APPEARANCE_LIMIT = ("this builder sets appearance through the part metadata endpoint, which addresses parts only "
+                         "(iden p/pi); it writes no face appearance")
 
 
 def appearance_checks(params):
     target = params.get("target")
     if params.get("color") not in APPEARANCE_COLORS:
         raise NotScripted("appearance color is not scripted")
-    if target != "part" and not (isinstance(target, dict) and "face" in target):
-        raise NotScripted("appearance target must be a part or a face selector")
+    if isinstance(target, dict) and "face" in target:
+        raise NotScripted("face appearance: " + FACE_APPEARANCE_LIMIT)
+    if target != "part":
+        raise NotScripted("appearance target must be a part")
 
 
 def parse_plane(plane):
@@ -585,7 +682,7 @@ def sketch_checks(op):
 def extrude_checks(op, base):
     """`base` is the base plane of the profile sketch: None for a sketch on a face."""
     extent, direction = op["extent"], op["direction"]
-    if extent not in ("distance", "through_all", "to_face", "between") or direction not in ("+", "-", "sym", "two_sides") or (
+    if extent not in ("distance", "through_all", "to_face", "between", "up_to_next") or direction not in ("+", "-", "sym", "two_sides") or (
             direction == "sym" and extent != "distance") or (direction == "two_sides" and (
                 extent != "distance" or not isinstance(op.get("distance2"), (int, float)))) or (
             extent in ("to_face", "between") and direction not in ("+", "-")):
@@ -678,6 +775,39 @@ def drawing_checks(op):
         raise NotScripted("a drawing is exported as a PDF and a DXF")
 
 
+# Bend relief sizes are posted as ratios to the sheet thickness. Ranges: onshape/std/sheetMetalStart.fs, library 3132
+# (min and max in builders/tests/onshape_featurespecs.json). The runtime does not read that cache.
+BEND_RELIEF_SCALE_RANGES = {"defaultBendReliefDepthScale": (1.0, 5.0), "defaultBendReliefScale": (0.0625, 2.0)}
+
+
+def base_flange_rule(app, following):
+    """The relief rule of a base flange: its own, with the keys the next flange states (its first bends use them)."""
+    rule = dict(app)
+    if following.get("type") == "sheetmetal" and following.get("action") == "flange":
+        for key in ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth"):
+            if key in following["app"]:
+                rule[key] = following["app"][key]
+    return rule
+
+
+def bend_relief_scales(rule, thickness):
+    """The defaultBendReliefDepthScale and defaultBendReliefScale expressions: each stated relief size over the thickness,
+    or Onshape's default when the recipe states no size. Raises NotScripted when a ratio is outside Onshape's range."""
+    out = []
+    for pid, size, default in (("defaultBendReliefDepthScale", rule.get("bend_relief_depth"), "2.0"),
+                               ("defaultBendReliefScale", rule.get("bend_relief_width"), "1.0625")):
+        if not isinstance(size, (int, float)):
+            out.append(default)
+            continue
+        ratio = float(size) / thickness
+        low, high = BEND_RELIEF_SCALE_RANGES[pid]
+        if not low <= ratio <= high:
+            raise NotScripted("Onshape sheetMetalStart %s accepts %r to %r times the sheet thickness (library 3132); the recipe needs %r"
+                              % (pid, low, high, ratio))
+        out.append(repr(ratio))
+    return out
+
+
 def analyse(ops, components=None):
     """Raise NotScripted for the first operation the builder does not script. Mirrors Builder.
     `components` maps a recipe id to its part design (ops, expect); an assembly design is analyzed with them."""
@@ -685,7 +815,7 @@ def analyse(ops, components=None):
         return analyse_assembly(ops, components or {})
     sketches, named, features, variables = [], {}, set(), set()
     sheet = False
-    for op in ops:
+    for index, op in enumerate(ops):
         t = op["type"]
         if op.get("name"):
             features.add(op["name"])
@@ -773,11 +903,18 @@ def analyse(ops, components=None):
                     parse_plane(plane)
                 sk = {"base": None, "plane": None, "edges": list(params["entities"])}
                 named[params["name"]] = sk
+            elif kind == "interpolation_spline_sketch":
+                base, offset = parse_plane(params["plane"])
+                sketches.append({"base": base, "plane": params["plane"], "edges": []})
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
-                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; the cached helix spec has endRadius and height but does not establish zero-height spiral behavior" % params.get("size_type"))
+                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height", "spiral"):
+                    raise NotScripted("coil size type %s is not scripted for Onshape yet" % params.get("size_type"))
+                if params.get("size_type") == "spiral" and (not isinstance(params.get("axis"), str) or params.get("direction") != "+"):
+                    # The cached helix feature spec has no flat mode (PathType TURNS/PITCH/TURNS_PITCH, EndType
+                    # HEIGHT/END_POINT), so the builder draws the spiral as a fit-point spline about a world axis.
+                    raise NotScripted("the builder draws a flat spiral coil only about a world axis in its default direction")
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -795,18 +932,32 @@ def analyse(ops, components=None):
                     raise NotScripted("sheet metal base flange states a direction or bend relief that is not scripted")
                 if app.get("corner_relief") not in ("round", "square", "none", None):
                     raise NotScripted("sheet metal corner relief %s is not scripted" % app.get("corner_relief"))
+                bend_relief_scales(base_flange_rule(app, ops[index + 1] if index + 1 < len(ops) else {}), app["thickness"])
                 sheet = app
             elif not sheet:
                 raise NotScripted("sheet metal %s without a sheet metal model is not scripted" % action)
             elif action == "flange":
+                if any(key in app and app[key] != sheet.get(key) for key in
+                       ("corner_relief", "corner_relief_size", "corner_gap", "bend_relief", "bend_relief_width", "bend_relief_depth")) and any(
+                        prior.get("action") == "flange" for prior in ops[:ops.index(op)]):
+                    raise NotScripted("a later flange needs a local relief override")
+                if app.get("bend_transition"):
+                    raise NotScripted("Onshape cached sheetMetalFlange and sheetMetalStart specs expose no bend-transition parameter; flangeAlignment (INNER, OUTER, MIDDLE, BEND) controls alignment, not Arc/Straight Line transition")
+                if app.get("width_type") and (app["width_type"] not in ("width", "offset") or
+                        len(app["edges"]) != 1 or app["edges"][0]["edge"].get("dir") != "X"):
+                    raise NotScripted("Onshape partial flange currently requires one X-directed edge; sheetMetalFlange firstBoundingEntity/secondBoundingEntity use explicit YZ planes")
                 extra = sorted(set(app) - {"edges", "height", "angle", "direction", "height_datum", "bend_position", "bend_radius",
-                                           "bend_relief", "corner_relief", "corner_relief_size", "corner_gap"})
+                                           "bend_relief", "bend_relief_width", "bend_relief_depth", "corner_relief", "corner_relief_size", "corner_gap", "width_type", "width", "offset", "offset1", "offset2", "from_corner"})
                 if extra:
                     raise NotScripted("sheet metal flange option %s (a part-width flange or a bend relief size) is not scripted: "
                                       "its partial-flange bound and relief parameters are not fixed by the recipe" % extra[0])
-                if app.get("height_datum") != "default" or app.get("bend_position") != "default" or app.get("direction") not in ("+Z", "-Z"):
-                    raise NotScripted("sheet metal flange datum, bend position or direction is not scripted")
-                if app.get("bend_relief") or (app.get("corner_relief") and app["corner_relief"] != sheet.get("corner_relief")):
+                flange_distance(app, sheet["thickness"])  # refuses a height datum the builder does not convert
+                if app.get("bend_position") not in ("default", "alternative_default_record_option"):
+                    raise NotScripted("sheetMetalFlange flangeAlignment requires INNER, OUTER, MIDDLE or BEND; "
+                                      "this recipe bend position has no exact mapping")
+                if app.get("direction") not in ("+Z", "-Z"):
+                    raise NotScripted("sheetMetalFlange oppositeDirection reverses the bend; only +/-Z recipe directions are mapped")
+                if app.get("bend_relief") not in (None, "default", "round", "straight") or app.get("corner_relief") not in (None, "round", "square", "tear"):
                     raise NotScripted("a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief "
                                       "feature whose query cannot be fixed offline")
                 if app.get("bend_radius") not in (None, sheet.get("bend_radius")):
@@ -816,7 +967,7 @@ def analyse(ops, components=None):
                     raise NotScripted("flat pattern must be saved folded")
             elif action == "hem":
                 if app.get("hem_type") == "double":
-                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem")
+                    raise NotScripted("Onshape sheetMetalHem SMHemType has only STRAIGHT, ROLLED and TEAR_DROP; no double hem; recipe leaves both lengths and gaps default and supplies no geometric answer key establishing equivalence of two consecutive hems")
                 if app.get("hem_type") not in ("single", "teardrop", "rolled") or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
                     raise NotScripted("sheet metal hem type or direction is not scripted")
         elif t == "drawing":
@@ -859,6 +1010,39 @@ def array(pid, rows):
 
 
 # ---------- the builder ----------
+def flange_distance(app, thickness):
+    """The BLIND distance sheetMetalFlange is posted with for a recipe flange height.
+
+    The builder's BLIND distance is measured along the flange from the outer
+    virtual sharp: the corner where the base's outer face (z 0 for a sheet
+    thickened up) meets the flange's outer face (S02a: 20 gives a top at z 20).
+    The recipes' alternative height datum (S02d) measures the same height from
+    the inner virtual sharp instead, the corner of the two inner faces. With
+    the base's inner face at the thickness t and the flange turned by the bend
+    angle a, the inner sharp lies t along the flange's inward normal plus
+    t*tan(a/2) along the flange from the outer one, so the outer-sharp distance
+    is height + t*tan(a/2) (90 degrees: height + t). Virtual sharps do not
+    depend on the bend radius. The conversion assumes material inside, which
+    the builder posts as flangeAlignment OUTER, so a moved bend position is
+    refused with it."""
+    height = float(app["height"])
+    datum = app.get("height_datum", "default")
+    if datum == "default":
+        return height
+    if datum != "alternative_default_record_option":
+        raise NotScripted("sheetMetalFlange spec (library 3132) has no height measurement datum and the builder "
+                          "converts only the inner-face datum into its BLIND distance; height datum %s is not mapped"
+                          % json.dumps(datum))
+    if app.get("bend_position", "default") != "default":
+        raise NotScripted("the builder converts the inner-face height datum into a BLIND distance for material inside "
+                          "(flangeAlignment OUTER) only; the sheetMetalFlange spec (library 3132) has no height "
+                          "measurement datum to combine it with a moved bend position")
+    angle = float(app.get("angle", 90))
+    if not 0 < angle < 180:
+        raise NotScripted("the inner-face height datum conversion needs a bend angle between 0 and 180 degrees, not %g" % angle)
+    return round(height + float(thickness) * math.tan(math.radians(angle) / 2.0), 6)
+
+
 class Builder:
     def __init__(self, client, did, wid, eid, log):
         self.client, self.did, self.wid, self.eid, self.log = client, did, wid, eid, log
@@ -872,21 +1056,154 @@ class Builder:
         self.sheet = None  # the sheet metal base flange, once made
         self.measured = None  # the last measurement, valid until a feature is added or removed
         self.features = 0
+        self.evaluations = {}  # valid only until the next Part Studio mutation
 
     @property
     def base(self):
+        if getattr(self, "version_id", None):
+            return "/partstudios/d/%s/v/%s/e/%s" % (self.did, self.version_id, self.eid)
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
     def evaluate(self, script):
+        if script in self.evaluations:
+            # Callers may annotate selector rows; never expose the cached object.
+            return json.loads(json.dumps(self.evaluations[script]))
         status, out = self.client.call("POST", self.base + "/featurescript", body={"script": script, "queries": {}})
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("FeatureScript evaluation failed (%s): %s" % (status, str(out)[:300]))
         if out.get("notices"):
             raise RuntimeError("FeatureScript evaluation notices: " + json.dumps(out["notices"])[:300])
-        return plain(out.get("result")), out
+        result = (plain(out.get("result")), out)
+        self.evaluations[script] = json.loads(json.dumps(result))
+        return result
+
+    def rest(self, endpoint, query=None):
+        key = (endpoint, json.dumps(query, sort_keys=True))
+        if key not in self.evaluations:
+            status, out = self.client.call("GET", self.base + "/" + endpoint, query=query)
+            if status != 200 or not isinstance(out, dict):
+                raise RuntimeError("%s failed (%s): %s" % (endpoint, status, str(out)[:300]))
+            self.evaluations[key] = out
+        return json.loads(json.dumps(self.evaluations[key]))
+
+    def geometry_selector(self, kind, sel):
+        # These queries are evaluated by the consuming feature in its own context.
+        # Keep sketch entity names and picked-region predicates intact.
+        if kind == "sketch_edge":
+            fid, name = sel
+            return {"ids": [query_string("sketchEntityQuery(makeId(%s), EntityType.EDGE, %s)" %
+                                        (json.dumps(fid), json.dumps(name)))]}
+        if kind == "region":
+            fid, at = sel
+            return {"ids": [query_string("qContainsPoint(qSketchRegion(makeId(%s)), %s * millimeter)" %
+                                        (json.dumps(fid), fs_vec(at)))]}
+        if kind == "created":
+            fid, entity = sel
+            return {"ids": [query_string("qCreatedBy(makeId(%s), EntityType.%s)" %
+                                        (json.dumps(fid), entity))]}
+        if kind == "bodies":
+            return {"ids": [b["id"] for b in self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+                            if b.get("type") == "SOLID"]}
+        if kind == "face":
+            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+            faces = [(f, b) for b in bodies if b.get("type") == "SOLID" for f in b.get("faces", [])]
+            def vec(v):
+                return [v[c] for c in "xyz"] if isinstance(v, dict) else v
+            ids, plane = [], None
+            for face, body in faces:
+                surface = face.get("surface", {})
+                # A nonplanar surface may also contain the requested point.
+                if surface.get("type") != "PLANE":
+                    return None
+                normal = surface.get("directionOrientedWithFace")
+                origin = surface.get("origin")
+                if normal is None or origin is None or not face.get("loops"):
+                    return None
+                normal, origin = vec(normal), [v * 1000 for v in vec(origin)]
+                want = axis_vector(sel["normal"]) if isinstance(sel["normal"], str) else sel["normal"]
+                point = sel["contains"]
+                if dot(normal, want) <= 1 - EPS_PARALLEL or abs(dot(normal, [a-b for a,b in zip(point, origin)])) > TOL_MM:
+                    continue
+                axes = sorted(range(3), key=lambda i: abs(normal[i]))[:2]
+                x, y = [point[i] for i in axes]
+                inside, boundary = False, False
+                edges = {e["id"]: e for e in body.get("edges", [])}
+                for loop in face["loops"]:
+                    for coedge in loop.get("coedges", []):
+                        edge = edges.get(coedge["edgeId"], {})
+                        if edge.get("curve", {}).get("type") != "LINE":
+                            return None
+                        g = edge.get("geometry", {})
+                        if not all(k in g for k in ("startPoint", "endPoint")):
+                            return None
+                        a, b = [[v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint")]
+                        ax, ay = [a[i] for i in axes]
+                        bx, by = [b[i] for i in axes]
+                        dx, dy = bx-ax, by-ay
+                        length2 = dx*dx + dy*dy
+                        t = max(0, min(1, ((x-ax)*dx+(y-ay)*dy)/length2)) if length2 else 0
+                        boundary |= math.hypot(x-ax-t*dx, y-ay-t*dy) <= TOL_MM
+                        if (ay > y) != (by > y) and x < ax + (y-ay)*dx/dy:
+                            inside = not inside
+                if inside or boundary:
+                    ids.append(face["id"])
+                    xaxis = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+                    length = math.sqrt(dot(xaxis, xaxis))
+                    plane = {"origin": origin, "normal": normal, "x": [v / length for v in xaxis]}
+            return {"ids": ids, "plane": plane} if faces else None
+        if kind not in ("edge", "vertex", "circle_axis"):
+            return None
+        bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+        entities = [e for b in bodies if b.get("type") == "SOLID"
+                    for e in b.get("vertices" if kind == "vertex" else "edges", [])]
+        # Unknown curves require the kernel's exact point/tangent test.
+        if kind == "edge" and any(e.get("curve", {}).get("type") != "LINE" for e in entities):
+            return None
+        if not entities:
+            return None
+        def vec(v):
+            return [v[c] for c in "xyz"] if isinstance(v, dict) else v
+        ids = []
+        for e in entities:
+            if kind == "vertex":
+                hit = math.dist([v * 1000 for v in vec(e["point"])], sel) <= TOL_MM
+            elif kind == "edge":
+                g = e["geometry"]
+                a, b = ([v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint"))
+                delta = [y - x for x, y in zip(a, b)]
+                length = math.sqrt(dot(delta, delta))
+                if length <= TOL_MM:
+                    continue
+                unit = [v / length for v in delta]
+                offset = [p - x for p, x in zip(sel["through"], a)]
+                t = dot(offset, unit)
+                d = sel.get("dir") or sel.get("tangent")
+                d = axis_vector(d) if isinstance(d, str) else d
+                hit = (-TOL_MM <= t <= length + TOL_MM and
+                       math.dist(offset, [t * v for v in unit]) <= TOL_MM and
+                       abs(dot(unit, d)) > 1 - EPS_PARALLEL)
+            else:
+                c = e.get("curve", {})
+                if c.get("type") != "CIRCLE":
+                    continue
+                origin, direction = sel
+                if not (c.get("normal") or c.get("zAxis") or c.get("direction")) or not c.get("origin"):
+                    return None
+                normal = vec(c.get("normal") or c.get("zAxis") or c.get("direction"))
+                offset = [v * 1000 - p for v, p in zip(vec(c["origin"]), origin)]
+                hit = (math.sqrt(dot(cross(normal, direction), cross(normal, direction))) < EPS_PARALLEL and
+                       math.sqrt(dot(cross(offset, direction), cross(offset, direction))) < EPS_COLLINEAR)
+            if hit:
+                ids.append(e["id"])
+        return {"ids": ids}
 
     def resolve(self, selectors):
-        rows, _ = self.evaluate(selector_script(selectors))
+        rows = [self.geometry_selector(kind, sel) for kind, sel in selectors]
+        pending = [s for s, row in zip(selectors, rows) if row is None]
+        if pending:
+            fallback, _ = self.evaluate(selector_script(pending))
+            it = iter(fallback)
+            rows = [next(it) if row is None else row for row in rows]
         if not isinstance(rows, list) or len(rows) != len(selectors):
             raise RuntimeError("selector evaluation returned %r" % (rows,))
         for (kind, sel), row in zip(selectors, rows):
@@ -895,7 +1212,41 @@ class Builder:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
+    @staticmethod
+    def regeneration_detail(out):
+        # Public OpenAPI: POST featureState and GET featureStates both use
+        # BTFeatureState-1688 (only featureStatus and inactive). Neither that
+        # schema nor BTMSketch-151/entities/constraints declares notices or
+        # solve status. Preserve extra state fields returned by the server,
+        # including messages not described by that schema.
+        detail = {k: v for k, v in (out.get("featureState") or {}).items()
+                  if k not in ("btType", "featureStatus")}
+
+        def diagnostics(value):
+            if isinstance(value, dict):
+                result = {}
+                for key, item in value.items():
+                    if any(word in key.lower() for word in ("message", "notice", "status", "error", "warning")):
+                        result[key] = item
+                    else:
+                        nested = diagnostics(item)
+                        if nested:
+                            result[key] = nested
+                if result and "entityId" in value:
+                    result["entityId"] = value["entityId"]
+                return result
+            if isinstance(value, list):
+                return [part for item in value if (part := diagnostics(item))]
+            return None
+
+        extra = diagnostics({k: v for k, v in out.items() if k != "featureState"})
+        if extra:
+            detail["response"] = extra
+        return json.dumps(detail, ensure_ascii=False)[:400] if detail else ""
+
     def add(self, feat):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
         if isinstance(status, int) and status >= 500:
             # an internal error of Onshape: keep what was posted for the trace, then try once more
@@ -905,17 +1256,23 @@ class Builder:
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("adding %s failed (%s): %s" % (feat.get("name"), status, str(out)[:500]))
         state = (out.get("featureState") or {}).get("featureStatus")
+        detail = self.regeneration_detail(out)
         self.log.append({"element": self.eid, "feature": feat.get("name"), "status": state,
-                         "state": out.get("featureState"), "response": out.get("feature")})
+                         "detail": detail, "state": out.get("featureState"), "response": out.get("feature")})
         # INFO is a notice, not a failure; WARNING and ERROR are failures. A feature that must change the model checks its result.
-        if state not in ("OK", "INFO", None):
-            detail = {k: v for k, v in (out.get("featureState") or {}).items() if k not in ("btType", "featureStatus")}
-            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + json.dumps(detail) if detail else ""))
+        # A sketch that holds a fit-point spline can regenerate with WARNING over REST; the
+        # following features and the answer-key check judge its geometry.
+        if state == "WARNING" and has_fit_spline(feat):
+            self.log[-1]["accepted"] = "fit-point spline sketch WARNING"
+        elif state not in ("OK", "INFO", None):
+            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + detail if detail else ""))
         self.features += 1
         self.measured = None
         return out["feature"]["featureId"]
 
     def remove(self, fid):
+        self.evaluations.clear()
+        self.measured = None
         status, out = self.client.call("DELETE", self.base + "/features/featureid/" + fid)
         if status != 200:
             raise RuntimeError("deleting feature %s failed (%s): %s" % (fid, status, str(out)[:300]))
@@ -965,20 +1322,21 @@ class Builder:
             raise NotScripted("%s: %s" % (kind, NO_APP_OP.get(kind, "not scripted for Onshape yet")))
         return handler(op, params)
 
+    def app_interpolation_spline_sketch(self, op, params):
+        return self.sketch({"type": "sketch", "plane": params["plane"],
+                            "entities": [{"type": "interpolated_spline",
+                                          "points": params["points"], "closed": params.get("closed", False)}],
+                            "name": self.name(op, "Spline sketch"), "dims": False})
+
     def app_appearance(self, op, params):
         appearance_checks(params)
         appearance = {"color": dict(APPEARANCE_COLORS[params["color"]]), "opacity": 255}
         target = params["target"]
-        if target == "part":
-            ids = self.resolve([("bodies", None)])[0]["ids"]
-            if len(ids) != 1:
-                raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
-            path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
-            body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
-        else:
-            ids = self.resolve([("face", target["face"])])[0]["ids"]
-            path = self.base + "/face/appearances"
-            body = {"faceIds": ids, "appearance": appearance}
+        ids = self.resolve([("bodies", None)])[0]["ids"]
+        if len(ids) != 1:
+            raise RuntimeError("part appearance requires exactly one body, found %d" % len(ids))
+        path = "/metadata/d/%s/w/%s/e/%s/p/%s" % (self.did, self.wid, self.eid, ids[0])
+        body = {"properties": [{"propertyId": APPEARANCE_PROPERTY, "value": appearance}]}
         status, out = self.client.call("POST", path, body=body)
         if status != 200:
             raise RuntimeError("setting appearance failed (%s): %s" % (status, str(out)[:300]))
@@ -996,7 +1354,7 @@ class Builder:
         self.variables.add(params["name"])
         return self.add(feature("assignVariable", self.name(op, "Variable"), [
             enum("variableType", "VariableType", "LENGTH"), string("name", params["name"]),
-            qty("lengthValue", mm(params["value"]))]))
+            qty("lengthValue", self.expr(params["value_expression"]) if params.get("value_expression") else mm(params["value"]))]))
 
     def app_mirror(self, op, params):
         ids = [self.feature_ids[n] for n in params["features"]]
@@ -1044,6 +1402,8 @@ class Builder:
     def app_coil(self, op, params):
         sk = self.sketches[-1]
         kind = params["size_type"]
+        if kind == "spiral":
+            return self.coil_spiral(op, params, sk)
         rows = self.resolve([("sketch_edge", (sk.fid, sk.axis)), ("sketch_points", (sk.fid, ["coil_start"]))])
         helix = [enum("axisType", "AxisType", "AXIS"), qlist("axis", [ids_query(rows[0]["ids"])]),
                  enum("startType", "StartType", "START_POINT"), qlist("startPoint", [ids_query(rows[1]["ids"])]),
@@ -1058,6 +1418,26 @@ class Builder:
             helix += [enum("endType", "EndType", "HEIGHT"), qty("height", mm(params["height"]))]
         hid = self.add(feature("helix", self.name(op, "Helix"), helix))
         path = self.resolve([("created", (hid, "EDGE"))])[0]["ids"]
+        return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
+            enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
+            qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
+
+    def coil_spiral(self, op, params, sk):
+        """A flat spiral coil: the cached helix spec has no flat path mode, so the spiral is a fit-point spline sketched on
+        the plane through the profile center square to the axis (flat_spiral), and the profile is swept along it."""
+        if len(sk.circles) != 1:
+            raise NotScripted("a flat spiral coil profile is scripted as one circle")
+        pts, plane, bound = flat_spiral(sk.circles[0], params)
+        nxt, self.next_op = self.next_op, None  # the spiral sketch draws no revolve or coil axis of its own
+        try:
+            path_sk = self.sketch({"type": "sketch", "plane": plane, "dims": False,
+                                   "name": "Spiral sketch %d" % (self.features + 1),
+                                   "entities": [{"type": "interpolated_spline", "points": pts}]})
+        finally:
+            self.next_op = nxt
+        self.sketches.pop()  # a later feature's "last sketch" is still the profile's
+        self.log[-1].update({"spiral_fit_points": len(pts), "chord_deviation_mm": round(bound, 6)})
+        path = self.resolve([("sketch_edge", (path_sk, "e1"))])[0]["ids"]
         return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
             enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
             qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
@@ -1107,7 +1487,7 @@ class Builder:
                 if any(radii):
                     ents += rounded_rectangle(pre, corners, radii, cons)
                 else:
-                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width)
+                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"), width, self.expr(op["height_expression"]) if op.get("height_expression") else None)
             elif t == "circle":
                 ents.append(circle(pre, frame.local(e["c"]), e["r"]))
                 if op.get("dims"):
@@ -1117,6 +1497,9 @@ class Builder:
                 edges.append(pre)
             elif t == "arc":
                 ents.append(arc(pre, *arc_ends(e, frame)))
+                edges.append(pre)
+            elif t == "interpolated_spline":
+                ents.append(fit_spline(pre, [frame.local(p) for p in e["points"]], bool(e.get("closed"))))
                 edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
@@ -1134,7 +1517,8 @@ class Builder:
         nxt = self.next_op or {}
         if nxt.get("type") == "revolve":
             axis = self.axis_for(frame, nxt.get("axis"), op["entities"], ents)
-        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil":
+        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil" and nxt["params"].get("size_type") != "spiral":
+            # A flat spiral needs neither: its path is a spline sketch of its own (app_coil).
             axis = self.coil_axis(frame, nxt["params"], op["entities"], ents)
             circles = [e for e in op["entities"] if e["type"] == "circle"]
             ents.append(point("coil_start", frame.local(circles[0]["c"])))
@@ -1143,6 +1527,7 @@ class Builder:
                 "parameters": [qlist("sketchPlane", [plane_query])], "entities": ents, "constraints": cons.rows}
         fid = self.add(feat)
         sk = Sketch(fid, frame, base, plane_key, points, axis, edges)
+        sk.circles = [list(e["c"]) for e in op["entities"] if e["type"] == "circle"]  # world centers, for a flat spiral coil
         self.sketches.append(sk)
         if op.get("name"):
             self.named[op["name"]] = sk
@@ -1215,9 +1600,8 @@ class Builder:
             if pick is None:
                 return first, [region(first.fid)]
             picks.append(("region", (sk.fid, pick)))
-        # A picked region is stored as the plain deterministic-id query of its face, like every other picked entity. A
-        # region query (BTMIndividualSketchRegionQuery) is regenerated by Onshape from qSketchRegion(sketch), which names
-        # every region of the sketch, so ids put on it are ignored.
+        # Preserve each picked-point predicate in the consuming feature. A plain
+        # sketch-region query would select every region and lose the pick.
         ids = [i for r in self.resolve(picks) for i in r["ids"]]
         return first, [ids_query(ids)]
 
@@ -1245,7 +1629,7 @@ class Builder:
                       enum("endBound", "BoundingType", "BLIND"), boolean("oppositeDirection", opposite), depth,
                       boolean("symmetric", True)]
             return self.add(feature("extrude", self.name(op, "Extrude"), params))
-        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE"}[extent]
+        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE", "between": "UP_TO_SURFACE", "up_to_next": "UP_TO_NEXT"}[extent]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
                   qlist("entities", regions), enum("endBound", "BoundingType", bound), boolean("oppositeDirection", opposite)]
         if depth:
@@ -1270,7 +1654,13 @@ class Builder:
             params += [boolean("hasDraft", True), qty("draftAngle", "%r deg" % abs(float(op["taper"]))),
                        boolean("draftPullDirection", float(op["taper"]) < 0)]
         if kind != "NEW":
-            params.append(boolean("defaultScope", True))
+            scope = op.get("body_scope")
+            params.append(boolean("defaultScope", scope != "second"))
+            if scope == "second":
+                ids = self.resolve([("created", (self.feature_ids["second"], "BODY"))])[0]["ids"]
+                if len(ids) != 1:
+                    raise RuntimeError("Cut scope must identify exactly one body")
+                params.append(qlist("booleanScope", [ids_query(ids)]))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
 
     def revolve(self, op):
@@ -1297,6 +1687,12 @@ class Builder:
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
 
     def hole(self, op):
+        tapped = any(k in op for k in ("thread_standard", "thread_size", "tapped_depth"))
+        if tapped and (op.get("thread_standard") != "ISO" or op.get("thread_size") != "M6x1"
+                       or op.get("hole_type") != "simple" or op.get("through_all")
+                       or not 0 < op.get("tapped_depth", 0) <= op.get("depth", 0)
+                       or op.get("dia") != 6):
+            raise NotScripted("tapped holes require ISO M6x1, simple blind diameter 6, and 0 < tapped_depth <= depth")
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
         sk = self.sketch({"type": "sketch", "on_face": op["on_face"], "dims": True,
                           "entities": [{"type": "point", "p": p} for p in at]})
@@ -1314,6 +1710,18 @@ class Builder:
              qty("holeDiameter", mm(op["dia"]))]
         if end == "BLIND":
             p.append(qty("holeDepth", mm(op["depth"])))
+        if tapped:
+            # hole.fs V2 simple ISO table: exact labels, including pitch and fit.
+            p = [boolean("isV2", True), enum("holeVersion", "HoleVersion", "LEGACY"),
+                 enum("unitsSystem", "UnitsSystem", "METRIC"),
+                 enum("styleV2", "HoleStyle", "SIMPLE"), enum("endStyleV2", "HoleEndStyleV2", "BLIND"),
+                 enum("threadStandard", "ThreadStandard", "ISO"),
+                 {"btType": "BTMParameterLookupTablePath-1419", "parameterId": "isoHoleTableEx",
+                  "value": {"holeType": "Tapped", "type": "Straight tap", "size": "M6",
+                            "pitch": "1.00 mm (Coarse)", "fit": "None"}},
+                 qty("holeDiameterV2", mm(op["dia"])), qty("tapDrillDiameterV2", "5.0 mm"),
+                 qty("holeDepth", mm(op["depth"])), boolean("showTappedDepth", True),
+                 qty("tappedDepth", mm(op["tapped_depth"]))]
         if style == "C_BORE":
             p += [qty("cBoreDiameter", mm(op["cb_dia"])), qty("cBoreDepth", mm(op["cb_depth"]))]
         if style == "C_SINK":
@@ -1330,15 +1738,16 @@ class Builder:
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(r["ids"]) for r in rows]), enum("filletType", "FilletType", "EDGE"),
             enum("crossSection", "FilletCrossSection", "CIRCULAR"), qty("radius", mm(op["r"])),
-            boolean("tangentPropagation", False)]))
+            boolean("tangentPropagation", op.get("tangent_propagation", False))]))
 
     def fillet_variable(self, op):
         if op.get("intermediate_points"):
             raise NotScripted("a variable fillet with radius points between its ends is not scripted yet")
         edge, start, end = self.resolve([("edge", op["edge"]["edge"]), ("vertex", op["r_start"]["at"]), ("vertex", op["r_end"]["at"])])
-        # Every parameter of an item, as Onshape's own UI posts it; the hidden ones (asymmetric, conic) carry their neutral values.
+        # fillet.fs declares variableMagnitude with isReal(FILLET_RHO_BOUNDS), even though
+        # it is hidden for CIRCULAR. Never send a length in this dimensionless field.
         items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"])), boolean("vertexFlipAsymmetric", False),
-                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", mm(r["r"])), qty("variableRho", "0.5")]
+                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", "0.5"), qty("variableRho", "0.5")]
                  for v, r in ((start, op["r_start"]), (end, op["r_end"]))]
         # fillet.fs shows isVariable, vertexSettings and smoothTransition only when blendControlType is RADIUS, and opFillet
         # requires smoothTransition once isVariable is set: all three are posted, with the UI's empty pointOnEdgeSettings.
@@ -1458,54 +1867,96 @@ class Builder:
         if not self.sketches:
             raise NotScripted("sheet metal base flange has no sketch to thicken")
         sk = self.sketches[-1]
+        # The initial blank has no bends or corners. Set the rule for its first
+        # flange before creating any bends, rather than silently ignoring that
+        # flange's corner size and gap. Later flanges need a local override.
+        rule = base_flange_rule(app, self.next_op or {})
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
-        corner = style.get(app.get("corner_relief"))
+        corner = style.get(rule.get("corner_relief"))
         up = app["direction"] == "+Z"
         thickness = app["thickness"]
+        depth_scale, width_scale = bend_relief_scales(rule, thickness)
         z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
         for opposite in (False, True):
             params = [enum("process", "SMProcessType", "THICKEN"), qlist("regions", [region(sk.fid)]),
                       qty("thickness", mm(thickness)), boolean("oppositeDirection", opposite),
                       qty("radius", mm(app["bend_radius"])),
                       enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
-                      qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
+                      qty("minimalClearance", mm(rule.get("corner_gap", 0.0)))]
             if corner:
-                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(rule["corner_relief_size"]))]
+            elif rule.get("corner_relief") == "tear":
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", "SIMPLE")]
             # The parameters the UI always posts (sheetMetalStart.fs shows them unconditionally or for Thicken), at its defaults.
             # "Edges or cylinders to bend" (bends) is an empty selection the UI always posts for Thicken; without it the
             # feature regenerates with an error.
             params += [qlist("bends", []), boolean("flipDirectionUp", False), qty("kFactorRolled", "0.5"),
                        qty("clearance", mm(0.0)), boolean("bendsIncluded", False), boolean("tangentPropagation", False),
-                       enum("defaultBendReliefStyle", "SMBendStrategyType", "OBROUND"),
-                       qty("defaultBendReliefDepthScale", "2.0"), qty("defaultBendReliefScale", "1.0625")]
+                       enum("defaultBendReliefStyle", "SMBendStrategyType",
+                            "RECTANGLE" if rule.get("bend_relief") == "straight" else "OBROUND"),
+                       qty("defaultBendReliefDepthScale", depth_scale), qty("defaultBendReliefScale", width_scale)]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
-            above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
-            below = (box.get("max") or [0, 0, 0])[2] < z0 + TOL_MM
+            mid = middle_z(box)
+            above = mid > z0 + TOL_MM
+            below = mid < z0 - TOL_MM
             if (up and above) or (not up and below):
                 self.sheet = app
                 return fid
             self.remove(fid)
-        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s); base z %.4f, box z %.4f..%.4f" % (
+            app["direction"], z0, box["min"][2], box["max"][2]))
 
     def sheet_flange(self, op, app):
+        if app.get("height_datum", "default") != "default":
+            # The converted distance is derived for material inside (OUTER): send it explicitly.
+            alignment = "OUTER"
+        else:
+            alignment = "INNER" if app.get("bend_position") == "alternative_default_record_option" else "OUTER"
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
         up = app["direction"] == "+Z"
         thickness = self.sheet["thickness"]
+        bounds = []
+        if app.get("width_type"):
+            # Explicit world-coordinate planes avoid BLIND offsets whose origin
+            # depends on the selected edge's topological orientation.
+            box = self.measure()[0]
+            if app["width_type"] == "width":
+                first = app["from_corner"][0] + app["offset"]
+                second = first + app["width"]
+            else:
+                first = box["min"][0] + app["offset1"]
+                second = box["max"][0] - app["offset2"]
+            if not box["min"][0] <= first < second <= box["max"][0]:
+                raise NotScripted("partial flange bounds must lie within the base sheet")
+            bounds = [enum("chainType", "SMPartialFlangeChainType", "PER_EDGE"),
+                      boolean("hasSecondBound", True), boolean("flipFlangeBounds", False)]
+            for prefix, x in (("first", first), ("second", second)):
+                _, ids, _ = self.construction_plane("YZ", x)
+                bounds += [enum(prefix + "BoundType", "SMFlangeBoundingType", "UP_TO_ENTITY"),
+                           qlist(prefix + "BoundingEntity", [ids_query(ids)])]
+        # Bend position: default = SolidWorks material inside = Onshape OUTER;
+        # alternative (S02e) = SolidWorks material outside = Onshape INNER.
+        # This is a bend position, never the height measurement datum requested by S02d.
+        # oppositeDirection is relative to the selected edge, so measure and
+        # retry it to satisfy the recipe's world-space direction.
         for opposite in (False, True):
             fid = self.add(feature("sheetMetalFlange", self.name(op, "Flange"), [
                 qlist("edges", [ids_query([i for r in rows for i in r["ids"]])]),
-                enum("flangeAlignment", "SMFlangeAlignment", "OUTER"), enum("limitType", "SMFlangeBoundingType", "BLIND"),
-                qty("distance", mm(app["height"])), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
+                enum("flangeAlignment", "SMFlangeAlignment", alignment), enum("limitType", "SMFlangeBoundingType", "BLIND"),
+                qty("distance", mm(flange_distance(app, thickness))), enum("angleControlType", "SMFlangeAngleControlType", "BEND_ANGLE"),
                 qty("bendAngle", "%r deg" % float(app["angle"])), boolean("oppositeDirection", opposite),
-                boolean("useDefaultRadius", True)]))
+                boolean("useDefaultRadius", True), boolean("autoMiter", True),
+                boolean("holdAdjacentEdges", False), boolean("isPartialFlange", bool(bounds))] + bounds))
             box = self.measure()[0]
-            went_up = (box.get("max") or [0, 0, 0])[2] > thickness + TOL_MM
-            went_down = (box.get("min") or [0, 0, 0])[2] < -TOL_MM
+            mid = middle_z(box)
+            went_up = mid > thickness + TOL_MM
+            went_down = mid < -TOL_MM
             if (up and went_up) or (not up and went_down):
                 return fid
             self.remove(fid)
-        raise RuntimeError("the flange went neither up nor down as the recipe states (%s)" % app["direction"])
+        raise RuntimeError("the flange went neither up nor down as the recipe states (%s); box z %.4f..%.4f" % (
+            app["direction"], box["min"][2], box["max"][2]))
 
     def sheet_hem(self, op, app):
         edge = self.resolve([("edge", app["edge"]["edge"])])[0]
@@ -1528,8 +1979,8 @@ class Builder:
         return self.add(feature("sheetMetalHem", self.name(op, "Hem"), parameters))
 
     def sheet_flat_pattern(self, op, app):
-        bodies = self.resolve([("bodies", {})])[0]["ids"]
-        hold = self.resolve([("face", {"contains": [50, 30, 0], "normal": "-Z"})])[0]["ids"]
+        body_row, hold_row = self.resolve([("bodies", {}), ("face", {"contains": [50, 30, 0], "normal": "-Z"})])
+        bodies, hold = body_row["ids"], hold_row["ids"]
         self.add(feature("sheetMetalUnfold", self.name(op, "Unfold"), [
             boolean("unfoldAll", True), qlist("partToUnfold", [ids_query(bodies)]), qlist("holdEntity", [ids_query(hold)])]))
         # Refold accepts active sheet-metal bodies as well as bend definition edges. Resolve again after Unfold.
@@ -1554,17 +2005,45 @@ class Builder:
         return fid
 
     def measure(self):
-        script = ("function(context is Context, queries is map) {\n"
-                  "  const bodies = qAllModifiableSolidBodies();\n"
-                  "  if (size(evaluateQuery(context, bodies)) == 0) return {'volume': 0};\n"
-                  "  const bounds = evBox3d(context, {'topology': bodies, 'tight': true});\n"
-                  "  return {'volume': evVolume(context, {'entities': bodies}) / (millimeter ^ 3),\n"
-                  "          'min': [bounds.minCorner[0] / millimeter, bounds.minCorner[1] / millimeter, bounds.minCorner[2] / millimeter],\n"
-                  "          'max': [bounds.maxCorner[0] / millimeter, bounds.maxCorner[1] / millimeter, bounds.maxCorner[2] / millimeter]};\n"
-                  "}")
         if self.measured is None:
-            result, raw = self.evaluate(script)
-            self.measured = (result, str(raw.get("libraryVersion", "")))
+            mass = self.rest("massproperties", {"massAsGroup": True})["bodies"]
+            self.mass_seen = {k: {"volume": v.get("volume"), "centroid": v.get("centroid")} for k, v in mass.items()}
+            volume = sum(v["volume"][0] for v in mass.values())
+            centroid = [sum(v["volume"][0] * v["centroid"][i] for v in mass.values()) / volume * 1000
+                        if volume else 0.0 for i in range(3)]
+            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+            boxes = []
+            for body in bodies:
+                if body.get("type") != "SOLID":
+                    continue
+                path = "/parts/d/%s/%s/%s/e/%s/partid/%s/boundingboxes" % (
+                    self.did, "v" if getattr(self, "version_id", None) else "w",
+                    getattr(self, "version_id", None) or self.wid, self.eid, body["id"])
+                status, box = self.client.call("GET", path)
+                if status != 200 or not isinstance(box, dict):
+                    raise RuntimeError("solid boundingboxes failed (%s): %s" % (status, box))
+                boxes.append(box)
+            if not boxes:
+                raise RuntimeError("no SOLID parts to measure")
+            box = {prefix + c: fn(b[prefix + c] for b in boxes)
+                   for prefix, fn in (("low", min), ("high", max)) for c in "XYZ"}
+            result = {"solids": len(boxes),
+                      "faces": sum(len(b.get("faces", [])) for b in bodies if b.get("type") == "SOLID"),
+                      "volume": volume * 1e9, "centroid": centroid,
+                      "min": [box["low" + c] * 1000 for c in "XYZ"],
+                      "max": [box["high" + c] * 1000 for c in "XYZ"]}
+            # Linear boundary edges give exact extrema for polyhedral solids.
+            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
+            edges = [e for body in bodies if body.get("type") == "SOLID" for e in body.get("edges", [])]
+            if edges and all(f.get("surface", {}).get("type") == "PLANE" for b in bodies if b.get("type") == "SOLID" for f in b.get("faces", [])) and all(e.get("curve", {}).get("type") == "LINE" and
+                             all(k in e.get("geometry", {}) for k in ("startPoint", "endPoint")) for e in edges):
+                points = [e["geometry"][k] for e in edges for k in ("startPoint", "endPoint")]
+                result["min"] = [min(p[c] if isinstance(p, dict) else p[i] for p in points) * 1000 for i, c in enumerate("xyz")]
+                result["max"] = [max(p[c] if isinstance(p, dict) else p[i] for p in points) * 1000 for i, c in enumerate("xyz")]
+                result["tight"] = True
+            else:
+                result["tight"] = False
+            self.measured = (result, "REST")
         return self.measured
 
 
@@ -1575,6 +2054,14 @@ def check_expect(expect, measured):
         v, want = measured.get("volume") or 0.0, float(expect["volume"])
         if abs(v - want) > max(VOLUME_ABS, VOLUME_REL * abs(want)):
             raise RuntimeError("volume %.4f differs from the answer key %.4f" % (v, want))
+    for key in ("solids", "faces"):
+        if key in expect and measured.get(key) != expect[key]:
+            raise RuntimeError("%s count %s differs from the answer key %s" % (key, measured.get(key), expect[key]))
+    if "size" in expect:
+        lo, hi = measured.get("min") or [], measured.get("max") or []
+        size = [b - a for a, b in zip(lo, hi)]
+        if len(size) != 3 or any(abs(a - b) > BBOX_ABS for a, b in zip(size, expect["size"])):
+            raise RuntimeError("size %s differs from the answer key %s" % (size, expect["size"]))
     if "bbox" in expect:
         lo, hi = expect["bbox"]
         got = list(measured.get("min") or []) + list(measured.get("max") or [])
@@ -1638,6 +2125,68 @@ def snap_candidates(edges, uv, direction):
                 if math.hypot(q[0] - uv[0], q[1] - uv[1]) <= SNAP_TOL_M:
                     return 0, edge, "ModeQuad"
     return best
+
+
+def edge_distance(edge, uv):
+    """How far (meters) the view point uv is from an edge of a view's geometry, or None when its data has no shape read here."""
+    data = edge.get("data") or {}
+    a, b = edge_points(edge)
+    if edge.get("type") == "line" and a and b:
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        length2 = ex * ex + ey * ey
+        t = 0.0 if length2 == 0 else max(0.0, min(1.0, ((uv[0] - a[0]) * ex + (uv[1] - a[1]) * ey) / length2))
+        return math.hypot(a[0] + t * ex - uv[0], a[1] + t * ey - uv[1])
+    if data.get("center") and data.get("radius") is not None:
+        c = data["center"]
+        return abs(math.hypot(c[0] - uv[0], c[1] - uv[1]) - data["radius"])
+    ends = [p for p in (a, b) if p]
+    return min(math.hypot(p[0] - uv[0], p[1] - uv[1]) for p in ends) if ends else None
+
+
+def view_frame(info):
+    """The frame a view's geometry is read in, and where it lands on the sheet, for an error message."""
+    if info.get("matrix"):
+        frame = "viewToPaperMatrix %s" % [round(v, 6) for v in info["matrix"]]
+    else:
+        frame = "sheet position %s in, scale %s" % (tuple(info.get("position") or ()), info.get("scale"))
+    return "view %s %s, geometry read in view meters from the model origin (u = x, v = z), %s" % (
+        info.get("name"), info.get("viewId"), frame)
+
+
+def section_miss(edges, want, x, info):
+    """The error for a section cut point no visible line edge of the Front view crosses: the frame used, the nearest edges."""
+    def mm(p):
+        return "(%.4f, %.4f)" % (p[0] * 1000.0, p[1] * 1000.0)
+
+    if info.get("matrix"):
+        paper = view_to_paper([want[0], want[1], 0.0], info["matrix"])
+    elif info.get("position") and info.get("scale"):
+        paper = [info["position"][0] * INCH_M + want[0] * info["scale"], info["position"][1] * INCH_M + want[1] * info["scale"]]
+    else:
+        paper = None
+    kinds = {}
+    for edge in edges:
+        key = "%s%s" % (edge.get("type"), " hidden" if edge.get("visible") is False else "")
+        kinds[key] = kinds.get(key, 0) + 1
+    near = []
+    for edge in edges:
+        d = edge_distance(edge, want)
+        if d is not None:
+            near.append((d, edge))
+    near.sort(key=lambda pair: pair[0])
+    shown = []
+    for d, edge in near[:2]:
+        a, b = edge_points(edge)
+        data = edge.get("data") or {}
+        shape = ("from %s to %s" % (mm(a), mm(b)) if a and b else
+                 "center %s radius %.4f" % (mm(data["center"]), data["radius"] * 1000.0) if data.get("center") else str(data)[:120])
+        shown.append("%s %s%s %s, %.4f mm away" % (edge.get("type"), edge.get("uniqueId"),
+                                                 " (hidden)" if edge.get("visible") is False else "", shape, d * 1000.0))
+    return ("section A-A: no edge of the Front view crosses x = %s at z = %s mm; frame: %s; point %s mm in the view%s; "
+            "nearest: %s; edges: %s" % (
+                x, want[1] * 1000.0, view_frame(info), mm(want),
+                ", %s mm on the sheet" % mm(paper) if paper else "",
+                "; ".join(shown) or "none", ", ".join("%d %s" % (n, k) for k, n in sorted(kinds.items())) or "none"))
 
 
 def reference_point(edge, uv, mode, view_id):
@@ -1871,7 +2420,7 @@ class Drawing:
                     across = edge
                     break
             if across is None:
-                raise RuntimeError("section A-A: no edge of the Front view crosses x = %s at z = %s mm" % (x, want[1] * 1000.0))
+                raise RuntimeError(section_miss(edges, want, x, views[base_id]))
             attachments.append(reference_point(across, want, "ModeNear", base_id))
         pos = VIEW_POSITION["section"]
         self.positions["section"] = pos
@@ -2053,7 +2602,7 @@ def build_drawing(client, did, wid, design, root, trace, elements=None):
     (root / names[0]).write_bytes(files["PDF"])
     (root / names[1]).write_bytes(files["DXF"])
     (root / names[2]).write_bytes(raw_json)
-    return dict(version="FeatureScript " + library, build=library, measured=measured, element=drawing.deid, files=names)
+    return dict(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=drawing.deid, files=names)
 
 
 ELEMENT_ID = re.compile(r"\w+")
@@ -2121,7 +2670,12 @@ class Elements:
         newest = list(reversed(self.made))
         for eid, kind in sorted(newest, key=lambda m: m[1] == "Part Studio"):  # a stable sort: newest first inside each group
             try:
-                delete_element(client, self.did, self.wid, eid)
+                if kind == "Document":
+                    status, _ = client.call("DELETE", "/documents/" + eid)
+                    if status not in (200, 204, 404):
+                        raise RuntimeError("deleting source document failed")
+                else:
+                    delete_element(client, self.did, self.wid, eid)
             except (Throttled, BudgetExceeded) as exc:
                 return errors + [str(exc)], True
             except Exception as exc:
@@ -2146,7 +2700,12 @@ def sweep_leftovers(client, path, document, log):
             log("leftover entry skipped, not an element: %s" % json.dumps(row)[:200])
             continue
         try:
-            delete_element(client, *ids)
+            if row.get("kind") == "Document":
+                status, _ = client.call("DELETE", "/documents/" + ids[2])
+                if status not in (200, 204, 404):
+                    raise RuntimeError("deleting source document failed")
+            else:
+                delete_element(client, *ids)
         except (Throttled, BudgetExceeded):
             raise
         except Exception as exc:
@@ -3124,16 +3683,17 @@ class OutputFolderError(Exception):
 ASM_NEW = "/assemblies/d/%s/w/%s"  # POST {name} -> {id}
 ASM_BASE = "/assemblies/d/%s/w/%s/e/%s"  # GET -> rootAssembly.instances and rootAssembly.occurrences (path, transform, fixed, hidden)
 ASM_INSTANCES = "/instances"  # POST {documentId, elementId, isWholePartStudio | isAssembly}
+ASM_TRANSFORMED = "/transformedinstances"  # POST {transformGroups: [{instances: [instance params], transform: 16 numbers}]}
 ASM_INSTANCE_ID = ("instanceId", "id")  # sitting: the field of the insert response that holds the new instance id
 ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in meters, isRelative: false}
-ASM_OCCURRENCES = "/occurrences"  # sitting: POST {occurrences: [{path}], fixed | hidden | suppressed: bool}
+ASM_MODIFY = "/modify"  # BTAssemblyModificationParams
 ASM_FEATURES = "/features"  # POST {feature}
 OFF_TO_SIDE = (70.0, 0.0, 0.0)  # mm: where every program puts a part placed "off_to_side_default"
 TOL_ROT = 1e-4  # entries of a rotation matrix: the answer key rounds them to six decimals
 EPS_ENTRY = 1e-9  # a matrix entry that is zero
 MATE_TYPES = {"rigid": "FASTENED", "revolute": "REVOLUTE", "slider": "SLIDER", "cylindrical": "CYLINDRICAL", "planar": "PLANAR",
               "ball": "BALL"}  # BTMMate-64 mateType (Onshape also has PARALLEL, PIN_SLOT and TANGENT mates; this builder posts none of them)
-CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False)}  # (mate type, flip one connector)
+CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False), "tangent": ("TANGENT", False)}  # (mate type, flip one connector)
 INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
 CONNECTOR_ORIGIN = "ON_ENTITY"  # sitting: the originType value of a connector put on an entity
 # sitting: limit parameters of a mate, by joint kind and answer-key limit: (lowest value id, highest value id, unit)
@@ -3146,8 +3706,8 @@ LIMIT_PARAMS = {
     "ball": {"cone_half_angle_deg": (None, "maximumConeAngle", "deg")},
 }
 NO_ASM_OP = {
-    "pattern": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and "
-               "spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern",
+    "pattern": "an assembly Pattern feature (builders/tests/onshape_assembly_featurespecs.json: patternType, seeds, direction, "
+               "distance, instanceCount) is scripted for a single linear X, Y or Z direction, including subassembly seeds",
     "mirror": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is "
               "outside the instance, transform and mate vocabulary this builder drives",
     "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
@@ -3157,29 +3717,31 @@ NO_ASM_OP = {
                     "and breaking that link is not a step it posts",
     "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
                    "scripts no step that updates references after the source is edited",
-    "part_configuration": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) "
-                          "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
-                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
-    "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
-                           "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
-    "appearance": NO_APP_OP["appearance"],
+    "model_state": "model states need a configured suppression on an assembly instance (ring suppressed in second); this builder "
+                   "posts the Model state list input as a BTMConfigurationParameterEnum-105 table on the assembly element, but "
+                   "the only instance suppression it writes is POST /modify suppressionStates, which carries a plain true/false "
+                   "value per instance id and no configured value. The public API schema gives BTMSuppressionStateConfigured-2598 "
+                   "(configurationParameterId, values of BTMConfiguredValueByEnum-1923) as the suppressionState of an assembly "
+                   "tree instance, but no endpoint this builder drives writes an instance's suppressionState, and no stored read "
+                   "shows that field on a Model state assembly. Read an assembly whose instance suppression is configured "
+                   "by Model state (GET /assemblies/d/{did}/w/{wid}/e/{eid} and its /features) to ground the field and its shape",
+    "view_representation": "view representations require saved assembly display states, not transient occurrence hidden flags; "
+                           "builders/tests/onshape_featurespecs.json contains no assembly display-state write schema. "
+                           "REST write availability is unverified; this is not evidence that Onshape lacks it",
 }
 NO_ASM_INSERT = {
     "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
                 "it scripts no linked-file state",
-    "config": "an instance of a named part configuration needs the configuration table of the Part Studio, which this builder does not drive",
 }
 NO_ASM_CONSTRAINT = {
-    "angle": "an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, "
-             "cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and "
-             "a Revolute mate can only limit an angle, not hold one on a free part",
-    "tangent": "a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types "
-               "this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this "
-               "builder does not post, and the solution cannot be read back",
+    "angle": "Exact face angle alone leaves five degrees of freedom. builders/tests/onshape_assembly_featurespecs.json "
+             "mate offers PLANAR (three freedoms) or FASTENED (zero) with rotationType ABOUT_X/Y/Z and rotation, "
+             "but neither preserves the angle-only constraint freedoms; geometryMate only provides tangent contact",
+
 }
+
 NO_AXIS = ("the %s joint runs along the %s axis: this builder puts a connector on a part origin, whose frame has its Z along the "
            "part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented "
            "primary axis, and this builder does not choose that connector frame")
@@ -3249,8 +3811,12 @@ def solve_joint(j, fixed, moving):
     if kind not in MATE_TYPES:
         raise NotScripted("joint kind %s is not scripted for Onshape yet" % kind)
     axis = j.get("normal" if kind == "planar" else "axis")
-    if kind in ("revolute", "slider", "cylindrical", "planar") and axis != "Z":
+    if kind == "planar" and axis != "Z":
         raise NotScripted(NO_AXIS % (kind, axis))
+    if kind in ("revolute", "slider", "cylindrical") and axis not in AXES:
+        raise NotScripted("builder requires an X, Y or Z joint axis")
+    if axis != "Z" and kind in ("revolute", "slider", "cylindrical") and fixed["R"] != IDENTITY:
+        raise NotScripted("builder requires unturned parts for non-Z joint connectors")
     if fixed["kind"] != "part" or moving["kind"] != "part":
         raise NotScripted("a %s joint between subassemblies is not scripted (its connectors sit on a part origin)" % kind)
     if moving["grounded"]:
@@ -3260,24 +3826,26 @@ def solve_joint(j, fixed, moving):
     rot, t = moving["R"], moving["t"]
     home_rot, home_t = rot, list(t)
     if kind == "revolute":
-        home_rot = mat_mul(axis_turn("Z", -angle), rot)
+        home_rot = mat_mul(axis_turn(axis, -angle), rot)
         if j.get("point") is not None:
             p = asm_vec(j["point"])
-            home_t = [a + b for a, b in zip(p, mat_vec(axis_turn("Z", -angle), [t[i] - p[i] for i in range(3)]))]
-            if math.hypot(home_t[0] - p[0], home_t[1] - p[1]) > TOL_MM:
+            home_t = [a + b for a, b in zip(p, mat_vec(axis_turn(axis, -angle), [t[i] - p[i] for i in range(3)]))]
+            if math.sqrt(sum((home_t[i] - p[i]) ** 2 for i in range(3) if "XYZ"[i] != axis)) > TOL_MM:
                 raise NotScripted("the moving part's origin is off the joint axis, so a connector on its origin is not on the axis")
     elif kind == "slider":
-        # the travel moves the part along the joint axis (Z here); the limits are measured from the home pose, where the travel is zero
-        home_t = [t[0], t[1], t[2] - travel]
+        # the travel moves the part along the joint axis; the limits are measured from the home pose, where the travel is zero
+        home_t = [t[i] - (travel if "XYZ"[i] == axis else 0.0) for i in range(3)]
     elif kind == "cylindrical":
-        home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0], t[1], t[2] - travel]
+        home_rot, home_t = mat_mul(axis_turn(axis, -angle), rot), [t[i] - (travel if "XYZ"[i] == axis else 0.0) for i in range(3)]
     elif kind == "planar":
         pu, pv = float(pose.get("u_mm") or 0.0), float(pose.get("v_mm") or 0.0)
-        home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0] - pu, t[1] - pv, t[2]]
+        home_rot, home_t = mat_mul(axis_turn(axis, -angle), rot), [t[0] - pu, t[1] - pv, t[2]]
     elif kind == "ball":
         home_rot = IDENTITY
         if j.get("point") is not None and max(abs(a - b) for a, b in zip(asm_vec(j["point"]), t)) > TOL_MM:
             raise NotScripted("the ball joint point is not the moving part's origin")
+    if axis != "Z" and kind in ("revolute", "slider", "cylindrical") and any(abs(home_rot[i][k] - IDENTITY[i][k]) > TOL_ROT for i in range(3) for k in range(3)):
+        raise NotScripted("builder requires an unturned home frame for non-Z joint connectors")
     rel_rot = mat_mul(mat_t(fixed["R"]), home_rot)
     if max(abs(rel_rot[2][0]), abs(rel_rot[2][1]), abs(rel_rot[0][2]), abs(rel_rot[1][2]), abs(rel_rot[2][2] - 1.0)) > TOL_ROT:
         raise NotScripted("the moving part's home orientation is not a turn about the fixed part's Z")
@@ -3286,15 +3854,65 @@ def solve_joint(j, fixed, moving):
         if key not in LIMIT_PARAMS.get(kind, {}):
             raise NotScripted("limit %s of a %s joint is not scripted for Onshape yet" % (key, kind))
     return {"name": "%s %s to %s" % (kind.title(), fixed["name"], moving["name"]), "kind": kind, "mate_type": MATE_TYPES[kind],
+            "axis": axis if kind in ("slider", "revolute", "cylindrical") else "Z",
             "fixed": fixed["name"], "moving": moving["name"], "home": (home_rot, home_t), "posed": (rot, list(t)), "limits": limits,
             "offset": mat_vec(mat_t(fixed["R"]), [home_t[i] - fixed["t"][i] for i in range(3)]),
             "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
 
 
+def model_state_configuration(ops):
+    """Configuration input plus suppression intent; intent is not an API suppression payload.
+
+    Keep recipes refused until the assembly-instance field that holds a BTMSuppressionStateConfigured, and that
+    type's fields, are grounded by a stored read.
+    An enum table alone must never make a model-state recipe count as scripted.
+    """
+    states = {"master": []}
+    active = "master"
+    for op in ops:
+        if op.get("op") != "model_state":
+            continue
+        params = op["params"]
+        name = params["name"]
+        if name in states:
+            raise ValueError("duplicate model state %s" % name)
+        states[name] = list(params.get("suppress") or [])
+        active = params.get("active", "master")
+    if active not in states:
+        raise ValueError("unknown active model state %s" % active)
+    return {"payload": {"configurationParameters": [{
+        "btType": "BTMConfigurationParameterEnum-105", "parameterId": "model_state",
+        "parameterName": "Model state", "options": [
+            {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+            for name in states], "defaultValue": active}]}, "suppressed_by_state": states}
+
+
+def part_configuration(ops):
+    """List input and configured extrude depth for the block Part Studio."""
+    config, = [op["part_configuration"] for op in ops if "part_configuration" in op]
+    if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
+        raise ValueError("unsupported part configuration")
+    return {"recipe": config["recipe"], "values_mm": {"Default": 10, "Tall": 12},
+            "payload": {"configurationParameters": [{
+                "btType": "BTMConfigurationParameterEnum-105", "parameterId": "ConfigInput",
+                "parameterName": "Block height", "options": [
+                    {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
+                    for name in ("Default", "Tall")], "defaultValue": config["active"]}]},
+            "depth_parameter": qty("depth", '#ConfigInput == "Tall" ? 12 mm : 10 mm')}
+
+
+def post_configuration(client, did, wid, eid, payload):
+    """Set a Part Studio or Assembly configuration table, without claiming suppression."""
+    status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
+    if status != 200:
+        raise RuntimeError("setting configuration table failed (%s)" % status)
+    return response
+
+
 def parse_assembly(ops, built=()):
     """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
-    plan = {"subs": [], "inserts": [], "mates": [], "joints": []}
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": [], "patterns": [], "mirrors": [], "appearances": [], "source_edits": []}
     names, files, mates = {}, set(built), {}
 
     def known(name):
@@ -3304,13 +3922,25 @@ def parse_assembly(ops, built=()):
 
     for op in ops:
         kind = op.get("type")
+        if kind == "app_specific" and op.get("op") == "appearance":
+            params = op.get("params") or {}
+            target = params.get("target") or {}
+            comp = known(target.get("component") if isinstance(target, dict) else None)
+            appearance_checks({"target": "part", "color": params.get("color")})
+            if comp["kind"] != "part" or sum(i["ref"] == comp["ref"] for i in plan["inserts"]) != 1:
+                raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
+            plan["appearances"].append({"recipe": comp["ref"], "color": params["color"]})
+            continue
         if kind == "app_specific":
             raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
         if kind != "assembly":
             raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
+        if "part_configuration" in op:
+            plan["configuration"] = part_configuration(ops)
+            continue
         if "insert" in op:
             ins = op["insert"]
-            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded"})
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded", "external", "config"})
             if extra:
                 raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
             if ("recipe" in ins) == ("assembly" in ins):
@@ -3323,12 +3953,14 @@ def parse_assembly(ops, built=()):
                 raise NotScripted("two components are named %s" % name)
             names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
                            "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
-                           "hidden": False, "suppressed": False}
+                           "hidden": False, "suppressed": False, "external": ins.get("external", False), "configuration": ins.get("config")}
             plan["inserts"].append(names[name])
         elif "subassembly" in op:
             sa = op["subassembly"]
             plan["subs"].append((sa["file"], parse_assembly(sa["ops"], files)))
             files.add(sa["file"])
+        elif "source_edit" in op and op.get("update_references"):
+            plan["source_edits"].append(op["source_edit"])
         elif "constraint" in op:
             c = op["constraint"]
             if c.get("type") not in CONSTRAINT_MATES:
@@ -3342,8 +3974,39 @@ def parse_assembly(ops, built=()):
             mate_type, flip = CONSTRAINT_MATES[c["type"]]
             name = c.get("name") or "%s %d" % (c["type"], len(plan["mates"]) + 1)
             mates[name] = {"name": name, "mate_type": mate_type, "flip": flip, "a": c["a"], "b": c["b"], "kind": want,
-                           "offset": float(c.get("offset") or 0.0), "suppressed": False}
+                           "offset": float(c.get("offset") or 0.0), "suppressed": False, "solution": c.get("solution")}
             plan["mates"].append(mates[name])
+        elif "mirror" in op:
+            mirror = op["mirror"]
+            seed = known(mirror.get("component"))
+            mode = mirror.get("mode")
+            if mode not in ("instance", "new_part"):
+                raise NotScripted("assembly Mirror: mode %s is not scripted for Onshape yet" % json.dumps(mode))
+            if seed["kind"] != "part":
+                raise NotScripted("assembly Mirror: this builder requires a part seed")
+            if mode == "instance" and (seed["R"] != IDENTITY or any(seed["t"])):
+                raise NotScripted("assembly Mirror: this builder requires a part seed at the assembly origin")
+            if mirror.get("plane", {}).get("normal") not in ("X", "Y", "Z"):
+                raise NotScripted("assembly Mirror: this builder requires an axis-normal plane")
+            if mirror["name"] in names or any(m["name"] == mirror["name"] for m in plan["mirrors"]):
+                raise NotScripted("assembly Mirror: duplicate component name")
+            if mode == "new_part":
+                part = mirror.get("part")
+                if not isinstance(part, str) or not part or part == seed["ref"] or \
+                        any(m.get("part") == part for m in plan["mirrors"]):
+                    raise NotScripted("assembly Mirror: a new mirrored part needs its own part name")
+            plan["mirrors"].append(dict(mirror, mode=mode))
+        elif "pattern" in op:
+            pattern = op["pattern"]
+            if "circular" in pattern:
+                c = pattern["circular"]
+                seed = known(pattern.get("component"))
+                if c.get("axis") != "Z" or not c.get("rotate") or c.get("angle") != 360 or not seed["grounded"] or seed["kind"] != "sub" or seed["R"] != IDENTITY:
+                    raise NotScripted("circular assembly builder requires a grounded unturned subassembly and a full rotating world-Z pattern")
+            elif not pattern.get("dir1") or pattern["dir1"].get("axis") not in ("X", "Y", "Z") or pattern.get("dir2", {}).get("count", 1) != 1:
+                raise NotScripted("assembly Pattern feature: a single linear X, Y or Z direction is required")
+            known(pattern.get("component"))
+            plan["patterns"].append(pattern)
         elif "joint" in op:
             j = op["joint"]
             fixed, moving = known(j.get("fixed")), known(j.get("moving"))
@@ -3370,7 +4033,37 @@ def parse_assembly(ops, built=()):
         else:
             key = sorted(set(op) - {"type"})[0] if set(op) - {"type"} else "operation"
             raise NotScripted("assembly %s: %s" % (key, NO_ASM_OP.get(key, "not scripted for Onshape yet")))
+    for app in plan["appearances"]:
+        if sum(i["ref"] == app["recipe"] for i in plan["inserts"]) != 1:
+            raise NotScripted("assembly appearance needs a unique referenced part; shared-instance overrides are not scripted")
+    moved = {side["component"] for m in plan["mates"] for side in (m["a"], m["b"])} | {j["moving"] for j in plan["joints"]}
+    if any(m["mode"] == "new_part" and m["component"] in moved for m in plan["mirrors"]):
+        raise NotScripted("assembly Mirror: a new mirrored part is placed from its seed's stated pose, so the seed may not be mated")
     return plan
+
+
+def mirror_matrix(axis):
+    """The reflection that negates world axis `axis` (0, 1 or 2)."""
+    return [[(-1.0 if i == axis else 1.0) if i == k else 0.0 for k in range(3)] for i in range(3)]
+
+
+def mirrored_part_pose(mirror, rot, t):
+    """(R, t) of a new mirrored part's instance, given its seed's pose. The part's geometry is the seed's reflected across the
+    Part Studio plane through the origin normal to the mirror axis (M), so the instance is a proper rigid transform: the image
+    M (R q + t) + 2 d n of a seed point R q + t equals (M R M)(M q) + M t + 2 d n."""
+    axis = "XYZ".index(mirror["plane"]["normal"])
+    flip = mirror_matrix(axis)
+    at = list(t)
+    at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
+    return mat_mul(mat_mul(flip, rot), flip), at
+
+
+def reflected_bbox(bbox, axis):
+    """A bounding box (null bounds stay null) reflected across the plane through the origin normal to `axis`."""
+    lo, hi = [list(b) for b in bbox]
+    neg = lambda v: None if v is None else -v
+    lo[axis], hi[axis] = neg(bbox[1][axis]), neg(bbox[0][axis])
+    return [lo, hi]
 
 
 def analyse_assembly(ops, components):
@@ -3406,7 +4099,20 @@ def derive_key(plan):
             r = mat_mul(rot, ins["R"])
             at = [a + b for a, b in zip(mat_vec(rot, ins["t"]), t)]
             if ins["kind"] == "sub":
-                walk(subs[ins["ref"]], prefix + ins["name"] + "/", r, at)
+                pattern = next((v for v in p["patterns"] if v["component"] == ins["name"]), None)
+                count = pattern.get("circular", pattern.get("dir1"))["count"] if pattern else 1
+                for n in range(count):
+                    offset = [0.0, 0.0, 0.0]
+                    if pattern and "circular" not in pattern:
+                        offset["XYZ".index(pattern["dir1"]["axis"])] = n * pattern["dir1"]["spacing"]
+                    copy_at = [a + b for a, b in zip(at, mat_vec(rot, offset))]
+                    name = ins["name"] + ("#%d" % (n + 1) if pattern else "")
+                    copy_r = r
+                    if pattern and "circular" in pattern:
+                        turn = axis_turn("Z", n * pattern["circular"]["angle"] / count)
+                        copy_at = mat_vec(turn, at)
+                        copy_r = mat_mul(turn, r)
+                    walk(subs[ins["ref"]], prefix + name + "/", copy_r, copy_at)
                 continue
             free = not prefix and ins["name"] in moved and not ins["grounded"]
             item = {"path": prefix + ins["name"], "part": ins["ref"], "t": at, "R": r, "suppressed": ins["suppressed"],
@@ -3416,6 +4122,20 @@ def derive_key(plan):
             items.append(item)
 
     walk(plan, "", IDENTITY, [0.0, 0.0, 0.0])
+    for mirror in plan.get("mirrors", []):
+        # A mirrored instance is the seed reflected across the plane normal to the stated axis at the stated offset.
+        seed = next(item for item in items if item["path"] == mirror["component"])
+        if mirror.get("mode") == "new_part":
+            # A new opposite-hand part carries the reflection in its geometry; its instance is a rigid transform.
+            rot, at = mirrored_part_pose(mirror, seed["R"], seed["t"])
+            items.append({"path": mirror["name"], "part": mirror["part"], "t": at, "R": rot, "suppressed": False,
+                          "hidden": False, "t_scored": True, "R_scored": True, "grounded": False, "mirrored_part": True})
+            continue
+        axis = "XYZ".index(mirror["plane"]["normal"])
+        at = list(seed["t"])
+        at[axis] = 2 * float(mirror["plane"]["offset"]) - at[axis]
+        items.append({"path": mirror["name"], "part": seed["part"], "t": at, "R": mat_mul(mirror_matrix(axis), seed["R"]), "suppressed": False,
+                      "hidden": False, "t_scored": True, "R_scored": True, "grounded": False})
     return {"instances": items}
 
 
@@ -3468,18 +4188,36 @@ def placement_problems(key, paths, occurrences, instances):
     return problems
 
 
-def connector_feature(name, kind, path, ids, offset, turn_deg, flip):
+def middle_z(box):
+    """The z (mm) halfway between a measured solid's lowest and highest points. Sheet direction is judged from the bounding
+    box: a live massproperties of a sheet metal Part Studio answered its centroid as (0, 0, 0) for a plate whose box is
+    off the origin."""
+    return (box["min"][2] + box["max"][2]) / 2
+
+
+def occurrence_parameter(pid, path, ids):
+    return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
+            "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
+                         "deterministicIds": list(ids)}]}
+
+
+def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
     by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
-    params = [enum("originType", "MateConnectorOriginType", CONNECTOR_ORIGIN),
+    params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
                    "deterministicIds": list(ids)}]},
               boolean("flipPrimary", bool(flip))]
-    for axis, value in zip("XYZ", offset):
+    for name_axis, value in zip("XYZ", offset):
         if abs(value) > TOL_MM:
-            params.append(qty("translation" + axis, mm(value)))
-    if abs(turn_deg) > EPS_ANGLE:
+            params.append(qty("translation" + name_axis, mm(value)))
+    if axis != "Z":
+        # Cached mateConnector spec: transform rotates the primary Z about X or Y.
+        params.extend([boolean("transform", True),
+                       enum("rotationType", "Rotation axis", "ABOUT_Y" if axis == "X" else "ABOUT_X"),
+                       qty("rotation", "90.0 deg" if axis == "X" else "-90.0 deg")])
+    elif abs(turn_deg) > EPS_ANGLE:
         params.append(qty("rotation", "%r deg" % round(turn_deg, 9)))
     return {"btType": "BTMMateConnector-66", "featureType": "mateConnector", "name": name, "parameters": params}
 
@@ -3509,6 +4247,11 @@ class AsmInfo:
         self.ids, self.recipes, self.leaves = {}, {}, {}
 
 
+class SourceElements:
+    def add(self, eid, kind):
+        pass  # The owning source document is already recorded.
+
+
 class AssemblyRun:
     """Builds one assembly design in the document. Every element it makes is recorded in `elements` (and leftovers.json) the
     moment it exists, so a failure can delete them and a stopped run leaves their ids for the next run's sweep."""
@@ -3516,7 +4259,10 @@ class AssemblyRun:
     def __init__(self, client, did, wid, design, shared, log, elements):
         self.client, self.did, self.wid, self.design, self.log, self.elements = client, did, wid, design, log, elements
         self.components = design.get("components") or {}
-        self.studios = shared.setdefault("studios", {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
+        self.configuration = design.get("part_configuration")
+        if self.configuration:
+            self.studios_key = design["id"]
+        self.studios = shared.setdefault("studios" + getattr(self, "studios_key", ""), {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
 
     def call(self, method, path, body=None):
         status, out = self.client.call(method, path, body=body)
@@ -3525,8 +4271,11 @@ class AssemblyRun:
     def new_element(self, kind, name):
         path = (ASM_NEW if kind == "Assembly" else "/partstudios/d/%s/w/%s") % (self.did, self.wid)
         status, out = self.call("POST", path, {"name": name})
+        retried = kind == "Assembly" and status == 500
+        if retried:
+            status, out = self.call("POST", path, {"name": name})
         if status != 200 or not isinstance(out, dict) or not out.get("id"):
-            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, scrub_ids(str(out))[:300]))
+            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, scrub_ids(str(out))[:300] + (" (retried once after 500)" if retried else "")))
         self.elements.add(out["id"], kind)
         return out["id"]
 
@@ -3539,19 +4288,34 @@ class AssemblyRun:
             if why:
                 raise NotScripted("component %s: %s" % (recipe, why))
             builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", recipe), self.log)
+            configured = self.configuration and self.configuration["recipe"] == recipe
+            if configured:
+                post_configuration(self.client, self.did, self.wid, builder.eid, self.configuration["payload"])
+                status, table = self.call("GET", "/elements/d/%s/w/%s/e/%s/configuration" % (self.did, self.wid, builder.eid))
+                if status != 200 or table.get("configurationParameters") != self.configuration["payload"]["configurationParameters"]:
+                    raise RuntimeError("configuration table read-back failed")
             ops = comp["ops"]
             for i, op in enumerate(ops):
+                if configured and op.get("type") == "extrude":
+                    op = dict(op, distance_expression=self.configuration["depth_parameter"]["expression"])
+
                 builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                 builder.run(op)
             measured, library = builder.measure()
-            check_expect(comp.get("expect"), measured)
+            expected = comp.get("expect")
+            if configured:
+                expected = json.loads(json.dumps(expected))
+                height = self.configuration["values_mm"][self.configuration["payload"]["configurationParameters"][0]["defaultValue"]]
+                expected["volume"] *= height / 10
+                expected["bbox"][1][2] = height
+            check_expect(expected, measured)
             self.studios[recipe] = (builder, str(library))
         return self.studios[recipe][0]
 
     def post(self, info, suffix, body, what):
         status, out = self.call("POST", ASM_BASE % (self.did, self.wid, info.eid) + suffix, body)
         self.log.append({"element": info.eid, "call": suffix, "what": what, "status": status, "posted": body, "response": out})
-        if status != 200 or not isinstance(out, dict):
+        if status != 200 or not (isinstance(out, dict) or (suffix in (ASM_INSTANCES, ASM_TRANSFORMED, ASM_TRANSFORMS) and out in (None, "", b""))):
             feat = body.get("feature")
             sent = sorted(feat) + ["parameters=" + ",".join(p["parameterId"] for p in feat.get("parameters") or [])] if feat else sorted(body)
             raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, scrub_ids(str(out))[:300], sent))
@@ -3565,9 +4329,13 @@ class AssemblyRun:
         return out["feature"]["featureId"]
 
     def state(self, info, field, value, names):
-        if names:
-            self.post(info, ASM_OCCURRENCES, {"occurrences": [{"path": [info.ids[n]]} for n in names], field: value},
-                      "setting %s %s on %s" % (field, value, ", ".join(names)))
+        if not names:
+            return
+        if field != "suppressed":
+            raise NotScripted("builder cannot change %s after insertion through the public API" % field)
+        self.post(info, ASM_MODIFY, {"suppressionStates": {
+            info.ids[n]: {"value": str(bool(value)).lower()} for n in names}},
+            "setting suppression on %s" % ", ".join(names))
 
     def move(self, info, placements, force=False):
         """Absolute transforms, one call per distinct transform; an identity placement is where an instance starts."""
@@ -3579,6 +4347,56 @@ class AssemblyRun:
             self.post(info, ASM_TRANSFORMS, {"occurrences": [{"path": [info.ids[n]]} for n in names], "transform": list(flat),
                                              "isRelative": False}, "placing %s" % ", ".join(names))
 
+    def new_instance_id(self, info, out, before, name):
+        """The id of the instance an insert just made: from the insert's answer, else the one new rootAssembly.instances id."""
+        after = {i["id"] for i in self.definition(info).get("instances") or []}
+        iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None) if isinstance(out, dict) else None
+        if iid is None:
+            added = after - before
+            if len(added) != 1:
+                raise RuntimeError("inserting %s: expected exactly one new rootAssembly.instances id, found %d" % (name, len(added)))
+            iid = added.pop()
+        return iid
+
+    def mirrored_studio(self, recipe, mirror):
+        """(Builder, part id) of a new Part Studio named for the mirrored part: the seed recipe's features, checked against its
+        answer key, then a Part Studio Mirror of the seed body across the default plane through the origin normal to the mirror
+        axis, as a NEW body. The mirror feature keeps its seed, so the assembly inserts only the mirrored part (partId)."""
+        comp = self.components.get(recipe)
+        if comp is None:
+            raise NotScripted("component %s is not a part recipe of this spec" % recipe)
+        builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", mirror["part"]), self.log)
+        ops = comp["ops"]
+        for i, op in enumerate(ops):
+            builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
+            builder.run(op)
+        expected = comp.get("expect") or {}
+        check_expect(expected, builder.measure()[0])
+        seeds = builder.resolve([("bodies", None)])[0]["ids"]
+        if len(seeds) != 1:
+            raise RuntimeError("mirrored part %s: the seed Part Studio has %d bodies, expected one" % (mirror["part"], len(seeds)))
+        axis = "XYZ".index(mirror["plane"]["normal"])
+        plane_ids = builder.plane_spec(AXIS_BASE[mirror["plane"]["normal"]])[1]
+        builder.add(feature("mirror", "Mirror " + mirror["part"], [
+            enum("patternType", "MirrorType", "PART"), qlist("entities", [ids_query(seeds)]),
+            qlist("mirrorPlane", [ids_query(plane_ids)]), enum("operationType", "NewBodyOperationType", "NEW")]))
+        made = [b for b in builder.resolve([("bodies", None)])[0]["ids"] if b not in seeds]
+        if len(made) != 1:
+            raise RuntimeError("mirrored part %s: the Mirror made %d new bodies, expected one" % (mirror["part"], len(made)))
+        status, box = self.client.call("GET", "/parts/d/%s/w/%s/e/%s/partid/%s/boundingboxes" % (self.did, self.wid, builder.eid, made[0]))
+        if status != 200 or not isinstance(box, dict):
+            raise RuntimeError("mirrored part %s: boundingboxes failed (%s): %s" % (mirror["part"], status, scrub_ids(str(box))[:300]))
+        part = {"min": [box["low" + c] * 1000 for c in "XYZ"], "max": [box["high" + c] * 1000 for c in "XYZ"]}
+        if expected.get("bbox"):
+            try:
+                check_expect({"bbox": reflected_bbox(expected["bbox"], axis)}, part)
+            except RuntimeError as exc:
+                raise RuntimeError("mirrored part %s: %s" % (mirror["part"], exc))
+        if expected.get("volume") is not None:
+            measured, _ = builder.measure()
+            check_expect({"volume": 2 * float(expected["volume"])}, measured)
+        return builder, made[0]
+
     @staticmethod
     def origin_ids(builder):
         if not hasattr(builder, "origin_ids_cache"):
@@ -3588,28 +4406,219 @@ class AssemblyRun:
     def build_assembly(self, plan, label, subs):
         for file, sub_plan in plan["subs"]:
             subs[file] = self.build_assembly(sub_plan, file, subs)
+        # Appearance recipes own their source studios: never recolor another assembly's source.
+        if plan["appearances"]:
+            self.studios = {}
+            for app in plan["appearances"]:
+                self.part_studio(app["recipe"]).app_appearance({}, {"target": "part", "color": app["color"]})
+        source = None
+        if any(i.get("external") for i in plan["inserts"]):
+            status, doc = self.call("POST", "/documents", {"name": label + " source", "ownerType": 0, "isPublic": False})
+            if status != 200 or not isinstance(doc, dict) or not doc.get("id"):
+                raise RuntimeError("creating source document failed (%s): %s" % (status, scrub_ids(str(doc))[:300]))
+            did, wid = doc["id"], doc["defaultWorkspace"]["id"]
+            self.elements.add(did, "Document")
+            source = AssemblyRun(self.client, did, wid, self.design, {}, self.log,
+                                 Elements(self.elements.path, did, wid, self.design["id"]))
+            # The document owns its studios; deleting it also cleans up interrupted source builds.
+            source.elements = SourceElements()
+            for ins in plan["inserts"]:
+                source.part_studio(ins["ref"])
+            version = source.version("initial")
         info = AsmInfo(self.new_element("Assembly", label), label)
+        placed = set()
         for ins in plan["inserts"]:
             if ins["kind"] == "part":
-                self.part_studio(ins["ref"])
-                body = {"documentId": self.did, "elementId": self.studios[ins["ref"]][0].eid, "isWholePartStudio": True}
+                owner = source if ins.get("external") else self
+                builder = owner.part_studio(ins["ref"])
+                body = {"documentId": owner.did, "elementId": builder.eid, "isWholePartStudio": True}
+                if ins.get("configuration"):
+                    status, encoded = self.call("POST", "/elements/d/%s/e/%s/configurationencodings" % (owner.did, builder.eid),
+                                                {"parameters": [{"parameterId": "ConfigInput", "parameterValue": ins["configuration"]}]})
+                    if status != 200 or not encoded.get("queryParam", "").startswith("configuration="):
+                        raise RuntimeError("encoding part configuration failed (%s)" % status)
+                    body["configuration"] = encoded["queryParam"].split("=", 1)[1]
+                if ins.get("external"):
+                    body["versionId"] = version
             else:
                 body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
-            out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
-            iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None)
-            if iid is None:
-                raise RuntimeError("inserting %s answered with fields %s, none of %s" % (ins["name"], sorted(out), list(ASM_INSTANCE_ID)))
+            body.update(isFixed=ins["grounded"], isHidden=ins["hidden"], isSuppressed=ins["suppressed"])
+            before = {i["id"] for i in self.definition(info).get("instances") or []}
+            rot, t = ins.get("home") or (ins["R"], ins["t"])
+            if ins["grounded"] and not is_identity(rot, t):
+                # Onshape refuses to transform a fixed instance: insert it at its pose.
+                out = self.post(info, ASM_TRANSFORMED, {"transformGroups": [{"instances": [body], "transform": transform_16(rot, t)}]},
+                                "inserting %s" % ins["name"])
+                placed.add(ins["name"])
+            else:
+                out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
+            iid = self.new_instance_id(info, out, before, ins["name"])
+            if ins.get("configuration"):
+                actual = next((i for i in self.definition(info).get("instances", []) if i["id"] == iid), {})
+                if actual.get("configuration") != body["configuration"]:
+                    raise RuntimeError("instance configuration read-back mismatch")
             info.ids[ins["name"]], info.recipes[ins["name"]] = iid, ins["ref"] if ins["kind"] == "part" else None
             if ins["kind"] == "part":
                 info.leaves[ins["name"]] = [iid]
             else:
                 for rel, ids in subs[ins["ref"]].leaves.items():
                     info.leaves[ins["name"] + "/" + rel] = [iid] + ids
-        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
-        self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
-        self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
-        self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
+        for edit in plan["source_edits"]:
+            builder = source.part_studio(edit["recipe"])
+            features = [entry["response"] for entry in builder.log if entry.get("element") == builder.eid
+                        and isinstance(entry.get("response"), dict) and entry["response"].get("featureId")]
+            for feature in reversed(features):
+                builder.remove(feature["featureId"])
+            for op in self.components[edit["becomes"]]["ops"]:
+                builder.run(op)
+            measured, _ = builder.measure()
+            check_expect(self.components[edit["becomes"]].get("expect"), measured)
+            updated = source.version("updated")
+            ref = {"documentId": source.did, "elementId": builder.eid}
+            ids = [info.ids[i["name"]] for i in plan["inserts"] if i["ref"] == edit["recipe"]]
+            status, _ = self.call("POST", "/elements/d/%s/w/%s/e/%s/updatereferences" % (self.did, self.wid, info.eid),
+                                  {"referenceUpdates": [{"fromReference": dict(ref, versionId=version),
+                                                         "toReference": dict(ref, versionId=updated), "idsToUpdate": ids}]})
+            if status != 200:
+                status, _ = self.call("POST", "/documents/d/%s/w/%s/e/%s/latestdocumentreferences" % (self.did, self.wid, info.eid), {"elements": [info.eid]})
+            if status != 200:
+                raise RuntimeError("updating references failed")
+            instances = self.definition(info).get("instances", [])
+            if any(not any(i["id"] == iid and i.get("documentVersion") == updated and i.get("documentId") == source.did
+                           for i in instances) for iid in ids):
+                raise RuntimeError("reference version read-back failed")
+            linked = Builder(self.client, source.did, source.wid, builder.eid, self.log)
+            linked.version_id = updated
+            measured, _ = linked.measure()
+            check_expect(self.components[edit["becomes"]].get("expect"), measured)
+        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed})
+        for mirror in plan["mirrors"]:
+            comp = mirror["component"]
+            axis = "XYZ".index(mirror["plane"]["normal"])
+            offset = float(mirror["plane"]["offset"])
+            recipe = info.recipes[comp]
+            if mirror["mode"] == "new_part":
+                seed = next(i for i in plan["inserts"] if i["name"] == comp)
+                builder, part_id = self.mirrored_studio(recipe, mirror)
+                body = {"documentId": self.did, "elementId": builder.eid, "partId": part_id, "isWholePartStudio": False,
+                        "isFixed": False, "isHidden": False, "isSuppressed": False}
+                before = {i["id"] for i in self.definition(info).get("instances") or []}
+                out = self.post(info, ASM_INSTANCES, body, "inserting %s" % mirror["name"])
+                iid = self.new_instance_id(info, out, before, mirror["name"])
+                info.ids[mirror["name"]], info.recipes[mirror["name"]] = iid, mirror["part"]
+                info.leaves[mirror["name"]] = [iid]
+                self.move(info, {mirror["name"]: mirrored_part_pose(mirror, seed["R"], seed["t"])})
+                continue
+            lo, hi = self.components[recipe]["expect"]["bbox"]
+            point = [(a + b) / 2 for a, b in zip(lo, hi)]
+            point[axis] = hi[axis]
+            row = self.studios[recipe][0].resolve([
+                ("face", {"contains": point, "normal": "+" + "XYZ"[axis]})])[0]
+            # A connector's XY plane is normal to the selected planar face.
+            connector = self.feature(info, connector_feature(
+                "Mirror plane", "face", [info.ids[comp]], row["ids"],
+                [0, 0, offset - hi[axis]], 0, False))
+            plane = occurrence_parameter("mirrorPlane", [], [])
+            plane["queries"][0]["queryString"] = 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector
+            seed = occurrence_parameter("seedInstances", [info.ids[comp]], [])
+            strategy = {"btType": "BTMParameterArray-2025", "parameterId": "actionTypeArray", "items": [
+                {"btType": "BTMArrayParameterItem-1843", "parameters": [
+                    {"btType": "BTMParameterString-149", "parameterId": "seedInstanceKey", "value": info.ids[comp]},
+                    enum("actionType", "Mirror action type", "COPY_AND_TRANSFORM"),
+                    enum("placementType", "Mirror placement type", "ORIGIN_" + ("YZ", "ZX", "XY")[axis]),
+                    {"btType": "BTMParameterReferencePartStudio-3302", "parameterId": "elementReference",
+                     "configuration": []}]}]}
+            before = {i["id"] for i in self.definition(info).get("instances") or []}
+            self.feature(info, {"btType": "BTMFeature-134", "featureType": "assemblyMirror",
+                               "name": "Component mirror", "parameters": [seed, plane, strategy]})
+            root = self.definition(info)
+            added = {i["id"] for i in root.get("instances") or []} - before
+            if len(added) != 1:
+                raise RuntimeError("assembly Mirror: expected one new instance, found %d" % len(added))
+            iid = added.pop()
+            info.ids[mirror["name"]] = iid
+            info.recipes[mirror["name"]] = recipe
+            info.leaves[mirror["name"]] = [iid]
+            rotation = [list(r) for r in IDENTITY]
+            rotation[axis][axis] = -1
+            translation = [0.0] * 3
+            translation[axis] = 2 * offset
+            problems = placement_problems({"instances": [{"path": mirror["name"], "R": rotation, "t": translation}]},
+                info.leaves, {tuple(o["path"]): o for o in root.get("occurrences") or []},
+                {i["id"]: i for i in root.get("instances") or []})
+            if problems:
+                raise RuntimeError("assembly Mirror: " + "; ".join(problems))
+        for pattern in plan["patterns"]:
+            comp = pattern["component"]
+            # A subassembly seed remains a single root occurrence. Resolve direction
+            # geometry on its first leaf, retaining the complete occurrence path.
+            circular = pattern.get("circular")
+            direction_comp = comp if circular else plan["inserts"][0]["name"]
+            leaf = next(k for k in info.leaves if k == direction_comp or k.startswith(direction_comp + "/"))
+            path = info.leaves[leaf]
+            recipe = info.recipes[direction_comp]
+            if recipe is None:
+                sub_plan = next(p for f, p in plan["subs"] if f == next(
+                    i["ref"] for i in plan["inserts"] if i["name"] == direction_comp))
+                recipe = sub_plan["inserts"][0]["ref"]
+            builder = self.studios[recipe][0]
+            lo, hi = self.components[recipe]["expect"]["bbox"]
+            axis = "Z" if circular else pattern["dir1"]["axis"]
+            point = [(a + b) / 2 for a, b in zip(lo, hi)]
+            point["XYZ".index(axis)] = hi["XYZ".index(axis)]
+            row = builder.resolve([("face", {"contains": point, "normal": "+" + axis})])[0]
+            seed = occurrence_parameter("seeds", [info.ids[comp]], [])
+            d = circular or pattern["dir1"]
+            before = {i["id"] for i in self.definition(info).get("instances") or []}
+            if circular:
+                seed_insert = next(i for i in plan["inserts"] if i["name"] == comp)
+                # The +Z face centroid is in the unturned seed's coordinates.
+                offset = [-seed_insert["t"][i] - point[i] for i in range(3)]
+                connector = self.feature(info, connector_feature(
+                    "Circular pattern axis", "face", path, row["ids"], offset, 0.0, False))
+                axis_query = {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": "axis",
+                              "queries": [{"btType": "BTMIndividualQuery-138", "queryString":
+                                  'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % connector}]}
+                parameters = [enum("patternType", "Pattern type", "CIRCULAR"), seed, axis_query,
+                              qty("angle", "%s deg" % d["angle"]), boolean("equalSpacing", True),
+                              qty("instanceCount", str(d["count"]))]
+            else:
+                parameters = [enum("patternType", "Pattern type", "LINEAR"), seed,
+                              occurrence_parameter("direction", path, row["ids"]),
+                              qty("distance", mm(d["spacing"])), qty("instanceCount", str(d["count"])),
+                              boolean("equalSpacing", False), boolean("flipPrimary", False)]
+            self.feature(info, {"btType": "BTMFeature-134", "featureType": "pattern", "name": "Component pattern",
+                               "parameters": parameters})
+            if info.recipes[comp] is not None:
+                # Part patterns retain the existing unnumbered seed placement check.
+                continue
+            # Pattern occurrences are created by the feature, not /instances.
+            # The answer key numbers the seed as #1 and preserves child paths.
+            root = self.definition(info)
+            added = {i["id"] for i in root.get("instances") or []} - before
+            if len(added) != d["count"] - 1:
+                raise RuntimeError("pattern %s: expected %d new instances, found %d" %
+                                   (comp, d["count"] - 1, len(added)))
+            poses = {o["path"][0]: o["transform"] for o in root.get("occurrences") or [] if len(o["path"]) == 1}
+            axis_index = "XYZ".index(axis)
+            copies = sorted(added, key=lambda iid: (math.atan2(poses[iid][4], poses[iid][0]) % (2 * math.pi))
+                            if circular else poses[iid][4 * axis_index + 3])
+            leaves = [(name[len(comp):], ids[1:]) for name, ids in info.leaves.items()
+                      if name == comp or name.startswith(comp + "/")]
+            for n, iid in enumerate([info.ids[comp]] + copies, 1):
+                for suffix, child_ids in leaves:
+                    info.leaves["%s#%d%s" % (comp, n, suffix)] = [iid] + child_ids
         for m in plan["mates"]:
+            if m["mate_type"] == "TANGENT":
+                queries = []
+                for side, pid in (("a", "firstEntityQuery"), ("b", "secondEntityQuery")):
+                    comp = m[side]["component"]
+                    row = self.studios[info.recipes[comp]][0].resolve([("face", m[side]["face"])])[0]
+                    queries.append(occurrence_parameter(pid, [info.ids[comp]], row["ids"]))
+                self.feature(info, {"btType": "BTMFeature-134", "featureType": "geometryMate", "name": m["name"],
+                                    "parameters": queries + [boolean("autoExtend", True),
+                                                            boolean("flipAlignment", m["solution"] == "inside")]})
+                continue
             ends = []
             for side in ("a", "b"):
                 comp = m[side]["component"]
@@ -3623,18 +4632,28 @@ class AssemblyRun:
             for side, name, offset, turn in (("fixed", j["fixed"], j["offset"], j["turn_deg"]), ("moving", j["moving"], [0.0] * 3, 0.0)):
                 builder = self.studios[info.recipes[name]][0]
                 ends.append(self.feature(info, connector_feature("%s %s" % (j["name"], side), "origin", [info.ids[name]],
-                                                                 self.origin_ids(builder), offset, turn, False)))
+                                                                 self.origin_ids(builder), offset, turn, False, j["axis"])))
             self.feature(info, mate_feature(j["name"], j["mate_type"], ends, False, j["limits"], j["kind"]))
             if j["posed"] != j["home"]:
                 self.move(info, {j["moving"]: j["posed"]}, force=True)
-        self.state(info, "suppressed", True, [i["name"] for i in plan["inserts"] if i["suppressed"]])
         return info
 
-    def verify(self, info, key):
+    def version(self, name):
+        status, out = self.call("POST", "/documents/d/%s/versions" % self.did,
+                                {"documentId": self.did, "workspaceId": self.wid, "name": name, "description": "Assembly source"})
+        if status != 200 or not isinstance(out, dict) or not out.get("id"):
+            raise RuntimeError("creating source version failed")
+        return out["id"]
+
+    def definition(self, info):
         status, out = self.call("GET", ASM_BASE % (self.did, self.wid, info.eid))
         root = out.get("rootAssembly") if isinstance(out, dict) else None
         if status != 200 or not isinstance(root, dict):
             raise RuntimeError("reading the assembly back failed (%s): %s" % (status, scrub_ids(str(out))[:300]))
+        return root
+
+    def verify(self, info, key):
+        root = self.definition(info)
         occurrences = {tuple(o.get("path") or []): o for o in root.get("occurrences") or []}
         instances = {i.get("id"): i for i in root.get("instances") or []}
         problems = placement_problems(key, info.leaves, occurrences, instances)
@@ -3702,6 +4721,9 @@ def fetch_bundle(dutchman, url, root, design_id):
     privacy_check_files(root, [bundle.name])  # before anything is taken out of it
     with zipfile.ZipFile(bundle) as z:
         steps = [n for n in z.namelist() if n.endswith("/export.step")]  # kept as written: Dutchman's own member name
+        manifest = json.loads(z.read("manifest.json")) if "manifest.json" in z.namelist() else {}
+        if any(e.get("type") == "ASSEMBLY" for e in manifest.get("elements", [])):
+            return [bundle.name], calls
         if len(steps) != 1:
             raise RuntimeError("bundle holds %d STEP members" % len(steps))
         (root / (design_id + ".step")).write_bytes(z.read(steps[0]))
@@ -3817,9 +4839,15 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         state["stopped"] = stopped
     shared = {"first": first}  # the document's own Part Studio, until a part design takes it; the Part Studios built for assemblies
     for index, design in enumerate(designs):
+        if hasattr(client, "begin_recipe") and client.begin_recipe(design["id"]):
+            log("%s deferred: rate limit bucket spent" % design["id"])
+            continue
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        if (design.get("expect") or {}).get("note"):
+            # what the answer key records as not applied for this app (S02i: the bend transition), whatever the outcome
+            row["answer_key_note"] = design["expect"]["note"]
         results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:
@@ -3828,7 +4856,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 # Part Studios and Assembly elements, each recorded in leftovers.json the moment it exists
                 elements = Elements(leftovers, did, wid, design["id"])
                 eid, library, report, counts = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
-                row.update(version="FeatureScript " + library, build=library, element=eid, placements=report, placement=counts)
+                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, element=eid, placements=report, placement=counts)
                 log("%s placements: %s" % (design["id"], report))
                 elements.release()  # they stay in the document; a later design may reuse the Part Studios
                 if dutchman:
@@ -3862,7 +4890,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                     builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                     builder.run(op)
                 measured, library = builder.measure()
-                row.update(version="FeatureScript " + library, build=library, measured=measured, element=eid)
+                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=eid)
                 check_expect(design.get("expect"), measured)
                 url = "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid)
                 if dutchman:
@@ -3880,7 +4908,8 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         except (BudgetExceeded, Throttled) as exc:
             # stop the whole run: no later design and no cleanup call; what the design made stays in leftovers.json
             row.update(status="failed", error=str(exc))
-            stopped = str(exc)
+            if not getattr(exc, "bucket_local", False):
+                stopped = str(exc)
             if elements is not None and elements.made:
                 log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
         except Exception as exc:

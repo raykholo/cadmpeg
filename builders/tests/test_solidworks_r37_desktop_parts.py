@@ -38,6 +38,7 @@ class Base(Round4Base):
 
     def setUp(self):
         super().setUp()
+        self.scope['COPY_ZIP_TO_DESKTOP'] = True
         self.parent = Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
         self.desktop = Path(tempfile.mkdtemp(dir=os.environ['TMPDIR']))
         sw.desktop.folder = self.desktop
@@ -1313,7 +1314,14 @@ class ZlibModel(unittest.TestCase):
         self.assertLess(streams.index('PdfDecode(path, scanFile)'), streams.index('.status'))
 
 
-class DrawingsDesktop(PackageBase):
+class DesktopPackageBase(PackageBase):
+    def twin(self, steps=None):
+        scope = super().twin(steps)
+        scope["COPY_ZIP_TO_DESKTOP"] = True
+        return scope
+
+
+class DrawingsDesktop(DesktopPackageBase):
     @staticmethod
     def scope_finish_lines(entries):
         return [e['Err.Description'] for e in entries if e['Err.Description'].startswith('1 drawing')][0].splitlines()
@@ -1339,7 +1347,7 @@ class DrawingsDesktop(PackageBase):
         self.assertEqual(self.scope_finish_lines(entries)[-2:], [ATTACH, '<path>'])          # the log scrubs a drive path (as it always did); the file itself is the zip
 
 
-class PersonalRunDesktop(PackageBase):
+class PersonalRunDesktop(DesktopPackageBase):
     go = PersonalRun.go
 
     def test_a_personal_run_copies_only_its_zip_never_a_private_file(self):
@@ -1373,6 +1381,32 @@ class PersonalRunDesktop(PackageBase):
         self.assertNotIn('FileSystemObject.CopyFile', sw.desktop.asked)
 
 
+class DesktopDefault(Base):
+    def test_default_macro_setting_and_guard(self):
+        for text in (DIST.joinpath('FixtureBuilder.bas').read_text(),
+                     DIST.joinpath('FixtureDrawings.bas').read_text()):
+            self.assertIn('Private Const COPY_ZIP_TO_DESKTOP As Boolean = False', text)
+            place = vba(text, 'Private Function PlaceOnDesktop(')
+            self.assertLess(place.index('If Not COPY_ZIP_TO_DESKTOP Then'), place.index('If CopyToDesktop('))
+            self.assertIn('Desktop copy: off by setting', place)
+
+    def test_disabled_keeps_zip_and_finish_in_output(self):
+        self.scope['COPY_ZIP_TO_DESKTOP'] = False
+        self.go(['P01a'])
+        self.assertEqual(list(self.desktop.iterdir()), [])
+        self.assertEqual(self.scope['LAST_SEND'], [self.zip_of()])
+        self.assertIn(str(self.zip_of()), self.scope['LAST_FINISH'][0])
+        self.assertTrue(any('Desktop copy: off by setting' in t for t in self.text))
+
+
+class DrawingsDefault(PackageBase):
+    def test_default_keeps_zip_in_output(self):
+        self.assertFalse(self.twin()['COPY_ZIP_TO_DESKTOP'])
+        rows, app, out, entries, run = self.run_package()
+        self.assertEqual(self.scope['LAST_SEND'], [out.parent / (OUT_NAME + '.zip')])
+        self.assertEqual(sw.desktop.copies, [])
+        self.assertTrue(any('Desktop copy: off by setting' in e['Err.Description'] for e in entries))
+
+
 if __name__ == '__main__':
-    import unittest
     unittest.main()

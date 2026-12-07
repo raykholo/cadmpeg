@@ -13,7 +13,7 @@ from types import SimpleNamespace as NS
 # Independent documented numeric API values, NOT values copied from the emitter.
 # https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/fusion_<enum>.htm
 # DocumentTypes, SurfaceTypes and Curve3DTypes use core_<enum>.htm.
-ENUMS = {'FeatureOperations': {'CutFeatureOperation': 1,
+ENUMS = {'ThinExtrudeWallLocation': {'Center': 0},'FeatureOperations': {'CutFeatureOperation': 1,
                        'IntersectFeatureOperation': 2,
                        'JoinFeatureOperation': 0,
                        'NewBodyFeatureOperation': 3,
@@ -228,8 +228,68 @@ class Profile:
                                                            for c in loop])) for i, loop in enumerate(loops)])
 
 
-    def areaProperties(self):
-        return NS(area=self.area)
+    def areaProperties(self, accuracy=None):
+        """Like Profile.areaProperties: the region's area and centroid in sketch space (cm, cm²), from its loops:
+        the first loop is the outline, the others are holes. A profile without loop geometry keeps the old
+        placeholder (area 1, centroid at the origin)."""
+        rings = [ring for ring in (loop_points(loop) for loop in self.profileLoops) if len(ring) >= 3]
+        if not rings:
+            return NS(area=self.area, centroid=Point(0, 0, 0))
+        total = sx = sy = 0.0
+        for i, ring in enumerate(rings):
+            a, cx, cy = ring_area(ring)
+            sign = 1 if i == 0 else -1
+            total += sign*abs(a)
+            sx += sign*abs(a)*cx
+            sy += sign*abs(a)*cy
+        if abs(total) < 1e-15:
+            return NS(area=0.0, centroid=Point(0, 0, 0))
+        return NS(area=total, centroid=Point(sx/total, sy/total, 0))
+
+
+def loop_points(loop):
+    """The loop's boundary as one closed point ring: each curve stroked, chained end to start (reversed if needed)."""
+    strokes = []
+    for item in loop.profileCurves:
+        curve = getattr(item, 'geometry', None)
+        if curve is None or not hasattr(curve, 'getStrokes'):
+            return []
+        ok, points = curve.getStrokes(0, 1, 1e-4)
+        if ok and points:
+            strokes.append([(q.x, q.y) for q in points])
+    if not strokes:
+        return []
+    close = lambda a, b: abs(a[0]-b[0]) < 1e-7 and abs(a[1]-b[1]) < 1e-7
+    ring, rest = list(strokes[0]), strokes[1:]
+    while rest:
+        for j, stroke in enumerate(rest):
+            if close(stroke[0], ring[-1]):
+                ring += stroke[1:]
+            elif close(stroke[-1], ring[-1]):
+                ring += list(reversed(stroke))[1:]
+            else:
+                continue
+            del rest[j]
+            break
+        else:
+            return []
+    if close(ring[0], ring[-1]):
+        ring.pop()
+    return ring
+
+
+def ring_area(ring):
+    """Signed shoelace area and centroid of a closed point ring."""
+    a = cx = cy = 0.0
+    for (x1, y1), (x2, y2) in zip(ring, ring[1:]+ring[:1]):
+        cross = x1*y2-x2*y1
+        a += cross
+        cx += (x1+x2)*cross
+        cy += (y1+y2)*cross
+    a /= 2
+    if abs(a) < 1e-15:
+        return 0.0, 0.0, 0.0
+    return a, cx/(6*a), cy/(6*a)
 
 
 def projected_profiles(sketch):
@@ -283,6 +343,44 @@ def overlapping_rectangles(sketch, rectangles):
                 break
         result.append(Profile(sketch, 'region%s' % (key,), [polygon(loop)]))
     return result
+
+
+
+def line_regions(sketch):
+    """The bounded regions of a network of straight sketch lines (construction lines left out), as point rings,
+    like Fusion's profiles for a sketch drawn from lines: every closed cell of the network, the outside dropped.
+    Lines are expected to meet at their endpoints (as drawn); lines crossing mid-span are not split here."""
+    key = lambda q: (round(q.x, 9), round(q.y, 9))
+    neighbours, where = {}, {}
+    for line in sketch.sketchCurves.sketchLines:
+        if getattr(line, 'isConstruction', False):
+            continue
+        a, b = line.startSketchPoint.geometry, line.endSketchPoint.geometry
+        ka, kb = key(a), key(b)
+        if ka == kb:
+            continue
+        where[ka], where[kb] = a, b
+        neighbours.setdefault(ka, set()).add(kb)
+        neighbours.setdefault(kb, set()).add(ka)
+    angle = lambda u, v: math.atan2(v[1]-u[1], v[0]-u[0])
+    ordered = {v: sorted(ns, key=lambda n: angle(v, n)) for v, ns in neighbours.items()}
+    seen, cycles = set(), []
+    for u in ordered:
+        for v in ordered[u]:
+            if (u, v) in seen:
+                continue
+            cycle, a, b = [], u, v
+            while (a, b) not in seen:
+                seen.add((a, b))
+                cycle.append(a)
+                around = ordered[b]
+                # next edge: the one just clockwise of the way back, so the region stays on the left
+                c = around[(around.index(a)-1) % len(around)]
+                a, b = b, c
+            if len(cycle) >= 3:
+                cycles.append(cycle)
+    signed = lambda cyc: sum(x1*y2-x2*y1 for (x1, y1), (x2, y2) in zip(cyc, cyc[1:]+cyc[:1]))/2
+    return [[Point(where[k].x, where[k].y, 0) for k in cyc] for cyc in cycles if signed(cyc) > 1e-12]
 
 
 def sketch_profiles(sketch):
@@ -345,6 +443,9 @@ def sketch_profiles(sketch):
                 result.append(Profile(sketch,'cell%d'%len(result),loops))
     for c,r in circles:
         result.append(Profile(sketch,'circle%d'%len(result),[full_circle(c,r)]))
+    if not result and not circles and not rectangles:
+        for i, ring in enumerate(line_regions(sketch)):
+            result.append(Profile(sketch, 'line_region%d' % i, [polygon(ring)]))
     if not result and (sketch.sketchCurves.sketchLines or any(e[0] == 'spline' for e in sketch.entities)
                        or sketch.curves):
         result.append(Profile(sketch,'line_profile',[]))
@@ -598,10 +699,19 @@ class Recorded(EnumProperties):
 
 
 class Input:
+    def setThinExtrude(self, location, thickness):
+        validate_enum('ThinExtrudeWallLocation', location)
+        self.log.append(('thin_extrude', location, thickness))
+        return True
+
+    def defineAsFreeMove(self, transform):
+        self.log.append(('free_move', transform.translation.x, transform.translation.y, transform.translation.z))
+        return True
+
     def __setattr__(self, name, value):
         if name in {'tipAngle','directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle',
                     'isSymmetric','insideThickness','isModeled','isFullLength','isRightHanded',
-                    'threadLength','threadOffset','offset','angle','offsetZ','startExtent','isFlipped','isSolid'}:
+                    'threadLength','threadOffset','offset','angle','offsetZ','participantBodies','startExtent','isFlipped','isSolid'}:
             self.log.append(('input_property',name,value))
         object.__setattr__(self,name,value)
 
@@ -905,12 +1015,19 @@ class FeatureCollection:
                 at = (tool.preciseBoundingBox.minPoint.x if hasattr(tool, 'preciseBoundingBox')
                       else getattr(tool, 'pos', None))
                 low, high = whole.preciseBoundingBox.minPoint, whole.preciseBoundingBox.maxPoint
-                if at is None or not low.x < at < high.x:
+                axis = ('X' if hasattr(tool, 'preciseBoundingBox') else
+                        {'XY': 'Z', 'XZ': 'Y', 'YZ': 'X'}.get(getattr(tool, 'base', 'YZ'), 'X')).lower()
+                if at is None or not getattr(low, axis) < at < getattr(high, axis):
                     self.root.bRepBodies.append(Body())
                 else:
                     self.root.bRepBodies.remove(whole)
-                    self.root.bRepBodies.append(Body((low.x, low.y, low.z), (at, high.y, high.z)))
-                    self.root.bRepBodies.append(Body((at, low.y, low.z), (high.x, high.y, high.z)))
+                    lo = [low.x, low.y, low.z]
+                    hi = [high.x, high.y, high.z]
+                    lower_hi, upper_lo = hi[:], lo[:]
+                    lower_hi['xyz'.index(axis)] = at
+                    upper_lo['xyz'.index(axis)] = at
+                    self.root.bRepBodies.append(Body(tuple(lo), tuple(lower_hi)))
+                    self.root.bRepBodies.append(Body(tuple(upper_lo), tuple(hi)))
         if self.kind == 'mirror':
             self.log.append(('mirror', len(inp.args[0])))
             self.mirror_occurrences(inp)
@@ -1143,6 +1260,9 @@ class PlanarFace:
 
 
 class CylinderFace:
+    def createForAssemblyContext(self, occurrence):
+        return self  # mock occurrences have identity transforms
+
     def __init__(self, center, radius, low, high, internal=False):
         self.center, self.radius, self.low, self.high, self.internal = center,radius,low,high,internal
         self.evaluator = self
@@ -1211,6 +1331,7 @@ class Body:
         self.isSheetMetal = False
         self.isLightBulbOn = True
         self.preciseBoundingBox = NS(minPoint=Point(*low),maxPoint=Point(*high))
+        self.boundingBox = self.preciseBoundingBox  # BRepBody has both; the mock box is exact
 
     def createForAssemblyContext(self, occurrence):
         return self  # mock occurrences have identity transforms
@@ -1495,7 +1616,7 @@ def make_root(log):
     root.sketches = NS(add=sketch_add)
     root.features = NS(**{k+'Features':FeatureCollection(log,k) for k in
         ('extrude','revolve','hole','fillet','chamfer','rectangularPattern','circularPattern','shell','thread',
-         'loft','sweep','mirror','splitBody','splitFace')})
+         'loft','sweep','mirror','splitBody','splitFace','move')})
     for feature in vars(root.features).values():
         feature.root = root
     def create_path(curves, chain=True):

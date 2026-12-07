@@ -505,6 +505,9 @@ pub fn title(recipe: &str) -> &'static str {
         "P14" => "3D sketch sweep",
         "P15" => "Appearance",
         "P16" => "Pin",
+        "P17" => "Inch thread from the thread table",
+        "P18" => "Pattern a cut on an earlier body",
+        "P20" => "Through-all cut with a body scope",
         "S01" => "Sheet face",
         "S02" => "Flange",
         "S03" => "Two-edge flange corner",
@@ -604,6 +607,14 @@ pub fn title(recipe: &str) -> &'static str {
         "F39" => "Flange from an open sketch",
         "F40" => "Hem",
         "F41" => "Flat pattern DXF",
+        "F42" => "Split face with a dependent pocket",
+        "F44" => "Sheet-metal Face, material side",
+        "F43" => "Nested external placements",
+        "F45" => "Extrude up to another body",
+        "F47" => "Assembly constraints on existing parts",
+        "F48" => "Revolve one of two touching regions",
+        "F49" => "Split body, then chamfer one half",
+        "F51" => "Two-sided extrude through all, tapered",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
         "D03" => "Section view",
@@ -664,6 +675,7 @@ pub fn title(recipe: &str) -> &'static str {
         "M10" => "Two setups",
         "M11" => "Post processor",
         "W01" => "Tube along a helix or spiral",
+        "W02" => "Pattern seed pairs",
         "O01" => "Sketch curves",
         "O02" => "Extrude and cuts",
         "O03" => "Extrude up to a face and to the next",
@@ -685,6 +697,7 @@ pub fn section(recipe: &str) -> &'static str {
         Some('D') => "Drawings",
         Some('N') => "FreeCAD",
         Some('O') => "Onshape",
+        Some('W') if recipe == "W02" => "Feature history",
         Some('W') => "Curves",
         Some('M') => "CAM",
         Some('X' | 'E') => "Feature history",
@@ -945,6 +958,7 @@ mod tests {
         // W01 (helix and spiral) is SolidWorks only.
         assert!(has(sw, "W01") && !has(inv, "W01"));
         assert_eq!(section("W01"), "Curves");
+        assert_eq!(section("W02"), "Feature history");
         assert!(!is_valid(
             &b,
             &Step::parse("solidworks-2024:S11a").expect("step")
@@ -1227,8 +1241,8 @@ mod tests {
         assert_eq!(step.extensions(), ["onshape-bundle"]);
         assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
         assert_eq!(section("O05"), "Onshape");
-        // Not in its builder's list (X09a, X10f), not an Onshape group (F01a), or not a twin (O01b).
-        for key in ["onshape:X09a", "onshape:X10f", "onshape:F01a", "onshape:O01b"] {
+        // Not in its builder's list (P17f), not an Onshape group (F01a), or not a twin (O01b).
+        for key in ["onshape:P17f", "onshape:F01a", "onshape:O01b"] {
             assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for key in [
@@ -1236,6 +1250,7 @@ mod tests {
             "onshape:P04c",
             "onshape:P05d",
             "onshape:P16a",
+            "onshape:X09a",
         ] {
             assert!(is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }

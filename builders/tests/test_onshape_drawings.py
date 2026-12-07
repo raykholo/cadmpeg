@@ -52,8 +52,12 @@ def run(client, d):
     """runtime.run in a new scratch folder (removed when the module's tests end), its console output swallowed."""
     folder = tempfile.mkdtemp(prefix='onshape-drawing-')
     FOLDERS.append(folder)
-    with contextlib.redirect_stdout(io.StringIO()):
-        [row] = runtime.run(client, folder, designs=[d])
+    from unittest.mock import patch
+    refusal = runtime.output_refusal
+    with patch.object(runtime, "output_refusal",
+                      side_effect=lambda path: None if str(path) == folder else refusal(path)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            [row] = runtime.run(client, folder, designs=[d])
     return row, Path(folder) / row['output']
 
 
@@ -66,8 +70,12 @@ def run_many(client, designs, folder=None, **kw):
     if folder is None:
         folder = tempfile.mkdtemp(prefix='onshape-drawing-')
         FOLDERS.append(folder)
-    with contextlib.redirect_stdout(io.StringIO()):
-        rows = runtime.run(client, folder, designs=designs, **kw)
+    from unittest.mock import patch
+    refusal = runtime.output_refusal
+    with patch.object(runtime, "output_refusal",
+                      side_effect=lambda path: None if str(path) == str(folder) else refusal(path)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            rows = runtime.run(client, folder, designs=designs, **kw)
     return rows, Path(folder)
 
 
@@ -86,7 +94,7 @@ def leftovers(folder):
     return json.loads((folder / 'leftovers.json').read_text())
 
 
-def tearDownModule():
+def cleanup_folders():
     for folder in FOLDERS:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -687,9 +695,106 @@ class ExportCacheTest(unittest.TestCase):
         self.assertEqual(self.exports(client), ['DRAWING_JSON', 'DRAWING_JSON', 'PDF', 'DXF'])
 
 
+class SectionFrameTest(unittest.TestCase):
+    """Section A-A against a synthetic Front view drawn at 1:2 away from the sheet origin: the view's geometry is in view
+    meters from the model origin, so the cut point is model (x, z) / 1000 and the view-to-paper matrix is never applied to it."""
+
+    SCALE, ORIGIN = 0.5, (0.1, 0.12)  # the view's scale and where the model origin lands on the sheet (meters)
+    BBOX = [[-30, -30, 0], [30, 30, 5]]  # D16a's disc: diameter 60, thickness 5
+
+    class Sheet(runtime.Drawing):
+        def __init__(self, op, edges):
+            super().__init__(None, 'd', 'w', 'e', {'id': 'D16a'}, op, None, None)
+            self.edges, self.posted = edges, []
+
+        def geometry(self, view_id):
+            return self.edges
+
+        def modify(self, requests, what, expected):
+            self.posted.append(requests)
+            return [{'status': 'OK', 'logicalId': 'section'}] * expected
+
+    def disc_front(self, to_paper=False):
+        """The disc's Front view: its outline (the rims seen edge-on as lines) and the hole at x = 20 as hidden lines."""
+        def p(u, v):
+            u, v = u / 1000.0, v / 1000.0
+            if to_paper:
+                u, v = self.ORIGIN[0] + self.SCALE * u, self.ORIGIN[1] + self.SCALE * v
+            return [u, v, 0.0]
+        lines = [((-30, 0), (30, 0), True), ((30, 0), (30, 5), True), ((30, 5), (-30, 5), True), ((-30, 5), (-30, 0), True),
+                 ((17, 0), (17, 5), False), ((23, 0), (23, 5), False)]
+        return [{'type': 'line', 'visible': shown, 'uniqueId': 'front-e%d' % i, 'data': {'start': p(*a), 'end': p(*b)}}
+                for i, (a, b, shown) in enumerate(lines)]
+
+    def views(self):
+        s, (ox, oy) = self.SCALE, self.ORIGIN
+        return {'VB': {'viewId': 'VB', 'name': 'base', 'matrix': [s, 0, 0, ox, 0, s, 0, oy, 0, 0, s, 0],
+                       'position': (ox / runtime.INCH_M, oy / runtime.INCH_M), 'scale': s}}
+
+    def sheet(self, x, edges):
+        op = copy.deepcopy(design('D16a')['ops'][0])
+        next(v for v in op['views'] if v['type'] == 'section')['line']['x'] = x
+        return self.Sheet(op, edges)
+
+    def test_the_recipe_position_crosses_the_rims_in_view_meters(self):
+        sheet = self.sheet(20, self.disc_front())
+        self.assertEqual(sheet.section(self.BBOX, self.views()), 1)
+        top, bottom = sheet.posted[0][0]['views'][0]['attachmentPoints']
+        self.assertEqual((top['coordinate'], bottom['coordinate']), ([0.02, 0.005, 0.0], [0.02, 0.0, 0.0]))
+        self.assertEqual((top['uniqueId'], bottom['uniqueId']), ('front-e2', 'front-e0'))
+        self.assertEqual({top['viewId'], bottom['viewId']}, {'VB'})
+
+    def test_a_cut_outside_the_part_fails_with_the_frame_and_the_nearest_edge(self):
+        sheet = self.sheet(40, self.disc_front())
+        with self.assertRaises(RuntimeError) as caught:
+            sheet.section(self.BBOX, self.views())
+        message = str(caught.exception)
+        self.assertIn('no edge of the Front view crosses x = 40 at z = 5.0 mm', message)
+        self.assertIn('viewToPaperMatrix [0.5, 0, 0, 0.1, 0, 0.5, 0, 0.12, 0, 0, 0.5, 0]', message)
+        self.assertIn('point (40.0000, 5.0000) mm in the view, (120.0000, 122.5000) mm on the sheet', message)
+        self.assertIn('nearest: line front-e1 from (30.0000, 0.0000) to (30.0000, 5.0000), 10.0000 mm away', message)
+        self.assertIn('edges: 4 line, 2 line hidden', message)
+        self.assertEqual(sheet.posted, [])
+
+    def test_a_cut_at_the_wrong_height_fails(self):
+        sheet = self.sheet(20, self.disc_front())
+        with self.assertRaises(RuntimeError) as caught:
+            sheet.section([[-30, -30, 0], [30, 30, 6]], self.views())
+        self.assertIn('crosses x = 20 at z = 6.0 mm', str(caught.exception))
+        self.assertIn('1.0000 mm away', str(caught.exception))
+
+    def test_geometry_on_the_sheet_is_not_mistaken_for_view_geometry(self):
+        """Were the edges in sheet coordinates, the cut would not cross them and the message shows both frames to compare."""
+        sheet = self.sheet(20, self.disc_front(to_paper=True))
+        with self.assertRaises(RuntimeError) as caught:
+            sheet.section(self.BBOX, self.views())
+        self.assertIn('point (20.0000, 5.0000) mm in the view, (110.0000, 122.5000) mm on the sheet', str(caught.exception))
+
+    def test_without_a_matrix_the_frame_is_the_posted_position_and_scale(self):
+        views = self.views()
+        views['VB']['matrix'] = None
+        sheet = self.sheet(40, self.disc_front())
+        with self.assertRaises(RuntimeError) as caught:
+            sheet.section(self.BBOX, views)
+        self.assertIn('scale 0.5', str(caught.exception))
+        self.assertIn('(120.0000, 122.5000) mm on the sheet', str(caught.exception))
+
+
 def math_dist(a, b):
     return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
 
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()
+    cleanup_folders()

@@ -61,3 +61,42 @@ Measured on the installed 2026 CE on our test PC (2026-11-23/24, own hidden inst
 - **Flexible (A24):** `Occurrence.Adjustable = True`, then the assembly is saved; only after that save does `SubOccurrence.PutMatrix` move a part in that occurrence. Adjustable reads False until the file is reopened. Solid Edge does not solve the subassembly's relations for a part moved that way: a 3 mm lift off its mate stays after `UpdateAll` and after save and reopen (seb-b5). So the builder proves the free moves and the rigid copy's lock, not the flexible part's locked axes.
 - **Suppress (A25):** a relation's `Suppress = True` stays. A suppressed part's relations stay in the file, but `GetElement1` raises E_FAIL, so they are not read back.
 - **Family of Parts (A26):** a block whose 2 mm top step is suppressed in "Default" and kept in "Tall". Each member's `DocumentName` is set to `<name>_<member>.par` and `Populate()` writes the member file, which the assembly places. `AddFamilyByFilename(master, member)` places the master's active state (12 high for "Default"), and `SwapFamilyMember` raises E_FAIL.
+
+## Public SDK review of the remaining gaps
+
+We checked the [public SDK type-library reference](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/) alongside the installed 2026 member inventory. The public reference is an older SDK; a member-name inventory alone does not establish signatures or collection ownership. Scripted coverage describes dispatch support, not a measured geometry verdict.
+
+| Recipe | Documented paths checked and result |
+| --- | --- |
+| S09a, S09b | [ContourFlanges](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~ContourFlanges_members.html) documents Add, AddEx and AddSync, with no AddByEdge variant. Add/AddEx use a profile and optional chained-edge data; the existing ordered-mode failures remain unresolved. Models.AddBaseContourFlange starts a new base rather than attaching this feature to the existing edge. |
+| S02i | [Flanges](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Flanges_members.html) offers Add, AddByMatchFace and AddFlangeByFace. The latter two select a matching face or an adjacent reference face; they do not document a bend-transition choice. We retain the installed flange and sheet-rule limitation. |
+| S03f | Flange BendReliefType, BendReliefWidth and UseGlobalBendReliefWidth, plus CloseCorners.Add, remain the checked route. Explicit width changes the requested default; the existing full-width/default result fails the required differs_from comparison. We have no documented alternative that establishes the required difference while keeping those defaults. |
+| A23b | [Occurrence](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeAssembly~Occurrence_members.html) documents Replace as replacement of the referenced file. Occurrences.AddByFilename places an external file reference. Neither establishes embedding the pin as a local copy; A23a already covers linked placement. |
+| F10h | [Relations3d.AddRigidSet](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeAssembly~Relations3d~AddRigidSet.html) takes a count and an occurrence array. The existing rigid-set failure remains unresolved; AddAngular and AddAxial/FixedRotate also have measured solver limitations for this pose. We have no verified replacement that preserves both the 30-degree pose and all rigid constraints. |
+| S10a | [Bends.Add](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Bends~Add.html) takes one profile and folds the moving side of a base sheet. [Flanges.AddByMatchFace](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgePart~Flanges~AddByMatchFace.html) constructs a flange matched to a face or plane; AddFlangeByFace chooses an edge and its connecting reference face. These do not document joining the two separate faces requested here. |
+| D07a | We now use [Dimensions.AddDimension](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~Dimensions~AddDimension.html) with the collection's DimInitData, ClearCreationData, SetType(igDimTypeRadial = 2), SetNumberOfParents(1) and [SetParentByIndex](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~DimInitData~SetParentByIndex.html). We check radial type and measured value. The standalone [D07a probe](../solidedge/probes/D07a.vb) requires an open draft sheet containing the recipe's drawing-view circle; a real-install result is still needed. |
+
+The [DimensionType property page](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~Dimension~DimensionType.html) explicitly marks the property read-only, despite its summary saying “sets and returns.” We do not implement a diameter-to-radius setter. AddRadius/AddRadialDiameter retain their earlier measured initialization failure; the generic initializer is a separate documented creation path, with no claim yet that it avoids that failure on a real installation.
+
+## Remaining coverage review (2026-12-06)
+
+The builder retains 246 scripted designs out of 262. No remaining recipe is
+promoted by a member-name inventory alone: that inventory gives neither argument
+order nor body-selection semantics. Build and independent read-back must both be
+implemented before changing eligibility.
+
+| Designs reviewed | Missing evidence or retained failure |
+|---|---|
+| P18a | TargetDesignBodyOption: no locally documented setter signature or earlier-body targeting contract. |
+| P20a, P20b | AddThroughAllMultiBody and TargetDesignBodyOption: no locally documented signature or explicit target-body contract. |
+| P17a–f | No documented thread standard-table designation lookup and native thread creation/read-back contract in the local API audit. |
+| S02i | MultiEdgeFlanges.Add has no verified bend-transition argument. |
+| S03f | UseGlobalBendReliefWidth with default round relief retains the measured identical geometry, failing differs_from. |
+| S09a, S09b | ContourFlanges.Add/AddEx/AddSync retain the measured failures; AddByEdge is absent from the installed inventory. |
+| S10a | Bends.Add folds one sheet; no verified call joins the requested two faces. |
+| A23b | Occurrence.Replace retains an external reference; no verified embedded-copy operation. |
+| F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
+
+These are source and metadata reviews, not new Solid Edge execution results. A
+Solid Edge installation with callable signatures is needed to resolve the body
+targeting and thread gaps without guessing COM members.

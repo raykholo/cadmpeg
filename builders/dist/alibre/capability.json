@@ -69,11 +69,11 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made"
+  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made; this recipe requires ring suppressed only in second, saved with master active"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made"
+  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made; this recipe requires ring suppressed only in second, saved with second active"
  },
  "A09a": {
   "scripted": false,
@@ -237,11 +237,11 @@
  },
  "A24a": {
   "scripted": false,
-  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only"
+  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only; this recipe requires pair2/pin translated by [6, 0, 0] mm relative to its saved subassembly pose"
  },
  "A24b": {
   "scripted": false,
-  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only"
+  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only; this recipe requires pair2/pin translated by [6, 0, 0] mm relative to its saved subassembly pose, pair1/pin translated by [-6, 0, 0] mm relative to its saved subassembly pose"
  },
  "A25a": {
   "scripted": true,
@@ -419,6 +419,34 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "No public standard-table Thread creation call is mapped in the AlibreX adapter; a helical cut would not preserve the requested feature."
+ },
+ "P18a": {
+  "scripted": false,
+  "why_not": "Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
+ },
  "S01a": {
   "scripted": false,
   "why_not": "Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
@@ -553,14 +581,14 @@
  },
  "S13b": {
   "scripted": false,
-  "why_not": "Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
+  "why_not": "Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
  },
  "S13c": {
   "scripted": false,
-  "why_not": "Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
+  "why_not": "Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
  },
  "S13d": {
   "scripted": false,
-  "why_not": "Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
+  "why_not": "Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only"
  }
 }

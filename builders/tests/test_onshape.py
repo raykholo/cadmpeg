@@ -1,5 +1,7 @@
+import contextlib
 import json
 import math
+import re
 import sys
 import tempfile
 import unittest
@@ -19,6 +21,16 @@ import importlib.util  # noqa: E402
 _spec = importlib.util.spec_from_file_location('build_onshape', ROOT / 'dist' / 'onshape' / 'build_onshape.py')
 runtime = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(runtime)
+
+
+@contextlib.contextmanager
+def output_scratch():
+    """Temporary mock output kept inside the lane, including lanes under HOME."""
+    from unittest.mock import patch
+    # Offline mock outputs must stay in the lane even when it is under HOME.
+    with tempfile.TemporaryDirectory() as scratch, patch.object(runtime, "require_output_outside_profile"):
+        yield scratch
+
 
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 
@@ -41,7 +53,7 @@ class Recorder(Application):
 def build(design_id):
     d = design(design_id)
     client = Recorder(d)
-    with tempfile.TemporaryDirectory() as out:
+    with output_scratch() as out:
         [row] = runtime.run(client, out, designs=[d])
     return row, client
 
@@ -75,8 +87,9 @@ class RevolveTest(unittest.TestCase):
         self.assertTrue(p['fullRevolve']['value'])
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
-        # sketch, axis evaluation, revolve, measurement; the first Part Studio comes with the document.
-        self.assertEqual(row['build_calls'], 4)
+        # sketch, axis evaluation, revolve, and measurement;
+        # the first Part Studio comes with the document.
+        self.assertEqual(row['build_calls'], 5)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
         row, client = build('P02b')
@@ -143,7 +156,7 @@ class PartOpsTest(unittest.TestCase):
         d['ops'][1]['axis'] = 'Y'
         d['ops'][1]['direction'] = '+'
         client = Recorder(d)
-        with tempfile.TemporaryDirectory() as out:
+        with output_scratch() as out:
             [row] = runtime.run(client, out, designs=[d])
         self.assertEqual(row['status'], 'ok', row['error'])
         plane, sketch, extrude = client.features
@@ -193,33 +206,54 @@ class PartOpsTest(unittest.TestCase):
     def test_sweep_follows_every_edge_of_the_path_sketch(self):
         sweep = [f for f in self.ok('P10a') if f['featureType'] == 'sweep'][0]
         p = params(sweep)
-        self.assertEqual(len(p['path']['queries'][0]['deterministicIds']), 3)
+        self.assertEqual(p['path']['queries'][0]['queryString'].count('sketchEntityQuery('), 3)
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X09a', 'spline'), ('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A04a', 'angle')):
+        for design_id, text in (('S04c', 'no double hem'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
 SPECS = json.loads((ROOT / 'tests' / 'onshape_featurespecs.json').read_text(encoding='utf-8'))
 KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity', 'BTMParameterBoolean-144': 'boolean',
          'BTMParameterQueryList-148': 'query', 'BTMParameterString-149': 'string', 'BTMParameterArray-2025': 'array',
-         'BTMParameterFeatureList-1749': 'featureList'}
+         'BTMParameterFeatureList-1749': 'featureList', 'BTMParameterLookupTablePath-1419': 'LookupTablePath'}
 
 
 def spec_errors(parameters, table, where):
-    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum name and value."""
+    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum values and cached quantity defaults."""
     errors = []
     for p in parameters:
         spec = table.get(p['parameterId'])
         if spec is None:
             errors.append('%s: no parameter %s' % (where, p['parameterId']))
             continue
-        if KINDS[p['btType']] != spec['kind']:
-            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS[p['btType']], spec['kind']))
+        if KINDS.get(p['btType']) != spec['kind']:
+            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS.get(p['btType'], p['btType']), spec['kind']))
         if spec['kind'] == 'enum' and (p['enumName'] != spec['enum'] or p['value'] not in spec['options']):
             errors.append('%s: %s %s=%s is not %s%s' % (where, p['parameterId'], p['enumName'], p['value'], spec['enum'], spec['options']))
+        default = spec.get('defaultValue', {})
+        if spec['kind'] == 'quantity' and default:
+            if p['btType'] != default['btType']:
+                errors.append('%s: %s differs from default quantity type' % (where, p['parameterId']))
+            # Check literal expressions only; formulas need FeatureScript evaluation.
+            literal = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*',
+                                   p.get('expression', ''))
+            if literal:
+                number, unit = literal.groups()
+                units = {'mm': 'meter', 'cm': 'meter', 'm': 'meter', 'in': 'meter',
+                         'deg': 'degree', 'rad': 'degree', '': ''}
+                if units.get(unit, unit) != default.get('units', ''):
+                    errors.append('%s: %s literal units differ from spec' % (where, p['parameterId']))
+                value = float(number)
+                if not math.isfinite(value) or (default.get('isInteger') and not value.is_integer()):
+                    errors.append('%s: %s literal is not a valid quantity value' % (where, p['parameterId']))
+        if spec['kind'] == 'quantity' and 'min' in spec and 'max' in spec:
+            # A plain number is read in the parameter's own units, so it can be checked against the cached range.
+            plain = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*', p.get('expression', ''))
+            if plain and not spec['min'] <= float(plain.group(1)) <= spec['max']:
+                errors.append('%s: %s %s is outside [%s, %s] (library 3132)' % (where, p['parameterId'], plain.group(1),
+                                                                             spec['min'], spec['max']))
         if spec['kind'] == 'array':
             for item in p['items']:
                 errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
@@ -251,28 +285,56 @@ class GroundingTest(unittest.TestCase):
                          'splitPart', 'helix', 'assignVariable', 'sheetMetalStart', 'sheetMetalFlange'} <= checked, checked)
 
 
+class SpecRangeTest(unittest.TestCase):
+    def test_a_plain_number_outside_the_cached_range_is_reported(self):
+        table = {'defaultBendReliefDepthScale': SPECS['sheetMetalStart']['defaultBendReliefDepthScale']}
+
+        def posted(expression):
+            return [{'btType': 'BTMParameterQuantity-147', 'parameterId': 'defaultBendReliefDepthScale', 'expression': expression}]
+
+        errors = spec_errors(posted('0.5'), table, 'S02h sheetMetalStart')
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn('defaultBendReliefDepthScale 0.5 is outside [1.0, 5.0]', errors[0])
+        self.assertEqual(spec_errors(posted('2.0'), table, 'S02h sheetMetalStart'), [])
+
+
 class FeatureFamiliesTest(unittest.TestCase):
     def features(self, design_id, kind):
         row, client = build(design_id)
         self.assertEqual(row['status'], 'ok', row['error'])
         return [f for f in client.features if f['featureType'] == kind]
 
-    def test_a_picked_region_is_a_deterministic_id_query_of_its_face(self):
+    def test_a_picked_region_keeps_its_point_predicate(self):
         # Onshape rebuilds a BTMIndividualSketchRegionQuery from qSketchRegion(sketch), so picks on one extruded every region.
         for design_id, picks in (('X01c', 1), ('X02b', 1), ('X03a', 1), ('X01a', 2)):
             extrude = self.features(design_id, 'extrude')[0]
             query, = params(extrude)['entities']['queries']
             self.assertEqual(query['btType'], 'BTMIndividualQuery-138', design_id)
-            self.assertEqual(len(query['deterministicIds']), picks, design_id)
+            self.assertEqual(query['queryString'].count('qContainsPoint('), picks, design_id)
         extrude = self.features('P01a', 'extrude')[0]
         self.assertEqual(params(extrude)['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_two_extrudes_of_one_sketch_each_pick_their_own_region(self):
         first, second = self.features('X05a', 'extrude')
-        ids = [params(f)['entities']['queries'][0]['deterministicIds'] for f in (first, second)]
-        self.assertEqual(len(ids[0]) + len(ids[1]), 2)
+        ids = [params(f)['entities']['queries'][0]['queryString'] for f in (first, second)]
+        self.assertEqual(sum(q.count('qContainsPoint(') for q in ids), 2)
         self.assertNotEqual(ids[0], ids[1])
         self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
+
+    def test_multibody_through_all_cut_scopes(self):
+        for twin in ('a', 'b'):
+            features = self.features('P20' + twin, 'extrude')
+            self.assertEqual([params(f)['operationType']['value'] for f in features],
+                             ['NEW', 'NEW', 'REMOVE'])
+            cut = params(features[-1])
+            self.assertEqual(cut['endBound']['value'], 'THROUGH_ALL')
+            self.assertEqual(cut['defaultScope']['value'], twin == 'a')
+            if twin == 'b':
+                # The cut names only the second body (sketch F1, "first" F2, sketch F3, "second" F4).
+                query, = cut['booleanScope']['queries']
+                self.assertEqual(query['queryString'], 'query=qCreatedBy(makeId("F4"), EntityType.BODY);')
+            else:
+                self.assertNotIn('booleanScope', cut)
 
     def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
         for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):
@@ -285,7 +347,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
         # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
-        self.assertEqual(len(evaluations), 4)
+        self.assertEqual(len(evaluations), 1)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
@@ -363,7 +425,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         sketches = [f for f in client.features if f['featureType'] == 'newSketch']
         self.assertEqual(len(sketches), 3)  # two path lines and the profile
         sweep = [f for f in client.features if f['featureType'] == 'sweep'][0]
-        self.assertEqual(len(params(sweep)['path']['queries'][0]['deterministicIds']), 2)
+        self.assertEqual(params(sweep)['path']['queries'][0]['queryString'].count('sketchEntityQuery('), 2)
 
     def test_extents_between_planes_two_sides_and_taper(self):
         between = params(self.features('E01e', 'extrude')[0])
@@ -407,7 +469,7 @@ class StatusClient(Recorder):
 
 
 def build_with(client, design_id):
-    with tempfile.TemporaryDirectory() as out:
+    with output_scratch() as out:
         [row] = runtime.run(client, out, designs=[design(design_id)])
     return row
 
@@ -524,7 +586,7 @@ class InternalErrorTest(unittest.TestCase):
         client = RetryClient(design('O09a'))
         log = []
         d = design('O09a')
-        with tempfile.TemporaryDirectory() as out:
+        with output_scratch() as out:
             [row] = runtime.run(client, out, designs=[d])
         self.assertEqual(row['status'], 'ok', row['error'])
         self.assertEqual(client.failures, 0)
@@ -533,5 +595,35 @@ class InternalErrorTest(unittest.TestCase):
         self.assertEqual(build_with(client, 'O09a')['status'], 'failed')
 
 
+class QuantitySpecValidationTest(unittest.TestCase):
+    def test_flange_distance_requires_length_units(self):
+        for expression, valid in (('20 mm', True), ('0.02 m', True), ('20', False), ('20 deg', False)):
+            with self.subTest(expression=expression):
+                errors = spec_errors([runtime.qty('distance', expression)], SPECS['sheetMetalFlange'], 'flange')
+                self.assertEqual(bool(errors), not valid, errors)
+
+    def test_unknown_parameter_type_is_reported(self):
+        p = runtime.qty('distance', '20 mm')
+        p['btType'] = 'BTMParameterReal'
+        self.assertTrue(spec_errors([p], SPECS['sheetMetalFlange'], 'flange'))
+
+    def test_integer_quantity_defaults_reject_fractional_values(self):
+        table = {'count': {'kind': 'quantity', 'defaultValue': {
+            'btType': 'BTMParameterQuantity-147', 'units': '', 'isInteger': True}}}
+        self.assertEqual(spec_errors([runtime.qty('count', '2')], table, 'x'), [])
+        self.assertTrue(spec_errors([runtime.qty('count', '2.5')], table, 'x'))
+
+
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()

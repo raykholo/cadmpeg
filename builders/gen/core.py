@@ -167,6 +167,9 @@ def _validate_ops(ops, schema, path):
         nested(operation)
 
 
+ANSWER_KEY_EXCEPTIONS = frozenset({('onshape', 'S02i')})
+
+
 def validate_spec(spec):
     schema = json.loads((BUILDERS/'spec/schema.json').read_text())
     _check(spec, schema, schema)
@@ -194,6 +197,13 @@ def validate_spec(spec):
                     raise ValueError('edit requires exactly one action')
             if not v.get('scripted', True) and not v.get('why_not', r.get('why_not', '')).strip():
                 raise ValueError('not scripted twin requires why_not')
+            if 'answer_key' in v:
+                # The one per-app answer-key exception (schema.md): Onshape S02i builds the default bend transition.
+                if (spec['app'], r['id'] + letter) not in ANSWER_KEY_EXCEPTIONS:
+                    raise ValueError('answer_key is allowed only on ' + ', '.join(
+                        '%s %s' % pair for pair in sorted(ANSWER_KEY_EXCEPTIONS)))
+                if v['answer_key']['geometry_of'] not in r['expect'] or v['answer_key']['geometry_of'] == letter:
+                    raise ValueError('answer_key geometry_of names a twin without an answer key')
     for design in iter_recipes(spec):
         _validate_ops(design['ops'], schema, design['id'])
     return spec
@@ -263,17 +273,19 @@ def capability_lists(specs, results):
             if did in visible:
                 entry.update(visible_only=True, why_not=visible[did])
             table[did] = entry
-        lists[app] = table
+        # FreeCAD publishes declared API capabilities separately from execution coverage.
+        if app != 'freecad':
+            lists[app] = table
     return lists
 
 
 def write_coverage(path=None, specs=None, json_path=None, capability_dir=None):
     try:
-        from .coverage import mock_results, coverage_table as render
+        from .coverage import all_results, coverage_table as render
     except ImportError:
-        from coverage import mock_results, coverage_table as render
+        from coverage import all_results, coverage_table as render
     specs = specs or load_specs()
-    results = {app: {row['id']: row for row in mock_results(app, specs[app])} for app in APPS}
+    results = all_results(specs)
     target = Path(path or BUILDERS/'COVERAGE.md')
     target.write_text(render(specs, results), encoding='utf-8')
     if json_path is not None:

@@ -37,7 +37,7 @@ class CreoProbeTest(unittest.TestCase):
         for relative, text in out.items():
             self.assertEqual((ROOT.parent / relative).read_text(encoding='utf-8'), text, relative)
         self.assertEqual(sorted(p.name for p in DIST.iterdir()),
-                         sorted([Path(r).name for r in out] + ['README.md']))
+                         sorted([Path(r).name for r in out] + ['README.md', 'capability.json']))
 
     def test_versions_follow_the_shared_rule(self):
         self.assertIn("$PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, SCRIPT)
@@ -103,7 +103,7 @@ class CreoKitTest(unittest.TestCase):
         alibre_common = {i: ops for i, ops in alibre.items() if i in solidedge and shared(i)}
         self.assertEqual(alibre_common, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
         self.assertEqual(list(DESIGNS), list(alibre))
-        self.assertEqual(len(DESIGNS), 141)
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A'})
 
     def test_each_design_has_what_a_contributor_needs(self):
@@ -127,6 +127,29 @@ class CreoKitTest(unittest.TestCase):
         self.assertEqual(sum('single_change' in d for d in DESIGNS.values()), 20)
         self.assertIsNone(emit_creo.single_change([{'a': 1, 'b': 2}], [{'a': 2, 'b': 3}]))
         self.assertIsNone(emit_creo.single_change([{'t': 'x'}], [{'t': 'y'}]))
+
+    def test_recipes_without_a_route_keep_the_volunteer_help(self):
+        rows = {d['id']: d for d in emit_creo.designs()}
+        for row in rows.values():
+            self.assertEqual(row['why_not'], row.get('creo_skip') or '')
+        self.assertIn("no Creo.JS function for this design yet: write ' + design.id + ' in creo_recipes.creojs", BUILDER)
+
+    def test_mapkey_steps_handshake_and_guards(self):
+        page = emit_creo.emit()['builders/dist/creo/build_creo.html']
+        self.assertNotIn('__MAPKEYS__', page)
+        self.assertIn('await CreoJS.mapkeyStep', page)
+        self.assertIn('state.model.Regenerate', page)
+        self.assertIn('faces !== 6', page)
+        self.assertIn('rectangle dimensions not confirmed', page)
+        self.assertIn('opts.mapkeyFailed', page)
+        self.assertIn("writeFileAsString('probe-results.json'", page)
+        self.assertIn('scripted (unverified: first Creo run reports what failed)', page)
+
+    def test_mapkey_candidates_have_one_source(self):
+        self.assertEqual(set(emit_creo.MAPKEYS), {'sketch', 'rectangle', 'extrude'})
+        page = emit_creo.emit()['builders/dist/creo/build_creo.html']
+        for command in emit_creo.MAPKEYS.values():
+            self.assertIn(command, page)
 
     def test_recipes_file_has_one_entry_per_design(self):
         text = (DIST / 'creo_recipes.creojs').read_text(encoding='utf-8')
@@ -782,3 +805,11 @@ class CreoPageZipTest(unittest.TestCase):
             self.assertNotIn(word, script.lower() if word == 'powershell' else script)
         self.assertIn('<input id="pick" type="file" webkitdirectory multiple>', BUILDER)
         self.assertIn('Attach this file in the DM to Dutchy: ', BUILDER)
+
+class CoverageExecutionTest(unittest.TestCase):
+    @unittest.skipUnless(NODE, 'Node is required for the recording mock')
+    def test_unseeded_generated_recipes_do_not_claim_scripted_support(self):
+        from builders.gen import coverage
+        rows = coverage.mock_results('creo', None)
+        self.assertEqual([r['id'] for r in rows], [d['id'] for d in emit_creo.designs()])
+        self.assertTrue(all(r['status'] == 'not_scripted' and r['error'] for r in rows))

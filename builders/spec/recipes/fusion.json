@@ -7058,6 +7058,1349 @@
       "scripted": true
     },
     {
+      "id": "F42",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Split face with a dependent pocket",
+      "base": null,
+      "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    40,
+                    20,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": {
+                  "base": "YZ",
+                  "offset": 20
+                },
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        10,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    10,
+                    10,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    5,
+                    5,
+                    10
+                  ],
+                  "p2": [
+                    15,
+                    15,
+                    10
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 3,
+              "direction": "-",
+              "op": "cut",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 7700,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              40,
+              20,
+              10
+            ]
+          ],
+          "faces": 12,
+          "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "id": "F44",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Sheet-metal Face: material side",
+      "base": null,
+      "source_text": "Fusion onlyA sheet-metal Face from a 60 × 40 rectangle on XY, x 0…60, y 0…40, z = 0. Use the sheet metal rule: thickness 2 mm, bend radius 1 mm, gap 0.5 mm. Material on Side One (+Z). The result is one solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, 0)…(60, 40, 2) mm.How: New design, units mm, with design history enabled. Sheet Metal → Sheet Metal Rules: make and activate a rule with these values. Create Sketch on XY, rectangle with opposite corners at the origin and (60, 40), fully constrained with horizontal and vertical edges and dimensions 60 and 40. Finish Sketch. Sheet Metal → Create → Face, select the closed rectangle, thickness from the rule, Side One. Keep the Face in the timeline. If this release has no Face command or no side choice, skip F44 and tell us which option is missing.",
+      "expect": {
+        "a": {
+          "volume": 4800,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              60,
+              40,
+              2
+            ]
+          ],
+          "size": [
+            60,
+            40,
+            2
+          ],
+          "solids": 1,
+          "faces": 6,
+          "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side One."
+        },
+        "b": {
+          "volume": 4800,
+          "bbox": [
+            [
+              0,
+              0,
+              -2
+            ],
+            [
+              60,
+              40,
+              0
+            ]
+          ],
+          "size": [
+            60,
+            40,
+            2
+          ],
+          "solids": 1,
+          "faces": 6,
+          "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
+        }
+      },
+      "scripted": false,
+      "why_not": "Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    60,
+                    40,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "sheetmetal",
+              "action": "face",
+              "app": {
+                "profile": "last",
+                "thickness": 2,
+                "bend_radius": 1,
+                "gap": 0.5,
+                "thickness_source": "rule",
+                "material_side": "side_one"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyA sheet-metal Face from a 60 × 40 rectangle on XY, x 0…60, y 0…40, z = 0. Use the sheet metal rule: thickness 2 mm, bend radius 1 mm, gap 0.5 mm. Material on Side One (+Z). The result is one solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, 0)…(60, 40, 2) mm.How: New design, units mm, with design history enabled. Sheet Metal → Sheet Metal Rules: make and activate a rule with these values. Create Sketch on XY, rectangle with opposite corners at the origin and (60, 40), fully constrained with horizontal and vertical edges and dimensions 60 and 40. Finish Sketch. Sheet Metal → Create → Face, select the closed rectangle, thickness from the rule, Side One. Keep the Face in the timeline. If this release has no Face command or no side choice, skip F44 and tell us which option is missing."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "app": {
+                  "profile": "last",
+                  "thickness": 2,
+                  "bend_radius": 1,
+                  "gap": 0.5,
+                  "thickness_source": "rule",
+                  "material_side": "side_two"
+                }
+              }
+            }
+          ],
+          "source_text": "from a: Save As F44b; edit only the Face material side to Side Two (−Z), keeping the sketch and rule. One solid, volume 4800 mm³, 6 planar faces, bounding box (0, 0, −2)…(60, 40, 0) mm"
+        }
+      }
+    },
+    {
+      "id": "F47",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Assembly Constraint feature on existing occurrences",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "assembly_constraint_feature",
+              "params": {
+                "existing_occurrences": true,
+                "components": [
+                  {
+                    "name": "fixed",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  },
+                  {
+                    "name": "moving",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                ],
+                "constraints": [
+                  {
+                    "kind": "plane_mate",
+                    "fixed_plane": {
+                      "normal": "Z",
+                      "offset": 10
+                    },
+                    "moving_plane": {
+                      "normal": "Z",
+                      "offset": 0
+                    },
+                    "opposing_normals": true,
+                    "distance": 0
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "Fusion onlyTwo internal components, each with one 20 × 30 × 10 mm block body. We use Assemble → Constraint on existing occurrences, with all constraints in ONE feature. Local block bounds in each component: x −10…10, y −15…15, z 0…10. Fixed block at (0, 0, 0), grounded; moving block initially at (0, 0, 10), axes parallel to world axes. F47a has one plane mate: moving bottom to fixed top, opposing normals, separation 0. Saved bounds: (−10, −15, 0)…(10, 15, 20). Each block has volume 6000 mm³ and 6 planar faces; total 12000 mm³, 12 faces, 2 solids in every variant.How: New design, millimeters, timeline on. Create each block in its own New Component using a fully dimensioned centered XY rectangle 20 × 30 and an Extrude 10, New Body. Return to the root. Ground the fixed occurrence and position the moving occurrence 10 along +Z, with no rotation. Make a construction axis through each block’s straight Y edge at local x = −10: the fixed top edge (z = 10), and the moving bottom edge (z = 0). These axes coincide at the initial pose. Assemble → Constraint: select the existing occurrences and add the plane mate above; accept once and save F47a.f3d. Use the newer Constraint command, not Joint or As-Built Joint. If unavailable, skip F47 and report that on the card. For b and c, reopen F47a and Save As the named file, then edit that same Constraint feature, adding rows before accepting. Inspect its dialog before saving: exactly 1, 2 or 3 constraints, respectively. Do not add separate constraint features or fix the moving component."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "assembly_constraint_feature",
+              "params": {
+                "existing_occurrences": true,
+                "components": [
+                  {
+                    "name": "fixed",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  },
+                  {
+                    "name": "moving",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                ],
+                "constraints": [
+                  {
+                    "kind": "plane_mate",
+                    "fixed_plane": {
+                      "normal": "Z",
+                      "offset": 10
+                    },
+                    "moving_plane": {
+                      "normal": "Z",
+                      "offset": 0
+                    },
+                    "opposing_normals": true,
+                    "distance": 0
+                  },
+                  {
+                    "kind": "axis_align",
+                    "direction": "Y",
+                    "fixed_axis_point": [
+                      -10,
+                      0,
+                      10
+                    ],
+                    "moving_axis_point": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "same_direction": true
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "b: F47b.f3d: the same feature with two constraints: retain the plane mate and add axis align between the two construction axes, same direction (+Y); keep the initial pose and bounds. c: F47c.f3d: the same feature with three constraints: retain plane mate and axis align, then add offset distance 5 mm between the components’ XZ origin planes, moving toward +Y. Moving origin ends at (0, 5, 10), without rotation; bounds (−10, −15, 0)…(10, 20, 20), size 20 × 35 × 20 mm. a and b size 20 × 30 × 20 mm. Save one native file per variant; no Join or Combine."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "assembly_constraint_feature",
+              "params": {
+                "existing_occurrences": true,
+                "components": [
+                  {
+                    "name": "fixed",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  },
+                  {
+                    "name": "moving",
+                    "bounds": [
+                      [
+                        -10,
+                        -15,
+                        0
+                      ],
+                      [
+                        10,
+                        15,
+                        10
+                      ]
+                    ],
+                    "at": [
+                      0,
+                      5,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                ],
+                "constraints": [
+                  {
+                    "kind": "plane_mate",
+                    "fixed_plane": {
+                      "normal": "Z",
+                      "offset": 10
+                    },
+                    "moving_plane": {
+                      "normal": "Z",
+                      "offset": 0
+                    },
+                    "opposing_normals": true,
+                    "distance": 0
+                  },
+                  {
+                    "kind": "axis_align",
+                    "direction": "Y",
+                    "fixed_axis_point": [
+                      -10,
+                      0,
+                      10
+                    ],
+                    "moving_axis_point": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "same_direction": true
+                  },
+                  {
+                    "kind": "offset_distance",
+                    "plane": "XZ",
+                    "distance": 5,
+                    "direction": "+Y"
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "b: F47b.f3d: the same feature with two constraints: retain the plane mate and add axis align between the two construction axes, same direction (+Y); keep the initial pose and bounds. c: F47c.f3d: the same feature with three constraints: retain plane mate and axis align, then add offset distance 5 mm between the components’ XZ origin planes, moving toward +Y. Moving origin ends at (0, 5, 10), without rotation; bounds (−10, −15, 0)…(10, 20, 20), size 20 × 35 × 20 mm. a and b size 20 × 30 × 20 mm. Save one native file per variant; no Join or Combine."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              20
+            ]
+          ],
+          "size": [
+            20,
+            30,
+            20
+          ],
+          "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 1 constraints; no joints. Moving origin (0, 0, 10)."
+        },
+        "b": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              20
+            ]
+          ],
+          "size": [
+            20,
+            30,
+            20
+          ],
+          "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 2 constraints; no joints. Moving origin (0, 0, 10)."
+        },
+        "c": {
+          "volume": 12000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              20,
+              20
+            ]
+          ],
+          "size": [
+            20,
+            35,
+            20
+          ],
+          "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 3 constraints; no joints. Moving origin (0, 5, 10)."
+        }
+      },
+      "scripted": false,
+      "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required.",
+      "source_text": "Fusion onlyTwo internal components, each with one 20 × 30 × 10 mm block body. We use Assemble → Constraint on existing occurrences, with all constraints in ONE feature. Local block bounds in each component: x −10…10, y −15…15, z 0…10. Fixed block at (0, 0, 0), grounded; moving block initially at (0, 0, 10), axes parallel to world axes. F47a has one plane mate: moving bottom to fixed top, opposing normals, separation 0. Saved bounds: (−10, −15, 0)…(10, 15, 20). Each block has volume 6000 mm³ and 6 planar faces; total 12000 mm³, 12 faces, 2 solids in every variant.How: New design, millimeters, timeline on. Create each block in its own New Component using a fully dimensioned centered XY rectangle 20 × 30 and an Extrude 10, New Body. Return to the root. Ground the fixed occurrence and position the moving occurrence 10 along +Z, with no rotation. Make a construction axis through each block’s straight Y edge at local x = −10: the fixed top edge (z = 10), and the moving bottom edge (z = 0). These axes coincide at the initial pose. Assemble → Constraint: select the existing occurrences and add the plane mate above; accept once and save F47a.f3d. Use the newer Constraint command, not Joint or As-Built Joint. If unavailable, skip F47 and report that on the card. For b and c, reopen F47a and Save As the named file, then edit that same Constraint feature, adding rows before accepting. Inspect its dialog before saving: exactly 1, 2 or 3 constraints, respectively. Do not add separate constraint features or fix the moving component."
+    },
+    {
+      "base": "F01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "split",
+              "params": {
+                "method": "solid",
+                "tool": {
+                  "base": "XY",
+                  "offset": 5
+                }
+              }
+            },
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "distance",
+              "d1": 1
+            }
+          ],
+          "source_text": "Fusion onlySplit Body of a 20 × 30 × 10 mm block by an offset construction plane, followed by a chamfer on the upper half.How: New design with history on. Sketch on XY a fully dimensioned rectangle x −10…10, y −15…15; Extrude 10 up, New Body. Construct → Offset Plane from XY, distance 5 mm. Modify → Split Body: Body to Split the block made by the earlier Extrude, Splitting Tool the offset plane; keep both halves. Only after the split, Modify → Chamfer, Equal Distance 1 mm, on the upper half’s edge along X through (0, 15, 10). Keep both bodies visible and save as F49a. Timeline order: sketch, Extrude, offset plane, Split Body, Chamfer; the split must target the earlier block, before the chamfer. We expect two solids: lower volume 3000 mm³, 6 faces, bbox (−10, −15, 0)…(10, 15, 5); upper volume 2990 mm³, 7 faces, bbox (−10, −15, 5)…(10, 15, 10). Total volume 5990 mm³ = 20 × 30 × 10 − 20 × 1 × 1 / 2; 13 faces; overall bbox (−10, −15, 0)…(10, 15, 10)."
+        }
+      },
+      "id": "F49",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Split Body followed by a later upper-half chamfer",
+      "source_text": "Fusion onlySplit Body of a 20 × 30 × 10 mm block by an offset construction plane, followed by a chamfer on the upper half.How: New design with history on. Sketch on XY a fully dimensioned rectangle x −10…10, y −15…15; Extrude 10 up, New Body. Construct → Offset Plane from XY, distance 5 mm. Modify → Split Body: Body to Split the block made by the earlier Extrude, Splitting Tool the offset plane; keep both halves. Only after the split, Modify → Chamfer, Equal Distance 1 mm, on the upper half’s edge along X through (0, 15, 10). Keep both bodies visible and save as F49a. Timeline order: sketch, Extrude, offset plane, Split Body, Chamfer; the split must target the earlier block, before the chamfer. We expect two solids: lower volume 3000 mm³, 6 faces, bbox (−10, −15, 0)…(10, 15, 5); upper volume 2990 mm³, 7 faces, bbox (−10, −15, 5)…(10, 15, 10). Total volume 5990 mm³ = 20 × 30 × 10 − 20 × 1 × 1 / 2; 13 faces; overall bbox (−10, −15, 0)…(10, 15, 10).",
+      "expect": {
+        "a": {
+          "volume": 5990,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 2,
+          "faces": 13,
+          "manual": "We check that Split Body targets the earlier Extrude body at z = 5, and a later 1 mm equal-distance chamfer changes only the upper half. Lower half: 3000 mm³, 6 faces; upper half: 2990 mm³, 7 faces."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "id": "F43",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Nested external placements in a Fusion archive",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "external_design",
+              "params": {
+                "name": "F43-sub",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "place": {
+                      "part": "P01a",
+                      "name": "block",
+                      "at": [
+                        5,
+                        6,
+                        7
+                      ],
+                      "turn": [
+                        [
+                          "Y",
+                          90
+                        ]
+                      ],
+                      "linked": true,
+                      "grounded": false
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "external_design",
+              "params": {
+                "name": "F43-mid",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "place": {
+                      "name": "sub",
+                      "at": [
+                        30,
+                        20,
+                        10
+                      ],
+                      "turn": [
+                        [
+                          "Z",
+                          90
+                        ]
+                      ],
+                      "linked": true,
+                      "grounded": false,
+                      "sub": "F43-sub"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "place": {
+                "sub": "F43-mid",
+                "name": "mid",
+                "at": [
+                  100,
+                  200,
+                  300
+                ],
+                "turn": [
+                  [
+                    "X",
+                    90
+                  ]
+                ],
+                "linked": true,
+                "grounded": false
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "export_archive",
+              "params": {
+                "format": "f3z"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyNested external placements in a Fusion archive. We use four separate cloud designs: P01a, F43-sub, F43-mid and F43a. P01a is a 20 × 30 × 10 block, x −10…10, y −15…15, z 0…10. F43-sub contains one linked P01a, rotated +90° about its parent Y axis then translated to (5, 6, 7). F43-mid contains one linked F43-sub, rotated +90° about its parent Z axis then translated to (30, 20, 10). F43a contains one linked F43-mid, rotated +90° about its parent X axis then translated to (100, 200, 300). All three translations are in the containing design’s axes; each rotation is about the inserted design’s origin before translation. Keep all three external links.How: Build P01a as dimensioned above (or open the P01a.f3d made by our Fusion builder), then save it to the cloud as P01a. Create an empty design, save to the cloud as F43-sub, and use Insert into Current Design from the Data Panel to insert P01a with its link kept. Unground the occurrence if needed. With the root active, use Move/Copy, Component: first rotate +90° about root Y with the pivot at the root origin, then translate in root coordinates to (5, 6, 7). Reset the move pivot to the root axes before entering the translation; do not use the rotated component axes. Capture Position and save. Create another empty design, save as F43-mid, insert F43-sub with its link kept, rotate +90° about root Z, then translate in root coordinates to (30, 20, 10), resetting the pivot axes. Capture Position and save. Create another empty design, save as F43a, insert F43-mid with its link kept, rotate +90° about root X, then translate in root coordinates to (100, 200, 300), again resetting the pivot axes. Capture Position and save. Do not break links, flatten the hierarchy or insert P01a directly into F43a. The browser must show F43a → F43-mid → F43-sub → P01a with external references at all three insertion levels. Inspect → Measure: the block origin is (124, 183, 325), and its local +X, +Y, +Z point along top +Y, −X, +Z. Expected: one solid, six planar faces, volume 6000 mm³; top bounding box (109, 173, 325) to (139, 193, 335), size 30 × 20 × 10 mm. File → Export: select Fusion archive .f3z and save F43a.f3z. Reopen the archive in a new cloud location and check all three links and placements; send only F43a.f3z. A local .f3d or STEP is only a source block, not the finished archive. If capture or export is unavailable, record the limitation on the card."
+        }
+      },
+      "source_text": "Fusion onlyNested external placements in a Fusion archive. We use four separate cloud designs: P01a, F43-sub, F43-mid and F43a. P01a is a 20 × 30 × 10 block, x −10…10, y −15…15, z 0…10. F43-sub contains one linked P01a, rotated +90° about its parent Y axis then translated to (5, 6, 7). F43-mid contains one linked F43-sub, rotated +90° about its parent Z axis then translated to (30, 20, 10). F43a contains one linked F43-mid, rotated +90° about its parent X axis then translated to (100, 200, 300). All three translations are in the containing design’s axes; each rotation is about the inserted design’s origin before translation. Keep all three external links.How: Build P01a as dimensioned above (or open the P01a.f3d made by our Fusion builder), then save it to the cloud as P01a. Create an empty design, save to the cloud as F43-sub, and use Insert into Current Design from the Data Panel to insert P01a with its link kept. Unground the occurrence if needed. With the root active, use Move/Copy, Component: first rotate +90° about root Y with the pivot at the root origin, then translate in root coordinates to (5, 6, 7). Reset the move pivot to the root axes before entering the translation; do not use the rotated component axes. Capture Position and save. Create another empty design, save as F43-mid, insert F43-sub with its link kept, rotate +90° about root Z, then translate in root coordinates to (30, 20, 10), resetting the pivot axes. Capture Position and save. Create another empty design, save as F43a, insert F43-mid with its link kept, rotate +90° about root X, then translate in root coordinates to (100, 200, 300), again resetting the pivot axes. Capture Position and save. Do not break links, flatten the hierarchy or insert P01a directly into F43a. The browser must show F43a → F43-mid → F43-sub → P01a with external references at all three insertion levels. Inspect → Measure: the block origin is (124, 183, 325), and its local +X, +Y, +Z point along top +Y, −X, +Z. Expected: one solid, six planar faces, volume 6000 mm³; top bounding box (109, 173, 325) to (139, 193, 335), size 30 × 20 × 10 mm. File → Export: select Fusion archive .f3z and save F43a.f3z. Reopen the archive in a new cloud location and check all three links and placements; send only F43a.f3z. A local .f3d or STEP is only a source block, not the finished archive. If capture or export is unavailable, record the limitation on the card.",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "faces": 6,
+          "bbox": [
+            [
+              109,
+              173,
+              325
+            ],
+            [
+              139,
+              193,
+              335
+            ]
+          ],
+          "size": [
+            30,
+            20,
+            10
+          ],
+          "manual": "We check the three external links, hierarchy and composed placements by hand.",
+          "placement": {
+            "instances": [
+              {
+                "path": "mid/sub/block",
+                "part": "P01a",
+                "t": [
+                  124,
+                  183,
+                  325
+                ],
+                "R": [
+                  [
+                    0,
+                    -1,
+                    0
+                  ],
+                  [
+                    1,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0,
+                    1
+                  ]
+                ],
+                "grounded": false,
+                "external": true
+              }
+            ],
+            "bbox": [
+              [
+                109,
+                173,
+                325
+              ],
+              [
+                139,
+                193,
+                335
+              ]
+            ],
+            "solids": 1,
+            "levels": 3,
+            "external_refs": [
+              "F43-mid",
+              "F43-sub",
+              "P01a"
+            ]
+          }
+        }
+      },
+      "scripted": false,
+      "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
+    },
+    {
+      "id": "F45",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Extrude from Profile Plane to another body, one side",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 12
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "distance": 4,
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 8,
+                  "h": 10
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "+",
+              "op": "new",
+              "start": "profile",
+              "extent": "to_face",
+              "to_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    12
+                  ],
+                  "normal": "-Z"
+                }
+              }
+            }
+          ],
+          "source_text": "New design, millimetres, timeline on. In the root component, make a target slab: a fully dimensioned 20 × 20 rectangle centred at (0, 0, 12) on an XY offset plane at z = 12; Extrude 4 along +Z, New Body (x −10…10, y −10…10, z 12…16). Sketch a fully dimensioned 8 × 10 rectangle centred at the origin on XY (x −4…4, y −5…5). Extrude this profile along +Z: Start Profile Plane, Direction One Side, Extent To Object, select the slab’s bottom planar face at (0, 0, 12), Offset 0, Operation New Body. Keep both bodies in the same root component; do not Join. Expected: source volume 960 mm³, 6 faces, bbox (−4, −5, 0)…(4, 5, 12); target volume 1600 mm³, 6 faces. Total 2560 mm³, 12 faces, 2 bodies, bbox (−10, −10, 0)…(10, 10, 16)."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "assembly",
+              "component": {
+                "name": "Target",
+                "ops": [
+                  {
+                    "type": "sketch",
+                    "plane": "XY",
+                    "entities": [
+                      {
+                        "type": "circle",
+                        "c": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "r": 10
+                      }
+                    ],
+                    "dims": true
+                  },
+                  {
+                    "type": "extrude",
+                    "profile": "last",
+                    "direction": "+",
+                    "op": "new",
+                    "distance": 20,
+                    "extent": "distance"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "component": {
+                "name": "Source",
+                "ops": [
+                  {
+                    "type": "sketch",
+                    "plane": {
+                      "base": "YZ",
+                      "offset": -20
+                    },
+                    "entities": [
+                      {
+                        "type": "rect_center",
+                        "c": [
+                          -20,
+                          0,
+                          10
+                        ],
+                        "w": 8,
+                        "h": 10
+                      }
+                    ],
+                    "dims": true
+                  },
+                  {
+                    "type": "extrude",
+                    "profile": "last",
+                    "direction": "+",
+                    "op": "new",
+                    "start": "profile",
+                    "extent": "to_face",
+                    "axis": "X",
+                    "to_face": {
+                      "component": "Target",
+                      "face": {
+                        "contains": [
+                          -10,
+                          0,
+                          10
+                        ],
+                        "normal": "-X"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "New design, millimetres, timeline on. Create two internal components, Target and Source, at the root origin with no placement transform. Activate Target: fully dimensioned circle Ø20 at the origin on XY, Extrude 20 along +Z, New Body (cylinder x −10…10, y −10…10, z 0…20). Activate Source: on a YZ offset plane at x = −20, sketch a fully dimensioned rectangle y −4…4, z 5…15 (8 along Y, 10 along Z). Extrude along +X: Start Profile Plane, Direction One Side, Extent To Object, select Target’s curved cylindrical side face at (−10, 0, 10), Offset 0, Operation New Body. Stop at the near side, not the far side; do not Join or extend the face. Reactivate the root before saving. Exactly two components, each with one body; no root body. Source ends at x = −sqrt(100 − y²): volume 1600 − 10[4sqrt(84) + 100asin(0.4)] = 821.877098 mm³ (asin in radians), 6 faces, bbox (−20, −4, 5)…(−sqrt(84), 4, 15). Target: 2000π mm³, 3 faces, bbox (−10, −10, 0)…(10, 10, 20). Total 7105.062406 mm³, 9 faces, bbox (−20, −10, 0)…(10, 10, 20)."
+        }
+      },
+      "source_text": "High priorityFusion onlyExtrude, Start Profile Plane, Extent To Object, One Side: a planar face of another body.How: New design, millimetres, timeline on. In the root component, make a target slab: a fully dimensioned 20 × 20 rectangle centred at (0, 0, 12) on an XY offset plane at z = 12; Extrude 4 along +Z, New Body (x −10…10, y −10…10, z 12…16). Sketch a fully dimensioned 8 × 10 rectangle centred at the origin on XY (x −4…4, y −5…5). Extrude this profile along +Z: Start Profile Plane, Direction One Side, Extent To Object, select the slab’s bottom planar face at (0, 0, 12), Offset 0, Operation New Body. Keep both bodies in the same root component; do not Join. Expected: source volume 960 mm³, 6 faces, bbox (−4, −5, 0)…(4, 5, 12); target volume 1600 mm³, 6 faces. Total 2560 mm³, 12 faces, 2 bodies, bbox (−10, −10, 0)…(10, 10, 16).",
+      "expect": {
+        "a": {
+          "volume": 2560,
+          "bbox": [
+            [
+              -10,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              16
+            ]
+          ],
+          "faces": 12,
+          "solids": 2
+        },
+        "b": {
+          "volume": 7105.062406,
+          "bbox": [
+            [
+              -20,
+              -10,
+              0
+            ],
+            [
+              10,
+              10,
+              20
+            ]
+          ],
+          "faces": 9,
+          "solids": 2
+        }
+      },
+      "scripted": true
+    },
+    {
+      "id": "F48",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Revolve one of two touching regions",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    20,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    10
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    30
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    40
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    40
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    40
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    20,
+                    0,
+                    40
+                  ],
+                  "b": [
+                    20,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    36,
+                    0,
+                    10
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    36,
+                    0,
+                    10
+                  ],
+                  "b": [
+                    36,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    36,
+                    0,
+                    30
+                  ],
+                  "b": [
+                    30,
+                    0,
+                    30
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    0,
+                    40
+                  ],
+                  "construction": true
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "revolve",
+              "profile": {
+                "area": 400,
+                "centroid": [
+                  25,
+                  0,
+                  20
+                ]
+              },
+              "axis": {
+                "line": [
+                  [
+                    40,
+                    0,
+                    0
+                  ],
+                  [
+                    40,
+                    0,
+                    40
+                  ]
+                ]
+              },
+              "angle": 360,
+              "extent": "full",
+              "op": "new"
+            }
+          ],
+          "source_text": "High priorityFusion onlyOn XZ (world coordinates in mm, y = 0), two closed rectangular loops: A x 20–30, z 0–40; B x 30–36, z 10–30. They share the segment x = 30, z 10–30. Add that segment only once; split A’s right edge at z = 10 and 30. Add a construction line from (40, 0, 0) to (40, 0, 40). Fully dimension every endpoint from the origin. Revolve only region A (area 400 mm², centroid (25, 0, 20)), 360° about that sketch line, New Body. Leave B unselected. Expected: one solid, four faces (two cylinders and two annular planes), volume 12000π mm³ ≈ 37699.11 mm³, bounding box (20, −20, 0) to (60, 20, 40).How: New design with history on. Sketch on XZ, draw the shared-edge loops with Lines and dimension them. Finish Sketch. Create → Revolve: select only the interior of A at (25, 0, 20); Axis the construction sketch line; Type Full (360°), New Body. Check only one region is highlighted, then save as F48a."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 37699.11,
+          "bbox": [
+            [
+              20,
+              -20,
+              0
+            ],
+            [
+              60,
+              20,
+              40
+            ]
+          ],
+          "manual": "One solid, four faces: two cylinders and two annular planes. Volume = π(20² − 10²) × 40 = 12000π mm³. Only region A is revolved; B remains sketch geometry."
+        }
+      },
+      "scripted": true,
+      "source_text": "High priorityFusion onlyOn XZ (world coordinates in mm, y = 0), two closed rectangular loops: A x 20–30, z 0–40; B x 30–36, z 10–30. They share the segment x = 30, z 10–30. Add that segment only once; split A’s right edge at z = 10 and 30. Add a construction line from (40, 0, 0) to (40, 0, 40). Fully dimension every endpoint from the origin. Revolve only region A (area 400 mm², centroid (25, 0, 20)), 360° about that sketch line, New Body. Leave B unselected. Expected: one solid, four faces (two cylinders and two annular planes), volume 12000π mm³ ≈ 37699.11 mm³, bounding box (20, −20, 0) to (60, 20, 40).How: New design with history on. Sketch on XZ, draw the shared-edge loops with Lines and dimension them. Finish Sketch. Create → Revolve: select only the interior of A at (25, 0, 20); Axis the construction sketch line; Type Full (360°), New Body. Check only one region is highlighted, then save as F48a."
+    },
+    {
+      "id": "F51",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Two-sided All extrude with independent tapers and empty participants",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    5
+                  ],
+                  "w": 20,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "two_sides",
+              "extent": "through_all",
+              "extent2": "through_all",
+              "taper": 5,
+              "taper2": 5,
+              "op": "new",
+              "participant_bodies": []
+            }
+          ],
+          "source_text": "Fusion onlyTwo-sided Extrude, both extents All, with no participant bodies. New design in mm with history on: a 40 × 40 square centered on XY, Extrude 10 along +Z, New Body (x and y −20…20, z 0…10). On an offset XY plane at z = 5, sketch a fully dimensioned 20 × 20 square centered at (0, 0, 5). Extrude this square: Direction Two Sides, Extent All on BOTH sides, Taper Angle 5° on each side, Operation New Body. The participant-body list must be empty.How: Make the seed block first. Construct → Offset Plane, XY, 5 mm; sketch the centered square on that plane. Finish Sketch, Create → Extrude. Set Two Sides, then All and the taper for each side independently. Clear every selected body in Objects to Cut / participant objects if the field is shown; do not hide or delete the seed block. Do not substitute a distance, auto-selected body, or another operation. If Fusion refuses these settings, record its exact message and which setting was refused; upload no substitute. For Join twins, attempt the same steps with Join and clear the participant objects again. If the dialog cannot keep that list empty, record that limitation. The seed block is exactly 16000 mm³ with 6 faces and bounding box (−20, −20, 0)…(20, 20, 10). Final geometry is checked manually: All with an empty participant list specifies no finite endpoint, so we do not assign a final volume, face count or bounding box. Other programs: not applicable; this recipe tests Fusion extent and participant-list history semantics."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "taper2": 10
+              }
+            }
+          ],
+          "source_text": "from a, change only side 2 taper to 10°; side 1 stays 5°"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "join"
+              }
+            }
+          ],
+          "source_text": "from a, Operation Join, participant objects cleared, both tapers 5°"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "join",
+                "taper2": 10
+              }
+            }
+          ],
+          "source_text": "from a, Operation Join, participant objects cleared, side 1 taper 5°, side 2 taper 10°"
+        }
+      },
+      "source_text": "Fusion onlyTwo-sided Extrude, both extents All, with no participant bodies. New design in mm with history on: a 40 × 40 square centered on XY, Extrude 10 along +Z, New Body (x and y −20…20, z 0…10). On an offset XY plane at z = 5, sketch a fully dimensioned 20 × 20 square centered at (0, 0, 5). Extrude this square: Direction Two Sides, Extent All on BOTH sides, Taper Angle 5° on each side, Operation New Body. The participant-body list must be empty.How: Make the seed block first. Construct → Offset Plane, XY, 5 mm; sketch the centered square on that plane. Finish Sketch, Create → Extrude. Set Two Sides, then All and the taper for each side independently. Clear every selected body in Objects to Cut / participant objects if the field is shown; do not hide or delete the seed block. Do not substitute a distance, auto-selected body, or another operation. If Fusion refuses these settings, record its exact message and which setting was refused; upload no substitute. For Join twins, attempt the same steps with Join and clear the participant objects again. If the dialog cannot keep that list empty, record that limitation. The seed block is exactly 16000 mm³ with 6 faces and bounding box (−20, −20, 0)…(20, 20, 10). Final geometry is checked manually: All with an empty participant list specifies no finite endpoint, so we do not assign a final volume, face count or bounding box. Other programs: not applicable; this recipe tests Fusion extent and participant-list history semantics.",
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        },
+        "b": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        },
+        "c": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        },
+        "d": {
+          "volume": null,
+          "bbox": null,
+          "manual": "Verify two Through All extents, explicit empty participantBodies and side tapers in the timeline. No analytic final volume, face count or bounding box: All with no participants supplies no finite endpoint. Record the exact refusal if Fusion cannot create it. The seed block alone is 16000 mm^3, 6 faces, bbox [[-20,-20,0],[20,20,10]]."
+        }
+      },
+      "scripted": true
+    },
+    {
       "base": null,
       "variants": {
         "a": {

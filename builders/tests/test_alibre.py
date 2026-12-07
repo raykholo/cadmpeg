@@ -108,7 +108,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertFalse((ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').exists())
 
     def test_every_design_is_scripted_or_has_a_reason(self):
-        self.assertEqual(len(DESIGNS), 141)
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
@@ -149,6 +149,47 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertIn('per configuration', DESIGNS['A08a']['not_scripted'])
         self.assertIn('no mirror-feature call', DESIGNS['P09a']['not_scripted'])
         self.assertTrue(by_prefix)
+
+    def test_sheet_metal_prerequisite_wins_over_later_patterns_and_mirrors(self):
+        sheets = {i: d for i, d in DESIGNS.items() if i.startswith('S')}
+        self.assertEqual(len(sheets), 36)
+        for i, d in sheets.items():
+            self.assertEqual(d['not_scripted'], emit_alibre.R_SM, i)
+        for i in ('S13b', 'S13c', 'S13d'):
+            self.assertTrue(any(op['type'] == 'pattern_rect' for op in sheets[i]['ops']))
+        # A standalone part pattern still needs the feature-pattern API.
+        self.assertEqual(DESIGNS['P18a']['not_scripted'], emit_alibre.R_PATTERN)
+
+    def test_all_non_sheet_metal_gaps_keep_the_exact_recipe_blocker(self):
+        groups = {
+            ('P06a', 'P06b'): ('AddShellFeature', 'VALUE_NEGATIVE', 'LOP_OFF_BAD_OFFSET'),
+            ('P07a', 'P07b', 'P08a', 'P08b', 'P18a'): ('IADPartFeatures', 'different model tree'),
+            ('P09a', 'P09b'): ('IADPartFeatures', 'no mirror-feature call'),
+            ('P15b',): ('IADFace.Color', 'read-only'),
+            tuple('P17' + v for v in 'abcdef'): ('standard-table Thread', 'AlibreX'),
+            ('A07a', 'A07b', 'A21a', 'A21b', 'A21c', 'A22a', 'A22b'): ('IADOccurrences', 'no component-pattern call'),
+            ('A08a', 'A08b'): ('IADOccurrence.IsSuppressed', 'all 12', 'per configuration'),
+            ('A09a', 'A09b'): ('no plain equivalent to a named view representation', 'visibility'),
+            ('A23b',): ('IADOccurrences.AddEmptyPart', 'own part file'),
+            ('A24a', 'A24b'): ('IADOccurrence.IsFlexible', 'HasError', 'leave the child where it is'),
+        }
+        audited = {i for ids in groups for i in ids}
+        self.assertEqual(audited, {i for i, d in DESIGNS.items()
+                                   if not i.startswith('S') and 'not_scripted' in d})
+        self.assertEqual(len(audited), 30)  # +1: P18a; P17 r2 adds six thread blockers.
+        for ids, facts in groups.items():
+            for i in ids:
+                for fact in facts:
+                    self.assertIn(fact, DESIGNS[i]['not_scripted'], i)
+
+    def test_configuration_and_flexible_gaps_describe_each_twin(self):
+        for i, active in (('A08a', 'master'), ('A08b', 'second')):
+            self.assertIn('ring suppressed only in second, saved with %s active' % active,
+                          DESIGNS[i]['not_scripted'])
+        for i in ('A24a', 'A24b'):
+            self.assertIn('pair2/pin translated by [6, 0, 0] mm', DESIGNS[i]['not_scripted'])
+        self.assertNotIn('pair1/pin translated', DESIGNS['A24a']['not_scripted'])
+        self.assertIn('pair1/pin translated by [-6, 0, 0] mm', DESIGNS['A24b']['not_scripted'])
 
     def test_assemblies_check_their_placements_and_parts_come_first(self):
         self.assertLess(max(SCRIPTED.index(i) for i in PARTS), min(SCRIPTED.index(i) for i in ASSEMBLIES))
@@ -1041,7 +1082,7 @@ class AlibreConstraintFixtureTest(unittest.TestCase):
         self.assertFalse(set(MATES) & set(DESIGNS))
         self.assertEqual([i for i, d in MATES.items() if 'not_scripted' in d], ['M05b'])
         # the booklet's own list is untouched: the fixtures are built after every booklet design
-        self.assertEqual(len(DESIGNS), 141)
+        self.assertEqual(len(DESIGNS), 148)  # P17 r2 adds six shared thread designs.
         self.assertEqual(emit_alibre.design_ids(SPEC), list(DESIGNS))
         self.assertEqual([d['id'] for d in emit_alibre.all_designs(SPEC)], list(DESIGNS) + list(MATES) + list(SELECTION))
         self.assertEqual(re.findall(r'"id":"(M\d\d[a-z])"', SCRIPT), list(MATES))
@@ -1117,7 +1158,7 @@ class AlibreSelectionFixtureTest(unittest.TestCase):
         self.assertEqual(list(SELECTION), ['T01a', 'T02a', 'T03a', 'T03b', 'T04a', 'T04b', 'T05a', 'T05b', 'T05c'])
         self.assertFalse(set(SELECTION) & (set(DESIGNS) | set(MATES)))
         self.assertEqual([i for i, d in SELECTION.items() if 'not_scripted' in d], [])
-        self.assertEqual(len(DESIGNS), 141)   # the booklet's own list is untouched
+        self.assertEqual(len(DESIGNS), 148)   # the booklet's own list is untouched; P17 r2 adds six shared thread designs.
 
     def picks(self, i):
         return SELECTION[i]['expect']['selections']

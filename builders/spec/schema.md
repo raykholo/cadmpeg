@@ -14,6 +14,12 @@ including defaults and manual observations. They are provenance, not executable 
 expectations are omitted. `scripted: false` requires `why_not` and is reserved for
 requirements outside the vocabulary, not missing emitter implementations.
 
+A variant's optional `answer_key` is a per-app answer-key exception, allowed only on
+Onshape S02i: `{geometry_of, not_applied, note}`. The emitter drops the op keys named in
+`not_applied` (the builder then makes its default), holds the design to the answer key of
+twin `geometry_of`, and adds `note` to that key; the builder copies the note into the
+design's `results.json` row as `answer_key_note`. The recipe's `expect` stays verbatim.
+
 Ops use a `type` discriminator: sketch, extrude, revolve, hole, fillet,
 fillet_variable, chamfer, pattern_rect, pattern_circ, shell, loft, sweep, thread,
 sheetmetal, assembly, drawing, app_specific. Hole subtype uses `hole_type` because `type` discriminates the operation.
@@ -159,3 +165,62 @@ A companion's drawing op has exactly:
 A companion is in the spec of the programs whose spec has the model recipe: Inventor and SolidWorks for the P and D04 models
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
+
+P20 uses `extrude.body_scope`: `all` cuts both solids; `second` cuts only
+ the positive-X solid created by the named `second` extrude. This field is
+supported for the P20 two-body through-all cut. SolidWorks selects that
+feature's body at mark 8 with UseFeatScope true and UseAutoSelect false;
+all-body scope uses UseFeatScope false. Fusion uses participantBodies,
+Inventor uses SetAffectedBodies, and Onshape uses booleanScope with a
+qCreatedBy BODY query and defaultScope false for the selected-body twin.
+
+## Standard-table threads
+
+P17 uses `thread.face` to select the cylindrical support by point and outward
+normal (the hole wall has a radially inward normal). `spec.designation` selects
+the standard-table entry; `pitch` is its nominal pitch in mm, including inch
+threads (20 TPI = 1.27 mm). We retain this metadata rather than synthesizing a
+helical profile. Fusion uses `profile`, nominal `size` (inches for ANSI Unified,
+mm for ISO Metric), `class`, `hand`, `internal`, `modeled`, and `full_length`.
+Inventor uses `family`, `right_handed`, and a geometric `start_edge` instead;
+its ThreadFeatures.Add creates a cosmetic feature, so modeled P17b is declined.
+The Fusion common-recipe adapter translates those fields and enables P17b.
+
+We check the initial solids analytically. Standard tables may resize cosmetic
+thread faces, and modeled profile topology varies by installed table, so the
+final volume and face-count checks are manual, following F17.
+
+P17d/e use numbered inch size #10 (0.190 inch = 4.826 mm), #10-32 UNF,
+pitch 25.4/32 = 0.79375 mm, modeled/cosmetic respectively. P17f adds an
+`app_specific` parameter operation (`thread_len`, 8, `mm`) before threading.
+Its thread spec carries `length: 8` and `length_expression: "thread_len"`,
+`full_length: false`, `offset: 0`. The expression is passed as a native length
+expression, not evaluated to a number: Fusion uses ValueInput.createByString;
+Inventor ThreadFeatures.Add accepts a string expression for ThreadLength.
+Inventor declines modeled d for the same reason as b.
+
+Fusion archive F43 keeps its manual placement answer under `expect.json/files/F43a/placement`: `instances`, `bbox`, `solids`, `levels` and `external_refs` use the same meanings as the A-family assembly answers. For F43 r2, the path is `mid/sub/block`: three insertion edges through three assembly designs (top, mid, sub), followed by the leaf part. `levels` counts the assembly designs, so it is 3, excluding P01a. Each occurrence stores both its turn and its translation in its containing frame. The shared `assemblies` table remains the A-family builder contract.
+
+F45 uses `extrude` with `start: "profile"`, `extent: "to_face"`, `direction: "+"` and `op: "new"`. Its `to_face` selects a bounded face by point and local axial normal, with optional `component` name. F45a ends on a separate slab; F45b creates Target before Source using `assembly.component` with nested `ops`, and selects Target’s cylindrical face in assembly context. Neither twin joins the target.
+
+Fusion revolve profiles also accept `{area: 400, centroid: [25, 0, 20]}`: area in mm² and centroid in world mm. Exactly one atomic sketch region must match both within 1e-4 mm² and 1e-4 mm; no match or multiple matches fails. F48 uses this selector for shared-edge loops.
+
+Onshape O-family: extrude `extent: up_to_next` emits native UP_TO_NEXT;
+fillet `tangent_propagation: true` extends the selected edge along its tangent loop.
+Parameter ops may retain `value_expression` alongside evaluated `value`; sketches
+may retain `height_expression` alongside numeric entity height. Expressions use
+previously assigned parameter names, converted to Onshape # references.
+
+Tapped holes use `hole_type: simple`, `dia` (nominal diameter in mm),
+`thread_standard`, `thread_size`, `depth` (hole depth in mm), and `tapped_depth`
+(thread depth in mm). The Onshape builder supports ISO `M6x1` blind holes with
+`dia: 6` and `0 < tapped_depth <= depth`. This selects the ISO straight tap,
+1.00 mm coarse pitch, fit None, with a 5 mm tap drill. Partial thread metadata,
+other standards/sizes, and through tapped holes are refused explicitly.
+
+Fusion extrudes may use `direction: two_sides`, `extent: through_all`, and
+`extent2: through_all` with independent `taper` and `taper2` (degrees).
+`participant_bodies: []` explicitly assigns an empty participant list; omission
+leaves the app default. Nonempty lists are not implemented. F51 tests these
+Fusion history semantics; other programs are not applicable. A refused Join
+is reported as not_scripted with the exact API exception and manual instructions.
