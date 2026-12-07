@@ -686,14 +686,29 @@ fn edges<O: MemberOrder>(
         Members::new(picks).ok()
     });
     match picks {
-        Some(picks) => {
-            if matches!(
-                value,
-                EdgeSelection::Resolved { .. }
-                    | EdgeSelection::Historical { .. }
-                    | EdgeSelection::HistoricalPartial { .. }
-                    | EdgeSelection::Generated { .. }
-            ) {
+        Some(mut picks) => {
+            let mut held = false;
+            if let EdgeSelection::Resolved { edges, .. } = value {
+                if *anchor == Anchor::Input && picks.as_slice().len() == edges.len() {
+                    let mut named = picks.as_slice().to_vec();
+                    for (pick, edge) in named.iter_mut().zip(edges) {
+                        pick.resolved = Some(vec![cadmpeg_ir::design::refs::EntityRef::Edge(
+                            edge.clone(),
+                        )]);
+                    }
+                    picks = Members::new(named).unwrap_or_default();
+                    held = true;
+                }
+            }
+            if !held
+                && matches!(
+                    value,
+                    EdgeSelection::Resolved { .. }
+                        | EdgeSelection::Historical { .. }
+                        | EdgeSelection::HistoricalPartial { .. }
+                        | EdgeSelection::Generated { .. }
+                )
+            {
                 dropped.push("resolved edge identities");
             }
             let mut names = native.into_iter().map(str::to_owned).collect::<Vec<_>>();
