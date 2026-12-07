@@ -166,6 +166,21 @@ A companion is in the spec of the programs whose spec has the model recipe: Inve
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
 
+Fusion F46 uses `app_specific {app: "fusion", op: "body_attribute", params: {kind, value}}`
+after Extrude, Fillet and Hole. `kind` is `appearance` (value `red`), `material`
+(value `Steel`) or `name` (value `F46 Body`). Each twin resolves to exactly one
+final attribute assignment; it adds no geometry or timeline feature. Other builders
+report this Fusion property mapping as not yet supported.
+
+Fusion `app_specific` action `timeline_marker` takes exactly `params: {before: <earlier named feature>}`
+or `{end: true}`. It sets the marker before that feature's current timeline index or after all items,
+respectively. Operations remain in creation order in the spec; a sketch created while rolled back
+is inserted at the marker, so final timeline order can differ. F50 exercises this distinction.
+
+Fusion `app_specific` action `design_type` takes exactly `params: {mode: "direct"}`
+or `{mode: "parametric"}`. F50b switches to direct before creating its XY sketch
+and back to parametric before extruding that existing sketch's named profile.
+The sketch has no timeline entry; the subsequent Extrude does.
 P20 uses `extrude.body_scope`: `all` cuts both solids; `second` cuts only
  the positive-X solid created by the named `second` extrude. This field is
 supported for the P20 two-body through-all cut. SolidWorks selects that
