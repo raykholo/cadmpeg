@@ -2253,6 +2253,11 @@ fn extend_related_design_records(
         &mut design.design_construction_operand_groups,
         &design.design_body_recipe_operands,
     );
+    crate::design::decode::operands::extrude_roles::assign_extrude_participants(
+        &design.design_parameter_scopes,
+        &mut design.design_construction_operand_groups,
+        &design.design_body_recipe_operands,
+    );
     crate::design::decode::operands::body_recipes::bind_body_recipe_operand_candidates(
         &mut design.design_body_recipe_operands,
         &prereqs.construction_recipes,

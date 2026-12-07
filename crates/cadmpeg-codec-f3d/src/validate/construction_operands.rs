@@ -164,6 +164,9 @@ pub(super) fn validate_construction_operand_groups(ctx: &Ctx, findings: &mut Vec
                     match group.operand_role {
                         records::topology::construction::DesignConstructionOperandRole::ExtrudeBodiesA
                         | records::topology::construction::DesignConstructionOperandRole::ExtrudeBodiesB => true,
+                        records::topology::construction::DesignConstructionOperandRole::ExtrudeParticipants => {
+                            design::decode::operands::extrude_roles::through_all_cut(scope)
+                        }
                         records::topology::construction::DesignConstructionOperandRole::ExtrudeProfile => {
                             scope.extrude_profile().is_none_or(|profile| {
                                 group.members().first().map(|member| &member.value)

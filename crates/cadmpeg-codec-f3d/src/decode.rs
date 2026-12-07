@@ -2480,7 +2480,8 @@ fn report_design_projection_gaps(
                     | crate::records::feature::extrude::DesignExtrudeExtent::TwoSidedDistanceThroughAll
                     | crate::records::feature::extrude::DesignExtrudeExtent::TwoSidedThroughAllToFace
             )
-        ) && crate::ids::native_stream(&scope.id).is_some_and(|stream| {
+        ) && !crate::design::decode::operands::extrude_roles::through_all_cut(scope)
+            && crate::ids::native_stream(&scope.id).is_some_and(|stream| {
                 auxiliary_selection_scopes.contains(&(stream, scope.record_index))
             })
             && matches!(

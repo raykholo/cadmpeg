@@ -1453,3 +1453,44 @@ mod tests {
         }
     }
 }
+
+pub(super) fn participant_targets<'a>(
+    features: &mut [Feature],
+    model: &cadmpeg_ir::document::Model,
+    scopes: &'a [DesignParameterScope],
+    read: &super::read::Read<'a>,
+) {
+    for feature in features {
+        let Some(scope) = model
+            .features
+            .iter()
+            .find(|source| source.id == feature.id)
+            .and_then(|source| source.native_ref.as_deref())
+            .and_then(|id| scopes.iter().find(|scope| scope.id == id))
+        else {
+            continue;
+        };
+        if !crate::design::decode::operands::extrude_roles::through_all_cut(scope) {
+            continue;
+        }
+        let FeatureOperation::Extrude(value) = &mut feature.definition.operation else {
+            continue;
+        };
+        let records = crate::design::decode::operands::extrude_roles::participant_records(
+            read.groups(scope).iter().copied(),
+        );
+        if records.is_empty() {
+            continue;
+        }
+        let picks = records
+            .into_iter()
+            .map(|record| read.pick(scope, record))
+            .collect();
+        if let Ok(selection) = selections::selection(picks) {
+            value.output.boolean = Some(Boolean::Apply {
+                op: BooleanOp::Cut,
+                targets: Some(Targets::Selected(selection)),
+            });
+        }
+    }
+}
