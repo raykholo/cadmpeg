@@ -77,12 +77,12 @@ fn decode_with(
     );
     assert_eq!(records(&unprefixed), records(&prefixed));
     assert_eq!(
-        serde_json::to_value(&unprefixed.ir().model.assembly_joints).unwrap(),
-        serde_json::to_value(&prefixed.ir().model.assembly_joints).unwrap(),
+        cadmpeg_core::serde_erase::json::to_value(&unprefixed.ir().model.assembly_joints).unwrap(),
+        cadmpeg_core::serde_erase::json::to_value(&prefixed.ir().model.assembly_joints).unwrap(),
     );
     assert_eq!(
-        serde_json::to_value(unprefixed.report()).unwrap(),
-        serde_json::to_value(prefixed.report()).unwrap(),
+        cadmpeg_core::serde_erase::json::to_value(unprefixed.report()).unwrap(),
+        cadmpeg_core::serde_erase::json::to_value(prefixed.report()).unwrap(),
     );
     prefixed
 }
@@ -990,7 +990,10 @@ fn short_relations_keep_operand_slots_and_control_bytes() {
         assert_eq!(row["operands"][1]["reference"], FIRST);
         assert_eq!(row["operands"][0]["pick"], PICKS[0]);
         assert_eq!(row["operands"][1]["pick"], PICKS[1]);
-        assert_eq!(row["unread_controls"].as_array().unwrap().len(), len - 24);
+        assert_eq!(
+            row["unread_controls"].as_str().unwrap().len(),
+            2 * (len - 24)
+        );
         assert!(row.get("offset").is_none());
         assert!(row.get("flags").is_none());
         assert_eq!(count(&result, "assembly.old-relation-prefix-assumed"), 1);

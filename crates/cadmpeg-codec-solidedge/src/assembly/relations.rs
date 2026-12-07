@@ -27,6 +27,7 @@ use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_core::CodecError;
 use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::ids::OccurrenceId;
+use cadmpeg_ir::native::bytes::NativeBytes;
 use cadmpeg_ir::products::{AssemblyJoint, JointConnector, JointId, JointOperand};
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::transform::Transform;
@@ -172,7 +173,7 @@ struct RelationRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    unread_controls: Option<Vec<u8>>,
+    unread_controls: Option<NativeBytes>,
     /// The angle in radians.
     #[serde(skip_serializing_if = "Option::is_none")]
     angle: Option<f64>,
@@ -538,7 +539,9 @@ fn placement(
             "axial"
         };
         record.operands = pair(cluster, types, placements, bytes)?;
-        record.unread_controls = Some(bytes[assembly_planar::PICK_SECOND + 4..].to_vec());
+        record.unread_controls = Some(NativeBytes::new(
+            bytes[assembly_planar::PICK_SECOND + 4..].to_vec(),
+        ));
         return Ok(Relation {
             record,
             grounded: None,
