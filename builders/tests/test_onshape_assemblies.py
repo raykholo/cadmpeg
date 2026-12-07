@@ -47,11 +47,14 @@ class Recorder(Application):
     def __init__(self, design):
         super().__init__(design)
         self.features = []
+        self.assembly_feature_posts = []
 
     def call(self, method, path, query=None, body=None):
         if path.endswith('/features') and method == 'POST':
             self.features.append(body['feature'])
         status, out = super().call(method, path, query, body)
+        if '/assemblies/' in path and path.endswith('/features') and method == 'POST':
+            self.assembly_feature_posts.append((path, body['feature'], status, out))
         if status == 429:  # as the real client does: a 429 raises Throttled and the run stops
             raise runtime.throttle_error(method, path, 429, '82800')
         return status, out
@@ -732,6 +735,44 @@ class PlacementReportTest(unittest.TestCase):
 
 
 class MateTest(unittest.TestCase):
+    def test_every_mate_references_connectors_returned_earlier_in_its_assembly(self):
+        count = 0
+        for design_id in SCRIPTED:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            returned = {}
+            for path, feature, status, response in client.assembly_feature_posts:
+                self.assertEqual(status, 200)
+                ids = returned.setdefault(path, set())
+                if feature['featureType'] == 'mateConnector':
+                    ids.add(response['feature']['featureId'])
+                elif feature['featureType'] == 'mate':
+                    queries = params(feature)['matedEntities']['queries']
+                    self.assertEqual(len(queries), 2)
+                    for query in queries:
+                        self.assertIn(query['featureId'], ids, design_id)
+                        self.assertEqual(query, {
+                            'btType': 'BTMFeatureQueryWithOccurrence-157',
+                            'featureId': query['featureId'], 'path': [], 'queryData': ''})
+                    count += 1
+        self.assertGreater(count, 0)
+
+    def test_mock_rejects_query_string_only_mated_entities(self):
+        original = runtime.mate_feature
+
+        def legacy(*args, **kwargs):
+            feature = original(*args, **kwargs)
+            params(feature)['matedEntities']['queries'] = [
+                {'btType': 'BTMIndividualQuery-138',
+                 'queryString': 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % fid}
+                for fid in args[2]]
+            return feature
+
+        with mock.patch.object(runtime, 'mate_feature', side_effect=legacy):
+            row, _, _ = build('A02a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('mate requires an assembly connector feature query', row['error'])
+
     def test_a_face_mate_is_a_planar_mate_between_two_connectors_with_the_offset_on_the_moving_one(self):
         for design_id, offset in (('A02a', None), ('A02b', '5.0 mm')):
             row, client, _ = build(design_id)

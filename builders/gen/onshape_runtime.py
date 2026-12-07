@@ -4081,8 +4081,8 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
 
 
 def mate_feature(name, mate_type, connectors, suppressed, limits=None, kind=None):
-    """A mate between two connector features, as the entities they created. All names: sitting."""
-    queries = [{"btType": "BTMIndividualQuery-138", "queryString": 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % fid}
+    """A mate referencing two assembly connector feature ids. All names: sitting."""
+    queries = [{"btType": "BTMFeatureQueryWithOccurrence-157", "featureId": fid, "path": [], "queryData": ""}
                for fid in connectors]
     params = [{"btType": "BTMParameterQueryList-148", "parameterId": "matedEntities", "queries": queries}]
     if limits:
