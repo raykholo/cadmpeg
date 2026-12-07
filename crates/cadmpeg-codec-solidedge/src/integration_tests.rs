@@ -138,14 +138,24 @@ fn inspection_lists_compound_streams() {
 }
 
 #[test]
-fn full_decode_reports_pending_bodies() {
+fn full_decode_reports_absent_body_partition() {
     let bytes = test_support::compound();
     let result = SolidEdgeCodec
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap();
     assert!(result.ir().geometry.bodies.is_empty());
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code
+            == crate::loss::SolidEdgeLossCode::BodyPartitionAbsent
+                .note("")
+                .code)
+        .all(|loss| loss.severity < cadmpeg_ir::report::Severity::Error));
+    assert_geometry_valid(result.ir());
     for code in [
-        crate::loss::SolidEdgeLossCode::BodiesPending,
+        crate::loss::SolidEdgeLossCode::BodyPartitionAbsent,
         crate::loss::SolidEdgeLossCode::AttributesPending,
     ] {
         assert!(result
@@ -154,6 +164,139 @@ fn full_decode_reports_pending_bodies() {
             .iter()
             .any(|loss| loss.code == code.note("").code));
     }
+}
+
+#[test]
+fn unrecognized_body_storage_keeps_pending_geometry_loss() {
+    let bytes = test_support::with_named_partitions(&[(
+        "UNKNOWN.P_B".to_owned(),
+        test_support::sphere_partition(),
+    )]);
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert!(charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::BodiesPending
+    ));
+    assert!(!charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::BodyPartitionAbsent
+    ));
+}
+
+#[test]
+fn auxiliary_partitions_preserve_geometry_and_charge_the_role() {
+    for (name, code) in [
+        ("SKETCH.P_B", crate::loss::SolidEdgeLossCode::BodySketch),
+        (
+            "CNSTRCT12.P_B",
+            crate::loss::SolidEdgeLossCode::BodyConstruction,
+        ),
+    ] {
+        let bytes = test_support::with_named_partitions(&[(
+            name.to_owned(),
+            test_support::sphere_partition(),
+        )]);
+        let result = SolidEdgeCodec
+            .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+            .unwrap();
+        assert_eq!(result.ir().geometry.bodies.len(), 1);
+        assert_eq!(result.ir().geometry.faces.len(), 1);
+        assert!(charged(&result, code));
+        assert!(!charged(
+            &result,
+            crate::loss::SolidEdgeLossCode::BodiesPending
+        ));
+        assert!(!charged(
+            &result,
+            crate::loss::SolidEdgeLossCode::PrimaryStateAssumed
+        ));
+        assert_geometry_valid(result.ir());
+    }
+}
+
+#[test]
+fn sketch_free_wires_keep_body_records_without_wire_geometry() {
+    let mut partition = test_support::cube_partition();
+    let records = cadmpeg_parasolid::records::PrimaryRecords::read(&partition)
+        .unwrap()
+        .unwrap();
+    let body = records.nodes().find(|node| node.kind() == 12).unwrap();
+    let shell = records.nodes().find(|node| node.kind() == 13).unwrap();
+    let body_type = body.field_range("body_type").unwrap();
+    let face = shell.field_range("face").unwrap();
+    let edge = shell.field_range("edge").unwrap();
+    partition[body_type].copy_from_slice(&[2]);
+    partition[face].copy_from_slice(&1u16.to_be_bytes());
+    partition[edge].copy_from_slice(&38u16.to_be_bytes());
+    let bytes = test_support::with_named_partitions(&[("SKETCH.P_B".to_owned(), partition)]);
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert_eq!(result.ir().geometry.bodies.len(), 1);
+    assert_eq!(
+        result.ir().geometry.bodies[0].kind,
+        cadmpeg_ir::topology::BodyKind::Wire
+    );
+    assert!(result.ir().geometry.faces.is_empty());
+    assert!(result.ir().geometry.edges.is_empty());
+    assert!(charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::WireTopologyUnsupported
+    ));
+    assert!(charged(&result, crate::loss::SolidEdgeLossCode::BodySketch));
+}
+
+#[test]
+fn primary_partition_excludes_auxiliary_partitions() {
+    let bytes = test_support::with_named_partitions(&[
+        ("STREAM0.P_B".to_owned(), test_support::sphere_partition()),
+        ("SKETCH.P_B".to_owned(), test_support::sphere_partition()),
+        ("CNSTRCT1.P_B".to_owned(), test_support::sphere_partition()),
+    ]);
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert_eq!(result.ir().geometry.bodies.len(), 1);
+    assert_eq!(result.ir().geometry.faces.len(), 1);
+    assert!(charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::PrimaryStateAssumed
+    ));
+    assert!(!charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::BodySketch
+    ));
+    assert!(!charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::BodyConstruction
+    ));
+    assert_geometry_valid(result.ir());
+}
+
+#[test]
+fn auxiliary_role_is_charged_once_per_document() {
+    let bytes = test_support::with_named_partitions(&[
+        ("CNSTRCT1.P_B".to_owned(), test_support::sphere_partition()),
+        ("CNSTRCT2.P_B".to_owned(), test_support::sphere_partition()),
+    ]);
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert_eq!(result.ir().geometry.bodies.len(), 2);
+    let code = crate::loss::SolidEdgeLossCode::BodyConstruction
+        .note("")
+        .code;
+    assert_eq!(
+        result
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code == code)
+            .count(),
+        1
+    );
 }
 
 #[test]
@@ -1398,7 +1541,7 @@ fn full_decode_states_the_feature_order_as_one_timeline() {
         "feature.operands-pending",
         "feature.rollback-unread",
         "feature.kind-unknown",
-        "body.decode-pending",
+        "body.partition-absent",
     ] {
         assert_eq!(
             codes.iter().filter(|found| *found == code).count(),
