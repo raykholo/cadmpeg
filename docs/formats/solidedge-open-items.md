@@ -128,7 +128,7 @@
 
 **Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
 
-### DR-XXXX. Old collection entry controls
+### DR-1246. Old collection entry controls
 
 **Question.** What do the old collection control and entry controls select?
 
@@ -139,4 +139,4 @@ Collection form 3 stores a byte bitmap and five-byte entries with a zero mark.
 **Need.** Save an assembly with one relation enabled, then suppressed. Compare
 the collection controls and the relation state.
 
-**Note.** The allocator is unavailable to lanes. DR-XXXX is a placeholder.
+**Note.** The allocator is unavailable to lanes. DR-1246 is a placeholder.
