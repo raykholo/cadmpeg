@@ -197,7 +197,9 @@ fn participant_cut(members: &[u32]) {
         wire["record_index"] = index.into();
         wire["scope_record_index"] = scope.record_index.into();
         wire["members"] = cadmpeg_core::json!(members);
-        wire["member_offsets"] = cadmpeg_core::json!(vec![926u64; members.len()]);
+        wire["member_offsets"] = cadmpeg_core::json!((0..members.len())
+            .map(|ordinal| 926 + 11 * u64::try_from(ordinal).unwrap())
+            .collect::<Vec<_>>());
         groups.push(
             cadmpeg_core::serde_erase::json::from_value::<DesignConstructionOperandGroup>(wire)
                 .unwrap(),
@@ -206,7 +208,7 @@ fn participant_cut(members: &[u32]) {
             let mut wire = cadmpeg_core::serde_erase::json::to_value(operand(
                 scope.record_index,
                 index,
-                ordinal as u32,
+                u32::try_from(ordinal).unwrap(),
             ))
             .unwrap();
             wire["record_index"] = (*member).into();
