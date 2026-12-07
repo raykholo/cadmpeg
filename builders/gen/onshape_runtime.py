@@ -4357,9 +4357,6 @@ class AssemblyRun:
             linked.version_id = updated
             measured, _ = linked.measure()
             check_expect(self.components[edit["becomes"]].get("expect"), measured)
-        # Absolute occurrence transforms replace the poses of the subassembly's
-        # leaves. Move a newly inserted subassembly relative to its original pose
-        # instead, retaining each leaf's in-subassembly offset.
         self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed},
                   relative_names={i["name"] for i in plan["inserts"] if i["kind"] != "part"})
         for mirror in plan["mirrors"]:
