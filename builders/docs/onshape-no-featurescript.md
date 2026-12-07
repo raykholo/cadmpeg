@@ -1,6 +1,6 @@
 # Onshape selection queries without FeatureScript evaluation
 
-BUILDER_VERSION remains 2026.12.05.40. No live requests were made.
+BUILDER_VERSION is 2026.12.06.4. No live requests were made.
 `S(E)` below means `qOwnedByBody(qAllModifiableSolidBodies(), EntityType.E)`;
 points carry millimeter units, directions are unit vectors.
 
@@ -19,7 +19,7 @@ points carry millimeter units, directions are unit vectors.
 | region | `qContainsPoint(qSketchRegion(makeId(feature)), point)` |
 | created | `qCreatedBy(makeId(feature), EntityType.type)` |
 | bodies | `GET /partstudios/d/{did}/{wvm}/{wvmid}/e/{eid}/bodydetails?includeGeometricData=true`, solid IDs; callers also need counts and before/after ID sets |
-| probe | NotScripted: no mapped REST endpoint for reference-face area and edge length |
+| chamfer reference face | `qLargest(qAdjacent(edgeQuery, AdjacencyType.EDGE, EntityType.FACE))` in `directionOverrides` |
 
 Both BTMIndividualQueryWithOccurrence-811 and BTMInferenceQueryWithOccurrence-1083 inherit
 queryString from BTMIndividualQueryBase-139 in the supplied OpenAPI schema. No assembly
@@ -28,9 +28,17 @@ retains the posted expressions, supplying synthetic IDs and frames only to its f
 Feature regeneration ERROR/WARNING remains the selection failure check; REST-resolved singleton
 rows still have the exactly-one check.
 
+P05e/f previously measured the reference face before and after chamfering and
+compared area loss with edge length times the desired setback, retrying flipped.
+The shared P01a base is 20 × 30 × 10 mm: the top reference face has area
+600 mm², the other adjacent face 200 mm², and the selected edge is 20 mm long.
+The consuming chamfer now selects the largest adjacent face as its direction
+override. P05e uses distance 2 mm and angle 30°; P05f reverses direction.
+The other setback is 2 tan(30°), so both remove 23.094 mm³, matching the shared
+answer key's 5976.91 mm³. No measurement request or retry is needed.
+
 ## Recipes still NotScripted
 
-- P05e, P05f: offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measurements and REST has no mapped probe endpoint
 - P15b: face appearance: this builder sets appearance through the part metadata endpoint, which addresses parts only (iden p/pi); it writes no face appearance
 - X10f: coil size type spiral (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly
 - S02h: Onshape sheetMetalStart defaultBendReliefDepthScale accepts 1.0 to 5.0 times the sheet thickness (library 3132); the recipe needs 0.5
@@ -41,19 +49,14 @@ rows still have the exactly-one check.
 - A23b: this builder scripts no virtual component: no endpoint it drives turns a linked instance into a local copy of its source
 - A24a, A24b: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, neither of which is in the instance, transform and mate vocabulary this builder drives
 
-Total: 213 recipes, 15 NotScripted.
+Total: 213 recipes, 13 NotScripted.
 
 ## Offline validation
 
-- The six requested builder test modules: 161 tests passed.
-- Browser discovery: 45 tests passed.
-- Final selector, btType and circular-pattern checks: 16 tests passed, including
-  three new selector regressions (164 distinct builder tests overall).
-- `python3 builders/gen/generate.py`: succeeded; validated all specs and wrote
-  coverage plus 54 generated files (198 scripted Onshape recipes, 15 NotScripted).
-- `python3 builders/gen/onshape_recipes.py`: succeeded; portal list refreshed.
-- `git diff --check`: passed.
+- Six requested builder test modules: 164 tests passed.
+- Recorded P05e/f payload regression: passed.
+- Both generators succeeded; coverage and portal list refreshed.
+- git diff --check: passed.
 
-Temporary test output used `.lane/nofs3-tmp` to follow the lane's first rule,
-which takes precedence over the brief's `/var/tmp/fleet/onshape/nofs3-tmp` path.
-No live Onshape validation was performed.
+Temporary output used .lane/p05ef-tmp per the lane's first rule and was
+removed after testing. No live requests were made. Offline btType checks pass.

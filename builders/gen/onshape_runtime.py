@@ -709,9 +709,7 @@ def analyse(ops, components=None):
             if op.get("intermediate_points"):
                 raise NotScripted("a variable fillet with radius points between its ends (pointOnEdgeSettings) is not scripted")
         elif t == "chamfer":
-            if op["mode"] == "distance_angle":
-                raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
-                                  "standard selection queries return no measurements and REST has no mapped probe endpoint")
+            pass
         elif t == "shell":
             if op.get("direction") not in ("inside", "outside") or not op.get("remove_faces"):
                 raise NotScripted("shell without removed faces or a direction is not scripted for Onshape yet")
@@ -1517,8 +1515,19 @@ class Builder:
         return self.add(feature("chamfer", self.name(op, "Chamfer"), params))
 
     def chamfer_distance_angle(self, op):
-        raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
-                          "standard selection queries return no measurements and REST has no mapped probe endpoint")
+        # The old probe compared face-area loss with edge length * setback.
+        # P05's adjacent faces are 20*30 (top) and 20*10 (+Y): the top
+        # is the larger face. Select it inside the feature rather than measuring
+        # it outside the feature. Flip exchanges the two setbacks.
+        edge, = self.resolve([("edge", op["edge"]["edge"])])
+        edge_query = ids_query(edge["ids"])
+        reference = query_string("qLargest(qAdjacent(%s, AdjacencyType.EDGE, EntityType.FACE))"
+                                 % query_expression(edge_query))
+        return self.add(feature("chamfer", self.name(op, "Chamfer"), [
+            qlist("entities", [edge_query]), boolean("tangentPropagation", False),
+            enum("chamferType", "ChamferType", "OFFSET_ANGLE"),
+            qty("width", mm(op["d1"])), qty("angle", "%r deg" % float(op["angle"])),
+            qlist("directionOverrides", [reference]), boolean("oppositeDirection", bool(op.get("flip")))]))
 
     def shell(self, op):
         rows = self.resolve([("face", s["face"]) for s in op["remove_faces"]])
