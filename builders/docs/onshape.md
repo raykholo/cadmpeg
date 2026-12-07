@@ -144,3 +144,33 @@ Three failed attempts leave the row for manual inspection. The queue contains
 document identifiers and local bundle paths: keep it private, together with
 profiles, proof files and developer-page captures. Request logs redact long
 identifiers; these operational files are not publication artifacts.
+
+### Remaining coverage audit (2026-12-06)
+
+The generator remains the source of the scripted recipe set. We reviewed the
+remaining gaps against the checked-in public feature specifications; none can
+be promoted using those specifications alone:
+
+- P15b: the part metadata Appearance property does not establish a face write
+  target. A documented face appearance write endpoint and target field are needed.
+- P17a–P17f: native thread feature parameters and standard-table designation
+  lookup are missing. Substituting a helix would lose the requested thread semantics.
+- S02h: `sheetMetalStart.defaultBendReliefDepthScale` requires 1–5; the
+  requested depth/thickness ratio is 0.5. Clamping would change the recipe.
+- S04c: `sheetMetalHem.hemType` (`SMHemType`) has no double option. Two
+  consecutive hems have no specified dimensions or geometric key proving equivalence.
+- A04a, A04b: `mate.mateType` has no angle-only option preserving five
+  freedoms. PLANAR and FASTENED remove additional freedoms.
+- A08a, A08b: a writable instance `suppressionState` using
+  `BTMSuppressionStateConfigured-2598` is not grounded by the available write schema.
+- A09a, A09b: saved display-state write endpoint and fields are unverified;
+  transient hidden flags do not implement saved representations.
+- A23b: no documented write operation in the adapter detaches the instance's
+  source reference into a virtual component.
+- A24a, A24b: the subassembly instance flexibility write endpoint and property
+  name remain ungrounded.
+
+Read-back now also compares explicit `solids`, `faces`, and `size` expectations.
+Topology counts come from SOLID entries and their faces in REST `bodydetails`;
+size comes from the measured bounds. Offline mock topology counts are answer-key
+fixtures, not evidence of a live Onshape execution. Live validation is still needed.

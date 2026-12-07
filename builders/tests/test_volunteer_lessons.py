@@ -299,6 +299,7 @@ class EnvironmentReads(unittest.TestCase):
         # whenever the variable was unset (every volunteer): CStr keeps a String Nothing as Nothing.
         rule = (DIST / 'inventor/build_inventor.vb').read_text()
         self.assertNotIn('CStr(Environment.GetEnvironmentVariable(', rule)
+        self.assertNotIn('CStr(System.Environment.GetEnvironmentVariable(', rule)
         self.assertNotRegex(rule, r'GetEnvironmentVariable\([^()]*\)\.')
 
 

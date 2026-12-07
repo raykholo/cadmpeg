@@ -469,7 +469,7 @@ class InventorContractTests(unittest.TestCase):
     def test_ilogic_rule_reads_the_same_subset_and_shared_folder_options(self):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
         for text in ('"FIXTURE_RECIPES"', '"FIXTURE_SHARED_FOLDER"', 'Function RecipeFilter()', 'Function SelectDesigns(',
-                     'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", Path.GetFileName(root)}',
+                     'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", System.IO.Path.GetFileName(root)}',
                      'Function MergeResults(', 'Function IsBuilt(', 'FileMode.Create, FileMode.CreateNew'):
             self.assertIn(text, vb)
         self.assertOnlyPrivacyDeletes(vb)
@@ -926,6 +926,19 @@ class InventorContractTests(unittest.TestCase):
         for gone in ('System.Web', 'JavaScriptSerializer', 'ZipFile.', 'ZipFileExtensions'):
             self.assertNotIn(gone, vb)
         self.assertIn('Dim serializer As New FixtureJson()', vb)
+
+    def test_rule_compiles_the_way_inventor_2025_wraps_it(self):
+        # Inventor 2025's iLogic puts the rule's class around Sub Main and what follows, and imports the Inventor
+        # namespace, whose Path, File, FileOptions and Environment clash with System's: a volunteer's 2025 log showed
+        # 370 errors from members declared above Sub Main and from those bare names.
+        vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
+        lines = vb.splitlines()
+        main = next(i for i, line in enumerate(lines) if line.startswith('Sub Main('))
+        before = [line for line in lines[:main] if line.strip() and not line.startswith(("'", 'Option ', 'Imports ', 'AddReference '))]
+        self.assertEqual(before, [])
+        for line in lines:
+            code = line.split("'", 1)[0] if '"' not in line else line
+            self.assertIsNone(re.search(r'(?<![\w.])(File|Path|FileOptions|Environment)\.(?=[A-Z])', code), line)
 
     @unittest.skipUnless(shutil.which('vbnc') and shutil.which('mono'), 'vbnc/mono unavailable; token-aware VB structural lint used')
     def test_vb_real_compiler_when_available(self):
