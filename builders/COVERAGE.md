@@ -11,10 +11,10 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 425 | 346 | 79 |
+| Fusion | 425 | 351 | 74 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
-| Onshape | 221 | 203 | 18 |
+| Onshape | 221 | 201 | 20 |
 | Solid Edge | 262 | 246 | 16 |
 | SolidWorks | 187 | 166 | 21 |
 | FreeCAD | 308 | 0 | 308 |
@@ -38,8 +38,8 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P05a is not built: run P05a first (it is in an earlier part, or failed), in this same folder | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05c | scripted | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05c in creo_recipes.creojs, or make p05c.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P05d | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05d in creo_recipes.creojs, or make p05d.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
-| P05e | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05e in creo_recipes.creojs, or make p05e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
-| P05f | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05f in creo_recipes.creojs, or make p05f.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
+| P05e | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | not yet: offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measu… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05e in creo_recipes.creojs, or make p05e.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
+| P05f | scripted | scripted | scripted | not yet: Flipped, edge-set and distance-and-angle chamfers need chamfer builder members (flip, reference face) not confirmed i… | not yet: offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measu… | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P05f in creo_recipes.creojs, or make p05f.prt by hand from its steps a… | not yet: ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed |
 | P06a | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P06a in creo_recipes.creojs, or make p06a.prt by hand from its steps a… | not yet: shell build and read-back not implemented |
 | P06b | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… | scripted | scripted | scripted | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: its base P06a is not built: run P06a first (it is in an earlier part, or failed), in this same folder | not yet: shell build and read-back not implemented |
 | P07a | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… | scripted | scripted | not yet: Hole features need NXOpen.Features.HolePackageBuilder; its member names are not confirmed in public NX Open documenta… | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | not yet: no Creo.JS function for this design yet: write P07a in creo_recipes.creojs, or make p07a.prt by hand from its steps a… | not yet: ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pat… |
@@ -311,11 +311,11 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F40a | — | scripted | — | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — | — |
 | F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — | not yet: app_specific build and read-back not implemented |
-| F44a | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — | — |
-| F44b | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — | — |
-| F47a | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
-| F47b | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
-| F47c | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
+| F44a | — | scripted | — | — | — | — | — | — | — | — |
+| F44b | — | scripted | — | — | — | — | — | — | — | — |
+| F47a | — | scripted | — | — | — | — | — | — | — | — |
+| F47b | — | scripted | — | — | — | — | — | — | — | — |
+| F47c | — | scripted | — | — | — | — | — | — | — | — |
 | F49a | — | scripted | — | — | — | — | — | — | — | — |
 | F43a | — | not yet: Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs… | — | — | — | — | — | — | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — | — |
