@@ -159,6 +159,10 @@ fn chunks(len: usize, size: usize) -> usize {
 /// in a storage). A stream under 4096 bytes lives in the mini stream, so its
 /// length is exact.
 pub(crate) fn document(streams: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    document_with_storages(streams, &[])
+}
+
+pub(crate) fn document_with_storages(streams: &[(&str, Vec<u8>)], storages: &[&str]) -> Vec<u8> {
     let mut nodes = vec![Node {
         name: "Root Entry".into(),
         stream: None,
@@ -168,6 +172,13 @@ pub(crate) fn document(streams: &[(&str, Vec<u8>)]) -> Vec<u8> {
         nodes.push(Node {
             name: name.into(),
             stream: Some(Vec::new()),
+            parent: 0,
+        });
+    }
+    for storage in storages {
+        nodes.push(Node {
+            name: (*storage).into(),
+            stream: None,
             parent: 0,
         });
     }

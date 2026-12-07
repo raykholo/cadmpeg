@@ -167,6 +167,33 @@ fn full_decode_reports_absent_body_partition() {
 }
 
 #[test]
+fn empty_parasolid_storage_reports_absent_body_partition() {
+    let bytes = test_support::document_with_storages(&[], &["PARASOLID"]);
+    let result = SolidEdgeCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert!(result.ir().geometry.bodies.is_empty());
+    assert!(charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::BodyPartitionAbsent
+    ));
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .filter(|loss| loss.code
+            == crate::loss::SolidEdgeLossCode::BodyPartitionAbsent
+                .note("")
+                .code)
+        .all(|loss| loss.severity < cadmpeg_ir::report::Severity::Error));
+    assert!(!charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::BodiesPending
+    ));
+    assert_geometry_valid(result.ir());
+}
+
+#[test]
 fn unrecognized_body_storage_keeps_pending_geometry_loss() {
     let bytes = test_support::with_named_partitions(&[(
         "UNKNOWN.P_B".to_owned(),
