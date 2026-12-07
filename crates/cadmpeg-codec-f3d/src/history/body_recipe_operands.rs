@@ -235,10 +235,11 @@ pub(crate) fn bind_body_recipe_operand_history_candidates(
         },
     );
     for operand in operands.iter_mut() {
-        if body_recipe_operand_history_pair(operand, scopes, histories.get()).is_some() {
+        if operand.resolved_body_slot.is_some()
+            || body_recipe_operand_history_pair(operand, scopes, histories.get()).is_some()
+        {
             continue;
         }
-        operand.resolved_body_slot = None;
         if let Some(bound) = substituted_operand(operand, scopes, histories.get(), &recipes_by_id) {
             *operand = bound;
         }
@@ -418,7 +419,7 @@ fn substituted_operand(
             else {
                 continue;
             };
-            for (reference, bodies) in bound.reference_bindings_mut().into_iter().zip(bodies) {
+            for (reference, bodies) in bound.reference_bindings_mut().zip(bodies) {
                 *reference.preceding_body_slots = bodies.into_iter().collect();
             }
             resolve_body_recipe_operand_preceding_body(&mut bound);

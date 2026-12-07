@@ -428,7 +428,11 @@ impl<'a> Read<'a> {
         {
             return self.within(stream, selection.owner_text.parse().ok()?);
         }
-        if let Some(Some(operand)) = self.body_recipes.get(&(stream, scope.record_index, record)) {
+        if let Some(Some(operand)) = self
+            .body_recipes
+            .get(&(stream, scope.record_index, record))
+            .filter(|_| scope.kind() == DesignFeatureKind::Extrude)
+        {
             let feature = crate::ids::neutral_feature_id(scope);
             let prefix =
                 crate::ids::feature_input_prefix(&feature, operand.resolved_body_state_id?);
