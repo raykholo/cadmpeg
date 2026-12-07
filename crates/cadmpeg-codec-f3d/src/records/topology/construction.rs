@@ -24,6 +24,8 @@ pub(crate) enum DesignConstructionOperandRole {
     ExtrudeBodiesA,
     /// Extrude body operand run B.
     ExtrudeBodiesB,
+    /// Extrude whole-body participant run.
+    ExtrudeParticipants,
     /// Extrude profile operand run.
     ExtrudeProfile,
     /// An ordered Extrude face operand run.
@@ -42,6 +44,7 @@ impl DesignConstructionOperandRole {
             Self::Other(role) => role,
             Self::ExtrudeBodiesA => DesignOperandRole::BODIES_A,
             Self::ExtrudeBodiesB => DesignOperandRole::BODIES_B,
+            Self::ExtrudeParticipants => DesignOperandRole::ROLE_0X5,
             Self::ExtrudeProfile => DesignOperandRole::PROFILE,
             Self::ExtrudeFaces { encoding, .. } => match encoding {
                 DesignExtrudeFaceEncoding::Faces => DesignOperandRole::FACES,
@@ -55,7 +58,9 @@ impl DesignConstructionOperandRole {
     fn extrude(self) -> Option<DesignExtrudeOperandRole> {
         match self {
             Self::Other(_) => None,
-            Self::ExtrudeBodiesA | Self::ExtrudeBodiesB => Some(DesignExtrudeOperandRole::Bodies),
+            Self::ExtrudeBodiesA | Self::ExtrudeBodiesB | Self::ExtrudeParticipants => {
+                Some(DesignExtrudeOperandRole::Bodies)
+            }
             Self::ExtrudeProfile => Some(DesignExtrudeOperandRole::Profile),
             Self::ExtrudeFaces { usage, .. } => Some(DesignExtrudeOperandRole::Faces(usage)),
         }
@@ -322,6 +327,9 @@ impl TryFrom<DesignConstructionOperandGroupSerde> for DesignConstructionOperandG
             }
             (DesignOperandRole::BODIES_B, Some(DesignExtrudeOperandRoleTag::Bodies), None) => {
                 DesignConstructionOperandRole::ExtrudeBodiesB
+            }
+            (DesignOperandRole::ROLE_0X5, Some(DesignExtrudeOperandRoleTag::Bodies), None) => {
+                DesignConstructionOperandRole::ExtrudeParticipants
             }
             (DesignOperandRole::PROFILE, Some(DesignExtrudeOperandRoleTag::Profile), None) => {
                 DesignConstructionOperandRole::ExtrudeProfile

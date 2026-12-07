@@ -2,6 +2,12 @@
 //! Extrude `0x5` groups that select bodies instead of termination faces.
 
 use crate::design::decode::operands::extrude_roles::release_extrude_body_target_groups;
+use crate::records::feature::extrude::{
+    DesignExtrudeExtent, DesignExtrudeOperation, DesignExtrudePrologue, DesignExtrudeStart,
+};
+use crate::records::feature::scope::{
+    DesignExtrudeScope, DesignParameterScope, DesignParameterScopeDraft, DesignScopePayload,
+};
 use crate::records::topology::body_recipe::{
     DesignBodyRecipeOperand, DesignBodyRecipeOperandDraft, DesignBodyRecipeReference,
     DesignOperandOwner,
@@ -147,4 +153,146 @@ fn face_runs_and_foreign_operands_keep_their_role() {
     // A start run is a face selection whatever its members decode as.
     let start = face_run(DesignExtrudeFaceRole::Start);
     assert_eq!(released(start, &[operand(SCOPE, GROUP, 0)]), start);
+}
+
+#[test]
+fn a_through_all_cut_keeps_its_participant_subset() {
+    participant_cut(&[201]);
+}
+
+#[test]
+fn a_through_all_cut_keeps_all_participants() {
+    participant_cut(&[201, 202, 203]);
+}
+
+fn participant_cut(members: &[u32]) {
+    use crate::design::decode::operands::extrude_roles::{
+        assign_extrude_participants, through_all_cut,
+    };
+    use crate::records::feature::extrude::{DesignExtrudeExtent, DesignExtrudeOperation};
+    use crate::records::topology::extrude_selection::DesignExtrudeOperandRole;
+    let mut scope = participant_scope(DesignExtrudeExtent::TwoSidedThroughAll).into_draft();
+    if let crate::records::feature::scope::DesignScopePayload::Extrude(Some(extrude)) =
+        &mut scope.payload
+    {
+        if let Some(crate::records::feature::extrude::DesignExtrudePrologue::ReferenceAware {
+            operation,
+            ..
+        }) = &mut extrude.extrude_prologue
+        {
+            *operation = DesignExtrudeOperation::Cut;
+        }
+    }
+    let scope =
+        crate::records::feature::scope::DesignParameterScope::try_new(scope.with_fixture_layout())
+            .unwrap();
+    assert!(through_all_cut(&scope));
+    let mut groups = Vec::new();
+    let mut operands = Vec::new();
+    for index in [90, 91] {
+        let mut wire = cadmpeg_core::serde_erase::json::to_value(group(
+            DesignConstructionOperandRole::Other(DesignOperandRole::ROLE_0X5),
+        ))
+        .unwrap();
+        wire["record_index"] = index.into();
+        wire["scope_record_index"] = scope.record_index.into();
+        wire["members"] = cadmpeg_core::json!(members);
+        wire["member_offsets"] = cadmpeg_core::json!(vec![926u64; members.len()]);
+        groups.push(
+            cadmpeg_core::serde_erase::json::from_value::<DesignConstructionOperandGroup>(wire)
+                .unwrap(),
+        );
+        for (ordinal, member) in members.iter().enumerate() {
+            let mut wire = cadmpeg_core::serde_erase::json::to_value(operand(
+                scope.record_index,
+                index,
+                ordinal as u32,
+            ))
+            .unwrap();
+            wire["record_index"] = (*member).into();
+            wire["nested_record_index"] = u64::from(member + 3).into();
+            wire["next_record_index"] = (member + 4).into();
+            operands.push(
+                cadmpeg_core::serde_erase::json::from_value::<DesignBodyRecipeOperand>(wire)
+                    .unwrap(),
+            );
+        }
+    }
+    assign_extrude_participants(&[scope], &mut groups, &operands);
+    for group in &groups {
+        assert_eq!(group.role(), DesignOperandRole::ROLE_0X5);
+        assert_eq!(group.extrude_role(), Some(DesignExtrudeOperandRole::Bodies));
+        let wire = serde_json::to_string(group).unwrap();
+        assert_eq!(
+            serde_json::from_str::<DesignConstructionOperandGroup>(&wire).unwrap(),
+            *group
+        );
+    }
+    assert_eq!(
+        crate::design::decode::operands::extrude_roles::participant_records(&groups)
+            .into_iter()
+            .collect::<Vec<_>>(),
+        members
+    );
+}
+
+fn participant_scope(extent: DesignExtrudeExtent) -> DesignParameterScope {
+    scope_with_start(extent, DesignExtrudeStart::ProfilePlane)
+}
+
+fn scope_with_start(
+    extent: DesignExtrudeExtent,
+    start: DesignExtrudeStart,
+) -> DesignParameterScope {
+    DesignParameterScope::try_new(
+        DesignParameterScopeDraft {
+            id: "f3d:Design/BulkStream.dat:scope#12".into(),
+            byte_offset: 100,
+            class_tag: "301".to_owned().try_into().unwrap(),
+            record_index: 12,
+            frame_length: 200,
+            kind_offset: 210,
+            payload: DesignScopePayload::Extrude(Some(DesignExtrudeScope {
+                extrude_prologue: Some(DesignExtrudePrologue::ReferenceAware {
+                    reference: None,
+                    operation: DesignExtrudeOperation::NewBody,
+                    operation_offset: 128,
+                    direction_face_extend_values: [1, 2],
+                    side_extent_discriminators: [1, 0],
+                    side_extent_discriminator_offsets: [177, 190],
+                    first_side_target_ordinal: None,
+                    distance_tail: None,
+                    opaque_distance_word: None,
+                    extent,
+                    direction_face_extend_offsets: [132, 136],
+                    direction_reversed: false,
+                    direction_reversed_offset: 140,
+                    solid_operation: true,
+                    solid_operation_offset: 141,
+                    start,
+                    start_offset: 142,
+                }),
+                ..Default::default()
+            })),
+            feature_ordinal: std::num::NonZeroU32::MIN,
+            feature_ordinal_offset: 0,
+            label: None,
+            history_state_id: None,
+            previous_history_state_id: None,
+            previous_history_state_id_offset: None,
+            reference_count_offset: 180,
+            reference_members: crate::records::identity::ReferenceRun::from_columns(
+                vec![100, 101],
+                vec![185, 196],
+                "reference_members",
+            )
+            .unwrap(),
+            unclosed_construction_operand_groups: Vec::new(),
+            deleted_members: None,
+            paired_class_tag: "261".to_owned().try_into().unwrap(),
+            paired_byte_offset: 300,
+        }
+        .with_fixture_layout(),
+    )
+    .unwrap()
 }

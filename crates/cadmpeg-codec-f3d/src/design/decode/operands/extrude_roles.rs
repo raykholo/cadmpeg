@@ -148,3 +148,71 @@ pub(crate) fn release_extrude_body_target_groups(
         }
     }
 }
+
+pub(crate) fn through_all_cut(scope: &DesignParameterScope) -> bool {
+    scope.extrude_prologue().is_some_and(|prologue| {
+        prologue.operation() == DesignExtrudeOperation::Cut
+            && matches!(
+                prologue.extent(),
+                Some(
+                    DesignExtrudeExtent::OneSidedThroughAll
+                        | DesignExtrudeExtent::TwoSidedThroughAll
+                        | DesignExtrudeExtent::SymmetricThroughAll
+                        | DesignExtrudeExtent::TwoSidedDistanceThroughAll
+                        | DesignExtrudeExtent::TwoSidedThroughAllToFace
+                )
+            )
+    })
+}
+
+pub(crate) fn assign_extrude_participants(
+    scopes: &[DesignParameterScope],
+    groups: &mut [DesignConstructionOperandGroup],
+    operands: &[DesignBodyRecipeOperand],
+) {
+    for group in groups {
+        if group.role() != DesignOperandRole::ROLE_0X5
+            || matches!(
+                group.operand_role,
+                DesignConstructionOperandRole::ExtrudeFaces {
+                    usage: DesignExtrudeFaceRole::Start,
+                    ..
+                }
+            )
+            || !scopes.iter().any(|scope| {
+                scope.record_index == group.scope_record_index
+                    && native_stream(&scope.id) == native_stream(&group.id)
+                    && through_all_cut(scope)
+            })
+        {
+            continue;
+        }
+        if !group.members().is_empty()
+            && group.members().iter().enumerate().all(|(ordinal, member)| {
+                u32::try_from(ordinal).is_ok_and(|ordinal| {
+                    operands.iter().any(|operand| {
+                        native_stream(&operand.id) == native_stream(&group.id)
+                            && operand.scope_record_index == group.scope_record_index
+                            && operand.owner.group() == Some((group.record_index, ordinal))
+                            && operand.record_index() == member.value
+                    })
+                })
+            })
+        {
+            group.operand_role = DesignConstructionOperandRole::ExtrudeParticipants;
+        }
+    }
+}
+
+pub(crate) fn participant_records<'a>(
+    groups: impl IntoIterator<
+        Item = &'a crate::records::topology::construction::DesignConstructionOperandGroup,
+    >,
+) -> std::collections::BTreeSet<u32> {
+    use crate::records::topology::extrude_selection::DesignExtrudeOperandRole;
+    groups
+        .into_iter()
+        .filter(|group| group.extrude_role() == Some(DesignExtrudeOperandRole::Bodies))
+        .flat_map(|group| group.members().iter().map(|member| member.value))
+        .collect()
+}
