@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 425 | 351 | 74 |
+| Fusion | 428 | 354 | 74 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
 | Onshape | 221 | 201 | 20 |
@@ -313,6 +313,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — | not yet: app_specific build and read-back not implemented |
 | F44a | — | scripted | — | — | — | — | — | — | — | — |
 | F44b | — | scripted | — | — | — | — | — | — | — | — |
+| F46a | — | scripted | — | — | — | — | — | — | — | — |
+| F46b | — | scripted | — | — | — | — | — | — | — | — |
+| F46c | — | scripted | — | — | — | — | — | — | — | — |
 | F47a | — | scripted | — | — | — | — | — | — | — | — |
 | F47b | — | scripted | — | — | — | — | — | — | — | — |
 | F47c | — | scripted | — | — | — | — | — | — | — | — |

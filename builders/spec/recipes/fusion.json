@@ -7297,6 +7297,179 @@
       }
     },
     {
+      "id": "F46",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Body attributes after three geometry features",
+      "base": null,
+      "source_text": "Fusion onlyNew design with history on: fully dimension a 20 × 30 rectangle centered at the origin on XY; Extrude 10 mm along +Z, New Body. Fillet only the vertical edge at x = 10, y = 15, R2. Hole, Simple, Ø4 mm, Through All, at the top-face center (0, 0, 10). These are the three geometry features, in order: Extrude, Fillet, Hole. As the final action, set the body appearance to Paint - Enamel Glossy (Red). Make no geometry changes after Hole. Attribute assignments do not add a geometry feature to the timeline. One solid, 8 faces, bounding box (−10, −15, 0) to (10, 15, 10) mm; volume 6000 − 40 + 10π − 40π = 5960 − 30π ≈ 5865.752220 mm³ for every twin.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            },
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "body_attribute",
+              "params": {
+                "kind": "appearance",
+                "value": "red"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyNew design with history on: fully dimension a 20 × 30 rectangle centered at the origin on XY; Extrude 10 mm along +Z, New Body. Fillet only the vertical edge at x = 10, y = 15, R2. Hole, Simple, Ø4 mm, Through All, at the top-face center (0, 0, 10). These are the three geometry features, in order: Extrude, Fillet, Hole. As the final action, set the body appearance to Paint - Enamel Glossy (Red). Make no geometry changes after Hole. Attribute assignments do not add a geometry feature to the timeline. One solid, 8 faces, bounding box (−10, −15, 0) to (10, 15, 10) mm; volume 6000 − 40 + 10π − 40π = 5960 − 30π ≈ 5865.752220 mm³ for every twin."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 4,
+              "replace": {
+                "type": "app_specific",
+                "app": "fusion",
+                "op": "body_attribute",
+                "params": {
+                  "kind": "material",
+                  "value": "Steel"
+                }
+              }
+            }
+          ],
+          "source_text": "Start fresh with the same three geometry features; as the final action only, set the body physical material to Steel (not an appearance override)."
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 4,
+              "replace": {
+                "type": "app_specific",
+                "app": "fusion",
+                "op": "body_attribute",
+                "params": {
+                  "kind": "name",
+                  "value": "F46 Body"
+                }
+              }
+            }
+          ],
+          "source_text": "Start fresh with the same three geometry features; as the final action only, rename the body F46 Body (not the component or document)."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 5865.75222,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 8
+        },
+        "b": {
+          "volume": 5865.75222,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 8
+        },
+        "c": {
+          "volume": 5865.75222,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "faces": 8
+        }
+      },
+      "scripted": true
+    },
+    {
       "id": "F47",
       "rev": 1,
       "app": "fusion",
@@ -7866,179 +8039,6 @@
       },
       "scripted": false,
       "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
-    },
-    {
-      "id": "F46",
-      "rev": 1,
-      "app": "fusion",
-      "title": "Body attributes after three geometry features",
-      "base": null,
-      "source_text": "Fusion onlyNew design with history on: fully dimension a 20 × 30 rectangle centered at the origin on XY; Extrude 10 mm along +Z, New Body. Fillet only the vertical edge at x = 10, y = 15, R2. Hole, Simple, Ø4 mm, Through All, at the top-face center (0, 0, 10). These are the three geometry features, in order: Extrude, Fillet, Hole. As the final action, set the body appearance to Paint - Enamel Glossy (Red). Make no geometry changes after Hole. Attribute assignments do not add a geometry feature to the timeline. One solid, 8 faces, bounding box (−10, −15, 0) to (10, 15, 10) mm; volume 6000 − 40 + 10π − 40π = 5960 − 30π ≈ 5865.752220 mm³ for every twin.",
-      "variants": {
-        "a": {
-          "ops": [
-            {
-              "type": "sketch",
-              "plane": "XY",
-              "entities": [
-                {
-                  "type": "rect_center",
-                  "c": [
-                    0,
-                    0,
-                    0
-                  ],
-                  "w": 20,
-                  "h": 30
-                }
-              ],
-              "dims": true
-            },
-            {
-              "type": "extrude",
-              "profile": "last",
-              "distance": 10,
-              "direction": "+",
-              "op": "new",
-              "extent": "distance"
-            },
-            {
-              "type": "fillet",
-              "edges": [
-                {
-                  "edge": {
-                    "through": [
-                      10,
-                      15,
-                      5
-                    ],
-                    "dir": "Z"
-                  }
-                }
-              ],
-              "r": 2
-            },
-            {
-              "type": "hole",
-              "at": [
-                0,
-                0,
-                10
-              ],
-              "on_face": {
-                "face": {
-                  "contains": [
-                    0,
-                    0,
-                    10
-                  ],
-                  "normal": "+Z"
-                }
-              },
-              "hole_type": "simple",
-              "dia": 4,
-              "through_all": true
-            },
-            {
-              "type": "app_specific",
-              "app": "fusion",
-              "op": "body_attribute",
-              "params": {
-                "kind": "appearance",
-                "value": "red"
-              }
-            }
-          ],
-          "source_text": "Fusion onlyNew design with history on: fully dimension a 20 × 30 rectangle centered at the origin on XY; Extrude 10 mm along +Z, New Body. Fillet only the vertical edge at x = 10, y = 15, R2. Hole, Simple, Ø4 mm, Through All, at the top-face center (0, 0, 10). These are the three geometry features, in order: Extrude, Fillet, Hole. As the final action, set the body appearance to Paint - Enamel Glossy (Red). Make no geometry changes after Hole. Attribute assignments do not add a geometry feature to the timeline. One solid, 8 faces, bounding box (−10, −15, 0) to (10, 15, 10) mm; volume 6000 − 40 + 10π − 40π = 5960 − 30π ≈ 5865.752220 mm³ for every twin."
-        },
-        "b": {
-          "from": "a",
-          "edit": [
-            {
-              "index": 4,
-              "replace": {
-                "type": "app_specific",
-                "app": "fusion",
-                "op": "body_attribute",
-                "params": {
-                  "kind": "material",
-                  "value": "Steel"
-                }
-              }
-            }
-          ],
-          "source_text": "Start fresh with the same three geometry features; as the final action only, set the body physical material to Steel (not an appearance override)."
-        },
-        "c": {
-          "from": "a",
-          "edit": [
-            {
-              "index": 4,
-              "replace": {
-                "type": "app_specific",
-                "app": "fusion",
-                "op": "body_attribute",
-                "params": {
-                  "kind": "name",
-                  "value": "F46 Body"
-                }
-              }
-            }
-          ],
-          "source_text": "Start fresh with the same three geometry features; as the final action only, rename the body F46 Body (not the component or document)."
-        }
-      },
-      "expect": {
-        "a": {
-          "volume": 5865.75222,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ],
-          "faces": 8
-        },
-        "b": {
-          "volume": 5865.75222,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ],
-          "faces": 8
-        },
-        "c": {
-          "volume": 5865.75222,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ],
-          "faces": 8
-        }
-      },
-      "scripted": true
     },
     {
       "id": "F45",
