@@ -78,6 +78,10 @@ class CamDraftTests(unittest.TestCase):
         self.assertIn('\\Documents\\FixtureBuilder', src)
         for forbidden in ('CurDir', 'ChDir', 'MyDocuments', '%TEMP%', 'Environ$("TEMP")', 'Environ$("USERPROFILE")'):
             self.assertNotIn(forbidden, src)
+        # The Desktop copy of the finished zip is off by default (COPY_ZIP_TO_DESKTOP); the zip stays in the output folder.
+        self.assertIn('Private Const COPY_ZIP_TO_DESKTOP As Boolean = False', src)
+        body = src[src.index('Private Function DesktopCopy'):src.index('End Function', src.index('Private Function DesktopCopy'))]
+        self.assertLess(body.index('If Not COPY_ZIP_TO_DESKTOP Then'), body.index('SpecialFolders'))
         # The Desktop is used only to copy the finished zip to (DesktopCopy); nothing is built or saved there.
         desktop = [l for l in src.splitlines() if 'SpecialFolders' in l or 'Namespace(0)' in l]
         self.assertEqual(desktop, ['    desk = CreateObject("WScript.Shell").SpecialFolders("Desktop")',

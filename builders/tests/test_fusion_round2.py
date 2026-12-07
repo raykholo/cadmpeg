@@ -31,6 +31,44 @@ class FusionRoundTwoTests(unittest.TestCase):
             self.assertLess(position,len(log),'Missing ordered call: '+repr(call))
             position += 1
 
+    def test_appearance_twins_build_and_read_back(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F11a', 'F11b')]
+        _, results, log, _, design = self.execute({'recipes': rows})
+        self.assertEqual([r['status'] for r in results], ['ok', 'ok'])
+        self.assertEqual([c for c in log if c[0] == 'appearance'], [
+            ('appearance', 'Paint - Enamel Glossy (Red)'),
+            ('appearance', 'Paint - Enamel Glossy (Red)'),
+            ('appearance', 'Paint - Enamel Glossy (Blue)')])
+
+    def test_appearance_twins_reject_wrong_geometry(self):
+        from unittest.mock import patch
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F11a', 'F11b')]
+        for fault in ('volume', 'box'):
+            original = base.mock.Body.getPhysicalProperties
+            def wrong(body, accuracy):
+                if fault == 'volume':
+                    return base.mock.NS(volume=7)
+                body.preciseBoundingBox.maxPoint.z = 2
+                return original(body, accuracy)
+            with patch.object(base.mock.Body, 'getPhysicalProperties', wrong):
+                _, results, _, _, _ = self.execute({'recipes': rows})
+            self.assertEqual([r['status'] for r in results], ['failed', 'failed'])
+            self.assertTrue(all(not r['files'] for r in results))
+            self.assertTrue(all('read-back failed' in r['error'] for r in results))
+
+    def test_appearance_assignment_failure_is_per_recipe(self):
+        from unittest.mock import patch
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F11a', 'F11b')]
+        ignored = property(lambda body: None, lambda body, value: None)
+        with patch.object(base.mock.Body, 'appearance', ignored, create=True):
+            _, results, _, _, _ = self.execute({'recipes': rows})
+        self.assertEqual([r['status'] for r in results], ['failed', 'failed'])
+        self.assertTrue(all('Body appearance read-back failed' in r['error'] for r in results))
+        self.assertTrue(all(not r['files'] for r in results))
+
     def test_thin_and_body_move_use_native_inputs(self):
         spec = json.loads(base.SPEC.read_text())
         rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F20d', 'F22c')]
@@ -114,6 +152,30 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertTrue(any(c[0]=='arc' for c in log))
         self.assertIn(('addFixed',),log)
 
+    def test_f13_explicit_sections_reuse_handed_helix_sweep(self):
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F13a', 'F13b')]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertEqual(len(results), 2)
+        for row, right in zip(results, (True, False)):
+            self.assertEqual(row['status'], 'ok', row)
+            coil = row['observations'][0]['coil']
+            self.assertEqual((coil['pitch'], coil['turns'], coil['right_handed']), (5, 4, right))
+        self.assertEqual(sum(call == ('feature', 'sweep') for call in log), 2)
+
+    def test_f13_rejects_unmapped_section_and_inconsistent_hand(self):
+        spec = json.loads(base.SPEC.read_text())
+        original = next(r for r in base.emitter._recipes(spec) if r['id'] == 'F13a')
+        for change in ({'section_position': 'inside'}, {'hand': 'left'}, {'angle': 10},
+                       {'section_size': 5}):
+            row = copy.deepcopy(original)
+            row['ops'][0]['params'].update(change)
+            scope = {'__name__': 'test'}
+            exec(base.emitter.emit({'recipes': [row]}, common=False)[
+                'builders/dist/fusion/FixtureBuilder/FixtureBuilder.py'], scope)
+            with self.assertRaises(scope['NotScripted']):
+                scope['translate'](row['ops'])
+
     def test_both_front_ends_all_188_designs(self):
         spec = json.loads(base.SPEC.read_text())
         _,standalone,calls,folder,_ = self.execute(spec)
@@ -130,11 +192,12 @@ class FusionRoundTwoTests(unittest.TestCase):
         # geometry remains manual and Join refusal is tested separately.
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        # F50 adds two scripted extrudes from named sketches.
-        # 192 designs in all: 149 ok plus 43 not scripted (the total grew with F50 r2's variants a and b).
-        self.assertEqual(len(queue),192)
-        self.assertEqual(sum(r['status']=='ok' for r in queue),149)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),43)
+        # F42a adds one more; F44a/b and F47a-c add five not-yet-scripted designs (sheet-metal Face material side, assembly constraints); F49a adds one scripted design (split body, later chamfer).
+        self.assertEqual(len(queue),199)
+        # F13a/b script their coils with the section given in the coil itself.
+        self.assertEqual(sum(r['status']=='ok' for r in queue),155)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),44)
+        # Main: 197 = 153 ok + 44 not scripted; F50a/b add two ok: 199 = 155 + 44.
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,

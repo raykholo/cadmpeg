@@ -577,11 +577,11 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes a.rl-main:hover .rl-title{text-decoration:underline}
 .recipes .rl-thumb{width:72px;height:54px;background:#fff;border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;overflow:hidden}
 .recipes .rl-thumb img{max-width:100%;max-height:100%;object-fit:contain}
-.recipes .rl-id{font-family:var(--mono);font-weight:600;color:var(--accent)}
+.recipes .rl-id{font-family:var(--mono);font-variant-numeric:slashed-zero;font-weight:600;color:var(--accent)}
 .recipes .rl-title{display:block}
 .recipes .rl-meta{color:var(--muted);font-size:.85rem}
 .recipes .chips{display:flex;flex-wrap:wrap;gap:5px}
-.recipes .pchip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.78rem;font-family:var(--mono);background:var(--panel);color:var(--fg);white-space:nowrap}
+.recipes .pchip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.78rem;font-family:var(--mono);font-variant-numeric:slashed-zero;background:var(--panel);color:var(--fg);white-space:nowrap}
 .recipes .pchip.s-full{background:var(--accent-soft);border-color:var(--accent)}
 .recipes .pchip.s-some{background:var(--warn-soft);border-color:var(--warn)}
 .recipes .pchip.s-bad{background:var(--bad-soft);border-color:var(--bad)}
@@ -591,7 +591,7 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes .panel h3 .mono{color:var(--accent)}
 .recipes .twin-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:8px 22px}
 .recipes .twin-grid h4{margin:12px 0 4px;font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600}
-.recipes .refimg{display:block;min-height:40px;max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
+.recipes .refimg{font-family:var(--mono);font-variant-numeric:slashed-zero;display:block;min-height:40px;max-width:100%;height:auto;background:#fff;border:1px solid var(--line);border-radius:8px}
 .recipes ul.expect{margin:4px 0;padding-left:1.2em}
 .recipes table.status{font-size:.92rem}
 .recipes table.status td,.recipes table.status th{padding:6px 8px}
@@ -682,7 +682,7 @@ pub(super) async fn index(State(st): St) -> R {
         format!(" Results as of {}.", esc(&d.score.generated))
     };
     let body = format!(
-        r##"<nav class="crumbs"><a href="/">Home</a><a href="/scoreboard">Progress scoreboard</a><a href="/booklet.pdf">Booklet (PDF, print copy)</a></nav>
+        r##"<nav class="crumbs"><a href="/">Home</a><a href="/scoreboard">Progress scoreboard</a><a href="/booklet.pdf">Booklet v{ver} (PDF)</a></nav>
 <h1>Recipes</h1>
 <p class="lede">Every standard test part in the booklet (v{ver}), what a correct file measures, and how far each CAD program has got with it.{scoreboard_note} Open a recipe for its steps, its numbers and the public CC0 files.</p>
 <div class="tools"><form class="search" id="rsearch" role="search" onsubmit="return false" hidden><label class="sr" for="rq">Search recipes</label><input id="rq" type="search" placeholder="Search: P04, fillet, sheet metal…" autocomplete="off"></form><span class="count" id="rcount" aria-live="polite">{total} recipes</span></div>
@@ -799,6 +799,7 @@ pub(super) async fn recipe(State(st): St, Path(id): Path<String>) -> R {
             "There is no recipe with that ID. See the list of recipes.".into(),
         )
     };
+    let id = st.content().booklet.typed_id(&id).into_owned();
     if is_file_id(&id) {
         // A twin lives on its recipe's page.
         let (recipe_id, letter) = id.split_at(3);
@@ -871,7 +872,7 @@ fn recipe_page(d: &Data, r: &Recipe) -> Response {
     let tools = tool_rows(d, r);
     let id = &r.id;
     let body = format!(
-        r##"<nav class="crumbs"><a href="/recipes">← All recipes</a><a href="/booklet.pdf">Booklet (PDF, print copy)</a><a href="/scoreboard/#{id}a">Scoreboard</a></nav>
+        r##"<nav class="crumbs"><a href="/recipes">← All recipes</a><a href="/booklet.pdf">Booklet v{ver} (PDF)</a><a href="/scoreboard/#{id}a">Scoreboard</a></nav>
 <h1><span class="mono">{id}</span> {title}</h1>
 <p>{badges}<span class="muted">Booklet v{ver}</span></p>
 <h2>What to make</h2>
@@ -882,7 +883,7 @@ fn recipe_page(d: &Data, r: &Recipe) -> Response {
 <p class="muted">Every file starts from <span class="mono">{id}a</span>. Each twin changes one thing.</p>
 {twins_html}
 {tools}
-<p class="muted">This page and the <a href="/booklet.pdf">printable booklet</a> are made from the same source.</p>"##,
+<p class="muted">This page and the <a href="/booklet.pdf">Booklet v{ver} (PDF)</a> are made from the same source.</p>"##,
         title = esc(&title),
         ver = esc(&b.version),
         make = r.make_html,
@@ -1134,7 +1135,7 @@ fn tool_rows(d: &Data, r: &Recipe) -> String {
         return String::new();
     }
     format!(
-        r#"<h2>Tool tables</h2><p class="muted">The booklet's rows that name {id}, per program. The general rows (planes, extrude, and so on) are in the <a href="/booklet.pdf">booklet</a>.</p>{out}"#,
+        r#"<h2>Tool tables</h2><p class="muted">The booklet's rows that name {id}, per program. The general rows (planes, extrude, and so on) are in the <a href="/booklet.pdf">Booklet v{} (PDF)</a>.</p>{out}"#, esc(&d.content.booklet.version),
         id = esc(&r.id)
     )
 }

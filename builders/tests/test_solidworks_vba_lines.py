@@ -41,9 +41,10 @@ class VbaLineLimits(unittest.TestCase):
 
     def test_the_two_field_reasons_are_split(self):
         macro = '\n'.join(self.lines('FixtureBuilder.bas'))
-        for case in ('Case 59: Unsupported = "sheetmetal hem teardrop:', 'Case 60: Unsupported = "sheetmetal hem rolled:'):
-            start = macro.index(case)
-            self.assertTrue(macro[start:macro.index('\n', start)].endswith('" & _'), case)
+        # Case numbers follow the recipe list, so find each reason by its text.
+        for reason in ('Unsupported = "sheetmetal hem teardrop:', 'Unsupported = "sheetmetal hem rolled:'):
+            start = re.search(r'Case \d+: ' + re.escape(reason), macro).start()
+            self.assertTrue(macro[start:macro.index('\n', start)].endswith('" & _'), reason)
 
 
 if __name__ == '__main__':

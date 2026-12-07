@@ -28,7 +28,7 @@ class ScriptedSetTests(Round4Base):
             self.assertTrue(by_id[design_id]['scripted'], design_id)
             self.scope['preflight'](by_id[design_id])
         # Round 7 scripted the drawing too (95 of 103: S02i, S04c, S04d, S04e remain); round 9 scripted W01a-h.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 163)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 166)
 
     def test_the_drawing_calls_round_6_left_out_are_recorded_in_round_7(self):
         # Round 6 emitted no IDrawingDoc call (METHODS['IDrawingDoc'] was empty); see test_solidworks_round7.

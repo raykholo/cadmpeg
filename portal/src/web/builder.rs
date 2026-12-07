@@ -71,7 +71,7 @@ pub(crate) const DRAWING_EXTS: &[&str] = &["slddrw", "idw", "dwg", "dft", "f2d",
 
 /// The recipe id ("P03a") of a drawing companion's file name (`P03a-drawing.slddrw`), or None
 /// for any other name. Case-insensitive, like the rest of the intake.
-pub(crate) fn drawing_file_id(name: &str) -> Option<String> {
+pub(crate) fn drawing_file_id(booklet: &crate::booklet::Booklet, name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
     let (stem, ext) = lower.rsplit_once('.')?;
     if !DRAWING_EXTS.contains(&ext) {
@@ -79,7 +79,23 @@ pub(crate) fn drawing_file_id(name: &str) -> Option<String> {
     }
     let mut id = stem.strip_suffix("-drawing")?.to_string();
     id.get_mut(0..1)?.make_ascii_uppercase();
+    let id = booklet.typed_id(&id).into_owned();
     recipe_id(&id).then_some(id)
+}
+
+/// Canonical lookup keys; paths and original uploaded names remain intact.
+fn canonical_files(booklet: &crate::booklet::Booklet, files: HashMap<String, std::path::PathBuf>) -> Result<HashMap<String, std::path::PathBuf>, String> {
+    let mut out = HashMap::new();
+    for (name, path) in files {
+        let key = match name.get(..4) {
+            Some(id) => format!("{}{}", booklet.typed_id(id).to_ascii_lowercase(), &name[4..]),
+            None => name,
+        };
+        if out.insert(key.clone(), path).is_some() {
+            return Err(format!("More than one file names {key}"));
+        }
+    }
+    Ok(out)
 }
 
 /// Whether a folder (lower-case name to path) holds a file for a drawing row of recipe `id`: its
@@ -93,11 +109,11 @@ fn has_drawing_file(files: &HashMap<String, std::path::PathBuf>, id: &str) -> bo
 
 /// The key that says "this exact run was already recorded": the results.json hash, and for a run that
 /// carries `<id>-drawing.<ext>` files their names and hashes too, so a regenerated drawing is a new batch.
-fn run_key(run: &BuilderRun, staged: &FsPath) -> Result<String, String> {
+fn run_key(booklet: &crate::booklet::Booklet, run: &BuilderRun, staged: &FsPath) -> Result<String, String> {
     let files = folder_files(staged)?;
     let mut drawing: Vec<(&String, &std::path::PathBuf)> = files
         .iter()
-        .filter(|(n, _)| drawing_file_id(n).is_some())
+        .filter(|(n, _)| drawing_file_id(booklet, n).is_some())
         .collect();
     if drawing.is_empty() {
         return Ok(run.results_sha256.clone());
@@ -204,6 +220,14 @@ impl BuilderRun {
             .map(|r| r.id.to_ascii_lowercase())
             .collect()
     }
+}
+
+/// Preserve the builder intake's existing family case normalization.
+pub(super) fn inferred_id(booklet: &crate::booklet::Booklet, stem: &str) -> Option<String> {
+    let split = stem.char_indices().nth(3).map_or(stem.len(), |(i, _)| i);
+    let id = format!("{}{}", stem[..split].to_ascii_uppercase(), &stem[split..]);
+    let id = booklet.typed_id(&id).into_owned();
+    recipe_id(&id).then_some(id)
 }
 
 fn recipe_id(id: &str) -> bool {
@@ -336,6 +360,7 @@ fn log_revision(log: &str) -> Option<String> {
 /// and the log ("builder=2026.11.21.2", "Fixture Builder 2026.11.21.2", "SolidWorks revision
 /// 34.4.0"), else the app's year and build.
 pub(crate) fn read_run(
+    booklet: &crate::booklet::Booklet,
     results: &[u8],
     log: Option<&str>,
     flow: Option<&str>,
@@ -344,13 +369,14 @@ pub(crate) fn read_run(
 ) -> Result<BuilderRun, String> {
     // Windows PowerShell 5.1 writes UTF-8 with a byte-order mark (Set-Content -Encoding UTF8); serde_json refuses it.
     let results = results.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(results);
-    let rows: Vec<ResultRow> = serde_json::from_slice(results)
+    let mut rows: Vec<ResultRow> = serde_json::from_slice(results)
         .map_err(|_| "results.json isn't a Fixture Builder results list".to_string())?;
     if rows.is_empty() || rows.len() > MAX_RESULT_ROWS {
         return Err("results.json has no rows, or too many".into());
     }
     let mut seen = HashSet::new();
-    for r in &rows {
+    for r in &mut rows {
+        r.id = booklet.typed_id(&r.id).into_owned();
         if !recipe_id(&r.id)
             || !matches!(
                 r.status.as_str(),
@@ -504,7 +530,9 @@ pub(crate) async fn record_run(
     terms: &BatchTerms<'_>,
 ) -> Result<BatchReceipt, String> {
     let v = ensure_flow(st, v, run.app)?;
-    let mut files = folder_files(staged)?;
+    let content = st.content();
+    let booklet = &content.booklet;
+    let mut files = canonical_files(booklet, folder_files(staged)?)?;
     files.remove(&RESULTS_NAME.to_ascii_lowercase());
     files.remove(&LOG_NAME.to_ascii_lowercase());
     // Drawing rows are checked against the files: an ok row with no file is stored as failed, and a kept
@@ -518,7 +546,7 @@ pub(crate) async fn record_run(
     let mut unlisted_drawings: Vec<String> = files
         .keys()
         .filter(|n| {
-            drawing_file_id(n).is_some_and(|id| {
+            drawing_file_id(booklet, n).is_some_and(|id| {
                 !run.rows
                     .iter()
                     .any(|r| r.is_drawing() && r.id.eq_ignore_ascii_case(&id))
@@ -527,8 +555,8 @@ pub(crate) async fn record_run(
         .cloned()
         .collect();
     unlisted_drawings.sort();
-    let key = run_key(run, staged)?;
-    files.retain(|name, _| drawing_file_id(name).is_none());
+    let key = run_key(booklet, run, staged)?;
+    files.retain(|name, _| drawing_file_id(booklet, name).is_none());
     let built = run.built();
     let note = format!(
         "Fixture Builder {}, {} version {}",
@@ -751,6 +779,97 @@ pub(crate) async fn record_run(
     })
 }
 
+/// Reassigns a batch after verifying copies of all its linked uploads.
+pub fn move_batch(st: &AppState, batch: i64, handle: &str, apply: bool) -> Result<Vec<String>, String> {
+    let mut c = st.conn().map_err(|e| e.1)?;
+    let (old, flow): (i64, String) = c.query_row(
+        "SELECT volunteer_id,flow FROM builder_batches WHERE id=?1", [batch],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    ).optional().map_err(|e| e.to_string())?.ok_or("unknown batch")?;
+    let source = db::volunteer_by_id(&c, old)?.ok_or("unknown source volunteer")?;
+    let target = db::volunteer_by_handle(&c, handle)?.ok_or("unknown handle")?;
+    if old == target.id { return Err("batch already belongs to that volunteer".into()); }
+    let uploads: Vec<(i64, String, String)> = {
+        let mut q = c.prepare("SELECT DISTINCT u.id,u.stored_path,u.sha256 FROM uploads u JOIN builder_results r ON r.upload_id=u.id WHERE r.batch_id=?1 AND u.volunteer_id=?2 ORDER BY u.id").map_err(|e| e.to_string())?;
+        let rows = q.query_map(rusqlite::params![batch,old], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(|e| e.to_string())?;
+        rows.collect::<Result<_,_>>().map_err(|e| e.to_string())?
+    };
+    let linked: i64 = c.query_row("SELECT COUNT(DISTINCT upload_id) FROM builder_results WHERE batch_id=?1", [batch], |r| r.get(0)).map_err(|e| e.to_string())?;
+    if linked != uploads.len() as i64 { return Err("batch has uploads owned by another volunteer".into()); }
+    let shared: i64 = c.query_row(
+        "SELECT COUNT(*) FROM builder_results WHERE batch_id<>?1 AND upload_id IN (SELECT upload_id FROM builder_results WHERE batch_id=?1)",
+        [batch], |r| r.get(0),
+    ).map_err(|e| e.to_string())?;
+    if shared != 0 { return Err("an upload is also linked to another batch".into()); }
+    let old_dir = std::path::PathBuf::from("uploads").join(safe_handle(&source.handle));
+    let new_dir = std::path::PathBuf::from("uploads").join(safe_handle(&target.handle));
+    let mut files = Vec::new();
+    for (id, path, sha) in &uploads {
+        let path = FsPath::new(path);
+        if path.parent() != Some(old_dir.as_path()) { return Err("upload is outside its volunteer folder".into()); }
+        let name = path.file_name().ok_or("upload has no file name")?;
+        let dest = new_dir.join(name);
+        if st.data_dir.join(&dest).try_exists().map_err(|e| e.to_string())? { return Err(format!("target file already exists: {}", dest.display())); }
+        files.push((*id, path.to_path_buf(), dest, sha.clone()));
+    }
+    let mut lines = vec![format!("{} batch {batch}: {} -> {}, {} uploads, flow {flow}", if apply { "Move" } else { "Dry run: move" }, source.handle, target.handle, files.len()), "Apps events left unchanged because they do not identify a batch.".into()];
+    for (_, from, to, _) in &files { lines.push(format!("{} -> {}", from.display(), to.display())); }
+    if !apply { return Ok(lines); }
+    // Keep the connection locked throughout preparation and the transaction.
+    let folder = st.data_dir.join(&new_dir);
+    let made_folder = !folder.exists();
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let mut copies = Vec::new();
+    let result = (|| -> Result<(), String> {
+        for (_, from, to, sha) in &files {
+            use std::io::Write;
+            let bytes = std::fs::read(st.data_dir.join(from)).map_err(|e| e.to_string())?;
+            let dest = st.data_dir.join(to);
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
+            copies.push(dest.clone());
+            out.write_all(&bytes).map_err(|e| e.to_string())?;
+            out.sync_all().map_err(|e| e.to_string())?;
+            let copied = std::fs::read(dest).map_err(|e| e.to_string())?;
+            if hex(&Sha256::digest(&copied)) != *sha { return Err(format!("checksum mismatch: {}", from.display())); }
+        }
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(|e| e.to_string())?;
+        let checked = |actual: usize, expected: usize| -> Result<(), String> {
+            if actual == expected { Ok(()) } else { Err("rows changed while moving batch".into()) }
+        };
+        for (id, from, to, _) in &files {
+            checked(tx.execute("UPDATE uploads SET volunteer_id=?1,stored_path=?2 WHERE id=?3 AND volunteer_id=?4 AND stored_path=?5", rusqlite::params![target.id,to.to_string_lossy(),id,old,from.to_string_lossy()]).map_err(|e| e.to_string())?, 1)?;
+        }
+        checked(tx.execute("UPDATE builder_batches SET volunteer_id=?1 WHERE id=?2 AND volunteer_id=?3", rusqlite::params![target.id,batch,old]).map_err(|e| e.to_string())?, 1)?;
+        let receipts: usize = tx.query_row("SELECT COUNT(*) FROM builder_receipts WHERE batch_id=?1", [batch], |r| r.get(0)).map_err(|e| e.to_string())?;
+        checked(tx.execute("UPDATE builder_receipts SET volunteer_id=?1 WHERE batch_id=?2", rusqlite::params![target.id,batch]).map_err(|e| e.to_string())?, receipts)?;
+        let prefix = format!("batch {batch} (");
+        let events: usize = tx.query_row("SELECT COUNT(*) FROM events WHERE volunteer_id=?1 AND substr(detail,1,length(?2))=?2", rusqlite::params![old,prefix], |r| r.get(0)).map_err(|e| e.to_string())?;
+        checked(tx.execute("UPDATE events SET volunteer_id=?1 WHERE volunteer_id=?2 AND substr(detail,1,length(?3))=?3", rusqlite::params![target.id,old,prefix]).map_err(|e| e.to_string())?, events)?;
+        let mut apps: Vec<&str> = target.apps.split(',').filter(|a| !a.is_empty()).collect();
+        if !apps.contains(&flow.as_str()) { apps.push(&flow); }
+        checked(tx.execute("UPDATE volunteers SET apps=?1 WHERE id=?2 AND apps=?3", rusqlite::params![apps.join(","),target.id,target.apps]).map_err(|e| e.to_string())?, 1)?;
+        let remaining: i64 = tx.query_row("SELECT (SELECT COUNT(*) FROM builder_batches WHERE volunteer_id=?1 AND flow=?2)+(SELECT COUNT(*) FROM uploads WHERE volunteer_id=?1 AND substr(step,1,length(?2)+1)=?2||':')", rusqlite::params![old,flow], |r| r.get(0)).map_err(|e| e.to_string())?;
+        if remaining == 0 {
+            let apps = source.apps.split(',').filter(|a| *a != flow).collect::<Vec<_>>().join(",");
+            checked(tx.execute("UPDATE volunteers SET apps=?1 WHERE id=?2 AND apps=?3", rusqlite::params![apps,old,source.apps]).map_err(|e| e.to_string())?, 1)?;
+        }
+        db::log_event(&tx, target.id, "move batch", &format!("batch {batch}: {} -> {}", source.handle, target.handle))?;
+        tx.commit().map_err(|e| e.to_string())
+    })();
+    if let Err(error) = result {
+        let mut errors = vec![error];
+        for copy in copies { if let Err(e) = std::fs::remove_file(copy) { errors.push(format!("copy cleanup: {e}")); } }
+        if made_folder { if let Err(e) = std::fs::remove_dir(folder) { errors.push(format!("folder cleanup: {e}")); } }
+        return Err(errors.join("; "));
+    }
+    for (_, from, _, _) in &files {
+        if let Err(e) = std::fs::remove_file(st.data_dir.join(from)) {
+            lines.push(format!("Moved; original file needs cleanup: {}: {e}", from.display()));
+        }
+    }
+    Ok(lines)
+}
+
 /// Records the recipes a batch built but stored no upload for (say the flow had no step for them
 /// then), from the files the batch kept, as `record_run` would have, and links them to the batch's
 /// results. Safe to repeat: a file already recorded byte for byte is left alone. Returns a line each.
@@ -804,10 +923,12 @@ pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, St
             "batch {batch}: every built recipe has its upload"
         )]);
     }
-    let mut files = folder_files(&st.data_dir.join(&dir))?;
+    let content = st.content();
+    let booklet = &content.booklet;
+    let mut files = canonical_files(booklet, folder_files(&st.data_dir.join(&dir))?)?;
     files.remove(&RESULTS_NAME.to_ascii_lowercase());
     files.remove(&LOG_NAME.to_ascii_lowercase());
-    files.retain(|name, _| drawing_file_id(name).is_none());
+    files.retain(|name, _| drawing_file_id(booklet, name).is_none());
     let v = ensure_flow(st, &v, app)?;
     let note = format!(
         "Fixture Builder {builder}, {} version {app_version}",
@@ -1025,7 +1146,7 @@ fn not_stored_why(st: &AppState, app: App, id: &str, batch: i64) -> String {
     let Some(files) = batch_files(st, batch) else {
         return generic;
     };
-    let by_step = import_names(files.keys());
+    let by_step = import_names(&st.content().booklet, files.keys());
     let lower = step.file_id().to_ascii_lowercase();
     let Some(name) = step
         .extensions()
@@ -1251,6 +1372,7 @@ async fn bot_builder_output(
         .map(String::from_utf8_lossy)
         .map(|l| l.into_owned());
     let run = read_run(
+        &st.content().booklet,
         &results,
         log_text.as_deref(),
         field("flow"),
@@ -1367,10 +1489,7 @@ pub async fn refile_pairs(
             let rows: Vec<serde_json::Value> = names
                 .keys()
                 .filter_map(|n| n.split_once('.').map(|x| x.0))
-                .filter_map(|stem| {
-                    let id = format!("{}{}", stem[..stem.len().min(3)].to_ascii_uppercase(), &stem[stem.len().min(3)..]);
-                    recipe_id(&id).then_some(id)
-                })
+                .filter_map(|stem| inferred_id(&st.content().booklet, stem))
                 .map(|id| serde_json::json!({"id": id, "status": "ok", "app": app.kind.label(), "version": app.year.map(|y| y.to_string()).unwrap_or_default()}))
                 .collect();
             serde_json::to_vec(&rows).map_err(|e| e.to_string())?
@@ -1385,6 +1504,7 @@ pub async fn refile_pairs(
         .map(String::from_utf8_lossy)
         .map(|l| l.into_owned());
     let run = read_run(
+        &st.content().booklet,
         &results,
         log_text.as_deref(),
         a.flow,
@@ -1645,7 +1765,7 @@ struct Unzipped {
 /// Unpacks a builder zip flat into `dest`: only results.json, the log, and files named by a
 /// recipe id are kept. Any path that could leave the folder (zip-slip), a symlink, a program or
 /// script, a repeated name, or more than the size limits refuses the whole zip.
-fn unzip_run(zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, Refusal> {
+fn unzip_run(booklet: &crate::booklet::Booklet, zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, Refusal> {
     use std::io::Read;
     let bad_zip = || {
         refuse(
@@ -1704,7 +1824,7 @@ fn unzip_run(zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, 
             if let Some(first) = id.get_mut(0..1) {
                 first.make_ascii_uppercase();
             }
-            recipe_id(&id)
+            recipe_id(&booklet.typed_id(&id))
         };
         let mut head = Vec::new();
         Read::by_ref(&mut item)
@@ -1718,12 +1838,16 @@ fn unzip_run(zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, 
                 crate::upload_policy::message(&name.chars().take(60).collect::<String>()),
             ));
         }
-        let drawing_file = drawing_file_id(&name).is_some();
+        let drawing_file = drawing_file_id(booklet, &name).is_some();
         if !is_text && !recipe_file && !drawing_file {
             left_out.push(name);
             continue;
         }
-        if !seen.insert(lower.clone()) {
+        let lookup = match lower.get(..4) {
+            Some(id) => format!("{}{}", booklet.typed_id(id).to_ascii_lowercase(), &lower[4..]),
+            None => lower.clone(),
+        };
+        if !seen.insert(lookup) {
             return Err(refuse(
                 StatusCode::BAD_REQUEST,
                 "duplicate_name",
@@ -2200,7 +2324,8 @@ async fn portal_builder_inner(
     let staging = new_staging(&st).map_err(internal)?;
     let budget = (MAX_BYTES_PER_VOLUNTEER - stored).max(0) as u64;
     let (zp, dest) = (zip_path.clone(), staging.0.clone());
-    let unzipped = tokio::task::spawn_blocking(move || unzip_run(&zp, &dest, budget))
+    let content = st.content();
+    let unzipped = tokio::task::spawn_blocking(move || unzip_run(&content.booklet, &zp, &dest, budget))
         .await
         .map_err(internal)??;
     drop(zip_dir);
@@ -2213,10 +2338,10 @@ async fn portal_builder_inner(
         )
     })?;
     let log = read(LOG_NAME).map(|l| String::from_utf8_lossy(&l).into_owned());
-    let run = read_run(&results, log.as_deref(), None, None, None)
+    let run = read_run(&st.content().booklet, &results, log.as_deref(), None, None, None)
         .map_err(|m| refuse(StatusCode::BAD_REQUEST, "bad_results", m))?;
     // The same results.json (and drawing files) already recorded for this volunteer and flow: answer with that batch.
-    let key = run_key(&run, &staging.0).map_err(internal)?;
+    let key = run_key(&st.content().booklet, &run, &staging.0).map_err(internal)?;
     let same: Option<i64> = st
         .conn()
         .map_err(app_error)?

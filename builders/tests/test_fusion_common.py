@@ -49,6 +49,40 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row)
         return log
 
+    def test_f49_split_targets_earlier_block_before_upper_half_chamfer(self):
+        api, app, design, log = mock.make_api()
+        scope = {'__name__': 'f49_test'}
+        exec(compile(self.source, 'FixtureBuilder.py', 'exec'), scope)
+        recipe = next(r for r in scope['RECIPES'] if r['id'] == 'F49a')
+        splits = design.rootComponent.features.splitBodyFeatures
+        create_input = splits.createInput
+        targets = []
+        def capture_target(body, tool, extend):
+            self.assertEqual(len(design.rootComponent.bRepBodies), 1)
+            targets.append((body.preciseBoundingBox.minPoint.z * 10,
+                            body.preciseBoundingBox.maxPoint.z * 10))
+            return create_input(body, tool, extend)
+        splits.createInput = capture_target
+        result = scope['build'](design, scope['translate'](recipe['ops']), api)
+        self.assertEqual(targets, [(0, 10)])
+        kinds = [r['type'] for r in result['features']]
+        self.assertEqual(kinds, ['Sketch', 'Extrude', 'Split', 'Chamfer'])
+        self.assertLess(log.index(('split', 'splitBody')),
+                        log.index(('equal_chamfer', 1, '1 mm', True)))
+        bodies = list(design.rootComponent.bRepBodies)
+        self.assertEqual(len(bodies), 2)
+        bounds = sorted((b.preciseBoundingBox.minPoint.z * 10,
+                         b.preciseBoundingBox.maxPoint.z * 10) for b in bodies)
+        self.assertEqual(bounds, [(0, 5), (5, 10)])
+        # The top edge can belong only to the upper half, even when body order changes.
+        design.rootComponent.bRepBodies.reverse()
+        edge = result['selectors']['edge_at']({'edge': {'through': [0, 15, 10], 'dir': 'X'}})
+        self.assertEqual(edge.startVertex.geometry.z * 10, 10)
+        # The answer lives in the spec (the generated recipe carries only its ops).
+        expect = next(r for r in SPEC['recipes'] if r['id'] == 'F49')['expect']['a']
+        self.assertEqual(expect['volume'], 20 * 30 * 10 - 20 * 1 * 1 / 2)
+        self.assertEqual(expect['faces'], 6 + 7)
+
     # The table.
     def test_table_decides_every_common_recipe(self):
         shared = core.load_spec(emitter.COMMON_SOURCE)
@@ -85,6 +119,13 @@ class CommonTests(unittest.TestCase):
                 self.assertTrue(row['why_not'].strip(), row['id'])
                 self.assertEqual(row['ops'], [], row['id'])
 
+    def test_p18_patterns_cut_after_second_new_body(self):
+        self.feature_calls('P18a')
+        row = next(r for r in emitter._rows(SPEC) if r['id'] == 'P18a')
+        self.assertEqual([op['op'] for op in row['ops'] if op['type'] == 'extrude'],
+                         ['new', 'new', 'cut'])
+        self.assertEqual(row['ops'][-1]['feature'], row['ops'][-2]['name'])
+
     # P: one per feature kind.
     def test_p05_chamfer_distance_angle_picks_the_face_by_measuring(self):
         log = self.feature_calls('P05e')
@@ -95,6 +136,15 @@ class CommonTests(unittest.TestCase):
         flips = [c[4] for c in log if c[0] == 'angle_chamfer']
         self.assertEqual(flips, [False, True])
         self.assertEqual(log.count(('delete', 'chamfer')), 1)
+
+    def test_p20_cut_participants(self):
+        for twin, count in [('a', 2), ('b', 1)]:
+            log = self.feature_calls('P20' + twin)
+            scopes = [c[2] for c in log if c[:2] == ('input_property', 'participantBodies')]
+            self.assertEqual(len(scopes), 1)
+            self.assertEqual(len(scopes[0]), count)
+            if twin == 'b':
+                self.assertGreater(scopes[0][0].boundingBox.minPoint.x, 0)
 
     def test_p06_shell_inside(self):
         log = self.feature_calls('P06a')
@@ -240,6 +290,12 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('split', 'splitBody'), self.feature_calls('E03a'))
         self.assertIn(('split', 'splitFace'), self.feature_calls('E03d'))
 
+    def test_f42_split_precedes_face_supported_pocket(self):
+        log = self.feature_calls('F42a')
+        split = log.index(('split', 'splitFace'))
+        self.assertTrue(any(c[0] == 'sketch' for c in log[split+1:]))
+        self.assertTrue(any(c[:2] == ('feature', 'extrude') for c in log[split+1:]))
+
     def test_e03_trim_split_removes_the_half_on_the_named_side(self):
         for did in ('E03b', 'E03c'):
             log = self.feature_calls(did)
@@ -356,6 +412,32 @@ class CommonTests(unittest.TestCase):
         self.assertIn(('constant_fillet', 1, '3 mm', True), self.sheet_calls('S07a'))
         self.assertIn(('constant_fillet', 1, '5 mm', True), self.sheet_calls('S07b'))
         self.assertIn(('constant_fillet', 4, '3 mm', True), self.sheet_calls('S07c'))
+
+    def test_s08_contour_flange_shared_settings(self):
+        for did, width in (('S08a', 40), ('S08b', 50)):
+            log = self.sheet_calls(did)
+            self.assertIn(('flange', 'contour'), log)
+            scope = {}
+            exec(self.source, scope)
+            row = next(r for r in scope['RECIPES'] if r['id'] == did)
+            feature = scope['translate'](row['ops'])['features'][-1]
+            self.assertEqual(feature['width'], width)
+            self.assertEqual(feature['rule']['gap'], 0.5)
+            self.assertEqual(feature['rule']['corner_relief'], 'round')
+            self.assertEqual(feature['rule']['corner_relief_size'], 4)
+
+    def test_s14_mirrors_the_named_flange(self):
+        self.assertIn(('mirror', 1), self.sheet_calls('S14a'))
+
+    def test_s15b_cuts_after_corner_round(self):
+        log = self.sheet_calls('S15b')
+        self.assertTrue(any(c[:2] == ('input', 'extrude') for c in log))
+        scope = {}
+        exec(self.source, scope)
+        row = next(r for r in scope['RECIPES'] if r['id'] == 'S15b')
+        feature = scope['translate'](row['ops'])['features'][-1]
+        self.assertEqual(feature, dict(type='Extrude', profile='last', extent='through_all',
+                                       direction='-', op='cut'))
 
     def test_f_sheet_metal_fusion_only_recipes(self):
         self.assertIn(('flange', 'contour'), self.sheet_calls('F39a'))

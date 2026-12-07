@@ -96,3 +96,6 @@ The recording mock checks dispatch, typed arguments, acceptance and failure life
 - **Compile checks.** CI compiles the VB module and the exe source with Roslyn (VB 10 syntax, .NET Framework-only calls stubbed). On Windows, `builders/solidedge/compile_exe.ps1` compiles the exe with the real .NET Framework VB compiler (warnings as errors), and `privacy_selftest.ps1` compiles the module through `Add-Type`, the console route's own compile. Rebuild the exe and its zip after every source change (a test fails on a stale exe).
 - **A real run.** One whole run and one part on our Solid Edge test PC before the version goes out.
 - **The DM.** Register the expected file first (`dutchy-expect-file add <user> '<topic>' --match zip`). The steps in the DM are the six in RUN-ME-FIRST.txt: extract the zip; start Solid Edge and close your own documents; Tools > Macros > Run Macro, pick the exe (More info > Run anyway if Windows warns); Yes or No for parts; leave it alone; attach the file the last box names. When a run fails, reply personally within minutes: what was found, in one sentence, and when the fix comes.
+
+P20 is not yet scripted: the ordered multi-model cut body-scope adapter is
+not implemented. We do not replace one scoped cut with independent cut features.
