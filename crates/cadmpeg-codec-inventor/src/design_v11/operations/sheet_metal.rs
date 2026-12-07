@@ -19,12 +19,12 @@ fn operation(
             attachment,
             ..
         } => {
-            if !matches!(&profile.picks, cadmpeg_ir::design::selection::Picks::Named(items)
-                if items.as_slice().iter().any(|item| matches!(&item.target, cadmpeg_ir::design::selection::PickTarget::Sketch(id) if sketches.iter().any(|sketch| &sketch.id == id && !sketch.profiles.is_empty()))))
-            {
-                Err("the attached plate closed sketch profile is unresolved")
-            } else {
+            let profile_resolved = matches!(&profile.picks, cadmpeg_ir::design::selection::Picks::Named(items)
+                if items.as_slice().iter().any(|item| matches!(&item.target, cadmpeg_ir::design::selection::PickTarget::Sketch(id) if sketches.iter().any(|sketch| &sketch.id == id && !sketch.profiles.is_empty()))));
+            if profile_resolved {
                 attachments::edges(attachment, features).map(|_| ())
+            } else {
+                Err("the attached plate closed sketch profile is unresolved")
             }
         }
         SheetMetalKind::AttachedBend {
