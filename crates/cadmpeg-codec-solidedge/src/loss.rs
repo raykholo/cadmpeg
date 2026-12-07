@@ -43,6 +43,7 @@ pub(crate) enum SolidEdgeLossCode {
     PartitionIncomplete,
     PrimaryStateAssumed,
     SurfaceUnsupported,
+    SurfaceOrphaned,
     CurveUnsupported,
     EdgeTrimUnresolved,
     EdgeDirectionAssumed,
@@ -163,6 +164,7 @@ impl SolidEdgeLossCode {
             Self::PartitionIncomplete => {
                 ("partition.incomplete", LossTaxonomy::GeometryNotTransferred)
             }
+            Self::SurfaceOrphaned => ("surface.orphaned", LossTaxonomy::GeometryNotTransferred),
             Self::SurfaceUnsupported => {
                 ("surface.unsupported", LossTaxonomy::GeometryNotTransferred)
             }

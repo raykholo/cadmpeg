@@ -1089,6 +1089,10 @@ pub(crate) use assembly::{
 };
 
 pub(crate) fn with_partitions(streams: &[Vec<u8>]) -> Vec<u8> {
+    named_partitions(streams, &[])
+}
+
+pub(crate) fn named_partitions(streams: &[Vec<u8>], names: &[&str]) -> Vec<u8> {
     let fat = 2 + 8 * streams.len();
     let mut file = vec![0u8; (fat + 2) * 512];
     let base = compound();
@@ -1111,7 +1115,10 @@ pub(crate) fn with_partitions(streams: &[Vec<u8>]) -> Vec<u8> {
         entry(
             directory,
             slot,
-            &format!("STREAM{index}.P_B"),
+            names
+                .get(index)
+                .copied()
+                .unwrap_or(&format!("STREAM{index}.P_B")),
             2,
             u32::MAX,
             Some(2 + 8 * index),
@@ -1775,6 +1782,24 @@ pub(crate) fn trimmed_chart_partition() -> Vec<u8> {
         }
         real(&mut bytes, 0.0);
         real(&mut bytes, 1.0);
+    }
+    bytes.extend_from_slice(&[0, 1, 0, 1]);
+    bytes
+}
+
+pub(crate) fn sphere_partition_with_unused_surface() -> Vec<u8> {
+    let mut bytes = sphere_partition();
+    bytes.truncate(bytes.len() - 4);
+    node(&mut bytes, 53, 6);
+    integer(&mut bytes, 0);
+    pointer(&mut bytes, 1);
+    pointer(&mut bytes, 2);
+    for _ in 0..3 {
+        pointer(&mut bytes, 1);
+    }
+    bytes.push(b'+');
+    for value in [0.0, 0.0, 0.0, 0.007, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0] {
+        real(&mut bytes, value);
     }
     bytes.extend_from_slice(&[0, 1, 0, 1]);
     bytes

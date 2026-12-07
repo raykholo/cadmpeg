@@ -1495,3 +1495,21 @@ fn full_decode_states_folder_members_as_features_and_reports_the_folder() {
     assert!(codes.iter().any(|code| code == "feature.folder-unread"));
     assert!(!codes.iter().any(|code| code == "feature.kind-unknown"));
 }
+
+#[test]
+fn unused_surface_keeps_the_partition_body() {
+    let result = decode_partition(test_support::sphere_partition_with_unused_surface());
+    assert_eq!(result.ir().geometry.bodies.len(), 1);
+    assert_eq!(result.ir().geometry.faces.len(), 1);
+    assert_eq!(result.ir().geometry.surfaces.len(), 1);
+    assert!(charged(
+        &result,
+        crate::loss::SolidEdgeLossCode::SurfaceOrphaned
+    ));
+    assert!(!result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| cadmpeg_ir::unknown::part::gives_up(&loss.code)));
+    assert_geometry_valid(result.ir());
+}
