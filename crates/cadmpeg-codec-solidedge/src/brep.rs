@@ -182,14 +182,14 @@ fn body_identifier(nodes: &Nodes<'_>, body: u32) -> Option<u32> {
 fn sense(node: Node<'_>) -> Option<Sense> {
     match node.char("sense") {
         Some(b'+') => Some(Sense::Forward),
-        Some(b'-') => Some(Sense::Reversed),
+        Some(b'-') => Some(Sense::Reversedd),
         _ => None,
     }
 }
 fn reverse(value: Sense) -> Sense {
     match value {
-        Sense::Forward => Sense::Reversed,
-        Sense::Reversed => Sense::Forward,
+        Sense::Forward => Sense::Reversedd,
+        Sense::Reversedd => Sense::Forward,
     }
 }
 fn tolerance(node: Node<'_>, losses: &mut Vec<LossNote>) -> Option<PositiveLength> {
@@ -1560,7 +1560,7 @@ fn ring_vertex(
 /// Places each edge's endpoints on its carrier. A carrier fitted through a
 /// native chart admits its stated fit tolerance as the endpoint residual,
 /// because the chart polyline departs from the exact intersection by that
-/// amount; other carriers admit the document tolerance.
+/// amount. Topology binding also admits the edge and vertex tolerances.
 fn trim_edges(
     ctx: &DecodeContext<'_>,
     ir: &mut CadIr,
@@ -1593,9 +1593,19 @@ fn trim_edges(
             })
             .collect();
         let range = if let Some(positions) = positions {
-            let admitted = fit_tolerances
-                .get(curve)
-                .map_or(document_linear, |fit| fit.max(document_linear));
+            let fit = fit_tolerances.get(curve).copied();
+            let topology = [
+                edge.tolerance.map(|value| value.get()),
+                index
+                    .vertex_position(ends.start.as_str())
+                    .and_then(|(_, tol)| *tol),
+                index
+                    .vertex_position(ends.end.as_str())
+                    .and_then(|(_, tol)| *tol),
+                fit,
+            ];
+            let admitted = cadmpeg_ir::units::binding_allowance(ir.tolerances.linear, &topology)
+                .max(document_linear);
             let start = cadmpeg_ir::eval::model_curve_parameter_near_point_in_index_with_tolerance(
                 ctx,
                 &index,
@@ -1638,6 +1648,12 @@ fn trim_edges(
             [start.min(end), start.max(end)]
         });
         if range.is_none() {
+            if unresolved_reversed(ctx, &index, edge)? {
+                reversed.insert(edge.id.clone());
+                losses.push(SolidEdgeLossCode::EdgeDirectionAssumed.note(
+                    "the unresolved carrier's natural ends match only the reversed vertices; edge endpoints and coedge senses use carrier order",
+                ));
+            }
             losses.push(
                 SolidEdgeLossCode::EdgeTrimUnresolved
                     .note("edge endpoints could not be inverted on the carrier"),
@@ -1668,6 +1684,68 @@ fn trim_edges(
         }
     }
     Ok(())
+}
+
+fn unresolved_reversed(
+    ctx: &DecodeContext<'_>,
+    index: &cadmpeg_ir::index::ModelIndex<'_>,
+    edge: &Edge,
+) -> Result<bool, CodecError> {
+    let Some(curve) = edge
+        .carrier
+        .curve()
+        .and_then(|id| index.curves(id.as_str(), StandardIndex))
+    else {
+        return Ok(false);
+    };
+    let Some([low, high]) = cadmpeg_ir::eval::bounded_curve_domain(curve) else {
+        return Ok(false);
+    };
+    let Some(ends) = &edge.ends else {
+        return Ok(false);
+    };
+    let (Some((start, start_tol)), Some((end, end_tol))) = (
+        index.vertex_position(ends.start.as_str()),
+        index.vertex_position(ends.end.as_str()),
+    ) else {
+        return Ok(false);
+    };
+    let at_start = match cadmpeg_ir::eval::decode::curve_point(ctx, &curve.geometry, low) {
+        Ok(point) => point.get(),
+        Err(cadmpeg_ir::eval::EvaluationFailure::ResourceLimit(error)) => return Err(error.into()),
+        Err(_) => return Ok(false),
+    };
+    let at_end = match cadmpeg_ir::eval::decode::curve_point(ctx, &curve.geometry, high) {
+        Ok(point) => point.get(),
+        Err(cadmpeg_ir::eval::EvaluationFailure::ResourceLimit(error)) => return Err(error.into()),
+        Err(_) => return Ok(false),
+    };
+    let fit = index
+        .procedural_curves_for_curve(curve.id.as_str(), StandardIndex)
+        .and_then(|curves| curves.first())
+        .and_then(|curve| curve.cache_fit_tolerance())
+        .map(|fit| fit.get());
+    let tolerances = [
+        edge.tolerance.map(|value| value.get()),
+        *start_tol,
+        *end_tol,
+    ];
+    let magnitude = [at_start, at_end, *start, *end]
+        .iter()
+        .flat_map(|point| [point.x, point.y, point.z])
+        .fold(0.0_f64, |a, b| a.max(b.abs()));
+    let bound = cadmpeg_ir::units::coincidence_allowance(
+        cadmpeg_ir::units::tolerance_in_force(index.ir().tolerances.linear, &tolerances),
+        &[fit],
+        magnitude,
+    )
+    .max(cadmpeg_ir::units::binding_allowance(
+        index.ir().tolerances.linear,
+        &[tolerances[0], tolerances[1], tolerances[2], fit],
+    ));
+    let forward = Point3::distance(at_start, *start).max(Point3::distance(at_end, *end));
+    let reverse = Point3::distance(at_start, *end).max(Point3::distance(at_end, *start));
+    Ok(reverse.is_finite() && reverse <= bound && forward > bound)
 }
 
 fn periodic_range([start, end]: [f64; 2], lower: f64, period: f64) -> [f64; 2] {
@@ -1736,6 +1814,106 @@ mod tests {
         assert_eq!(ir.geometry.edges[0].carrier.curve(), Some(&curve_id(0, 1)));
         assert!(losses.is_empty());
         ctx.finish_session().expect("session");
+    }
+    fn offset_edge(offset: f64, origin: f64) -> CadIr {
+        let mut ir = CadIr::empty();
+        for (i, x) in [(1, 1.0), (2, 0.0)] {
+            ir.geometry.points.push(Point::new(
+                point_id(0, i),
+                FinitePoint3::new(Point3::new(origin + x, offset, 0.0)).unwrap(),
+                None,
+            ));
+            ir.geometry.vertices.push(Vertex {
+                id: vertex_id(0, i),
+                point: point_id(0, i),
+                tolerance: None,
+                native_ref: None,
+            });
+        }
+        ir.geometry.curves.push(Curve {
+            id: curve_id(0, 1),
+            geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
+                LineCurve::try_new(Point3::new(origin, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0))
+                    .unwrap(),
+            )),
+            parameter_range: Some([0.0, 1.0].try_into().unwrap()),
+            source_object: None,
+            native_ref: None,
+        });
+        ir.geometry.edges.push(Edge {
+            id: edge_id(0, 1),
+            carrier: EdgeCarrier::Curve(curve_id(0, 1)),
+            ends: Some(EdgeEnds::new(vertex_id(0, 1), vertex_id(0, 2))),
+            tolerance: None,
+            native_ref: None,
+        });
+        ir.geometry.coedges.push(super::Coedge {
+            id: super::coedge_id(0, 1),
+            owner_loop: super::loop_id(0, 1),
+            edge: edge_id(0, 1),
+            radial_next: super::coedge_id(0, 1),
+            sense: super::Sense::Forward,
+            pcurves: Vec::new(),
+            use_curve: None,
+            native_ref: None,
+        });
+        ir
+    }
+
+    #[test]
+    fn sampled_fit_resolves_reverse_trim() {
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::default();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).unwrap();
+        let mut ir = offset_edge(0.006, 0.0);
+        let mut losses = Vec::new();
+        trim_edges(
+            &ctx,
+            &mut ir,
+            &BTreeMap::from([(curve_id(0, 1), 0.01)]),
+            1.0e-6,
+            &mut losses,
+        )
+        .unwrap();
+        assert!(ir.geometry.edges[0].param_range().is_some());
+        assert_eq!(
+            ir.geometry.edges[0].ends.as_ref().unwrap().start,
+            vertex_id(0, 2)
+        );
+        assert_eq!(ir.geometry.coedges[0].sense, super::Sense::Reversed);
+        assert!(losses.is_empty());
+    }
+
+    #[test]
+    fn unresolved_reverse_uses_validation_allowance_only() {
+        let arena = DecodeArena::new();
+        let policy = DecodePolicy::default();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).unwrap();
+        for (offset, repaired) in [(0.006, true), (10.0, false)] {
+            let mut ir = offset_edge(offset, 1.0e12);
+            let mut losses = Vec::new();
+            trim_edges(&ctx, &mut ir, &BTreeMap::new(), 1.0e-6, &mut losses).unwrap();
+            assert!(ir.geometry.edges[0].param_range().is_none());
+            assert_eq!(
+                ir.geometry.edges[0].ends.as_ref().unwrap().start,
+                vertex_id(0, if repaired { 2 } else { 1 })
+            );
+            assert_eq!(
+                ir.geometry.coedges[0].sense,
+                if repaired {
+                    super::Sense::Reversed
+                } else {
+                    super::Sense::Forward
+                }
+            );
+            assert_eq!(losses.len(), if repaired { 2 } else { 1 });
+            if repaired {
+                assert_eq!(
+                    losses[0].code,
+                    super::SolidEdgeLossCode::EdgeDirectionAssumed.note("").code
+                );
+            }
+        }
     }
     #[test]
     fn role_string_states_its_trailing_number() {
