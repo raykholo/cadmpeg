@@ -182,14 +182,14 @@ fn body_identifier(nodes: &Nodes<'_>, body: u32) -> Option<u32> {
 fn sense(node: Node<'_>) -> Option<Sense> {
     match node.char("sense") {
         Some(b'+') => Some(Sense::Forward),
-        Some(b'-') => Some(Sense::Reversedd),
+        Some(b'-') => Some(Sense::Reversed),
         _ => None,
     }
 }
 fn reverse(value: Sense) -> Sense {
     match value {
-        Sense::Forward => Sense::Reversedd,
-        Sense::Reversedd => Sense::Forward,
+        Sense::Forward => Sense::Reversed,
+        Sense::Reversed => Sense::Forward,
     }
 }
 fn tolerance(node: Node<'_>, losses: &mut Vec<LossNote>) -> Option<PositiveLength> {

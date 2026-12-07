@@ -896,13 +896,11 @@ point array. Types `L`, `H`, `T`, and `B` place their terminal point first in
 that array.
 
 Trim inversion admits the document, edge, vertex, and sampled-carrier fit
-bounds. A trimmed SP-curve supplies its parameter limits to sampling.
-The sampled carrier retains the basis parameter order. A decreasing edge
-interval exchanges the edge ends and all coedge senses together. If inversion
-fails, natural carrier ends that agree only with the reversed vertices within
-the geometry validation allowances supply the edge direction. This assumption
-charges `edge.direction-assumed`; the unresolved interval charges
-`edge.trim-unresolved`.
+bounds. A decreasing edge interval exchanges the edge ends and all coedge
+senses together. If inversion fails, natural carrier ends that agree only with
+the reversed vertices within the geometry validation allowances supply the
+edge direction. This assumption charges `edge.direction-assumed`; the
+unresolved interval charges `edge.trim-unresolved`.
 
 ### 12.1 Body role
 
