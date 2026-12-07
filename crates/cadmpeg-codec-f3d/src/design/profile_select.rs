@@ -6205,12 +6205,6 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                             }
                             Some(selected)
                         }
-                        None if profile
-                            .planar_region_selection()
-                            .is_some_and(|selection| selection.has_extended_incidence()) =>
-                        {
-                            None
-                        }
                         None => {
                             let (resolved, assumed) = profile_work.assuming(|| {
                                 let selected = region_members::resolve(
