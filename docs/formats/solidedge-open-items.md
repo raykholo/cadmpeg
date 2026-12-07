@@ -127,3 +127,16 @@
 **Known.** Older type tables name the classes `JAsmReference` and `JSite`; newer type tables name them `CLSID_JAsmReference` and `CLSID_JSite`. Four older assembly documents contain four references collections, 17 reference objects and 12 site objects, with root `JSite<N>` storages and an `Attach` stream. At the current collection identifier offset, three of 17 identifiers resolve to reference objects. No single identifier offset from 0 through 16 resolves all identifiers. In eight newer assembly documents, every listed identifier resolves at the current offset, and all 158 reference site fields name site-class objects.
 
 **Need.** Save an assembly with two occurrences, then add one occurrence while keeping the first two unchanged. Compare the references collection bytes, type table and object table to establish the count, identifier framing and order.
+
+### DR-XXXX. Old collection entry controls
+
+**Question.** What do the old collection control and entry controls select?
+
+**Known.** Collection form 1 stores a four-byte control after the count and
+entries with an identifier and a control word. Entry controls take values 0 and 1.
+Collection form 3 stores a byte bitmap and five-byte entries with a zero mark.
+
+**Need.** Save an assembly with one relation enabled, then suppressed. Compare
+the collection controls and the relation state.
+
+**Note.** The allocator is unavailable to lanes. DR-XXXX is a placeholder.

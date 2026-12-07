@@ -996,3 +996,19 @@ fn short_relations_keep_operand_slots_and_control_bytes() {
         assert_eq!(count(&result, "assembly.old-relation-prefix-assumed"), 1);
     }
 }
+
+#[test]
+fn old_byte_list_frame() {
+    let mut bytes = [0; 24];
+    bytes[15] = 3;
+    assert_eq!(super::list_frame(&bytes, 19), (Some(23), 5, false));
+    assert_eq!(super::list_frame(&bytes, 4), (Some(21), 5, false));
+}
+
+#[test]
+fn old_word_list_frame() {
+    let mut bytes = [0; 24];
+    bytes[15] = 1;
+    assert_eq!(super::list_frame(&bytes, 16), (Some(24), 8, true));
+    assert_eq!(super::list_frame(&bytes, 4), (Some(24), 8, true));
+}

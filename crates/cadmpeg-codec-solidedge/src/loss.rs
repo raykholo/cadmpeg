@@ -35,6 +35,8 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyVisibilityUnread,
     AssemblyRelationUnread,
     AssemblyOldRelationPrefixAssumed,
+    AssemblyOldListAssumed,
+    AssemblyRefPlanePickAssumed,
     AssemblyRatioUnread,
     AssemblyRelationNotTyped,
     AssemblyGroundDisagrees,
@@ -124,6 +126,13 @@ impl SolidEdgeLossCode {
             Self::AssemblyVisibilityUnread => (
                 "assembly.visibility-unread",
                 LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::AssemblyOldListAssumed => {
+                ("assembly.old-list-assumed", LossTaxonomy::DecodeDiagnostic)
+            }
+            Self::AssemblyRefPlanePickAssumed => (
+                "assembly.ref-plane-pick-assumed",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::AssemblyOldRelationPrefixAssumed => (
                 "assembly.old-relation-prefix-assumed",

@@ -867,3 +867,33 @@ Unstated regions:
 
 - `0..8` (8 B): Object header.
 - `24..52` (28 B): Control bytes kept without interpretation.
+
+## `old_constraints_collection`
+
+Spec §9.5 · layout: byte offsets · size: 24 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `marker` | `u32` | little | spec | The old collection header stores a marker |
+| 4 | 4 | `self_reference` | `u32` | little | spec | The old collection header stores a marker |
+| 8 | 4 | `document_reference` | `u32` | little | spec | The old collection header stores a marker |
+| 12 | 1 | `tag` | `u8` | little | spec | The old collection header stores a marker |
+| 13 | 2 | `type_word` | `u16` | little | spec | The old collection header stores a marker |
+| 15 | 1 | `form` | `u8` | little | spec | The old collection header stores a marker |
+| 16 | 4 | `count` | `u32` | little | spec | The old collection header stores a marker |
+| 20 | 4 | `control` | `u32` | little | spec | The old collection header stores a marker |
+
+## `old_constraint_entry`
+
+Spec §9.5 · layout: byte offsets · size: 8 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/assembly/relations.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `object` | `u32` | little | spec | Each eight-byte entry stores a relation identifier and an entry control word. |
+| 4 | 4 | `control` | `u32` | little | spec | Each eight-byte entry stores a relation identifier and an entry control word. |
