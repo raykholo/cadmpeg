@@ -854,8 +854,10 @@ fn auxiliary_sweep_path_resolves_selected_native_edges() {
         &entries,
         &occurrences,
         &BTreeSet::new(),
-        &std::collections::HashSet::new(),
-        &std::collections::HashMap::new(),
+        &crate::design::StatePayloads {
+            intermediate: &std::collections::HashSet::new(),
+            state_ids: &std::collections::HashMap::new(),
+        },
     )
     .unwrap();
 

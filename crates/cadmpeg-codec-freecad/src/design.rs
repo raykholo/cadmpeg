@@ -5744,6 +5744,13 @@ fn parametric_helix_definition(
     )))
 }
 
+/// The state payloads a selection may resolve against: the intermediate
+/// payload keys, and the state record id that replaces each current record id.
+pub(crate) struct StatePayloads<'a> {
+    pub(crate) intermediate: &'a HashSet<&'a str>,
+    pub(crate) state_ids: &'a HashMap<String, String>,
+}
+
 pub(crate) fn resolve_operation_selections(
     ctx: &DecodeContext<'_>,
     ir: &mut cadmpeg_ir::CadIr,
@@ -5751,9 +5758,12 @@ pub(crate) fn resolve_operation_selections(
     entries: &[EntryRecord],
     occurrences: &[crate::topology_transfer::TopologyOccurrence],
     cycle_affected: &BTreeSet<String>,
-    intermediate: &HashSet<&str>,
-    state_ids: &HashMap<String, String>,
+    states: &StatePayloads<'_>,
 ) -> Result<(), CodecError> {
+    let StatePayloads {
+        intermediate,
+        state_ids,
+    } = *states;
     let mut dress_up_bases = HashSet::new();
     let mut face_selection = false;
     let mut body_selection = false;

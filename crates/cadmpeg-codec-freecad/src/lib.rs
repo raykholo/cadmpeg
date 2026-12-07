@@ -1085,11 +1085,13 @@ impl CodecBackend for FcstdCodec {
                     &entry_records,
                     &topology_occurrences,
                     &cycle_affected,
-                    &intermediate
-                        .iter()
-                        .map(|intermediate| crate::native::id_key(&intermediate.payload.id))
-                        .collect(),
-                    &std::collections::HashMap::new(),
+                    &design::StatePayloads {
+                        intermediate: &intermediate
+                            .iter()
+                            .map(|intermediate| crate::native::id_key(&intermediate.payload.id))
+                            .collect(),
+                        state_ids: &std::collections::HashMap::new(),
+                    },
                 )?;
                 selection_cycles = cycle_affected;
             }
@@ -1234,11 +1236,13 @@ impl CodecBackend for FcstdCodec {
                     &entry_records,
                     &topology_occurrences,
                     &selection_cycles,
-                    &intermediate
-                        .iter()
-                        .map(|item| crate::native::id_key(&item.payload.id))
-                        .collect(),
-                    &state_ids,
+                    &design::StatePayloads {
+                        intermediate: &intermediate
+                            .iter()
+                            .map(|item| crate::native::id_key(&item.payload.id))
+                            .collect(),
+                        state_ids: &state_ids,
+                    },
                 )?;
             }
             // A persistent name binds the record of the current model it names;
