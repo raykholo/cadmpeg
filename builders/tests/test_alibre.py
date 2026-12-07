@@ -375,7 +375,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual(emit_alibre.LAST_PUBLISHED, '2026.11.30.2')
+        self.assertEqual(emit_alibre.LAST_PUBLISHED, '2026.12.07.1')
         self.assertGreater(version_guard.parse_version(emit_alibre.BUILDER_VERSION), version_guard.parse_version(emit_alibre.LAST_PUBLISHED))
 
     def test_third_real_run_fixes(self):
@@ -922,13 +922,19 @@ class VolunteerChecklistTest(unittest.TestCase):
         text, left = self.check_with(self.good_root()[0], scanner_ready=lambda: 'Session does not exist')
         self.assertIn('needs a part or assembly open', text)
         self.assertIn('Nothing was built.', text)
-        # a document is open but the scanner fails for another reason: the box names that reason instead
-        root = self.good_root()[0]
-        root.Sessions.Count = 1
-        text, left = self.check_with(root, scanner_ready=lambda: 'CS0246: type or namespace not found')
-        self.assertNotIn('needs a part or assembly open', text)
-        self.assertIn('could not start the builder\'s file check on this Alibre version (CS0246: type or namespace not found)', text)
-        self.assertIn('Nothing was built.', text)
+        # every box of this check carries the raw reason, the builder version and how many documents are open
+        self.assertIn('Details: Session does not exist', text)
+        self.assertIn('Builder %s, documents open: 0.' % B.BUILDER_VERSION, text)
+        # a document is open but the scanner fails (Alibre 29.1 answered "Session does not exist" with a part open): the box names the reason
+        for why in ('CS0246: type or namespace not found', 'Session does not exist'):
+            root = self.good_root()[0]
+            root.Sessions.Count = 1
+            text, left = self.check_with(root, scanner_ready=lambda: why)
+            self.assertNotIn('needs a part or assembly open', text)
+            self.assertIn('could not start the builder\'s file check on this Alibre version.', text)
+            self.assertIn('Details: %s' % why, text)
+            self.assertIn('Builder %s, documents open: 1.' % B.BUILDER_VERSION, text)
+            self.assertIn('Nothing was built.', text)
         text, left = self.check_with(self.good_root()[0], folder_ok=lambda: 'access denied')
         self.assertIn('cannot be written (access denied)', text)
         # a document of the person's with a recipe's name
@@ -1076,6 +1082,84 @@ class VolunteerChecklistTest(unittest.TestCase):
         self.assertNotIn('Add-Type', SCRIPT)
         self.assertNotIn('CSharpCodeProvider', SCRIPT)   # no csc.exe
 
+
+
+class ScannerFallbackTest(unittest.TestCase):
+    """AlibreScript's CSharp class first; when its Run fails (Alibre Design 29.1's Script window), the same FixturePrivacy class compiled here."""
+
+    def setUp(self):
+        self.saved = dict(B.SCANNER)
+        B.SCANNER.update({'script': None, 'cs': None, 'mode': '', 'direct': None, 'cs_why': ''})
+
+    def tearDown(self):
+        B.SCANNER.clear()
+        B.SCANNER.update(self.saved)
+
+    class GoodCs(object):
+        def Compile(self, s):
+            return 'compiled'
+
+        def Run(self, script, d):
+            return {'name_hits': ['' for _ in d['names']], 'path_hits': ['' for _ in d['paths']]}
+
+    class RunFails(GoodCs):
+        def Run(self, script, d):
+            raise RuntimeError('Session does not exist')
+
+    class Direct(object):
+        def __init__(self):
+            self.needles = None
+
+        def set_needles(self, roots, words):
+            self.needles = (list(roots), list(words))
+
+        def check_name(self, n):
+            return 'your user or computer name (in its name)' if 'zanzibar' in n else ''
+
+        def scan(self, p):
+            return 'a user\'s folder path' if p.endswith('bad') else ''
+
+    def test_csharp_is_used_when_it_runs(self):
+        with patched(HOST_CSHARP=self.GoodCs(), HOST_DIRECT=self.Direct()):
+            self.assertEqual(B.scanner_ready(), '')
+            self.assertEqual(B.SCANNER['mode'], 'csharp')
+            self.assertEqual(B.scan_files(['a'], ['n']), ([''], ['']))
+            self.assertEqual(B.scanner_note(), 'privacy scanner: AlibreScript CSharp')
+
+    def test_a_failing_csharp_run_falls_back_to_the_class_compiled_here(self):
+        direct = self.Direct()
+        with patched(HOST_CSHARP=self.RunFails(), HOST_DIRECT=direct):
+            self.assertEqual(B.scanner_ready(), '')
+            self.assertEqual(B.SCANNER['mode'], 'direct')
+            self.assertIn('CSharp.Run failed: Session does not exist', B.scanner_note())
+            names, paths = B.scan_files(['x\\ok', 'x\\bad'], ['zanzibar.AD_PRT', 'P01a.AD_PRT'])
+            self.assertEqual(paths, ['', 'a user\'s folder path'])
+            self.assertEqual(names, ['your user or computer name (in its name)', ''])
+            self.assertEqual(direct.needles, (list(B.PRIV['roots']), list(B.PRIV['words'])))
+
+    def test_both_failing_names_both_reasons(self):
+        def no_roslyn():
+            raise RuntimeError('Microsoft.CodeAnalysis not found')
+        with patched(HOST_CSHARP=self.RunFails(), roslyn_scanner=no_roslyn):
+            why = B.scanner_ready()
+            self.assertEqual(why, 'CSharp.Run: Session does not exist; in-process compile: Microsoft.CodeAnalysis not found')
+            with self.assertRaises(RuntimeError):
+                B.scan_files([])
+
+    def test_the_class_compiled_here_is_the_same_csharp(self):
+        self.assertEqual(B.PRIVACY_CS.count(B.PRIVACY_CLASS_END), 1)
+        cls = B.PRIVACY_CS[:B.PRIVACY_CS.index(B.PRIVACY_CLASS_END)]
+        self.assertTrue(cls.rstrip().endswith('}'))
+        self.assertNotIn('Variables[', cls)
+        for m in ('public static void SetNeedles(', 'public static string CheckName(', 'public static string Scan(', 'public static string Err('):
+            self.assertIn(m, cls)
+        # in memory only: no csc.exe, no file
+        self.assertIn('comp.Emit(ms, cancellationToken=tok)', SCRIPT)
+        self.assertIn('Assembly.Load(ms.ToArray())', SCRIPT)
+        self.assertNotIn('CSharpCodeProvider', SCRIPT)
+        # the Python side reports an unreadable file with FixturePrivacy.Err's own words (fail closed)
+        self.assertIn('"something that could not be read ("', B.PRIVACY_CS)
+        self.assertIn("'something that could not be read (%s)'", SCRIPT)
 
 
 class AlibreConstraintFixtureTest(unittest.TestCase):
