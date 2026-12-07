@@ -1,0 +1,918 @@
+{
+ "A01a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A01b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A01c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A01d": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A01e": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A02a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A02b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A03a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A03b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A04a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A04b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A05a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A05b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A06a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A06b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A07a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A07b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "A10a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "A10b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "A11a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A11b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A11c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A12a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A12b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A12c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A13a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A13b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A14a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A14b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A14c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A15a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A15b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A15c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A16a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A16b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A16c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A17a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A17b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A18a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A18b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A18c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A19a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A19b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A19c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A20a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A20b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A20c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A24a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A25a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A25b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A25c": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A25d": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "assembly build and read-back not implemented"
+ },
+ "D04a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed"
+ },
+ "D05a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D06a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed"
+ },
+ "D07a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D11a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D12a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D13a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D14a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D15a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D16a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D17a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "D18a": {
+  "scripted": false,
+  "why_not": "drawing build and read-back not implemented"
+ },
+ "E01a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E01b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E01c": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E01d": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E01e": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E01f": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E02a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "E02b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "E02c": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "E02d": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "E02e": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "E03a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E03b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E03c": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E03d": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "E03e": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "F42a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02a": {
+  "scripted": false,
+  "why_not": "Shaft.RevoluteAxis reference and partial-angle orientation are unconfirmed"
+ },
+ "P02b": {
+  "scripted": false,
+  "why_not": "Shaft.RevoluteAxis reference and partial-angle orientation are unconfirmed"
+ },
+ "P03a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed"
+ },
+ "P03b": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed"
+ },
+ "P04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04d": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
+ },
+ "P04e": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewVarRadEdgeFillet radius-point members are unconfirmed"
+ },
+ "P05a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
+ },
+ "P05b": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
+ },
+ "P05c": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
+ },
+ "P05d": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
+ },
+ "P05e": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
+ },
+ "P05f": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed"
+ },
+ "P06a": {
+  "scripted": false,
+  "why_not": "shell build and read-back not implemented"
+ },
+ "P06b": {
+  "scripted": false,
+  "why_not": "shell build and read-back not implemented"
+ },
+ "P07a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented"
+ },
+ "P07b": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented"
+ },
+ "P08a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_circ build and read-back not implemented"
+ },
+ "P08b": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_circ build and read-back not implemented"
+ },
+ "P09a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P09b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P10a": {
+  "scripted": false,
+  "why_not": "sweep build and read-back not implemented"
+ },
+ "P10b": {
+  "scripted": false,
+  "why_not": "sweep build and read-back not implemented"
+ },
+ "P11a": {
+  "scripted": false,
+  "why_not": "loft build and read-back not implemented"
+ },
+ "P11b": {
+  "scripted": false,
+  "why_not": "loft build and read-back not implemented"
+ },
+ "P12a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P12b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P13a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "P13b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "P14a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented; sweep build and read-back not implemented"
+ },
+ "P14b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented; sweep build and read-back not implemented"
+ },
+ "P15a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P15b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "P16a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "P17a": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; thread build and read-back not implemented"
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "thread build and read-back not implemented"
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented; thread build and read-back not implemented"
+ },
+ "P18a": {
+  "scripted": false,
+  "why_not": "pattern_rect build and read-back not implemented"
+ },
+ "P20a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "P20b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "S01a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S01b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02c": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02d": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02e": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02f": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02g": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02h": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S03a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S03b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S03c": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S03d": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S03e": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04c": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04d": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04e": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04f": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S04g": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S05a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S06a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S06b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S06c": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S06d": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S07a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S07b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S07c": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S08a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S08b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S09a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S09b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S10a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S11a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S11b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S12a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S13a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented; ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed"
+ },
+ "S13b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented; ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented"
+ },
+ "S13c": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented; ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "S13d": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented; ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "S14a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "S15a": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "S15b": {
+  "scripted": false,
+  "why_not": "sheetmetal build and read-back not implemented"
+ },
+ "X01a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X01b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X01c": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X02a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X02b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X02c": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X03a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X03b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X03c": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X04a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X04b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X05a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X05b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X06a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X06b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X06c": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X07a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X07b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X08a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X08b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X09a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10a": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10b": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10c": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10d": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10e": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10f": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X10g": {
+  "scripted": false,
+  "why_not": "app_specific build and read-back not implemented"
+ },
+ "X11a": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X11b": {
+  "scripted": false,
+  "why_not": "general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curved-edge bounding-box read-back are not implemented (HybridShapeFactory.AddNewPlaneOffset reference setup unconfirmed)"
+ },
+ "X12a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented"
+ },
+ "X12b": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented"
+ },
+ "X12c": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewHoleFromPoint support-face selection and Hole.BottomLimit through-all members are unconfirmed; pattern_rect build and read-back not implemented"
+ },
+ "X13a": {
+  "scripted": false,
+  "why_not": "Shaft.RevoluteAxis reference and partial-angle orientation are unconfirmed"
+ },
+ "X13b": {
+  "scripted": false,
+  "why_not": "Shaft.RevoluteAxis reference and partial-angle orientation are unconfirmed"
+ },
+ "X14a": {
+  "scripted": false,
+  "why_not": "fillet build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "X14b": {
+  "scripted": false,
+  "why_not": "fillet build and read-back not implemented; app_specific build and read-back not implemented"
+ },
+ "X15a": {
+  "scripted": false,
+  "why_not": "ShapeFactory.AddNewChamfer mode/orientation enum values and reference-face members are unconfirmed; fillet build and read-back not implemented"
+ },
+ "X15b": {
+  "scripted": false,
+  "why_not": "fillet build and read-back not implemented"
+ }
+}

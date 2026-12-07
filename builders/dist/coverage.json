@@ -43,5 +43,10 @@
     "designs": 148,
     "scripted": 0,
     "not_yet": 148
+  },
+  "catia": {
+    "designs": 229,
+    "scripted": 5,
+    "not_yet": 224
   }
 }
