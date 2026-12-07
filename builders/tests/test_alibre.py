@@ -922,6 +922,13 @@ class VolunteerChecklistTest(unittest.TestCase):
         text, left = self.check_with(self.good_root()[0], scanner_ready=lambda: 'Session does not exist')
         self.assertIn('needs a part or assembly open', text)
         self.assertIn('Nothing was built.', text)
+        # a document is open but the scanner fails for another reason: the box names that reason instead
+        root = self.good_root()[0]
+        root.Sessions.Count = 1
+        text, left = self.check_with(root, scanner_ready=lambda: 'CS0246: type or namespace not found')
+        self.assertNotIn('needs a part or assembly open', text)
+        self.assertIn('could not start the builder\'s file check on this Alibre version (CS0246: type or namespace not found)', text)
+        self.assertIn('Nothing was built.', text)
         text, left = self.check_with(self.good_root()[0], folder_ok=lambda: 'access denied')
         self.assertIn('cannot be written (access denied)', text)
         # a document of the person's with a recipe's name
