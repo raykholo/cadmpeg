@@ -41,34 +41,9 @@ fn resolve_with_bridge(
     policy: (bool, Option<SketchEntityUse>),
 ) -> Result<Option<PlanarProfileRef>, CodecError> {
     let (allow_assumptions, bridge) = policy;
-    let Some(selection) = profile.planar_region_selection() else {
+    let Some(mut rings) = counted_rings(stream, profile, sketch, curves, entities) else {
         return Ok(None);
     };
-    let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
-        return Ok(None);
-    };
-    let Some(regions) = selection.resolution_regions() else {
-        return Ok(None);
-    };
-    let mut rings = Vec::new();
-    for region in regions {
-        let mut members = Vec::new();
-        for member in &region.members {
-            let Some(entity) =
-                sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
-            else {
-                return Ok(None);
-            };
-            members.push((
-                SketchEntityUse {
-                    entity: entity.clone(),
-                    reversed: member.incidence_flag,
-                },
-                member.incidence_values.map(u32::from),
-            ));
-        }
-        rings.push(members);
-    }
     if let Some(bridge) = bridge {
         let [ring] = rings.as_mut_slice() else {
             return Ok(None);
@@ -429,3 +404,71 @@ pub(super) fn resolve_arc_bridges(
 
 #[cfg(test)]
 mod tests;
+
+fn counted_rings(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+) -> Option<Vec<Vec<(SketchEntityUse, [u32; 2])>>> {
+    let selection = profile.planar_region_selection()?;
+    let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
+        return None;
+    };
+    let Some(regions) = selection.resolution_regions() else {
+        return None;
+    };
+    let mut rings = Vec::new();
+    for region in regions {
+        let mut members = Vec::new();
+        for member in &region.members {
+            let Some(entity) =
+                sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
+            else {
+                return None;
+            };
+            members.push((
+                SketchEntityUse {
+                    entity: entity.clone(),
+                    reversed: member.incidence_flag,
+                },
+                member.incidence_values.map(u32::from),
+            ));
+        }
+        rings.push(members);
+    }
+    Some(rings)
+}
+
+pub(super) fn resolve_partition(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[SketchEntity],
+    tolerance: f64,
+    work: &crate::design::geometry::ProfileGeometryWork,
+    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
+    let Some(rings) = counted_rings(stream, profile, sketch, curves, entities) else {
+        return Ok(None);
+    };
+    let Some(selected) = crate::design::geometry::arrangement_regions_matching_partitioned_rings(
+        sketch,
+        entities,
+        &rings,
+        &unnamed_curves(curves, sketch, entities),
+        tolerance,
+        work,
+        ctx,
+    )?
+    else {
+        return Ok(None);
+    };
+    if selected.crossing_runs_assumed() || selected.coincident || selected.island_absence {
+        return Ok(None);
+    }
+    work.note_piece_partition_assumed();
+    Ok(Some(selected.regions))
+}

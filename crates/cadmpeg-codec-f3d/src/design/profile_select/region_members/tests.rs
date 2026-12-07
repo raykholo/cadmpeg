@@ -351,3 +351,88 @@ fn a_region_refused_only_by_an_assumption_gate_is_not_bridged() {
         [false, true, false]
     );
 }
+
+fn circle_and_crossing_line() -> (
+    Sketch,
+    Vec<SketchEntity>,
+    Vec<SketchCurveIdentity>,
+    DesignSketchProfileOperand,
+) {
+    let id = SketchId::mint("synthetic:test:sketch#counted-revolve").unwrap();
+    let entities = vec![
+        SketchEntity::new(
+            crate::ids::neutral_sketch_curve_id(&id, 1, 0),
+            id.clone(),
+            SketchGeometry::circle(
+                Point2::new(0., 0.),
+                cadmpeg_ir::scalar::Length::new(1.).unwrap(),
+            )
+            .unwrap(),
+        ),
+        SketchEntity::new(
+            crate::ids::neutral_sketch_curve_id(&id, 2, 0),
+            id.clone(),
+            SketchGeometry::line(Point2::new(-2., 0.), Point2::new(2., 0.)).unwrap(),
+        ),
+    ];
+    let mut profile = operand(2);
+    let members = &mut profile.region_selection.as_mut().unwrap().regions[0].members;
+    members[0].incidence_values = [1, 2].map(|value| value.try_into().unwrap());
+    members[1].incidence_values = [2, 3].map(|value| value.try_into().unwrap());
+    (
+        sketch_of(id),
+        entities,
+        vec![curve_identity(1, None), curve_identity(2, None)],
+        profile,
+    )
+}
+
+#[test]
+fn a_two_member_counted_revolve_ring_selects_trimmed_pieces() {
+    let (sketch, entities, curves, profile) = circle_and_crossing_line();
+    crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        let selected = crate::design::profile_select::resolved_sketch_profile_regions(
+            "stream", &profile, &sketch, &curves, &entities, 1.0e-7, &work, ctx,
+        )
+        .unwrap()
+        .unwrap();
+        let [SketchProfileRegion::Trimmed {
+            outer_boundary,
+            hole_boundaries,
+        }] = selected.as_slice()
+        else {
+            panic!("one trimmed region");
+        };
+        assert!(hole_boundaries.is_empty());
+        assert_eq!(outer_boundary.len(), 2);
+        let line = outer_boundary
+            .iter()
+            .find(|usage| usage.entity == *entities[1].id())
+            .unwrap();
+        let [start, end] = line.parameter_range.endpoints();
+        assert!((start - 0.25).abs() < 1.0e-7);
+        assert!((end - 0.75).abs() < 1.0e-7);
+        assert!(!line.reversed);
+        assert!(work.losses().iter().any(|loss| loss.code
+            == crate::loss::F3dLossCode::FeatureProfilePiecePartitionAssumed.kind()));
+    });
+}
+
+#[test]
+fn a_counted_revolve_ring_with_a_wrong_partition_selects_nothing() {
+    let (sketch, entities, curves, mut profile) = circle_and_crossing_line();
+    profile.region_selection.as_mut().unwrap().regions[0].members[1].incidence_values =
+        [2, 4].map(|value| value.try_into().unwrap());
+    crate::test_support::with_decode_context(|ctx| {
+        let work = crate::design::geometry::ProfileGeometryWork::new();
+        assert!(
+            crate::design::profile_select::resolved_sketch_profile_regions(
+                "stream", &profile, &sketch, &curves, &entities, 1.0e-7, &work, ctx,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(work.losses().is_empty());
+    });
+}

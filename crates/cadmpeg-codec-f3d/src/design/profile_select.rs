@@ -608,7 +608,7 @@ fn bind_one_extrude_profile_selection(
                     .extrude_profile()
                     .zip(native_stream(&scope.id))
                     .and_then(|(profile_operand, stream)| {
-                        resolved_sketch_profile_regions(
+                        complete_sketch_profile_regions(
                             stream,
                             profile_operand,
                             sketch,
@@ -707,7 +707,7 @@ fn bind_one_extrude_profile_selection(
                                 break 'feature_edit;
                             }
                         }
-                        if let Some(regions) = resolved_sketch_profile_regions(
+                        if let Some(regions) = complete_sketch_profile_regions(
                             stream,
                             operand,
                             sketch,
@@ -5638,9 +5638,35 @@ fn sketch_profile_member_entity<'a>(
     Some(entity.id())
 }
 
-/// The regions of the counted selection whose loops are sketch profile loops:
-/// those that make up its selected regions, or the `whole` selected regions.
+/// Resolve whole loops first, then counted pieces through the member-list partition.
 pub(crate) fn resolved_sketch_profile_regions(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &crate::design::sketches::Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[crate::design::sketches::SketchEntity],
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
+    let complete =
+        complete_sketch_profile_regions(stream, profile, sketch, curves, entities, false);
+    if complete.is_some()
+        || !profile
+            .planar_region_selection()
+            .is_some_and(|selection| selection.has_extended_incidence())
+    {
+        return Ok(complete);
+    }
+    let regions = region_members::resolve_partition(
+        stream, profile, sketch, curves, entities, tolerance, work, ctx,
+    )?;
+    work.finish_selection();
+    Ok(regions)
+}
+
+/// The regions whose boundaries are complete Sketch loops.
+pub(crate) fn complete_sketch_profile_regions(
     stream: &str,
     profile: &DesignSketchProfileOperand,
     sketch: &crate::design::sketches::Sketch,
@@ -6164,11 +6190,27 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                         source,
                         resolution.curve_identities,
                         resolution.sketch_entities,
-                        false,
-                    )
+                        scoped.linear_tolerance,
+                        profile_work,
+                        scoped.ctx,
+                    )?
                     .and_then(|regions| PlanarProfileRef::sketch_regions(sketch, regions).ok())
                     {
-                        Some(selected) => Some(selected),
+                        Some(selected) => {
+                            if profile
+                                .planar_region_selection()
+                                .is_some_and(|selection| selection.has_extended_incidence())
+                            {
+                                inferred.insert(group.id.clone());
+                            }
+                            Some(selected)
+                        }
+                        None if profile
+                            .planar_region_selection()
+                            .is_some_and(|selection| selection.has_extended_incidence()) =>
+                        {
+                            None
+                        }
                         None => {
                             let (resolved, assumed) = profile_work.assuming(|| {
                                 let selected = region_members::resolve(
@@ -6346,7 +6388,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 continue;
             }
             if profile.planar_region_selection().is_some() {
-                let selected = resolved_sketch_profile_regions(
+                let selected = complete_sketch_profile_regions(
                     stream,
                     &profile,
                     sketch,
