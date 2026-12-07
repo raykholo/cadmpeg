@@ -263,6 +263,26 @@ class SpecTest(unittest.TestCase):
         self.assertNotEqual(row['status'], 'ok')
         self.assertFalse(any(len(a['instances']) > 1 for a in client.assemblies.values()))
 
+    def test_generic_assembly_feature_types_are_rejected(self):
+        for rid, kind in [('A06a', 'geometryMate'), ('A07a', 'pattern')]:
+            with self.subTest(recipe=rid):
+                client = mock_for([rid])
+                call = client.call
+
+                def generic_feature(method, path, query=None, body=None):
+                    if (method == 'POST' and path.endswith('/features')
+                            and body['feature'].get('featureType') == kind):
+                        body = dict(body, feature=dict(body['feature'], btType='BTMFeature-134'))
+                        result = call(method, path, query, body)
+                        self.assertEqual(result, (400, {'message': 'Feature has invalid type'}))
+                        return result
+                    return call(method, path, query, body)
+
+                with mock.patch.object(client, 'call', side_effect=generic_feature):
+                    row, _, _ = build(rid, client)
+                self.assertNotEqual(row['status'], 'ok')
+                self.assertIn('Feature has invalid type', row['error'])
+
     def test_tangent_and_pattern_payloads(self):
         for rid in ('A06a', 'A06b', 'A07a', 'A07b'):
             with mock.patch.object(runtime, 'selector_script', wraps=runtime.selector_script) as selectors:
@@ -283,11 +303,11 @@ class SpecTest(unittest.TestCase):
                 'parameterId': pid, 'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                 'path': ['occurrence'], 'deterministicIds': ids}]}
             if rid.startswith('A06'):
-                expected = {'btType': 'BTMFeature-134', 'featureType': 'geometryMate', 'name': 'tangent 1',
+                expected = {'btType': 'BTMGeometryMate-1260', 'featureType': 'geometryMate', 'name': 'tangent 1',
                     'parameters': [occurrence('firstEntityQuery', ['entity']), occurrence('secondEntityQuery', ['entity']),
                         runtime.boolean('autoExtend', True), runtime.boolean('flipAlignment', rid == 'A06b')]}
             else:
-                expected = {'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
+                expected = {'btType': 'BTMAssemblyPatternFeature-2241', 'featureType': 'pattern', 'name': 'Component pattern',
                     'parameters': [runtime.enum('patternType', 'Pattern type', 'LINEAR'),
                         occurrence('seeds', []), occurrence('direction', ['entity']),
                         runtime.qty('distance', '70.0 mm'), runtime.qty('instanceCount', '3' if rid == 'A07a' else '4'),
@@ -335,7 +355,7 @@ class SpecTest(unittest.TestCase):
                             'queries': [{'btType': 'BTMIndividualQueryWithOccurrence-811',
                                          'path': path, 'deterministicIds': ids}]}
                 self.assertEqual(pinned, {
-                    'btType': 'BTMFeature-134', 'featureType': 'pattern', 'name': 'Component pattern',
+                    'btType': 'BTMAssemblyPatternFeature-2241', 'featureType': 'pattern', 'name': 'Component pattern',
                     'parameters': [runtime.enum('patternType', 'Pattern type', 'LINEAR'),
                         occurrence('seeds', ['seed'], []),
                         occurrence('direction', ['seed', 'block'], ['face']),
