@@ -66,7 +66,7 @@ impl Kind {
     pub fn years(self) -> Vec<u16> {
         match self {
             Kind::Inventor => (2017..=2027).rev().collect(),
-            Kind::SolidWorks => (2016..=2026).rev().collect(),
+            Kind::SolidWorks => (2016..=2027).rev().collect(),
             Kind::Creo => (4..=13).rev().collect(),
             Kind::Catia => (2012..=2026).rev().collect(),
             Kind::Nx => vec![
@@ -74,7 +74,7 @@ impl Kind {
                 12,
             ],
             Kind::SolidEdge => (2019..=2026).rev().collect(),
-            Kind::Alibre => (23..=28).rev().collect(),
+            Kind::Alibre => (23..=29).rev().collect(),
             Kind::Fusion | Kind::Onshape => vec![],
         }
     }
@@ -1158,7 +1158,7 @@ mod tests {
             ),
             (
                 Kind::Alibre,
-                (23..=28).rev().collect::<Vec<_>>(),
+                (23..=29).rev().collect::<Vec<_>>(),
                 "release",
                 "Alibre Design",
                 ["AD_PRT", "AD_SMP", "AD_ASM"],
@@ -1214,7 +1214,7 @@ mod tests {
             "solidedge-2018",
             "solidedge-2027",
             "alibre-22",
-            "alibre-29",
+            "alibre-30",
             "alibre-r28",
         ] {
             assert!(App::from_key(key).is_none());

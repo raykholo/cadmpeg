@@ -877,7 +877,7 @@ fn native_notice(app: &str) -> String {
 /// The manual fallback on the front page and the builders index: the nine programs volunteers use by hand.
 /// FreeCAD is not one of them; we generate the FreeCAD sets ourselves.
 fn hand_programs(version: &str) -> String {
-    format!(r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Optional hand work</h2><p>For Fusion, Inventor, SolidWorks, Solid Edge and Alibre Design, run our builder first. If it marks a recipe not yet scripted, you can try that recipe by hand as an optional extra.</p><p>Creo, NX and CATIA: a builder is coming. For now, follow the <a href="/booklet.pdf">Booklet v{} (PDF)</a> and upload through your private contributor link.</p><p>We build the FreeCAD and Onshape sets ourselves; you don't need to run anything.</p></aside>"#, esc(version))
+    format!(r#"<aside class="manual" aria-labelledby="hand-heading"><h2 id="hand-heading">Optional hand work</h2><p>For Fusion, Inventor, SolidWorks, Solid Edge and Alibre Design, run our builder first. If it marks a recipe not yet scripted, you can try that recipe by hand as an optional extra.</p><p>Creo has a <a href="/builders/creo/">Creo.JS kit</a>. The <a href="/builders/nx/">NX 2412+</a> and <a href="/builders/catia/">CATIA V5</a> builders are published but not yet checked on a real run. Each covers part of the recipes: make the rest by hand from the <a href="/booklet.pdf">Booklet v{} (PDF)</a> and upload through your private contributor link.</p><p>We build the FreeCAD and Onshape sets ourselves; you don't need to run anything.</p></aside>"#, esc(version))
 }
 
 fn volunteer_builder(kind: Kind) -> bool {
@@ -20978,7 +20978,8 @@ esac
                 "href=\"/booklet.pdf\"",
                 "\">Builders</h2>",
                 "run our builder first",
-                "Creo, NX and CATIA: a builder is coming.",
+                "Creo has a <a href=\"/builders/creo/\">Creo.JS kit</a>.",
+                "builders are published but not yet checked on a real run",
                 "not yet scripted",
                 "Alibre Design",
                 "We build the FreeCAD and Onshape sets ourselves",
