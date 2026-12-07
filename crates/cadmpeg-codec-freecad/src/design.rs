@@ -5936,7 +5936,6 @@ pub(crate) fn resolve_operation_selections(
         .edges
         .iter()
         .map(|edge| edge.id.as_str())
-        .filter(|id| current(id))
         .map(str::to_owned)
         .collect::<HashSet<_>>();
     let current_edge_ids = edge_ids.clone();
