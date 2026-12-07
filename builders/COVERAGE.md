@@ -9,13 +9,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 141 | 82 | 59 |
-| Fusion | 412 | 332 | 80 |
-| Inventor | 220 | 212 | 8 |
+| Fusion | 413 | 333 | 80 |
+| Inventor | 221 | 213 | 8 |
 | NX | 139 | 30 | 109 |
-| Onshape | 212 | 183 | 29 |
-| Solid Edge | 253 | 246 | 7 |
-| SolidWorks | 178 | 156 | 22 |
-| FreeCAD | 299 | 0 | 299 |
+| Onshape | 213 | 184 | 29 |
+| Solid Edge | 254 | 247 | 7 |
+| SolidWorks | 179 | 157 | 22 |
+| FreeCAD | 300 | 0 | 300 |
 | Creo | 141 | 0 | 141 |
 
 | Recipe | Alibre Design | Fusion | Inventor | NX | Onshape | Solid Edge | SolidWorks | FreeCAD | Creo |
@@ -354,6 +354,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | M10a | — | scripted | — | — | — | — | — | — | — |
 | M11a | — | scripted | — | — | — | — | — | — | — |
 | M11b | — | scripted | — | — | — | — | — | — | — |
+| P19a | — | scripted | scripted | — | scripted | scripted | scripted | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
 | X01c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — |
