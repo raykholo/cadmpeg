@@ -174,8 +174,34 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                 // Past the projection, the decoder cannot tell a source defect
                 // from a form it does not decode.
                 cause = Cause::Undecoded;
-                let report =
+                let mut report =
                     cadmpeg_ir::validate::validate_neutral_for_decode(ctx, &candidate, Vec::new())?;
+                let orphaned: std::collections::BTreeSet<_> = report
+                    .findings
+                    .iter()
+                    .filter(|finding| {
+                        finding.rule
+                            == cadmpeg_ir::rule_name!("carriers_parameterization.orphan-carrier")
+                    })
+                    .filter_map(|finding| finding.entity.clone())
+                    .collect();
+                candidate.geometry.surfaces.retain(|surface| {
+                    if !orphaned.contains(surface.id.as_str()) {
+                        return true;
+                    }
+                    partition_losses.push(SolidEdgeLossCode::SurfaceOrphaned.note(format!(
+                        "surface {} has no projected use; its carrier is dropped",
+                        surface.id
+                    )));
+                    false
+                });
+                if !orphaned.is_empty() {
+                    report = cadmpeg_ir::validate::validate_neutral_for_decode(
+                        ctx,
+                        &candidate,
+                        Vec::new(),
+                    )?;
+                }
                 candidate
                     .model
                     .product_definitions

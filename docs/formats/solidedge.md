@@ -1096,3 +1096,8 @@ identifier hold the same state.
 The root streams `Versions`, `DocVersion2`, and `BuildVersions` carry document
 version declarations. These declarations and the kernel schema token occupy
 separate streams. The kernel token declares the embedded node grammar.
+
+A surface carrier can supply a face or a construction support. Construction
+references, including intersection supports, participate in carrier reachability.
+A projected surface with no use is dropped with the loss
+`solidedge.surface.orphaned`. Its partition topology is retained.

@@ -867,6 +867,14 @@ pub(crate) fn project(
         }
     }
     surfaces.extend(&supports);
+    for node in nodes.values().copied() {
+        if !surfaces.contains(&node.index()) && geometry::surface(&nodes, node).is_some() {
+            losses.push(SolidEdgeLossCode::SurfaceOrphaned.note(format!(
+                "surface node {} has no projected face or support use; its carrier is dropped",
+                node.index()
+            )));
+        }
+    }
     for surface in surfaces {
         let Some(node) = nodes.get(&surface).copied() else {
             losses.push(
