@@ -42,8 +42,16 @@ def ns(**kw):
     return NS(**kw)
 
 
+def _double(v, what):
+    """Real NX (2512) refuses an int where a double is expected: "First parameter is invalid. Expecting double type, found int"."""
+    if type(v) is not float:
+        raise TypeError('%s: Expecting double type, found %s.' % (what, type(v).__name__))
+    return v
+
+
 class Point3d:
-    def __init__(self, x=0, y=0, z=0): self.X, self.Y, self.Z = x, y, z
+    def __init__(self, x=0.0, y=0.0, z=0.0):
+        self.X, self.Y, self.Z = (_double(c, type(self).__name__) for c in (x, y, z))
     def __iter__(self): return iter((self.X, self.Y, self.Z))
 
 
@@ -290,7 +298,7 @@ class Part(Rec):
         self.UnitCollection = ns(FindObject=lambda n: n)
         self.MeasureManager = ns(NewMassProperties=self.measure)
         self.ComponentAssembly = ComponentAssembly(self)
-    def arc(self, c, u, v, r, s, e): return ('arc', tuple(c), tuple(u), tuple(v), r, s, e)
+    def arc(self, c, u, v, r, s, e): return ('arc', tuple(c), tuple(u), tuple(v), _double(r, 'CreateArc radius'), _double(s, 'CreateArc start'), _double(e, 'CreateArc end'))
     def measure(self, units, accuracy, bodies):
         m = Disposable(); m.Volume = sum(b.volume for b in bodies); return m
     def SetUserAttribute(self, key, index, value, option): self.attributes[key] = value
