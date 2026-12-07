@@ -13,8 +13,6 @@ P05a
 P05b
 P05c
 P05d
-P05e
-P05f
 P06a
 P06b
 P07a

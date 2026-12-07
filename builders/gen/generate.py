@@ -75,6 +75,15 @@ def generate(output_dir=None, coverage_only=False):
     guide = destination/'freecad'/'README.md'
     guide.write_bytes((core.BUILDERS/'docs'/'freecad.md').read_bytes())
     written.append(guide)
+    catia = core.load_emitter('catia')
+    for relative, content in catia.emit().items():
+        target = destination/Path(relative).relative_to('builders/dist')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content.encode('utf-8'))
+        written.append(target)
+    guide = destination/'catia'/'README.md'
+    guide.write_bytes((core.BUILDERS/'docs'/'catia.md').read_bytes())
+    written.append(guide)
     # Creo has no spec yet: only its probe and guide are published.
     creo = core.load_emitter('creo')
     for relative, content in creo.emit().items():

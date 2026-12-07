@@ -83,8 +83,6 @@ class FakePage:
             return 200, "ISO-10303-21;\nEND-ISO-10303-21;\n"
         if path.endswith("/sketches"):
             return 200, {"sketches": []}
-        if "/m/" in path and path.endswith("/featurescript"):
-            return 200, {"result": {"bodies": [{"id": "solid", "type": "SOLID", "faces": [], "edges": []}]}}
         if path.startswith("/documents/") and method == "GET" and path.count("/") == 2:
             return 200, {"name": "Fixture Builder", "id": path.rsplit("/", 1)[1]}
         if path.endswith("/features") and method == "POST":
@@ -714,10 +712,10 @@ class BucketIsolationTest(MockOutputTest):
                     'limits': {'x-rate-limit-remaining': '0'}}), \
                     patch.object(ob, 'RATE_FILE', rates), patch.object(ob.time, 'time', return_value=1000):
                 with self.assertRaises(ob.NearLimit) as caught:
-                    client_for(page, Clock()).call('POST', '/partstudios/featurescript')
+                    client_for(page, Clock()).call('GET', '/partstudios/bodydetails')
             error = str(caught.exception)
-            self.assertIn('/partstudios/featurescript', error)
-            self.assertEqual(json.loads(rates.read_text())['/partstudios/featurescript']['spent_until'], 8200)
+            self.assertIn('/partstudios/bodydetails', error)
+            self.assertEqual(json.loads(rates.read_text())['/partstudios/bodydetails']['spent_until'], 8200)
             self.assertIsNone(fixture_app.throttle_until([{'error': error}], 1000))
 
     def test_global_429_keeps_retry_after(self):
