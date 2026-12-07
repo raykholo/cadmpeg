@@ -20,5 +20,8 @@ pub(crate) const PARASOLID_SCH_SW_32001: DialectId =
 /// Registry-owned dialect id `parasolid:format-13006`.
 pub(crate) const PARASOLID_FORMAT_13006: DialectId =
     cadmpeg_core::dialect_id!("parasolid:format-13006");
+/// Registry-owned dialect id `parasolid:format-11004`.
+pub(crate) const PARASOLID_FORMAT_11004: DialectId =
+    cadmpeg_core::dialect_id!("parasolid:format-11004");
 /// Registry-owned dialect id `parasolid:unknown`.
 pub(crate) const PARASOLID_UNKNOWN: DialectId = cadmpeg_core::dialect_id!("parasolid:unknown");

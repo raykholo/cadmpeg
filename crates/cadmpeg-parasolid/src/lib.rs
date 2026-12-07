@@ -20,8 +20,8 @@ pub mod pointer;
 /// Registry-owned kernel dialect identities.
 pub mod registry_ids;
 use self::registry_ids::{
-    FORMAT, PARASOLID_FORMAT_13006, PARASOLID_SCH_SW_32001, PARASOLID_SCH_SW_33103,
-    PARASOLID_UNKNOWN,
+    FORMAT, PARASOLID_FORMAT_11004, PARASOLID_FORMAT_13006, PARASOLID_SCH_SW_32001,
+    PARASOLID_SCH_SW_33103, PARASOLID_UNKNOWN,
 };
 
 pub mod deltas;
@@ -209,6 +209,11 @@ fn schema_row(schema: &str) -> DialectId {
         .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case("13006"))
     {
         PARASOLID_FORMAT_13006
+    } else if schema
+        .rsplit_once('_')
+        .is_some_and(|(_, suffix)| suffix.eq_ignore_ascii_case("11004"))
+    {
+        PARASOLID_FORMAT_11004
     } else {
         PARASOLID_UNKNOWN
     }
@@ -373,7 +378,8 @@ mod tests {
     use cadmpeg_core::dialect::{Admission, DialectId, DialectLayers, DialectMatch, LayerInstance};
 
     use super::registry_ids::{
-        FORMAT, PARASOLID_FORMAT_13006, PARASOLID_SCH_SW_32001, PARASOLID_SCH_SW_33103,
+        FORMAT, PARASOLID_FORMAT_11004, PARASOLID_FORMAT_13006, PARASOLID_SCH_SW_32001,
+        PARASOLID_SCH_SW_33103,
     };
     use super::{
         classify_layer, extra_layers, find_schema_token, find_u8_length_prefixed_schema_token,
@@ -381,10 +387,11 @@ mod tests {
         DECLARED_SCHEMA,
     };
 
-    const ALL_ROWS: [DialectId; 3] = [
+    const ALL_ROWS: [DialectId; 4] = [
         PARASOLID_SCH_SW_33103,
         PARASOLID_SCH_SW_32001,
         PARASOLID_FORMAT_13006,
+        PARASOLID_FORMAT_11004,
     ];
 
     fn token(text: &str) -> OwnedSchemaToken {
@@ -433,6 +440,7 @@ mod tests {
             ("SCH_sw_33103_11000", "parasolid:sch-sw-33103"),
             ("SCH_Sw_32001_11000", "parasolid:sch-sw-32001"),
             ("SCH_3201255_32001_13006", "parasolid:format-13006"),
+            ("SCH_1100136_11004", "parasolid:format-11004"),
         ] {
             let matched = classify_layer(
                 token(schema),

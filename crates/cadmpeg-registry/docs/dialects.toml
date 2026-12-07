@@ -1662,6 +1662,13 @@ seam = "the mesh stream grammar; the only schema value the decoder tests"
 witness = "code:crates/cadmpeg-codec-sldprt/src/parasolid.rs:339"
 
 [[dialect]]
+id = "parasolid:format-11004"
+title = "Parasolid transmit schema 11004"
+discriminants = { schema_format_suffix = "_11004" }
+seam = "the direct or embedded base-schema 11004 node field grammar"
+witness = "code:crates/cadmpeg-parasolid/src/records/primary.rs"
+
+[[dialect]]
 # Mandatory `unknown` row (B4). There is no allowlist, match arm, or table of
 # schema tokens on the read side: any other `SCH_*` token is admitted,
 # recorded verbatim, and branched on nowhere. The only value-sensitive check

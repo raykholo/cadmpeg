@@ -1263,6 +1263,14 @@ schema token ends in `_13006`; the same suffix selects the mesh stream
 grammar"""
 
 [[support]]
+dialect = "parasolid:format-11004"
+read = "detected"
+write = "none"
+reason = """
+the shared Parasolid reader selects the direct or embedded base-schema 11004
+field grammar when the schema token ends in `_11004`"""
+
+[[support]]
 dialect = "parasolid:unknown"
 read = "unclassified-recovered"
 write = "none"
