@@ -1,20 +1,136 @@
 // SPDX-License-Identifier: Apache-2.0
+use super::super::selections;
 use super::*;
 use cadmpeg_core::json;
+use cadmpeg_ir::design::dimension::Dimension;
+use cadmpeg_ir::design::feature::{Feature, FeatureDefinition};
+use cadmpeg_ir::design::ids::FeatureId;
 use cadmpeg_ir::design::names::NativeNameValue;
-use cadmpeg_ir::features::evaluation::FeatureEvaluation;
-use cadmpeg_ir::features::selections::{DistinctMembers, EdgeSelection};
-use cadmpeg_ir::features::sheet_metal_forms::SheetMetalCornerEffect;
-use cadmpeg_ir::sketches::Sketch;
+use cadmpeg_ir::design::ops::sheet_metal::{
+    AttachedRelief, AttachedReliefForm, NormalSide, SheetMetal, TransitionForm,
+};
+use cadmpeg_ir::design::selection::{NativeOwner, PickTarget};
+use cadmpeg_ir::scalar::PositiveLength;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
-fn sketch_data(sketches: &[Sketch]) -> SketchData<'_> {
-    SketchData { sketches }
+fn edges(value: &Value) -> cadmpeg_ir::design::selection::OrderedSelection {
+    let native = value["value"]["native"].as_str();
+    let items = match value["kind"].as_str().expect("edge kind") {
+        "historical" => value["value"]["edges"]
+            .as_array()
+            .expect("edges")
+            .iter()
+            .map(|edge| {
+                selections::named(
+                    &serde_json::to_string(&(&value["value"]["state"], edge)).expect("key"),
+                    None,
+                )
+                .expect("edge")
+            })
+            .collect(),
+        "generated" => value["value"]["edges"]
+            .as_array()
+            .expect("edges")
+            .iter()
+            .map(|edge| {
+                selections::named(
+                    edge["local_id"].as_str().expect("local name"),
+                    Some(NativeOwner::Feature(
+                        FeatureId::mint(edge["feature"].as_str().expect("feature"))
+                            .expect("identity"),
+                    )),
+                )
+                .expect("edge")
+            })
+            .collect(),
+        _ => {
+            return selections::native(value["value"].as_str().expect("native"))
+                .expect("native edges")
+        }
+    };
+    let mut result = selections::selection(items).expect("edge selection");
+    result.native = native.map(|text| {
+        vec![text.to_owned()]
+            .try_into()
+            .expect("native edge source")
+    });
+    result
 }
 
-fn source(kind: &str, value: &Value) -> LegacyOperation {
-    cadmpeg_core::serde_erase::json::from_value(json!({"kind": kind, "value": value}))
-        .expect("synthetic sheet-metal operands")
+fn source(kind: &str, value: &Value) -> FeatureOperation {
+    let length = |key: &str| {
+        PositiveLength::new(value[key].as_f64().expect("length")).expect("positive length")
+    };
+    let kind = match kind {
+        "sheet_metal_attached_plate" => SheetMetalKind::AttachedPlate {
+            profile: match value["profile"]["kind"].as_str().expect("profile kind") {
+                "sketch" => selections::selection(vec![selections::picked(PickTarget::Sketch(
+                    cadmpeg_ir::design::ids::SketchId::mint(
+                        value["profile"]["value"].as_str().expect("sketch"),
+                    )
+                    .expect("identity"),
+                ))])
+                .expect("profile"),
+                _ => selections::native(value["profile"]["value"].as_str().expect("native"))
+                    .expect("profile"),
+            },
+            thickness: Dimension::Literal(length("thickness")),
+            side: match value["side"].as_str().expect("side") {
+                "forward" => NormalSide::Along,
+                "reverse" => NormalSide::Against,
+                "symmetric" => NormalSide::Symmetric,
+                _ => panic!("side"),
+            },
+            attachment: edges(&value["attachment"]),
+        },
+        "sheet_metal_bend" => SheetMetalKind::AttachedBend {
+            plate: FeatureId::mint(value["plate"].as_str().expect("plate")).expect("identity"),
+            attachment: edges(&value["attachment"]),
+            inside_radius: Dimension::Literal(length("inside_radius")),
+            relief: AttachedRelief {
+                form: AttachedReliefForm::StyleDefault,
+                width: Dimension::Literal(
+                    PositiveLength::new(value["relief"]["width"].as_f64().expect("width"))
+                        .expect("positive"),
+                ),
+                depth: Dimension::Literal(
+                    PositiveLength::new(value["relief"]["depth"].as_f64().expect("depth"))
+                        .expect("positive"),
+                ),
+                minimum_remnant: Dimension::Literal(
+                    cadmpeg_ir::scalar::NonNegativeLength::new(
+                        value["relief"]["minimum_remnant"]
+                            .as_f64()
+                            .expect("remnant"),
+                    )
+                    .expect("nonnegative"),
+                ),
+                seam_gap: Dimension::Literal(
+                    cadmpeg_ir::scalar::NonNegativeLength::new(
+                        value["relief"]["seam_gap"].as_f64().expect("gap"),
+                    )
+                    .expect("nonnegative"),
+                ),
+            },
+            transition_form: TransitionForm::StyleDefault,
+            transition_radius: Dimension::Literal(
+                cadmpeg_ir::scalar::NonNegativeLength::new(
+                    value["transition"]["radius"].as_f64().expect("radius"),
+                )
+                .expect("nonnegative"),
+            ),
+        },
+        "sheet_metal_corner" => SheetMetalKind::UnchangedCorner {
+            bend: FeatureId::mint(value["bend"].as_str().expect("bend")).expect("identity"),
+        },
+        _ => panic!("sheet metal"),
+    };
+    FeatureOperation::SheetMetal(Box::new(SheetMetal {
+        kind,
+        native_options: BTreeMap::new(),
+        source_settings: BTreeMap::new(),
+    }))
 }
 
 #[test]
@@ -41,7 +157,7 @@ fn attached_plate_requires_a_separate_plate_contract() {
                     "thickness":2.0,"side":side,"attachment":attachment
                 }),
             );
-            assert!(operation(&value, SketchData::default(), &[])
+            assert!(operation(&value, &[], &[])
                 .expect("sheet-metal family")
                 .is_err());
         }
@@ -60,7 +176,7 @@ fn attached_bend_requires_plate_relief_and_transition_operands() {
             "transition":{"form":"style_default","radius":6.0}
         }),
     );
-    assert!(operation(&value, SketchData::default(), &[])
+    assert!(operation(&value, &[], &[])
         .expect("sheet-metal family")
         .is_err());
 }
@@ -73,50 +189,64 @@ fn unchanged_corner_requires_a_geometry_preserving_contract() {
             "bend":"inventor:design:feature#bend","effect":"unchanged"
         }),
     );
-    assert!(operation(&value, SketchData::default(), &[])
+    assert!(operation(&value, &[], &[])
         .expect("sheet-metal family")
         .is_err());
 }
 
-fn feature(key: &str, value: LegacyOperation) -> old::Feature {
-    old::Feature {
-        id: old::FeatureId::mint(format!("inventor:design:feature#{key}"))
-            .expect("feature identity"),
-        product_definition: None,
-        ordinal: 0,
+fn feature(key: &str, value: FeatureOperation) -> Feature {
+    Feature {
+        id: FeatureId::mint(format!("inventor:design:feature#{key}")).expect("feature identity"),
         name: None,
         suppressed: None,
-        dependencies: DistinctMembers::default(),
-        source_properties: BTreeMap::new(),
-        source_tag: None,
-        source_text: None,
-        source_content: old::FeatureContent::default(),
-        evaluation: FeatureEvaluation::from_definition(old::FeatureDefinition::Operation(value)),
+        placement: None,
+        component: None,
+        driven_by: None,
+        unstated: None,
         native_ref: None,
+        definition: FeatureDefinition {
+            operation: value,
+            assembly: None,
+            refine: None,
+            fuzzy_tolerance: None,
+        },
     }
 }
 
 #[test]
 fn attached_history_preserves_order_states_and_distinct_lengths() {
-    let sketch = Sketch {
-        id: cadmpeg_ir::sketches::SketchId::mint("inventor:design:sketch#plate")
+    let axes = crate::sketch::read::SketchAxes::new(
+        cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0),
+        cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0),
+        cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
+    )
+    .expect("sketch plane");
+    let sketch = crate::sketch::read::ReadSketch {
+        id: cadmpeg_ir::design::ids::SketchId::mint("inventor:design:sketch#plate")
             .expect("sketch identity"),
+        owner: FeatureId::mint("inventor:design:feature#plate").expect("feature identity"),
         name: None,
-        configuration: None,
-        visible: None,
-        placement: cadmpeg_ir::sketches::SketchPlacement::try_resolved(
-            cadmpeg_ir::math::Point3::new(0.0, 0.0, 0.0),
-            cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0),
-            cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
-        )
-        .expect("sketch plane"),
-        profiles: vec![vec![cadmpeg_ir::sketches::SketchEntityUse {
-            entity: cadmpeg_ir::sketches::SketchEntityId::mint("inventor:design:entity#circle")
+        frame: Some(cadmpeg_ir::design::construction::FrameValue {
+            origin: axes.origin,
+            x_axis: cadmpeg_ir::units::UnitVector3::normalized_nonzero(
+                cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
+            )
+            .expect("sketch x axis"),
+            y_axis: cadmpeg_ir::units::UnitVector3::normalized_nonzero(
+                cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0),
+            )
+            .expect("sketch y axis"),
+            z_axis: cadmpeg_ir::units::UnitVector3::normalized_nonzero(
+                cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0),
+            )
+            .expect("sketch normal"),
+        }),
+        axes,
+        profiles: vec![vec![crate::sketch::read::CurveUse {
+            entity: cadmpeg_ir::design::ids::SketchEntityId::mint("inventor:design:entity#circle")
                 .expect("circle identity"),
             reversed: false,
-        }]]
-        .try_into()
-        .expect("profile loop"),
+        }]],
         native_ref: None,
     };
     let attachment = json!({"kind":"historical","value":{
@@ -144,7 +274,7 @@ fn attached_history_preserves_order_states_and_distinct_lengths() {
         feature("bend", bend.clone()),
     ];
     let sketches = [sketch];
-    let FeatureOperation::SheetMetal(value) = operation(&plate, sketch_data(&sketches), &features)
+    let FeatureOperation::SheetMetal(value) = operation(&plate, &sketches, &features)
         .expect("sheet-metal family")
         .expect("attached plate")
     else {
@@ -180,7 +310,7 @@ fn attached_history_preserves_order_states_and_distinct_lengths() {
             .expect("historical state and edge key")
         ))
     );
-    let FeatureOperation::SheetMetal(value) = operation(&bend, sketch_data(&sketches), &features)
+    let FeatureOperation::SheetMetal(value) = operation(&bend, &sketches, &features)
         .expect("sheet-metal family")
         .expect("attached bend")
     else {
@@ -230,7 +360,7 @@ fn attached_history_preserves_order_states_and_distinct_lengths() {
         &json!({"bend":"inventor:design:feature#bend","effect":"unchanged"}),
     );
     assert!(
-        matches!(operation(&corner, sketch_data(&sketches), &features), Some(Ok(FeatureOperation::SheetMetal(value))) if matches!(value.kind, SheetMetalKind::UnchangedCorner { .. }))
+        matches!(operation(&corner, &sketches, &features), Some(Ok(FeatureOperation::SheetMetal(value))) if matches!(value.kind, SheetMetalKind::UnchangedCorner { .. }))
     );
 }
 
@@ -238,15 +368,15 @@ fn attached_history_preserves_order_states_and_distinct_lengths() {
 fn generated_attachments_keep_producer_and_local_name() {
     let producer = feature(
         "base",
-        LegacyOperation::SheetMetalCorner {
-            bend: old::FeatureId::mint("inventor:design:feature#bend").expect("bend identity"),
-            effect: SheetMetalCornerEffect::Unchanged,
-        },
+        source(
+            "sheet_metal_corner",
+            &json!({"bend":"inventor:design:feature#bend","effect":"unchanged"}),
+        ),
     );
-    let value: EdgeSelection = cadmpeg_core::serde_erase::json::from_value(json!({"kind":"generated","value":{
+    let value = edges(&json!({"kind":"generated","value":{
         "edges":[{"feature":producer.id,"local_id":"edge-2"},{"feature":producer.id,"local_id":"edge-1"}],
         "native":"inventor:edges#attachment"
-    }})).expect("generated edge operands");
+    }}));
     assert!(attachments::edges(&value, &[]).is_err());
     let selection =
         attachments::edges(&value, std::slice::from_ref(&producer)).expect("generated attachment");
