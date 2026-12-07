@@ -217,35 +217,64 @@ fn auxiliary_partitions_preserve_geometry_and_charge_the_role() {
 }
 
 #[test]
-fn sketch_free_wires_keep_body_records_without_wire_geometry() {
+fn sketch_free_wires_project_two_line_edges() {
     let mut partition = test_support::cube_partition();
     let records = cadmpeg_parasolid::records::PrimaryRecords::read(&partition)
         .unwrap()
         .unwrap();
-    let body = records.nodes().find(|node| node.kind() == 12).unwrap();
-    let shell = records.nodes().find(|node| node.kind() == 13).unwrap();
-    let body_type = body.field_range("body_type").unwrap();
-    let face = shell.field_range("face").unwrap();
-    let edge = shell.field_range("edge").unwrap();
-    partition[body_type].copy_from_slice(&[2]);
-    partition[face].copy_from_slice(&1u16.to_be_bytes());
-    partition[edge].copy_from_slice(&38u16.to_be_bytes());
+    let mut edits = Vec::new();
+    for node in records.nodes() {
+        let mut set = |field: &str, value: u16| {
+            edits.push((
+                node.field_range(field).unwrap(),
+                value.to_be_bytes().to_vec(),
+            ));
+        };
+        match (node.kind(), node.index()) {
+            (12, _) => edits.push((node.field_range("body_type").unwrap(), vec![2])),
+            (13, _) => {
+                set("face", 1);
+                set("edge", 38);
+            }
+            (16, 38) => set("next", 39),
+            (16, 39) => set("next", 1),
+            (17, _) => {
+                set("loop", 1);
+                set("forward", 1);
+                set("backward", 1);
+            }
+            _ => {}
+        }
+    }
+    for (range, bytes) in edits {
+        partition[range].copy_from_slice(&bytes);
+    }
     let bytes = test_support::with_named_partitions(&[("SKETCH.P_B".to_owned(), partition)]);
     let result = SolidEdgeCodec
         .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
         .unwrap();
-    assert_eq!(result.ir().geometry.bodies.len(), 1);
+    let ir = result.ir();
+    assert_eq!(ir.geometry.bodies.len(), 1);
     assert_eq!(
-        result.ir().geometry.bodies[0].kind,
+        ir.geometry.bodies[0].kind,
         cadmpeg_ir::topology::BodyKind::Wire
     );
-    assert!(result.ir().geometry.faces.is_empty());
-    assert!(result.ir().geometry.edges.is_empty());
-    assert!(charged(
+    assert!(ir.geometry.faces.is_empty());
+    assert_eq!(ir.geometry.edges.len(), 2);
+    assert_eq!(ir.geometry.vertices.len(), 3);
+    assert_eq!(ir.geometry.curves.len(), 2);
+    assert_eq!(ir.geometry.shells[0].wire_edges().count(), 2);
+    assert!(ir
+        .geometry
+        .curves
+        .iter()
+        .all(|curve| curve.parameter_range.is_some()));
+    assert!(!charged(
         &result,
         crate::loss::SolidEdgeLossCode::WireTopologyUnsupported
     ));
     assert!(charged(&result, crate::loss::SolidEdgeLossCode::BodySketch));
+    assert_geometry_valid(ir);
 }
 
 #[test]
