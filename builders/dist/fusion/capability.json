@@ -1031,7 +1031,23 @@
   "scripted": true,
   "why_not": ""
  },
+ "F47a": {
+  "scripted": false,
+  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+ },
+ "F47b": {
+  "scripted": false,
+  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+ },
+ "F47c": {
+  "scripted": false,
+  "why_not": "Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and As-Built Joint APIs cannot produce the requested one-feature constraint rows; manual construction is required."
+ },
  "F48a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F49a": {
   "scripted": true,
   "why_not": ""
  },

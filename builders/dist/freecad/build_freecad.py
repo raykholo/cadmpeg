@@ -20,7 +20,7 @@ import time
 import zipfile
 from pathlib import Path
 
-BUILDER_VERSION = '2026.12.05.3'
+BUILDER_VERSION = '2026.12.06.1'
 SCRIPT_NAME = 'build_freecad'
 NEUTRAL = 'Fixture Builder'
 # Run in parts: 'all' runs every recipe in one go. Put a part number here (1, 2, ...) to run only that part.

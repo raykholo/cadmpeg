@@ -17,8 +17,7 @@ import emit_nx
 import nx_api
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPTED = ('P01a P01b P02a P02b P04a P04b P04c P05a P05b P05c P06a P06b P10a P10b P11a P11b P13a P13b P15a P15b P16a '
-            'A01a A11a A11b A11c A12a A12c A13a A13b A20a A20b A23a').split()
+SCRIPTED = [d['id'] for d in emit_nx.designs(core.load_spec('nx')) if not d.get('not_scripted')]
 TMP = os.environ.get('TMPDIR')
 
 
@@ -88,7 +87,7 @@ class NXTests(unittest.TestCase):
         ok = [r['id'] for r in self.rows if r['status'] == 'ok']
         self.assertEqual(sorted(ok), sorted(SCRIPTED))
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len(self.rows), 146)
+        self.assertEqual(len(self.rows), len(self.designs))
         for row in self.rows:
             if row['status'] == 'not_scripted':
                 self.assertTrue(row['error'].strip(), row['id'])
@@ -197,7 +196,7 @@ class NXTests(unittest.TestCase):
         self.assertIn('NOT EXPRESSIBLE', doc)
         reasons = {d['not_scripted'] for d in self.designs.values() if 'not_scripted' in d}
         # P17 r2 adds six declined thread designs.
-        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), 146 - len(SCRIPTED))
+        self.assertEqual(len([d for d in self.designs.values() if 'not_scripted' in d]), len(self.designs) - len(SCRIPTED))
         for why in reasons:
             self.assertNotIn('\n', why)
             self.assertIn(why, doc)
@@ -206,7 +205,7 @@ class NXTests(unittest.TestCase):
                 self.assertRegex(doc, r'\b%s\b' % ident)
         self.assertIn('%d scripted' % len(SCRIPTED), doc)
         # P17 r2 adds six declined thread designs.
-        self.assertIn('%d not expressible' % (146 - len(SCRIPTED)), doc)
+        self.assertIn('%d not expressible' % (len(self.designs) - len(SCRIPTED)), doc)
 
     def test_appearance_is_applied_and_read_back(self):
         for ident in ('P15a', 'P15b'):
@@ -224,6 +223,20 @@ class NXTests(unittest.TestCase):
         self.assertEqual(results['P15a']['status'], 'failed')
         self.assertEqual(results['P15b']['status'], 'failed')
         self.assertEqual(results['P16a']['status'], 'ok')
+
+    def test_spatial_paths_and_read_back_failures(self):
+        scope = load()
+        for ident in ('P14a', 'P14b'):
+            self.assertIn(ident, SCRIPTED)
+            row = self.designs[ident]
+            self.assertEqual(self.by_id[ident]['status'], 'ok')
+            box = self.by_id[ident]['bbox']
+            volume = self.by_id[ident]['volume']
+            for bad_volume, bad_box, count in ((volume * 2, box, 1), (volume, box, 2),
+                                                (volume, [0] * 6, 1)):
+                with self.subTest(ident=ident, count=count, volume=bad_volume):
+                    with self.assertRaises(RuntimeError):
+                        scope['verify_part'](row, bad_volume, bad_box, count)
 
     def test_no_stand_in_features(self):
         """A design with a hole, pattern, thread or sheet-metal step is declined, never built from other features."""
@@ -272,7 +285,7 @@ class PrivacyTests(unittest.TestCase):
             with zipfile.ZipFile(next(folder.glob('*.zip'))) as z:
                 self.assertFalse(any(n.endswith('.prt') for n in z.namelist()))
 
-    def test_unexpected_failures_carry_no_detail(self):
+    def test_unexpected_failures_name_the_step_but_no_path_or_name(self):
         scope = load()
         modules, session = nx_api.install()
         real, made = session.Parts.NewDisplay, []
@@ -286,8 +299,12 @@ class PrivacyTests(unittest.TestCase):
         ident = dict(home='/home/PrivateName', roots=[], user='PrivateName', names=['PrivateName'], host='M', windows=False)
         with tempfile.TemporaryDirectory(dir=TMP) as folder, patch.dict(sys.modules, modules):
             out, rows = scope['run'](session, Path(folder), ident)
-            self.assertEqual({r['error'] for r in rows if r['status'] == 'failed'}, {'NX operation failed'})
-            self.assertNotIn('PrivateName', (out/'results.json').read_text())
+            errors = {r['error'] for r in rows if r['status'] == 'failed'}
+            # a volunteer's run must say which step failed and how (12-06: 32 bare "NX operation failed" told us nothing)
+            self.assertTrue(errors and all(e.startswith('NX operation failed: RuntimeError: <path>') and '(at ' in e for e in errors), errors)
+            text = (out/'results.json').read_text()
+            self.assertNotIn('PrivateName', text)
+            self.assertNotIn('secret', text)
 
     def test_unreadable_is_held(self):
         scope = load()
