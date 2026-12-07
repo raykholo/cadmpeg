@@ -10,15 +10,15 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import struct
 
 store = Path(os.environ['SE_PRIVATE_DR'])
-out = Path('.lane/dr1103-read')
+out = Path('.lane/dr1103d')
 out.mkdir(parents=True, exist_ok=True)
 binary = str(Path('zread/bin/cadmpeg').resolve())
-variants = ['base', 'base2', 'taper-base', 'side1', 'side2', 'endpitch8',
-            'endpitch10', 'endpitch-clear', 'increment05', 'increment1',
-            'increment-clear', 'angle30', 'angle60', 'angle-clear',
-            'planes0', 'planes3', 'planes6']
+# Stable numeric indices follow the private basename sort order.
+paths = sorted(p for p in (store / 'native').glob('dr1103d-*')
+               if p.suffix.lower() == '.par')
 
 class Table:
     def __init__(self, name, header):
@@ -66,12 +66,9 @@ def entries(value):
 
 files = {}
 streams = {}
-for index, suffix in enumerate(variants):
-    candidates = sorted((store / 'native').glob('dr1103a-' + suffix + '.*'))
-    candidates = [p for p in candidates if p.suffix.lower() == '.par']
-    status.write([index, 'save-count', len(candidates)])
-    if len(candidates) != 1:
-        continue
+status.write([-1, 'save-count', len(paths)])
+for index, path in enumerate(paths):
+    candidates = [path]
     files[index] = candidates[0]
     code, data = run(index, 'container', ['inspect', 'container', files[index], '--json'])
     if code:
@@ -87,10 +84,65 @@ for index, suffix in enumerate(variants):
     except (ValueError, KeyError, TypeError):
         status.write([index, 'container-schema', 2])
 
-# Index 1 is the independent equality control. Side and plane edits use their own controls.
-pairs = [(0, i) for i in [1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]]
-pairs += [(2, 3), (2, 4), (14, 15), (14, 16)]
+objects_table = Table('objects', ['variant', 'record_type', 'offset', 'length'])
+object_runs = Table('object-runs', ['control', 'variant', 'record_type',
+                                  'ordinal', 'start', 'length'])
+models = {}
+for index, path in files.items():
+    payloads = []
+    for member in ['PSMcluster0', 'PSMspacemap/0x00000000']:
+        code, data = run(index, 'extract-objects', ['inspect', 'extract', path, member])
+        if code:
+            break
+        payloads.append(data)
+    if len(payloads) != 2:
+        continue
+    try:
+        cluster, space = payloads
+        if space[:4] != b'sseg':
+            raise ValueError('space header')
+        u16 = lambda at: struct.unpack_from('<H', space, at)[0]
+        at = 12 + 2 * u16(10)
+        records = []
+        for _ in range(u16(4)):
+            length = u16(at)
+            if length < 16 or at + 2 + length > len(space):
+                raise ValueError('space record')
+            start = struct.unpack_from('<I', space, at + 2)[0]
+            records.append((start, u16(at + 10) >> 6))
+            at += 2 + length
+        if at != len(space):
+            raise ValueError('space end')
+        grouped = {}
+        for ordinal, (start, kind) in enumerate(records):
+            end = records[ordinal + 1][0] if ordinal + 1 < len(records) else len(cluster)
+            if not 0 <= start <= end <= len(cluster):
+                raise ValueError('cluster bounds')
+            objects_table.write([index, kind, start, end - start])
+            grouped.setdefault(kind, []).append(cluster[start:end])
+        models[index] = grouped
+        status.write([index, 'object-index', 0])
+    except (ValueError, IndexError, struct.error):
+        status.write([index, 'object-index', 2])
+
+pairs = [(a, b) for a in range(len(paths)) for b in range(a + 1, len(paths))]
 for control, variant in pairs:
+    if control in models and variant in models:
+        for kind in sorted(set(models[control]) & set(models[variant])):
+            left, right = models[control][kind], models[variant][kind]
+            # Pair records only when their type multiplicities agree.
+            if len(left) != len(right):
+                continue
+            for ordinal, (a, b) in enumerate(zip(left, right)):
+                start = None
+                for offset in range(max(len(a), len(b)) + 1):
+                    changed = (offset < max(len(a), len(b)) and
+                               (offset >= len(a) or offset >= len(b) or a[offset] != b[offset]))
+                    if changed and start is None:
+                        start = offset
+                    elif not changed and start is not None:
+                        object_runs.write([control, variant, kind, ordinal, start, offset - start])
+                        start = None
     if control not in streams or variant not in streams:
         summary.write([control, variant, '', 125, 0, 0])
         continue
@@ -116,7 +168,7 @@ for control, variant in pairs:
                 '--gap', '0', '--max-runs', '256', '--context', '0'], tuple(fds))
             text = data.decode('utf-8', errors='replace')
             spans = re.findall(r'^  0x([0-9a-f]+)\.\.0x([0-9a-f]+)  (\d+) bytes$', text, re.M)
-            for start, end, length in spans[:32]:
+            for start, end, length in spans:
                 runs.write([control, variant, member, int(start, 16), int(end, 16), int(length)])
             omitted = re.search(r'… (\d+) more runs', text)
             summary.write([control, variant, member, code, len(spans),
