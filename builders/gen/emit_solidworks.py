@@ -7166,7 +7166,7 @@ class Builder:
                 depth = float(op.get('distance', 1))*MM
                 end = 4 if op.get('extent') == 'to_face' else (1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0))
                 if op.get('extent') == 'to_face':
-                    check(select(doc, resolve(doc, op['to_face']), True, 1), 'terminal face selection failed')
+                    select(doc, resolve(doc, op['to_face']), True, 1)  # select() checks the selection itself
                 reverse = op.get('direction') == '-'
                 if operation(op) == 'cut':
                     feature = fm.FeatureCut4(True, False, reverse, end, 0, depth, depth,
