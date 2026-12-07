@@ -45,6 +45,7 @@ pub(crate) enum SolidEdgeLossCode {
     SurfaceUnsupported,
     CurveUnsupported,
     EdgeTrimUnresolved,
+    EdgeDirectionAssumed,
     KernelUnverified,
     AttributesPending,
     WireTopologyUnsupported,
@@ -166,6 +167,9 @@ impl SolidEdgeLossCode {
                 ("surface.unsupported", LossTaxonomy::GeometryNotTransferred)
             }
             Self::CurveUnsupported => ("curve.unsupported", LossTaxonomy::GeometryNotTransferred),
+            Self::EdgeDirectionAssumed => {
+                ("edge.direction-assumed", LossTaxonomy::CarrierAxisInferred)
+            }
             Self::EdgeTrimUnresolved => {
                 ("edge.trim-unresolved", LossTaxonomy::GeometryNotTransferred)
             }
