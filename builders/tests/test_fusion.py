@@ -154,17 +154,20 @@ class FusionTests(unittest.TestCase):
         # F45 adds the planar and cross-component curved To Object designs.
         expected = set("""F01a F01b F02a F02b F03a F03b F03c F03d F04a F04b F04c F04d F04e
             F05a F05b F06a F06b F07a F07b F07c F08a F08b F08c F08d F08e F08f F08g F08h F09a F10a F10b F10c F10d F10e F10f F10g F10h
-            F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l
+            F11a F11b F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l F13a F13b
             F15a F15b F15c F15d F15e F15f F16a F16b F16c F16d F16e F16f F16h
             F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
             F20a F20b F20c F20d F22a F22c F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
             F28a F28b F28c F29a F29b F29c F29d F32a F32b F33a F33b
-            F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F45a F45b F48a
+            F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F42a F45a F45b F48a F49a
             M01a M01b M01c M01d M01e M01f M02a M02b M03a M03b M04a M04b M05a M05b M06a M06b
             M07a M07b M08a M08b M09a M09b M10a M11a M11b""".split())
         # F51 records supported All extents and empty participants; mock success
         # checks API scripting, while real Join refusals have a separate test.
         expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
+        # F44a/b (sheet-metal Face, material side) and F47a-c (one Assemble > Constraint set with 1-3 rows),
+        # mapped from the calls verified on a real Fusion (2707.1.23).
+        expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
         # F46a–c are scripted body attribute designs (appearance, material, name after Hole).
         expected.update(('F46a', 'F46b', 'F46c'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
@@ -183,12 +186,19 @@ class FusionTests(unittest.TestCase):
         api_names = {'Extrude':'extrude','Revolve':'revolve','Hole':'hole','Fillet':'fillet',
                      'Chamfer':'chamfer','Pattern_rect':'rectangularPattern','Pattern_circ':'circularPattern',
                      'Thread':'thread','Shell':'shell','Joint':'joint','JointOrigin':'jointOrigin',
-                     'MoveBody':'move'}
+                     'MoveBody':'move',
+                     # Coils are built as a sweep along a helix wire.
+                     'Coil':'sweep'}
         def native_sequence(features):
             result = []
             for feature in features:
                 if feature['type'] == 'Component':
                     result.extend(native_sequence(feature['recipe']['features']))
+                elif feature['type'] == 'Split':
+                    result.append('splitBody' if feature['method'] in ('solid', 'trim') else 'splitFace')
+                elif feature['type'] == 'AssemblyConstraintFeature':
+                    # F47 builds each component's block with one native Extrude before the constraint set.
+                    result.extend(['extrude'] * len(feature['params']['components']))
                 elif feature['type'] in api_names:
                     result.append(api_names[feature['type']])
             return result

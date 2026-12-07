@@ -1,3 +1,4 @@
+# F42 adds one design; counts and explicit gaps retain the existing coverage contract.
 """Round 17: S02j, SolidWorks only. The Edge Flange keeps its own bend radius (2) and K-factor (0.3) while the
 Sheet-Metal feature keeps radius 1 and K 0.44 (cadmpeg DI-93, issue #1908).
 
@@ -74,7 +75,7 @@ class S02jSpecTests(unittest.TestCase):
         self.assertEqual(set(re.findall(r'data-app="([a-z]+)" data-ids="S02j"', booklet)),
                          {'inventor', 'fusion', 'creo', 'catia', 'nx', 'solidedge', 'alibre', 'onshape'})
         self.assertNotIn('solidworks', set(re.findall(r'data-app="([a-z]+)" data-ids="S02j"', booklet)))
-        self.assertIn('Flange\'s own bend radius and K-factor (S02j)', booklet)
+        self.assertIn('Flange\'s own bend radius and K-factor (S02j)', re.sub(r'<[^>]+>', '', booklet))
 
     def test_no_other_program_has_s02j(self):
         for name in OTHER_SPECS:
@@ -86,17 +87,19 @@ class S02jSpecTests(unittest.TestCase):
                 self.assertNotIn('S02j', capability.read_text(), name)
         capability = json.loads((ROOT / 'builders/dist/solidworks/capability.json').read_text())
         self.assertEqual(capability['S02j'], {'scripted': True, 'why_not': ''})
-        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']['designs'], 177)
+        # P17a-f add six not-scripted thread designs.
+        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']['designs'], 187)
 
 
 class S02jBuildTests(Round4Base):
-    def test_s02j_is_scripted_and_the_total_is_170(self):
+    def test_s02j_is_scripted_and_the_total_is_171(self):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['S02j']['scripted'])
-        self.assertEqual(len(self.designs), 177)
+        # P17a-f add six not-scripted thread designs.
+        self.assertEqual(len(self.designs), 187)
         # S02i and S04c are skipped by name; S02j is one more scripted design (round 4's count was 103); round 19 adds 29
         # scripted assembly designs (A11 to A19, A25), round 19b the other 15 (A20 to A24, A26): 104 + 29 + 15 = 148, 148 + 4 not scripted.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 163)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 166)
 
     def test_the_flange_gets_its_own_radius_and_k_factor(self):
         for revision in ('26.5.0', '34.4.0'):

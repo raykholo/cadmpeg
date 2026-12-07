@@ -600,12 +600,12 @@
   "why_not": ""
  },
  "F11a": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F11b": {
-  "scripted": false,
-  "why_not": "Face selection requires an unscoped point and axial local normal"
+  "scripted": true,
+  "why_not": ""
  },
  "F12a": {
   "scripted": true,
@@ -656,12 +656,12 @@
   "why_not": ""
  },
  "F13a": {
-  "scripted": false,
-  "why_not": "Coil settings are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F13b": {
-  "scripted": false,
-  "why_not": "Coil settings are not implemented"
+  "scripted": true,
+  "why_not": ""
  },
  "F14a": {
   "scripted": false,
@@ -1007,9 +1007,21 @@
   "scripted": true,
   "why_not": ""
  },
+ "F42a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "F43a": {
   "scripted": false,
   "why_not": "Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs. ExportManager.createFusionArchiveExportOptions exports .f3d and does not support external references; it cannot produce the required nested .f3z. Build P01a with the builder, then save, insert three times and export .f3z manually as in F43."
+ },
+ "F44a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F44b": {
+  "scripted": true,
+  "why_not": ""
  },
  "F45a": {
   "scripted": true,
@@ -1019,7 +1031,23 @@
   "scripted": true,
   "why_not": ""
  },
+ "F47a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F47b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F47c": {
+  "scripted": true,
+  "why_not": ""
+ },
  "F48a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F49a": {
   "scripted": true,
   "why_not": ""
  },
@@ -1288,6 +1316,42 @@
   "why_not": ""
  },
  "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P17f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20b": {
   "scripted": true,
   "why_not": ""
  },

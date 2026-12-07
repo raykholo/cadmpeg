@@ -30,9 +30,13 @@ vb = Path('builders/dist/inventor/build_inventor.vb').read_text()
 # Inventor 2016's iLogic has no System.Linq import: an extension call on an array (2026.12.01.1 shipped one) must fail.
 (out/'linq.vb').write_text(vb + '\nFunction LinqOnArray(value As String) As Boolean\nReturn New String() {"a"}.Contains(value)\nEnd Function\n')
 # The 2026.12.01.1 start-up crash: an unset variable read through CStr stays Nothing, and .Trim() throws NullReferenceException.
-good = 'If(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"), "")'
+good = 'If(System.Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"), "")'
 assert good in vb
-(out/'nullenv.vb').write_text(vb.replace(good, 'CStr(Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"))', 1))
+(out/'nullenv.vb').write_text(vb.replace(good, 'CStr(System.Environment.GetEnvironmentVariable("FIXTURE_PART_SIZE"))', 1))
+# Inventor 2025 wraps the rule's class from Sub Main on: a member above it, or a bare Path (Inventor.Path hides System.IO.Path), fails.
+assert vb.count('Sub Main()\n') == 1 and 'System.IO.Path.' in vb
+(out/'above-main.vb').write_text(vb.replace('Sub Main()\n', 'Private earlyField As Object\nSub Main()\n', 1))
+(out/'bare-path.vb').write_text(vb.replace('System.IO.Path.', 'Path.', 1))
 se = Path('builders/dist/solidedge/build_solidedge.ps1').read_text()
 (out/'se-broken.ps1').write_text(se.replace('End Module', 'Sub Broken(\nEnd Sub\nEnd Module'))
 (out/'se-vb14.ps1').write_text(se.replace('End Module', 'Public Function NewSyntax() As String\nReturn $"VB14"\nEnd Function\nEnd Module'))
@@ -73,6 +77,10 @@ expect_failure 'iLogic LINQ call without System.Linq (Inventor 2016)' bash build
 grep -q 'error BC' "$work/failure.log"
 expect_failure 'iLogic smoke run: unset FIXTURE_PART_SIZE read through CStr (2026.12.01.1 crash)' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas "$work/nullenv.vb"
 grep -q 'NullReferenceException' "$work/failure.log"
+expect_failure 'Inventor 2025 iLogic: a member declared above Sub Main' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas "$work/above-main.vb"
+grep -q 'BC30001' "$work/failure.log"
+expect_failure 'Inventor 2025 iLogic: bare Path, ambiguous with Inventor.Path' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas "$work/bare-path.vb"
+grep -q 'BC30561' "$work/failure.log"
 expect_failure 'Solid Edge malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-broken.ps1"
 grep -q 'error BC' "$work/failure.log"
 expect_failure 'Solid Edge VB14 syntax under VB10' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-vb14.ps1"

@@ -66,6 +66,8 @@ fi
 dotnet "$roslyn/Compile.dll" "${2:-builders/dist/inventor/build_inventor.vb}"
 # Smoke run: Main() of the same rule executes on .NET 8 against a stub Inventor, every FIXTURE_* variable unset.
 dotnet "$roslyn/Compile.dll" --smoke "${2:-builders/dist/inventor/build_inventor.vb}"
+# Inventor 2025: the same rule compiled the way its iLogic wraps it (class from Sub Main on, the Inventor namespace imported).
+dotnet "$roslyn/Compile.dll" --ilogic2025 "${2:-builders/dist/inventor/build_inventor.vb}"
 
 dotnet "$roslyn/Compile.dll" "${3:-builders/dist/solidedge/build_solidedge.ps1}"
 dotnet "$roslyn/Compile.dll" "${4:-builders/solidedge/repro/build_repro.ps1}"

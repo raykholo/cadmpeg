@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Build every Onshape fixture recipe, one sitting after another, until none is left.
+"""Build every Onshape fixture recipe, in daily browser batches until none is left.
 
 Every recipe is built in Onshape through the signed-in
-browser (no API keys), sittings back to back; on a 429 wait as long as Onshape says, then go on.
+browser (no API keys), with a rolling 24-hour request budget; on a 429 wait as long as Onshape says, then go on.
 
 Each sitting is the app (fixture_app.py via "Onshape Fixture Builder.app") with next-run.json naming
 up to 10 recipes that have no bundle yet. Between sittings it pauses PAUSE_S (about 700 requests in
@@ -10,9 +10,21 @@ up to 10 recipes that have no bundle yet. Between sittings it pauses PAUSE_S (ab
   allrun.log       one line per event
   allrun.state     JSON: phase, built, total, remaining, skipped, last sitting, until
   NEEDS-SIGNIN     present while a sitting waits for an Onshape sign-in
+  smoke.json      version, recipe, status, error, at for the live assembly smoke gate
   allrun-skip.tsv  recipes whose last attempt failed on the recipe itself (id, error); edit to retry
+
+Before normal sittings on each new BUILDER_VERSION, a dedicated sitting rebuilds SMOKE_RECIPE
+(default A11a: two P01a blocks placed with occurrence transforms), even if built or skipped.
+A failed or missing build blocks that version, including after restart; only a new version
+retries it. Rate-limit deferrals wait and retry. OUT/smoke.json records the gate result.
+ONSHAPE_DAILY_REQUESTS defaults to 480, including the smoke sitting. The final sitting
+uses the remaining budget (minimum 60 requests for the assembly smoke); otherwise wait
+until counted sittings expire. allrun.state includes daily_budget, requests_24h,
+batch_day (UTC), and next_batch_at while waiting.
+ONSHAPE_BUILDER_DIR overrides the deployed folder (default ~/OnshapeFixtureBuilder).
 """
 import glob
+import importlib
 import json
 import os
 import re
@@ -22,7 +34,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-D = Path(__file__).resolve().parent
+D = Path(os.environ.get("ONSHAPE_BUILDER_DIR", str(Path.home() / "OnshapeFixtureBuilder")))
 OUT = Path("/Users/Shared/OnshapeFixtureBuilder/out")
 OLD_OUT = D / "out"
 PLAN = D / "next-run.json"
@@ -36,14 +48,18 @@ PER_SITTING = 10
 POLL_S = 30
 SITTING_MAX_S = 16 * 3600
 DAY_S = 24 * 3600
-# Pacing follows Onshape's own signals: the builder stops a sitting when the rate-limit headers say few requests are left
-# (onshape_browser.NearLimit, written to RATE_FILE), and a 429 sets throttled-until. No self-imposed daily cap.
+DAILY_BUDGET = int(os.environ.get("ONSHAPE_DAILY_REQUESTS", "480"))
+SITTING_REQUESTS = 240
+# Conservative allowance for A11a: two source blocks, assembly, verification and exports.
+SMOKE_REQUESTS = 60
 RATE_FILE = OUT / "ratelimit.json"
 NO_RESET_WAIT_S = 3600
 MAX_WAIT_S = 12 * 3600
 BACKOFF = OUT / "allrun-backoff.json"
 STEP_QUEUE = OUT / "step-backfill.jsonl"
-TRANSIENT = ("throttled", "rate limit", "not signed in", "budget", "Retry-After", "timed out", "Timeout", "Target page",
+SMOKE_RECIPE = os.environ.get("SMOKE_RECIPE", "A11a")
+SMOKE = OUT / "smoke.json"
+TRANSIENT = ("throttled", "rate limit", "drawing reserve", "not signed in", "budget", "Retry-After", "timed out", "Timeout", "Target page",
              "Target closed", "Connection", "net::")
 
 
@@ -57,15 +73,31 @@ def log(message):
 
 
 def recipe_ids():
-    from onshape_browser import runtime
-    return [d["id"] for d in runtime.DESIGNS], getattr(runtime, "BUILDER_VERSION", "")
+    sys.path.insert(0, str(D))
+    import build_onshape
+    importlib.reload(build_onshape)
+    return [d["id"] for d in build_onshape.DESIGNS], getattr(build_onshape, "BUILDER_VERSION", "")
+
+
+def drawing_ids():
+    """Drawing companions: a design with a model of its own (build_onshape builds its Part Studio, then the drawing)."""
+    sys.path.insert(0, str(D))
+    import build_onshape
+    return {d["id"] for d in build_onshape.DESIGNS if d.get("model")}
 
 
 def built_ids():
+    """Recipes with a bundle, plus recipes a sitting reported ok: a drawing companion writes no bundle."""
     found = set()
     for root in (OUT, OLD_OUT):
         for path in glob.glob(str(root / "**" / "*.onshape-bundle"), recursive=True):
             found.add(Path(path).name[:-len(".onshape-bundle")])
+    for path in glob.glob(str(OUT / "sitting-*" / "proof.json")):
+        try:
+            rows = json.loads(Path(path).read_text()).get("results") or []
+        except (OSError, ValueError):
+            continue
+        found.update(row["id"] for row in rows if row.get("status") == "ok" and row.get("id"))
     return found
 
 
@@ -80,7 +112,7 @@ def record_failures(results):
     skip = skipped()
     for row in results or []:
         error = row.get("error") or ""
-        if row.get("status") == "not_scripted" or (
+        if (row.get("status") == "not_scripted" and "drawing reserve" not in error) or (
                 row.get("status") == "failed" and not any(t in error for t in TRANSIENT)):
             skip[row["id"]] = ("%s: %s" % (row.get("status"), error)).replace("\t", " ").replace("\n", " ")[:300]
     SKIP.write_text("".join("%s\t%s\n" % kv for kv in sorted(skip.items())))
@@ -107,7 +139,7 @@ def rate_wait(export=False, by_bucket=False):
     longest = 0
     waits = {}
     for name, state in buckets.items():
-        if not isinstance(state, dict) or is_export_bucket(name) != export:
+        if name.endswith("/featurescript") or not isinstance(state, dict) or is_export_bucket(name) != export:
             continue
         if state.get("spent_until", 0) > time.time():
             waits[name] = state["spent_until"] - time.time()
@@ -153,15 +185,34 @@ def backfill_steps():
     log("STEP backfill: %s" % re.sub(r"[0-9A-Za-z]{20,}", "<id>", line))  # document and version ids stay off the log
 
 
-def requests_last_day():
-    total, cutoff = 0, time.time() - DAY_S
+def daily_sittings():
+    rows = []
+    cutoff = time.time() - DAY_S
     for path in glob.glob(str(OUT / "sitting-*" / "proof.json")):
-        if os.path.getmtime(path) >= cutoff:
-            try:
-                total += int(json.loads(Path(path).read_text()).get("requests") or 0)
-            except (OSError, ValueError):
-                pass
-    return total
+        try:
+            at = os.path.getmtime(path)
+            if at > cutoff:
+                requests = int(json.loads(Path(path).read_text()).get("requests") or 0)
+                if requests > 0:
+                    rows.append((at, requests))
+        except (OSError, ValueError):
+            pass
+    return sorted(rows)
+
+
+def requests_last_day():
+    return sum(requests for _, requests in daily_sittings())
+
+
+def next_batch_time():
+    """First expiry that leaves room for the minimum useful sitting."""
+    rows = daily_sittings()
+    used = sum(requests for _, requests in rows)
+    for at, requests in rows:
+        used -= requests
+        if DAILY_BUDGET - used >= SMOKE_REQUESTS:
+            return at + DAY_S
+    return time.time() + DAY_S
 
 
 def write_state(**fields):
@@ -174,12 +225,9 @@ def latest():
     return names[-1] if names else ""
 
 
-def run_sitting(ids):
-    plan = {"only": ids, "check_counter": True, "max_requests": 240}
-    account = D / "public-account.json"
-    if account.is_file():
-        plan["allow_public_account"] = json.loads(account.read_text())
-    PLAN.write_text(json.dumps(plan) + "\n")
+def run_sitting(ids, max_requests=SITTING_REQUESTS):
+    PLAN.write_text(json.dumps({"only": ids, "check_counter": True, "allow_public_account": {"name": "RR DC"},
+                                "max_requests": max_requests}) + "\n")
     # A sitting already running (e.g. waiting for sign-in when this driver restarted) is adopted.
     running = subprocess.run(["pgrep", "-f", str(D / "fixture_app.py")], capture_output=True).returncode == 0
     before = "" if running else latest()
@@ -208,25 +256,81 @@ def run_sitting(ids):
     return before, {"status": "failed", "error": "the sitting did not finish within %d h" % (SITTING_MAX_S // 3600)}
 
 
+
+def smoke_result(version):
+    try:
+        result = json.loads(SMOKE.read_text())
+    except (OSError, ValueError):
+        return None
+    if result.get("version") == version:
+        return result
+    return None
+
+
+def run_smoke(version, max_requests=SITTING_REQUESTS):
+    """Return a terminal result, or None when pacing requires a retry."""
+    name, proof = run_sitting([SMOKE_RECIPE], max_requests=max_requests)
+    rows = proof.get("results") or []
+    row = next((r for r in rows if r.get("id") == SMOKE_RECIPE), {})
+    error = row.get("error") or proof.get("error") or ""
+    # begin_recipe can defer a spent bucket without emitting a result row.
+    from onshape_browser import recipe_wait
+    bucket_deferred = not row and recipe_wait(SMOKE_RECIPE, rate_wait(by_bucket=True)) > 0
+    if bucket_deferred or proof.get("status") == "throttled" or any(
+            token in error.lower() for token in ("throttl", "rate limit", "retry-after", "drawing reserve", "budget")):
+        log("smoke deferred (%s): %s" % (name, error))
+        time.sleep(PAUSE_S)
+        return None
+    passed = row.get("status") == "ok"
+    result = dict(version=version, recipe=SMOKE_RECIPE, status="passed" if passed else "failed",
+                  error="" if passed else (error or "smoke recipe was not built"), at=now())
+    SMOKE.write_text(json.dumps(result, indent=1) + "\n")
+    log("smoke %s (%s): %s" % (result["status"], name, result["error"]))
+    return result
+
+
 def main():
+    if DAILY_BUDGET < SMOKE_REQUESTS:
+        raise ValueError("ONSHAPE_DAILY_REQUESTS must be at least %d" % SMOKE_REQUESTS)
+    counted = daily_sittings()
+    batch_start = counted[0][0] if counted else time.time()
+    batch_day = datetime.fromtimestamp(batch_start, timezone.utc).date().isoformat()
     OUT.mkdir(parents=True, exist_ok=True)
     log("allrun started (pid %d)" % os.getpid())
     failures_in_a_row = 0
     while True:
         ids, version = recipe_ids()
+        drawing = drawing_ids()
         built, skip = built_ids(), skipped()
         remaining = [i for i in ids if i not in built and i not in skip]
-        state = dict(requests_24h=requests_last_day(), awaiting_step=len(step_queue()), built=len([i for i in ids if i in built]), total=len(ids), remaining=len(remaining),
+        state = dict(daily_budget=DAILY_BUDGET, batch_day=batch_day, requests_24h=requests_last_day(), awaiting_step=len(step_queue()), built=len([i for i in ids if i in built]), total=len(ids), remaining=len(remaining),
                      skipped=sorted(skip), version=version)
-        if not remaining and step_queue():
+        smoke = smoke_result(version)
+        if smoke and smoke.get("status") == "failed":
+            write_state(phase="smoke failed", error=smoke["error"], **state)
+            # Stay blocked, but notice a newly deployed builder version.
+            time.sleep(POLL_S)
+            continue
+        needs_smoke = not smoke or smoke.get("status") != "passed"
+        if not needs_smoke and not remaining and step_queue():
             write_state(phase="backfilling STEP", **state)
             backfill_steps()
             time.sleep(max(600, min(rate_wait(export=True), 3600)))
             continue
-        if not remaining:
+        if not needs_smoke and not remaining:
             write_state(phase="finished", **state)
             log("nothing left to build: %d/%d built, %d skipped" % (state["built"], len(ids), len(skip)))
             return 0
+        max_requests = min(SITTING_REQUESTS, DAILY_BUDGET - state["requests_24h"])
+        if max_requests < SMOKE_REQUESTS:
+            wake = next_batch_time()
+            next_at = datetime.fromtimestamp(wake, timezone.utc).isoformat()
+            write_state(phase="daily batch done", next_batch_at=next_at, **state)
+            log("daily batch done: %d requests in 24 h; next batch at %s" %
+                (state["requests_24h"], next_at))
+            time.sleep(max(0, wake - time.time()))
+            batch_day = datetime.fromtimestamp(wake, timezone.utc).date().isoformat()
+            continue
         if THROTTLED.is_file():
             until = float(THROTTLED.read_text().split()[0])
             if time.time() < until:
@@ -234,21 +338,31 @@ def main():
                 log("throttled until %s; waiting" % datetime.fromtimestamp(until, timezone.utc).isoformat())
                 time.sleep(until - time.time() + 60)
                 continue
-        backfill_steps()
+        if not needs_smoke:
+            backfill_steps()
         from onshape_browser import recipe_wait
         waits = rate_wait(by_bucket=True)
-        ready = [i for i in remaining if not recipe_wait(i, waits)]
-        wait = min((recipe_wait(i, waits) for i in remaining), default=0) if not ready else 0
+        candidates = [SMOKE_RECIPE] if needs_smoke else remaining
+        ready = [i for i in candidates if not recipe_wait(i, waits)]
+        wait = min((recipe_wait(i, waits) for i in candidates), default=0) if not ready else 0
         if wait > 0:
             write_state(phase="pacing", until=datetime.fromtimestamp(time.time() + wait, timezone.utc).isoformat(),
                         **state)
             log("pacing: an Onshape rate bucket is low (%s); next sitting in %d min" % (RATE_FILE.read_text().replace("\n", " ")[:300], wait // 60))
             time.sleep(wait)
             continue
-        batch = ready[:PER_SITTING]
+        if needs_smoke:
+            write_state(phase="smoke", sitting=[SMOKE_RECIPE], **state)
+            run_smoke(version, max_requests=max_requests)
+            continue
+        # A drawing companion needs most of a sitting's request budget (the builder's drawing reserve): at most one
+        # per sitting, built first.
+        drawings = [i for i in ready if i in drawing]
+        others = [i for i in ready if i not in drawing]
+        batch = (drawings[:1] + others)[:PER_SITTING]
         write_state(phase="building", sitting=batch, **state)
         log("sitting: %s" % " ".join(batch))
-        name, proof = run_sitting(batch)
+        name, proof = run_sitting(batch, max_requests=max_requests)
         results = proof.get("results") or []
         record_failures(results)
         ok = [r["id"] for r in results if r.get("status") == "ok"]

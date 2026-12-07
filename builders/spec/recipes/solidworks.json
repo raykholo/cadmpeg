@@ -1914,6 +1914,762 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "id": "P17",
+      "rev": 2,
+      "app": "solidworks",
+      "title": "Standard-table inch and metric threads",
+      "base": null,
+      "scripted": false,
+      "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3.175
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    3.175,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ANSI Unified Screw Threads",
+                "size": 0.25,
+                "designation": "1/4-20 UNC",
+                "pitch": 1.27,
+                "class": "2A",
+                "modeled": false,
+                "hand": "right",
+                "internal": false,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment."
+        },
+        "b": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    3,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ISO Metric profile",
+                "size": 6,
+                "designation": "M6x1",
+                "pitch": 1,
+                "class": "6g",
+                "modeled": true,
+                "hand": "right",
+                "internal": false,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: circle Ø6 centered at the origin on XY, Extrude 20 in +Z. Thread the outside face (3,0,10): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6g, right hand, full length 20, offset 0, Modeled on. Select the standard-table entry; do not sketch a thread profile. Inventor Thread is cosmetic only: skip b there."
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "hole_type": "simple",
+              "dia": 5,
+              "through_all": true,
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              }
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    2.5,
+                    0,
+                    5
+                  ],
+                  "normal": "-X"
+                }
+              },
+              "spec": {
+                "profile": "ISO Metric profile",
+                "size": 6,
+                "designation": "M6x1",
+                "pitch": 1,
+                "class": "6H",
+                "modeled": false,
+                "hand": "right",
+                "internal": true,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: rectangle 20 × 30 centered on XY, Extrude 10 in +Z. Simple Hole Ø5 through all at (0,0,10). Thread the inner cylindrical face (2.5,0,5): ISO Metric profile, size 6 mm, M6x1, pitch 1 mm, class 6H, right hand, full length 10, offset 0, Modeled off. Select the hole wall, not the outer faces."
+        },
+        "d": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 2.413
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    2.413,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ANSI Unified Screw Threads",
+                "size": 0.19,
+                "designation": "#10-32 UNF",
+                "pitch": 0.79375,
+                "class": "2A",
+                "modeled": true,
+                "hand": "right",
+                "internal": false,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design: on XY, fully constrained circle Ø4.826 (0.190 inch) centered at (0,0,0), Extrude 20 in +Z. Thread the outside cylindrical face (2.413,0,10): ANSI Unified Screw Threads, numbered size #10, designation #10-32 UNF, pitch 0.79375 mm (32 TPI), class 2A, right hand, full length 20, offset 0, Modeled on. Use the native standard table, not a helix or sweep."
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 2.413
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    2.413,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ANSI Unified Screw Threads",
+                "size": 0.19,
+                "designation": "#10-32 UNF",
+                "pitch": 0.79375,
+                "class": "2A",
+                "modeled": false,
+                "hand": "right",
+                "internal": false,
+                "full_length": true
+              }
+            }
+          ],
+          "source_text": "New design as d, with Modeled off (cosmetic); keep #10-32 UNF, class 2A, right hand, full length 20, offset 0."
+        },
+        "f": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "parameter",
+              "params": {
+                "name": "thread_len",
+                "value": 8,
+                "units": "mm"
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 3.175
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "thread",
+              "face": {
+                "face": {
+                  "contains": [
+                    3.175,
+                    0,
+                    10
+                  ],
+                  "normal": "+X"
+                }
+              },
+              "spec": {
+                "profile": "ANSI Unified Screw Threads",
+                "size": 0.25,
+                "designation": "1/4-20 UNC",
+                "pitch": 1.27,
+                "class": "2A",
+                "modeled": false,
+                "hand": "right",
+                "internal": false,
+                "full_length": false,
+                "length": 8,
+                "offset": 0,
+                "length_expression": "thread_len"
+              }
+            }
+          ],
+          "source_text": "New design as a (Ø6.35 × 20 rod, 1/4-20 UNC class 2A, right hand, cosmetic). Parameters: thread_len = 8 mm. Create this standalone user parameter first; untick Full Length and enter thread_len as the thread Length expression, Offset 0 from the top edge at z = 20. Change thread_len temporarily to 6 mm and check that the thread length follows, then restore 8 mm before saving."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic: 3 faces; standard-table diameter adjustment is checked by hand."
+        },
+        "b": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 180*pi, 3 faces, bbox [-3,-3,0] to [3,3,20]. Final volume, XY bounds and face count depend on the installed standard-table profile. Check modeled helical faces, M6x1, pitch 1 mm by hand."
+        },
+        "c": {
+          "volume": null,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "manual": "Before Thread: volume 6000-62.5*pi, 7 faces. Cosmetic: 7 faces; standard-table minor-diameter adjustment is checked by hand. Thread must reference the inner cylindrical face, M6x1 class 6H."
+        },
+        "d": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 116.45138*pi, 3 faces, bbox [-2.413,-2.413,0] to [2.413,2.413,20]. Modeled #10-32 UNF, pitch 0.79375 mm: final volume, XY bounds and face count depend on the installed table; check helical faces by hand."
+        },
+        "e": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 116.45138*pi, 3 faces, bbox [-2.413,-2.413,0] to [2.413,2.413,20]. Cosmetic #10-32 UNF: 3 faces; check standard-table diameter adjustment by hand."
+        },
+        "f": {
+          "volume": null,
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              20
+            ]
+          ],
+          "manual": "Before Thread: volume 201.6125*pi, 3 faces, bbox [-3.175,-3.175,0] to [3.175,3.175,20]. Cosmetic 1/4-20 UNC: 3 faces; check standard-table diameter adjustment and live thread Length expression thread_len, standalone user parameter 8 mm, offset 0 from z=20. Changing thread_len to 6 mm must change length; restore 8 mm."
+        }
+      },
+      "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+    },
+    {
+      "id": "P18",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Feature pattern with its seed on an earlier body",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    60,
+                    40,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "plate"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    80,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    90,
+                    10,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance",
+              "name": "block"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 5
+              },
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    5,
+                    5,
+                    5
+                  ],
+                  "r": 2
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "-",
+              "op": "cut",
+              "extent": "distance",
+              "name": "seed_cut"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "seed_cut",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 10
+              }
+            }
+          ],
+          "source_text": "Earlier-body feature pattern. In one part, make body A: a fully constrained XY rectangle x 0\u202660, y 0\u202640, extruded +Z by 5. Next make body B with a separate New Body extrude: XY rectangle x 80\u202690, y 0\u202610, extruded +Z by 10; do not join the bodies. Only after B exists, sketch a \u00d84 circle at (5, 5, 5) on A\u2019s top face and cut 5 downward through A. Name this cut seed_cut. Then linear feature-pattern seed_cut along +X, 3 total instances including the seed, spacing 10; use a feature pattern, not a body or sketch pattern. Hole centers are (5,5), (15,5), (25,5). Keep B unchanged. Save as P18a. We expect two solids, 15 faces (9 on A, 6 on B), volume 13000 \u2212 60\u03c0 = 12811.50 mm\u00b3, and bounding box (0,0,0)\u2026(90,40,10)."
+        }
+      },
+      "source_text": "Earlier-body feature pattern. In one part, make body A: a fully constrained XY rectangle x 0\u202660, y 0\u202640, extruded +Z by 5. Next make body B with a separate New Body extrude: XY rectangle x 80\u202690, y 0\u202610, extruded +Z by 10; do not join the bodies. Only after B exists, sketch a \u00d84 circle at (5, 5, 5) on A\u2019s top face and cut 5 downward through A. Name this cut seed_cut. Then linear feature-pattern seed_cut along +X, 3 total instances including the seed, spacing 10; use a feature pattern, not a body or sketch pattern. Hole centers are (5,5), (15,5), (25,5). Keep B unchanged. Save as P18a. We expect two solids, 15 faces (9 on A, 6 on B), volume 13000 \u2212 60\u03c0 = 12811.50 mm\u00b3, and bounding box (0,0,0)\u2026(90,40,10).",
+      "expect": {
+        "a": {
+          "volume": 12811.5,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              90,
+              40,
+              10
+            ]
+          ],
+          "manual": "Two solids; 15 faces: 9 on the perforated plate and 6 on the unchanged block. Feature order: plate, new-body block, seed cut on plate, linear feature pattern (3 total, +X pitch 10)."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "id": "P20",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Multi-body through-all cut with explicit body scope",
+      "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x −20…−10, y 0…20, extrude 10 upward (+Z). On XY sketch a second rectangle x 10…20, y 0…20, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x −15…15, y 15…25. Cut-extrude Through All toward −Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm³, 16 planar faces, bounding box (−20,0,0) to (20,20,10) mm.",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    -20,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    -10,
+                    20,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "name": "first",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    20,
+                    20,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "name": "second",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 10
+              },
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    -15,
+                    15,
+                    10
+                  ],
+                  "p2": [
+                    15,
+                    25,
+                    10
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "-",
+              "op": "cut",
+              "extent": "through_all",
+              "body_scope": "all"
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x −20…−10, y 0…20, extrude 10 upward (+Z). On XY sketch a second rectangle x 10…20, y 0…20, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x −15…15, y 15…25. Cut-extrude Through All toward −Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm³, 16 planar faces, bounding box (−20,0,0) to (20,20,10) mm."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 5,
+              "set": {
+                "body_scope": "second"
+              }
+            }
+          ],
+          "source_text": "b: from a, edit only the cut Feature scope to Selected bodies, turn Auto-select off and select only the second block (positive X). Save as P20b. Expected: two bodies, volume 3750 mm³, 14 planar faces, same bounding box."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 3500,
+          "bbox": [
+            [
+              -20,
+              0,
+              0
+            ],
+            [
+              20,
+              20,
+              10
+            ]
+          ],
+          "size": [
+            40,
+            20,
+            10
+          ],
+          "solids": 2,
+          "faces": 16
+        },
+        "b": {
+          "volume": 3750,
+          "bbox": [
+            [
+              -20,
+              0,
+              0
+            ],
+            [
+              20,
+              20,
+              10
+            ]
+          ],
+          "size": [
+            40,
+            20,
+            10
+          ],
+          "solids": 2,
+          "faces": 14
+        }
+      },
+      "scripted": true
+    },
+    {
       "base": null,
       "variants": {
         "a": {
@@ -6951,6 +7707,131 @@
       "expect": {},
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "id": "F42",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Split face with a dependent pocket",
+      "base": null,
+      "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history.",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    40,
+                    20,
+                    0
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "split",
+              "params": {
+                "method": "face",
+                "tool": {
+                  "base": "YZ",
+                  "offset": 20
+                },
+                "faces": [
+                  {
+                    "face": {
+                      "contains": [
+                        10,
+                        10,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "sketch",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    10,
+                    10,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "dims": true,
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    5,
+                    5,
+                    10
+                  ],
+                  "p2": [
+                    15,
+                    15,
+                    10
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 3,
+              "direction": "-",
+              "op": "cut",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Inventor, Fusion, Solid Edge and Onshape onlyA block x 0…40, y 0…20, z 0…10. Split only the top face with the YZ work plane offset 20 mm (x = 20). On the left split face, sketch a rectangle from (5, 5, 10) to (15, 15, 10), fully dimensioned, then Extrude Cut 3 mm down. Keep the split and the face-supported pocket sketch in the history; do not replace the support with an independent origin-offset plane (a zero-offset reference plane linked to the selected face is acceptable). We expect one solid, volume 7700 mm³, bounding box (0, 0, 0) to (40, 20, 10) mm, and 12 faces: seven after the split, plus four pocket walls and its floor.How: New design in mm with history enabled. Sketch on XY, rectangle (0, 0) to (40, 20), dimensioned from the origin; Extrude 10 up, New Body. Construct an offset plane from YZ, distance 20. Modify → Split Face: select only the top face, splitting tool the offset plane, extend enabled. Create Sketch on the left top face (pick (10, 10, 10)), draw and dimension the rectangle above, Finish Sketch, Extrude Cut 3 down. Save as F42a. Solid Edge: Split Face, then a sketch on that face and Cutout. Check the sketch support and split feature in the saved history."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 7700,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              40,
+              20,
+              10
+            ]
+          ],
+          "faces": 12,
+          "manual": "One solid; seven faces after Split Face, twelve after the pocket. The pocket sketch must reference the left split face."
+        }
+      },
+      "scripted": false,
+      "why_not": "not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the builder has no Split Line adapter"
     },
     {
       "base": null,

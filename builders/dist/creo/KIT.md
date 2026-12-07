@@ -205,3 +205,7 @@ tell me what to fix from the measured numbers. Twins with a "single_change" are 
 skip those once their base passes. After each part I click Make the zip on the page and send the zip to Dutchy in
 a Discord direct message.
 ```
+
+## Probe run
+
+In the builder page, tick **Probe run**, then click Run. Leave Creo alone while it tries P01a and P01b, then checks the unfinished revolve (P02a) and hole (P03a) routes. Send `probe-results.json` from the working folder. It records each command and check, including failures, and continues to the next step. These commands have never been tried in Creo; the first run tells us which ones need correcting. Normal runs guard each step and stop a recipe if its check fails.

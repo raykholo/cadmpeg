@@ -299,12 +299,15 @@ class EnvironmentReads(unittest.TestCase):
         # whenever the variable was unset (every volunteer): CStr keeps a String Nothing as Nothing.
         rule = (DIST / 'inventor/build_inventor.vb').read_text()
         self.assertNotIn('CStr(Environment.GetEnvironmentVariable(', rule)
+        self.assertNotIn('CStr(System.Environment.GetEnvironmentVariable(', rule)
         self.assertNotRegex(rule, r'GetEnvironmentVariable\([^()]*\)\.')
 
 
 class Versions(unittest.TestCase):
     def test_the_builders_carry_a_new_version(self):
-        self.assertIn('2026.12.02.1', (DIST / 'inventor/build_inventor.py').read_text())
+        # The built script carries the emitter's version (bumped whenever the Inventor output changes).
+        version = re.search(r"^BUILDER_VERSION = '([0-9.]+)'", (ROOT / 'builders/gen/emit_inventor.py').read_text(), re.M).group(1)
+        self.assertIn(version, (DIST / 'inventor/build_inventor.py').read_text())
 
 
 if __name__ == '__main__':

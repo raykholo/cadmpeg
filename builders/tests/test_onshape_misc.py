@@ -10,7 +10,7 @@ class AppearanceRecorder(Recorder):
         self.metadata_status = 200
 
     def call(self, method, path, query=None, body=None, raw=False):
-        if method == 'POST' and (path.startswith('/metadata/') or path.endswith('/face/appearances')):
+        if method == 'POST' and path.startswith('/metadata/'):
             self.metadata.append((path, body))
             return self.metadata_status, {}
         return super().call(method, path, query, body, raw)
@@ -26,10 +26,9 @@ class AppearanceTest(unittest.TestCase):
     def test_appearance_recipes_keep_p01a_feature_json(self):
         baseline, original = build('P01a')
         self.assertEqual(baseline['status'], 'ok')
-        for recipe in ('P15a', 'P15b'):
-            row, client = build(recipe)
-            self.assertEqual(row['status'], 'ok', row['error'])
-            self.assertEqual(client.features, original.features)
+        row, client = build('P15a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(client.features, original.features)
 
     def test_part_red_metadata(self):
         builder, client = self.builder('P15a')
@@ -40,17 +39,18 @@ class AppearanceTest(unittest.TestCase):
                 'color': {'red': 255, 'green': 0, 'blue': 0}, 'opacity': 255}}]})])
         self.assertEqual(client.features, [])
 
-    def test_blue_top_face_preserves_part_red(self):
-        builder, client = self.builder('P15b')
+    def test_face_appearance_is_not_scripted_before_any_request(self):
         row = design('P15b')
-        self.assertNotIn('not_scripted', row)
-        for op in row['ops']:
-            if op.get('op') == 'appearance':
-                builder.app_specific(op)
-        self.assertEqual(len(client.metadata), 2)
-        self.assertEqual(client.metadata[-1], ('/partstudios/d/d/w/w/e/e/face/appearances', {
-            'faceIds': ['topFace'], 'appearance': {'color': {'red': 0, 'green': 0, 'blue': 255}, 'opacity': 255}}))
+        reason = ('this builder sets appearance through the part metadata endpoint, which addresses parts only '
+                  '(iden p/pi); it writes no face appearance')
+        self.assertIn(reason, row['not_scripted'])
+        self.assertNotIn('Onshape has no', row['not_scripted'])
         self.assertEqual(row['ops'][-1]['params']['target']['face'], {'contains': [0, 0, 10], 'normal': '+Z'})
+        builder, client = self.builder('P15b')
+        with self.assertRaisesRegex(runtime.NotScripted, 'part metadata endpoint'):
+            builder.app_specific(row['ops'][-1])
+        self.assertEqual(client.metadata, [])
+        self.assertEqual(client.log, [])
 
     def test_refused_metadata_fails(self):
         builder, client = self.builder('P15a')

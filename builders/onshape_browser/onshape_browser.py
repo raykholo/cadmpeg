@@ -119,7 +119,12 @@ def bucket_waits():
 
 
 def recipe_wait(recipe, waits):
-    return max((waits.get(b, 0) for b in read_json(RECIPE_BUCKETS).get(recipe, [])), default=0)
+    return max((waits.get(b, 0) for b in recipe_bucket_history().get(recipe, [])), default=0)
+
+
+def recipe_bucket_history():
+    return {recipe: [b for b in buckets if not b.endswith("/featurescript")]
+            for recipe, buckets in read_json(RECIPE_BUCKETS).items()}
 
 
 # Runs inside the onshape.com page. Returns status, body text and any Retry-After header.
@@ -170,7 +175,7 @@ class BrowserClient:
         """One request in the page. raw=True returns (status, bytes) of a file download."""
         bucket = rate_bucket(path)
         if getattr(self, "recipe", None):
-            history = read_json(RECIPE_BUCKETS)
+            history = recipe_bucket_history()
             if bucket not in history.get(self.recipe, []):
                 history[self.recipe] = sorted(set(history.get(self.recipe, [])) | {bucket})
                 try:
@@ -296,23 +301,6 @@ def snapshot_indices(features):
     return sorted(wanted)
 
 
-FINAL_SCRIPT = """function(context is Context, queries is map) {
-  var out = {"bodies": [], "created": {}};
-  for (var b in evaluateQuery(context, qAllModifiableSolidBodies())) {
-    var faces = [];
-    for (var f in evaluateQuery(context, qOwnedByBody(b, EntityType.FACE)))
-      faces = append(faces, {"id": transientQueriesToStrings(f), "s": toString(try silent(evSurfaceDefinition(context, {"face": f})))});
-    var edges = [];
-    for (var e in evaluateQuery(context, qOwnedByBody(b, EntityType.EDGE)))
-      edges = append(edges, {"id": transientQueriesToStrings(e), "c": toString(try silent(evCurveDefinition(context, {"edge": e}))),
-                             "ends": toString(try silent(evEdgeTangentLines(context, {"edge": e, "parameters": [0, 1]})))});
-    out.bodies = append(out.bodies, {"id": transientQueriesToStrings(b), "faces": faces, "edges": edges});
-  }
-  for (var fid in [%s]) out.created[fid] = transientQueriesToStrings(evaluateQuery(context, qCreatedBy(makeId(fid))));
-  return out;
-}"""
-
-
 def wait_translation(client, job):
     """Poll a translation while it is ACTIVE. A large export takes minutes: back off 2, 4, 8, then 15 s between polls,
     for at most STEP_EXPORT_WAIT_S, so a slow export costs a few requests instead of ending ACTIVE after 20 quick ones."""
@@ -326,7 +314,7 @@ def wait_translation(client, job):
 
 
 def fetch_bundle(client, did, wid, eid, out):
-    """Write a .onshape-bundle of one Part Studio over the session. Returns (bundle bytes written, requests)."""
+    """Write a pinned Part Studio or assembly bundle over the session; return requests."""
     before = client.calls
     files, sources = {}, {}
     mid = ok(client, "GET", "/documents/d/%s/w/%s/currentmicroversion" % (did, wid))["microversion"]
@@ -338,8 +326,70 @@ def fetch_bundle(client, did, wid, eid, out):
     name = ok(client, "GET", "/documents/%s" % did)["name"]
     tabs = ok(client, "GET", "/documents/d/%s/m/%s/elements" % (did, mid))
     tab = next((t for t in tabs if t.get("id") == eid), None)
-    if not tab or tab.get("elementType") != "PARTSTUDIO":
+    if not tab or tab.get("elementType") not in ("PARTSTUDIO", "ASSEMBLY"):
         raise RuntimeError("element %s is not a Part Studio" % eid)
+    elements, external = [], []
+
+    def studio(element_id):
+        return fetch_partstudio(client, did, wid, element_id, mid, out, add)
+
+    def visit(element_id):
+        if any(e["id"] == element_id for e in elements):
+            return
+        t = next((t for t in tabs if t.get("id") == element_id), None)
+        if not t or t.get("elementType") not in ("ASSEMBLY", "PARTSTUDIO"):
+            raise RuntimeError("unsupported instantiated element %s" % element_id)
+        record = {"id": element_id, "name": t.get("name"), "type": t["elementType"]}
+        elements.append(record)
+        if t["elementType"] == "PARTSTUDIO":
+            record["files"] = studio(element_id)
+            return
+        base = "/assemblies/d/%s/m/%s/e/%s" % (did, mid, element_id)
+        prefix = "assemblies/%s" % element_id
+        definition = ok(client, "GET", base,
+                        "includeMateFeatures=true&includeMateConnectors=true&includeNonSolids=true&excludeSuppressed=false")
+        add(prefix + "/definition.json", definition, "m")
+        add(prefix + "/features.json", ok(client, "GET", base + "/features"), "m")
+        record["files"] = {"definition": prefix + "/definition.json", "features": prefix + "/features.json"}
+        references = list(definition.get("parts", []))
+        for assembly in [definition.get("rootAssembly", {})] + definition.get("subAssemblies", []):
+            references.extend(assembly.get("instances", []))
+        for ref in references:
+            target = ref.get("elementId")
+            if not target:
+                continue
+            document = ref.get("documentId") or did
+            if document != did:
+                entry = {"documentId": document, "elementId": target,
+                         "microversionId": ref.get("documentMicroversion") or ref.get("microversionId")}
+                if entry not in external:
+                    external.append(entry)
+            else:
+                reference_mid = ref.get("documentMicroversion")
+                if reference_mid and reference_mid != mid:
+                    raise RuntimeError("local assembly reference is not at the pinned microversion")
+                visit(target)
+
+    visit(eid)
+    if ok(client, "GET", "/documents/d/%s/w/%s/currentmicroversion" % (did, wid))["microversion"] != mid:
+        raise RuntimeError("the document changed during the fetch; run it again")
+    sources["manifest.json"] = {"microversion": mid, "path_kind": "m"}
+    manifest = {
+        "schema": "dutchman.onshape-bundle/1",
+        "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "fetcher": "browser-session fixture builder", "api_version": "v10",
+        "document": {"id": did, "name": name, "workspace_or_version": "w", "wvid": wid, "microversion": mid},
+        "root_element": eid, "elements": elements,
+        "external": external, "calls": client.calls - before, "consistent": True, "file_sources": sources}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for member, data in files.items():
+            z.writestr(member, data)
+        z.writestr("manifest.json", json.dumps(manifest, indent=2))
+    return client.calls - before
+
+
+def fetch_partstudio(client, did, wid, eid, mid, out, add):
+    """Capture one studio; retain the legacy standalone member serialization."""
     base = "/partstudios/d/%s/m/%s/e/%s" % (did, mid, eid)
     prefix = "partstudios/%s" % eid
     features = ok(client, "GET", base + "/features", "rollbackBarIndex=-1&includeGeometryIds=true&noSketchGeometry=false")
@@ -376,24 +426,7 @@ def fetch_bundle(client, did, wid, eid, out):
         paths["step"] = prefix + "/export.step"
     add(prefix + "/sketches.json", ok(client, "GET", base + "/sketches"), "m")
     paths["sketches"] = prefix + "/sketches.json"
-    fids = ", ".join(json.dumps(f["featureId"]) for f in flist)
-    add(prefix + "/featurescript-final.json",
-        ok(client, "POST", base + "/featurescript", body={"script": FINAL_SCRIPT % fids, "queries": {}}), "m")
-    if ok(client, "GET", "/documents/d/%s/w/%s/currentmicroversion" % (did, wid))["microversion"] != mid:
-        raise RuntimeError("the document changed during the fetch; run it again")
-    sources["manifest.json"] = {"microversion": mid, "path_kind": "m"}
-    manifest = {
-        "schema": "dutchman.onshape-bundle/1",
-        "fetched_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "fetcher": "browser-session fixture builder", "api_version": "v10",
-        "document": {"id": did, "name": name, "workspace_or_version": "w", "wvid": wid, "microversion": mid},
-        "root_element": eid, "elements": [{"id": eid, "name": tab.get("name"), "type": "PARTSTUDIO", "files": paths}],
-        "external": [], "calls": client.calls - before, "consistent": True, "file_sources": sources}
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
-        for member, data in files.items():
-            z.writestr(member, data)
-        z.writestr("manifest.json", json.dumps(manifest, indent=2))
-    return client.calls - before
+    return paths
 
 
 def queue_step(bundle, did, wid, eid, mid):
@@ -485,7 +518,8 @@ def bundle_fetcher(client):
         files = [bundle.name]
         with zipfile.ZipFile(bundle) as z:
             steps = [n for n in z.namelist() if n.endswith("/export.step")]
-            if len(steps) == 1:
+            manifest = json.loads(z.read("manifest.json"))
+            if len(steps) == 1 and not any(e.get("type") == "ASSEMBLY" for e in manifest["elements"]):
                 (root / (design_id + ".step")).write_bytes(z.read(steps[0]))
                 files.append(design_id + ".step")
         return files, calls

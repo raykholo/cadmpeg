@@ -513,6 +513,10 @@
   "scripted": false,
   "why_not": "We checked the public SDK Relations3d.AddRigidSet (occurrence count and array); a documented signature does not resolve the measured rigid-set failure. We have no verified locked 30-degree joint path through Relations3d.AddAngular, AddAxial with FixedRotate, or a rigid set: measured on Solid Edge 2026 (2026-11-23), Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint"
  },
+ "F42a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "P01a": {
   "scripted": true,
   "why_not": ""
@@ -664,6 +668,42 @@
  "P16a": {
   "scripted": true,
   "why_not": ""
+ },
+ "P17a": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "Thread feature adapter and standard-table designation lookup are not implemented in this builder."
+ },
+ "P18a": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026's type libraries list TargetDesignBodyOption for choosing the design body a feature changes, but it has not been run on our Solid Edge test PC yet, so a cut and its feature pattern aimed at an earlier body after a second new body are refused rather than built unchecked"
+ },
+ "P20a": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
+ },
+ "P20b": {
+  "scripted": false,
+  "why_not": "Solid Edge 2026's type libraries list AddThroughAllMultiBody and TargetDesignBodyOption for a cut that chooses its design bodies, but neither has been run on our Solid Edge test PC yet, so a scoped cut is refused rather than built unchecked"
  },
  "S01a": {
   "scripted": true,
