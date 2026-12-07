@@ -95,12 +95,18 @@ def enum_namespace(group):
     return NS(**ENUMS[group])
 
 
+# The open design's type (1 parametric, 0 direct). Real Fusion: a sketch dimension made in a direct design has no parameter.
+DESIGN_TYPE = [1]
+
+
 class EnumProperties(NS):
     def __setattr__(self, name, value):
         group = {'designType': 'DesignTypes', 'distanceDisplayUnits': 'DistanceUnits',
                  'continuity': 'SurfaceContinuityTypes'}.get(name)
         if group:
             validate_enum(group, value)
+        if name == 'designType':
+            DESIGN_TYPE[0] = value
         super().__setattr__(name, value)
 
 
@@ -168,7 +174,7 @@ REFUSE_DIMENSIONS = set()
 class Dimension:
     def __init__(self, sketch, args, driving):
         self.sketch, self.args = sketch, args
-        self.parameter = Parameter(sketch.log)
+        self.parameter = Parameter(sketch.log) if DESIGN_TYPE[0] != 0 else None
         self._driving = False
         if driving and len(args) == 4:
             b = args[1]; axis = {1:'x', 2:'y', 0:'aligned'}[args[2]]
@@ -461,6 +467,7 @@ class Curves(NS):
 class Sketch:
     def __init__(self, log, plane):
         self.log, self.plane = log, plane
+        self._direct = DESIGN_TYPE[0] == 0
         self.name = 'Sketch'
         self.isFullyConstrained = True
         self.originPoint = SketchPoint(Point(0, 0, 0))
@@ -507,6 +514,13 @@ class Sketch:
             ('addHorizontal', 'addVertical', 'addVerticalPoints', 'addHorizontalPoints', 'addCoincident', 'addFixed')})
         self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension,
                                    addRadialDimension=self.dimension)
+
+    @property
+    def healthState(self):
+        # Real Fusion: a sketch made in a direct design has no history entry; reading its health raises (F50b, 2707.1.23).
+        if self._direct:
+            raise RuntimeError('2 : InternalValidationError : iDcSketch')
+        return ENUMS['FeatureHealthStates']['HealthyFeatureHealthState']
 
     @property
     def profiles(self):
@@ -1059,6 +1073,8 @@ class FeatureCollection:
             obj.bodies = Items([self.root.bRepBodies[-1]])
         if self.kind == 'joint':
             obj.jointMotion.jointType = getattr(inp, 'motion_type', 0)
+        if hasattr(self, 'root'):
+            self.root.timeline.insert(obj)
         return obj
 
     def mirror_occurrences(self, inp):
@@ -1612,6 +1628,35 @@ def sheet_metal(root, log):
     root.createFlatPattern = create_flat_pattern
 
 
+class Timeline:
+    def __init__(self, log):
+        self.log, self.items, self._marker = log, [], 0
+
+    @property
+    def count(self):
+        return len(self.items)
+
+    @property
+    def markerPosition(self):
+        return self._marker
+
+    @markerPosition.setter
+    def markerPosition(self, position):
+        if not 0 <= position <= self.count:
+            raise RuntimeError('Timeline marker out of range')
+        self._marker = position
+        self.log.append(('timeline_marker', position))
+
+    def moveToEnd(self):
+        self._marker = self.count
+        self.log.append(('timeline_end',))
+
+    def insert(self, obj):
+        obj.timelineObject = NS(index=self._marker, isSuppressed=False)
+        self.items.insert(self._marker, obj)
+        self._marker += 1
+        for index, item in enumerate(self.items):
+            item.timelineObject.index = index
 class ConstraintRows(Items):
     def createAlignDefinition(self, e1, e2, offset):
         return NS(e1=e1, e2=e2, offset=number(offset), isFlipped=False)
@@ -1658,9 +1703,15 @@ def make_root(log):
     root = NS(name='Root',bRepBodies=Items(),xYConstructionPlane=base_plane('XY', (0, 0, 1)),
               xZConstructionPlane=base_plane('XZ', (0, -1, 0)), yZConstructionPlane=base_plane('YZ', (1, 0, 0)),
               xConstructionAxis='X',yConstructionAxis='Y',zConstructionAxis='Z')
+    root.timeline = Timeline(log)
     def sketch_add(plane):
         log.append(('sketch',plane if isinstance(plane,str) else 'face'))
-        return Sketch(log,plane)
+        sketch = Sketch(log,plane)
+        if getattr(root, "design", None) is None or getattr(root.design, "designType", 1) != 0:
+            root.timeline.insert(sketch)
+        else:
+            sketch.timelineObject = None
+        return sketch
     root.sketches = NS(add=sketch_add)
     root.features = NS(**{k+'Features':FeatureCollection(log,k) for k in
         ('extrude','revolve','hole','fillet','chamfer','rectangularPattern','circularPattern','shell','thread',
@@ -1686,6 +1737,7 @@ def make_root(log):
     root.joints = FeatureCollection(log,'joint')
     root.joints.root = root
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
+    root.jointOrigins.root = root
     root.assemblyConstraintSets = ConstraintSets(log)
     def axis_input():
         inp = NS()
@@ -2125,6 +2177,9 @@ def make_api():
                 designSheetMetalRules=SheetMetalRules(log), librarySheetMetalRules=library_rules,
                 appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
+    design.timeline = root.timeline
+    root.design = design
+    DESIGN_TYPE[0] = 1
     def set_suppressed(entities, flag):
         log.append(('suppress', len(entities), flag))
         for entity in entities:
@@ -2147,6 +2202,7 @@ def make_api():
     def add_doc(kind):
         validate_enum('DocumentTypes', kind)
         design.rootComponent = make_root(log)
+        design.timeline = design.rootComponent.timeline
         design.designSheetMetalRules = SheetMetalRules(log)
         log.append(('document', kind))
         return doc
