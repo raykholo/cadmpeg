@@ -253,9 +253,6 @@ fn authored_design_history_keeps_sketches_constraints_and_operations() {
     let [group] = groups.as_slice() else {
         panic!("Fillet group")
     };
-    // The Pocket is a member of the Fillet's Body: its edges are records of
-    // the state after it, an evaluation, so the selection keeps its source
-    // token, and the state holds the edge the source names (§5.4).
     let EdgeSelection::Native(native) = &group.edges else {
         panic!("Fillet.Edge1 names an edge of a Body state")
     };
@@ -311,6 +308,81 @@ fn authored_design_history_keeps_sketches_constraints_and_operations() {
             && direction.y.abs() < LENGTH_TOLERANCE
             && (direction.z.abs() - 1.0).abs() < LENGTH_TOLERANCE,
         "Fillet.Edge1 direction: {direction:?}"
+    );
+    let fillet = decoded
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| {
+            feature.native_ref.as_deref()
+                == Some(crate::native::native_id("object", "Fillet").as_str())
+        })
+        .unwrap();
+    let fillet = cadmpeg_core::serde_erase::json::to_value(&fillet.definition.operation).unwrap();
+    let edges = &fillet["value"]["sets"][0]["edges"];
+    assert_eq!(edges["at"]["kind"], "input");
+    let resolved = &edges["picks"]["value"][0]["resolved"];
+    assert_eq!(resolved.as_array().map(Vec::len), Some(1));
+    assert_eq!(resolved[0]["kind"], "edge");
+    assert_eq!(resolved[0]["value"], edge.id.as_str());
+}
+
+#[test]
+fn dress_up_after_a_member_that_changes_no_solid_pins_its_edges_to_its_base_state() {
+    let bytes = include_bytes!("../../../../corpus/freecad_fcstd/fixtures/design_history.FCStd");
+    let bytes = crate::test_support::test_archive::rewrite_entry(bytes, "Document.xml", |xml| {
+        let xml = std::str::from_utf8(xml).unwrap();
+        let group =
+            "<Link value=\"PocketSketch\"/>\n                        <Link value=\"Pocket\"/>";
+        assert_eq!(xml.matches(group).count(), 1);
+        xml.replace(
+            group,
+            "<Link value=\"Pocket\"/>\n                        <Link value=\"PocketSketch\"/>",
+        )
+        .into_bytes()
+    });
+    let decoded = FcstdCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    let fillet = decoded
+        .ir()
+        .design
+        .features
+        .iter()
+        .find(|feature| {
+            feature.native_ref.as_deref()
+                == Some(crate::native::native_id("object", "Fillet").as_str())
+        })
+        .unwrap();
+    let fillet = cadmpeg_core::serde_erase::json::to_value(&fillet.definition.operation).unwrap();
+    let edges = &fillet["value"]["sets"][0]["edges"];
+    assert_eq!(edges["at"]["kind"], "pinned");
+    assert_eq!(edges["at"]["value"]["kind"], "after");
+    assert_eq!(
+        edges["at"]["value"]["value"]["value"],
+        "fcstd:design:feature#Pocket"
+    );
+    let pocket = crate::test_support::state_of(decoded.ir(), "Pocket", false).unwrap();
+    let resolved = edges["picks"]["value"][0]["resolved"][0]["value"]
+        .as_str()
+        .unwrap();
+    assert!(
+        pocket
+            .geometry
+            .edges
+            .iter()
+            .any(|edge| edge.id.as_str() == resolved),
+        "Fillet.Edge1 resolves to {resolved}, an edge of the Pocket state"
+    );
+    let findings = cadmpeg_ir::validate_neutral(decoded.ir(), Vec::new())
+        .unwrap()
+        .findings;
+    assert!(
+        findings
+            .iter()
+            .all(|finding| { finding.entity.as_deref() != Some("fcstd:design:feature#Fillet") }),
+        "{findings:#?}"
     );
 }
 
