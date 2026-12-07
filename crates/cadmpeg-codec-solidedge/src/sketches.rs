@@ -338,24 +338,29 @@ pub(crate) fn project(
     let mut entities = Vec::new();
     let mut unstated = 0_usize;
     for entry in listed {
-        let Kind::Function(Some(_)) = &entry.kind else {
-            continue;
-        };
-        let Some(object) = cluster.object(entry.object) else {
-            continue;
-        };
-        if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
-            continue;
-        }
-        let Some(stored) = profile_word(&object) else {
-            continue;
-        };
-        let Ok(profile_id) = stored else {
-            losses.push(SolidEdgeLossCode::SketchUnread.note(format!(
-                "feature object {:#x} stores no profile identifier; no sketch is stated",
-                entry.object
-            )));
-            continue;
+        let profile_id = if matches!(&entry.kind, Kind::Other(class) if class == PROFILE_CLASS) {
+            entry.object
+        } else {
+            let Kind::Function(Some(_)) = &entry.kind else {
+                continue;
+            };
+            let Some(object) = cluster.object(entry.object) else {
+                continue;
+            };
+            if types.class_name(object.form, object.flags) != Some(PART_CLASS) {
+                continue;
+            }
+            let Some(stored) = profile_word(&object) else {
+                continue;
+            };
+            let Ok(profile_id) = stored else {
+                losses.push(SolidEdgeLossCode::SketchUnread.note(format!(
+                    "feature object {:#x} stores no profile identifier; no sketch is stated",
+                    entry.object
+                )));
+                continue;
+            };
+            profile_id
         };
         if !claimed.insert(profile_id) {
             losses.push(SolidEdgeLossCode::SketchUnread.note(format!(
@@ -387,6 +392,17 @@ pub(crate) fn project(
             .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
         ctx.charge_entities(1, "project Solid Edge sketch")?;
         let id = sketch_id(profile_id);
+        if matches!(&entry.kind, Kind::Other(class) if class == PROFILE_CLASS) {
+            if let Some(feature) = ir
+                .design
+                .features
+                .iter_mut()
+                .find(|feature| feature.id == feature_id(entry.object))
+            {
+                feature.definition.operation = FeatureOperation::Sketch(id.clone());
+                feature.unstated = None;
+            }
+        }
         sketches.push(Sketch {
             id: id.clone(),
             owner: feature_id(entry.object),

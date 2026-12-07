@@ -1495,3 +1495,98 @@ fn full_decode_states_folder_members_as_features_and_reports_the_folder() {
     assert!(codes.iter().any(|code| code == "feature.folder-unread"));
     assert!(!codes.iter().any(|code| code == "feature.kind-unknown"));
 }
+
+#[test]
+fn part_history_with_pending_operands_and_profile_validates() {
+    use test_support::Feature;
+    let result = decode(test_support::feature_document(&[
+        Feature::Part("JMProtrusionFunction"),
+        Feature::Part("JMCutoutFunction"),
+        Feature::Part("JMRoundFunction"),
+        Feature::Group,
+        Feature::Other("CLSID_JProfile"),
+        Feature::Part("JMMysteryFunction"),
+    ]));
+    assert_eq!(result.ir().design.features.len(), 6);
+    assert!(matches!(
+        result.ir().design.features[4].definition.operation,
+        cadmpeg_ir::design::feature::FeatureOperation::Unresolved {
+            family: cadmpeg_ir::design::feature::OperationFamily::Sketch,
+            ..
+        }
+    ));
+    assert!(result
+        .ir()
+        .design
+        .features
+        .iter()
+        .all(|feature| feature.unstated == Some(cadmpeg_ir::topology::Unstated::Members)));
+    assert!(loss_codes(&result)
+        .iter()
+        .any(|code| code == "sketch.unread"));
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    let report = cadmpeg_ir::validate::validate_neutral(&ir, Vec::new()).unwrap();
+    assert!(report.is_ok(), "{report:?}");
+}
+
+#[test]
+fn standalone_profile_decodes_as_a_sketch_and_validates() {
+    let result = decode(test_support::standalone_profile_document());
+    let ir = result.ir();
+    assert_eq!(ir.design.sketches.len(), 1);
+    assert_eq!(ir.design.sketch_entities.len(), 1);
+    assert!(ir.design.features[0].unstated.is_none());
+    assert!(matches!(&ir.design.features[0].definition.operation,
+        cadmpeg_ir::design::feature::FeatureOperation::Sketch(id) if id == &ir.design.sketches[0].id));
+    let mut ir = ir.clone();
+    ir.source = None;
+    let report = cadmpeg_ir::validate::validate_neutral(&ir, Vec::new()).unwrap();
+    assert!(report.is_ok(), "{report:?}");
+}
+
+#[test]
+fn cutout_with_unread_targets_validates_as_partly_read() {
+    use cadmpeg_ir::design::feature::FeatureOperation;
+    use cadmpeg_ir::design::options::{Boolean, BooleanOp};
+    use test_support::{Member2d, ProfileFrame, Slot, Slots};
+    let result = decode(test_support::extent_document(
+        "JMCutoutFunction",
+        &ProfileFrame {
+            origin: [0.0; 3],
+            normal: [0.0, 0.0, 1.0],
+            x_axis: [1.0, 0.0, 0.0],
+        },
+        &[
+            Member2d::Line([0.0, 0.0, 1.0, 0.0]),
+            Member2d::Line([1.0, 0.0, 1.0, 1.0]),
+            Member2d::Line([1.0, 1.0, 0.0, 1.0]),
+            Member2d::Line([0.0, 1.0, 0.0, 0.0]),
+        ],
+        Slots {
+            kind: Slot::Double(13.0),
+            side: Slot::Double(2.0),
+            third: Slot::Double(0.01),
+            angle: Slot::Empty,
+        },
+    ));
+    let feature = &result.ir().design.features[0];
+    let FeatureOperation::Extrude(extrude) = &feature.definition.operation else {
+        panic!("the cutout has a decoded extrusion");
+    };
+    assert_eq!(
+        extrude.output.boolean,
+        Some(Boolean::Apply {
+            op: BooleanOp::Cut,
+            targets: None,
+        })
+    );
+    assert_eq!(
+        feature.unstated,
+        Some(cadmpeg_ir::topology::Unstated::Members)
+    );
+    let mut ir = result.ir().clone();
+    ir.source = None;
+    let report = cadmpeg_ir::validate::validate_neutral(&ir, Vec::new()).unwrap();
+    assert!(report.is_ok(), "{report:?}");
+}
