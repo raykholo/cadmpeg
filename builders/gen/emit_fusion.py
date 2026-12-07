@@ -1461,6 +1461,27 @@ def build(design, recipe, adsk, component=None):
                     if match is None:
                         raise RuntimeError('No pattern instance at %s; the instances are %s' % (want_t, [asm_text(*pair) for pair in made]))
                     del made[match]
+        elif kind in ('BodyMaterial', 'BodyName'):
+            if root.bRepBodies.count != 1:
+                raise RuntimeError('Body attribute needs exactly one body')
+            body = root.bRepBodies.item(0)
+            obj = body
+            if kind == 'BodyName':
+                body.name = spec['value']
+                if body.name != spec['value']:
+                    raise RuntimeError('Body name did not hold')
+            else:
+                # BRepBody.material and MaterialLibrary.materials are public Fusion API properties.
+                material = None
+                for library in core.Application.get().materialLibraries:
+                    material = library.materials.itemByName(spec['material'])
+                    if material:
+                        break
+                if not material:
+                    raise RuntimeError('Physical material not found in Fusion libraries: ' + spec['material'])
+                body.material = material
+                if body.material.id != material.id:
+                    raise RuntimeError('Body physical material did not hold')
         elif kind == 'Appearance':
             library = None
             for candidate in core.Application.get().materialLibraries:
@@ -3266,6 +3287,18 @@ def translate(ops):
                 last_support = support
                 result = dict(type='Sketch', plane=support,
                               entities=[dict(type='spline', points=params['points'], closed=bool(params['closed']))])
+            elif action == 'body_attribute':
+                if set(params) != {'kind', 'value'}:
+                    reject('Body attribute needs kind and value')
+                attribute, value = params['kind'], params['value']
+                if attribute == 'appearance' and value in APPEARANCES:
+                    result = dict(type='Appearance', target='part', appearance=APPEARANCES[value])
+                elif attribute == 'material' and value == 'Steel':
+                    result = dict(type='BodyMaterial', material=value)
+                elif attribute == 'name' and isinstance(value, str) and value.strip():
+                    result = dict(type='BodyName', value=value)
+                else:
+                    reject('Unsupported body attribute or value')
             elif action == 'appearance':
                 color = params.get('color')
                 target = params.get('target')
@@ -3502,7 +3535,8 @@ def run_main(app, adsk):
             if note:
                 row['observations'].append(note)
             for body in design.rootComponent.bRepBodies:
-                body.name = recipe['id']
+                if not any(f['type'] == 'BodyName' for f in translated['features']):
+                    body.name = recipe['id']
             budget_step('before export')
             # Let Fusion finish loading the design's default material asset before it is written out. Exported right after
             # the design is made, the asset copy in the archive can carry the Fusion account's user id (about a third of

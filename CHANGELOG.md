@@ -23,6 +23,7 @@
 - Add F43: a three-design Fusion .f3z with two nested external references, each rotated and translated, with analytic placement, volume, face count and bounds. Our Fusion builder supplies P01a; cloud insertion and .f3z export remain manual. The PDF is not rebuilt yet; the updated recipe is in the booklet HTML.
 
 ## v1.84 — 2026-12-02
+- We add F46a–c: Extrude, Fillet and Hole followed only by a body appearance, physical material or name change. Fusion scripts all three; their analytic geometry is identical. The booklet PDF still needs rebuilding.
 - Add Fusion-only F49: split a block at z = 5 mm, then chamfer only the upper half. We keep both solids and record the analytic volume, face counts and bounding boxes. The Fusion builder scripts Split Body before the later chamfer. The PDF is not rebuilt yet.
 - We add P20: two separate blocks with a through-all cut, scoped to both bodies or only the second. Analytic volumes, face counts and bounds distinguish the twins. SolidWorks, Inventor, Fusion and Onshape script it; Solid Edge reports its missing multi-model body-scope adapter. The booklet PDF and generated builder distributions still need rebuilding.
 - Add P18: a three-instance linear feature pattern of a plate cut made after a separate new-body block exists. We specify both solids, the history order and analytic geometry.
