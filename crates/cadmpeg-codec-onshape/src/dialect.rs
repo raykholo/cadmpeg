@@ -4,7 +4,7 @@ use cadmpeg_core::dialect::{DialectLayers, DialectMatch};
 use cadmpeg_core::CodecError;
 #[path = "dialect/registry_ids.rs"]
 pub(crate) mod registry_ids;
-use self::registry_ids::ONSHAPE_BUNDLE_1;
+use self::registry_ids::{ONSHAPE_BUNDLE_1, ONSHAPE_UNKNOWN};
 /// Classifies a format 1 bundle. `schema` is the manifest's stored schema
 /// string; it enters the declared entries verbatim, and no entry is declared
 /// without one.
@@ -21,7 +21,17 @@ pub(super) fn validate(manifest: &serde_json::Value) -> Result<(), CodecError> {
     if crate::archive::is_schema_1(&manifest["schema"]) {
         Ok(())
     } else {
-        Err(CodecError::malformed("unsupported Onshape bundle schema"))
+        let refused = DialectMatch::refused(ONSHAPE_UNKNOWN);
+        let matched = match manifest.get("schema").and_then(serde_json::Value::as_str) {
+            Some(schema) => {
+                refused.with_declared_entry(cadmpeg_core::nonblank_const!("schema"), schema)
+            }
+            None => refused,
+        };
+        Err(CodecError::UnsupportedDialect {
+            dialects: Box::new(DialectLayers::of(matched)),
+            message: "Onshape bundle schema is not supported yet; fetch a format 1 bundle".into(),
+        })
     }
 }
 

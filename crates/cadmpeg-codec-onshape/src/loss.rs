@@ -23,10 +23,12 @@ pub(super) enum OnshapeLossCode {
     ParameterExpressionText,
     EmptyMember,
     SketchGeometryNotSupported,
+    SnapshotUnreadable,
     RecordMalformed,
     MemberUnreadable,
     EdgeGeometryUnsampled,
     StepUnreadable,
+    StepTextUnavailable,
     RollbackUnread,
     AssemblyReferenceUnresolved,
     AssemblyRecordUnsupported,
@@ -62,10 +64,12 @@ impl OnshapeLossCode {
             Self::ParameterExpressionText => "parameter.expression-text",
             Self::EmptyMember => "container.empty-member",
             Self::SketchGeometryNotSupported => "sketch.geometry-not-supported",
+            Self::SnapshotUnreadable => "snapshot.unreadable",
             Self::RecordMalformed => "record.malformed",
             Self::MemberUnreadable => "member.unreadable",
             Self::EdgeGeometryUnsampled => "topology.edge-geometry-unsampled",
             Self::StepUnreadable => "step.unreadable",
+            Self::StepTextUnavailable => "step.source-text-unavailable",
             Self::RollbackUnread => "history.rollback-unread",
             Self::AssemblyReferenceUnresolved => "assembly.reference-unresolved",
             Self::AssemblyRecordUnsupported => "assembly.record-unsupported",
@@ -97,7 +101,7 @@ impl OnshapeLossCode {
                     Self::AssemblyRecordUnsupported => {
                         LossTaxonomy::AssemblyPlacementsNotTransferred
                     }
-                    Self::EmptyMember | Self::MemberUnreadable => {
+                    Self::EmptyMember | Self::MemberUnreadable | Self::StepTextUnavailable => {
                         LossTaxonomy::MetadataNotTransferred
                     }
                     _ => LossTaxonomy::FeatureHistoryRetained,
