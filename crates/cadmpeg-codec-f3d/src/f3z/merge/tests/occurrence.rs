@@ -211,6 +211,7 @@ fn saved_edge_loss_counts_final_archive_ownership_once() {
             component_path_tables: Vec::new(),
             instance_scopes: &mut crate::f3z::merge::InstanceScopes::new(),
             joint_roots: crate::design_v11::joint::RootOperands::new(),
+            histories: std::collections::BTreeMap::new(),
         }
         .merge(
             &mut ir,
@@ -1469,6 +1470,7 @@ fn merged_joint_descent_selects_unique_member_children_and_retains_ambiguous_pat
                 component_path_tables: Vec::new(),
                 instance_scopes: &mut crate::f3z::merge::InstanceScopes::new(),
                 joint_roots: crate::design_v11::joint::RootOperands::new(),
+                histories: std::collections::BTreeMap::new(),
             }
             .merge(
                 &mut ir,

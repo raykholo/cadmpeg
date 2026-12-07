@@ -106,11 +106,28 @@ pub(super) fn project(ir: &mut CadIr, scopes: &[DesignParameterScope], losses: &
         else {
             continue;
         };
-        let Some(face) = selection(face) else {
+        let Some(mut projected_face) = selection(face) else {
             continue;
         };
+        let features = ir
+            .model
+            .features
+            .iter()
+            .map(|feature| feature.id.clone())
+            .collect();
+        let (witnessed, _) = super::selections::faces(face, &ir.model, &legacy.id, &features);
+        if matches!(witnessed.picks, Picks::Named(_)) {
+            projected_face = witnessed;
+        }
+        if let FaceSelection::Resolved { faces, native } = face {
+            if let Some(mut selection) = resolved_selection(faces, native) {
+                selection.native = projected_face.native.clone();
+                projected_face = selection;
+            }
+        }
+
         feature.definition.operation = FeatureOperation::Thread(Box::new(Thread {
-            face,
+            face: projected_face,
             start: None,
             spec: spec(construction, extent.as_ref()),
             native_options: options(construction),
@@ -157,6 +174,18 @@ fn selection(face: &FaceSelection) -> Option<SetSelection> {
         picks: Picks::Unread,
         native: Some(NativeSelections::try_from(vec![native]).ok()?),
     })
+}
+
+fn resolved_selection(faces: &[cadmpeg_ir::ids::FaceId], native: &str) -> Option<SetSelection> {
+    let mut pick = super::selections::named(native, None).ok()?;
+    pick.resolved = Some(
+        faces
+            .iter()
+            .cloned()
+            .map(cadmpeg_ir::design::refs::EntityRef::Face)
+            .collect(),
+    );
+    super::selections::selection(vec![pick]).ok()
 }
 
 fn options(construction: &DesignThreadConstruction) -> NativeOptions {

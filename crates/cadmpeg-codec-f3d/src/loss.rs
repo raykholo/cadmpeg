@@ -517,10 +517,14 @@ pub(crate) enum F3dLossCode {
     /// An operand of a body, pattern or datum operation cannot be stated in the
     /// design layer.
     FeatureDesignOperandOmitted,
+    /// A design operand keeps its native identity without a unique resolved face.
+    FeatureDesignOperandNative,
     /// A native operation value cannot be stated in the design layer.
     FeatureNativeValueOmitted,
     /// A decoded fillet or chamfer operand cannot be stated in the design layer.
     FeatureTreatmentDesignOperandOmitted,
+    /// The Extrude prologue fails admission of its controls or extent.
+    FeatureExtrudePrologueUnparsed,
     /// A single linear rectangular-pattern direction record disagrees with
     /// the generated-instance run; the run direction is kept.
     FeatureRectangularPatternDirectionRecordDisagrees,
@@ -1859,6 +1863,7 @@ impl F3dLossCode {
             }
             Self::FeatureSweptDesignOperandOmitted => "feature.swept-design-operand-omitted",
             Self::FeatureDesignOperandOmitted => "feature.design-operand-omitted",
+            Self::FeatureDesignOperandNative => "feature.design-operand-native",
             Self::FeatureNativeValueOmitted => "feature.native-value-omitted",
             Self::FeatureTreatmentDesignOperandOmitted => {
                 "feature.treatment-design-operand-omitted"
@@ -1866,6 +1871,7 @@ impl F3dLossCode {
             Self::FeatureRectangularPatternDirectionUnresolved => {
                 "feature.rectangular-pattern-direction-unresolved"
             }
+            Self::FeatureExtrudePrologueUnparsed => "feature.extrude-prologue-unparsed",
             Self::FeatureRectangularPatternDirectionRecordDisagrees => {
                 "feature.rectangular-pattern-direction-record-disagrees"
             }
@@ -3081,9 +3087,11 @@ impl F3dLossCode {
             | Self::FeatureRectangularPatternConstructionNative
             | Self::FeatureSweptDesignOperandOmitted
             | Self::FeatureDesignOperandOmitted
+            | Self::FeatureDesignOperandNative
             | Self::FeatureNativeValueOmitted
             | Self::FeatureTreatmentDesignOperandOmitted
             | Self::FeatureRectangularPatternDirectionUnresolved
+            | Self::FeatureExtrudePrologueUnparsed
             | Self::FeatureRectangularPatternDirectionRecordDisagrees
             | Self::FeatureDerivedBaseUnresolved
             | Self::FeaturePipeCircularSectionInferred
@@ -3886,9 +3894,11 @@ impl F3dLossCode {
             | Self::FeatureRectangularPatternConstructionNative
             | Self::FeatureSweptDesignOperandOmitted
             | Self::FeatureDesignOperandOmitted
+            | Self::FeatureDesignOperandNative
             | Self::FeatureNativeValueOmitted
             | Self::FeatureTreatmentDesignOperandOmitted
             | Self::FeatureRectangularPatternDirectionUnresolved
+            | Self::FeatureExtrudePrologueUnparsed
             | Self::FeatureRectangularPatternDirectionRecordDisagrees
             | Self::FeatureDerivedBaseUnresolved
             | Self::FeaturePipeCircularSectionInferred
@@ -4911,8 +4921,10 @@ mod tests {
                 "feature.rectangular-pattern-construction-native",
                 "feature.swept-design-operand-omitted",
                 "feature.design-operand-omitted",
+                "feature.design-operand-native",
                 "feature.native-value-omitted",
                 "feature.treatment-design-operand-omitted",
+                "feature.extrude-prologue-unparsed",
                 "feature.rectangular-pattern-direction-record-disagrees",
                 "feature.output-state-chain-unbound",
                 "feature.output-body-unbound",
