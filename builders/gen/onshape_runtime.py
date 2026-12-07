@@ -3759,9 +3759,12 @@ def part_configuration(ops):
     if config["name"] != "Tall" or config["height"] != 12 or config["active"] not in ("Default", "Tall"):
         raise ValueError("unsupported part configuration")
     return {"recipe": config["recipe"], "values_mm": {"Default": 10, "Tall": 12},
-            "payload": {"configurationParameters": [{
+            "payload": {"btType": "BTConfigurationUpdateCall-2933",
+                        "currentConfiguration": [{"btType": "BTMParameterEnum-145",
+                                                  "parameterId": "ConfigInput", "value": config["active"]}],
+                        "configurationParameters": [{
                 "btType": "BTMConfigurationParameterEnum-105", "parameterId": "ConfigInput",
-                "parameterName": "Block height", "options": [
+                "parameterName": "Block height", "parameterType": "ENUM", "options": [
                     {"btType": "BTMEnumOption-592", "option": name, "optionName": name}
                     for name in ("Default", "Tall")], "defaultValue": config["active"]}]},
             "depth_parameter": qty("depth", '#ConfigInput == "Tall" ? 12 mm : 10 mm')}
@@ -3771,7 +3774,7 @@ def post_configuration(client, did, wid, eid, payload):
     """Set a Part Studio or Assembly configuration table, without claiming suppression."""
     status, response = client.call("POST", "/elements/d/%s/w/%s/e/%s/configuration" % (did, wid, eid), body=payload)
     if status != 200:
-        raise RuntimeError("setting configuration table failed (%s)" % status)
+        raise RuntimeError("setting configuration table failed (%s): %s" % (status, str(response)[:300]))
     return response
 
 
