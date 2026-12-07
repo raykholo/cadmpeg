@@ -897,3 +897,16 @@ Parsed by:
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `object` | `u32` | little | spec | Each eight-byte entry stores a relation identifier and an entry control word. |
 | 4 | 4 | `control` | `u32` | little | spec | Each eight-byte entry stores a relation identifier and an entry control word. |
+
+## `padded_unit_value`
+
+Spec §2.2 · layout: byte offsets · size: 12 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/settings.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `marker` | `u32` | little | spec | The frame stores `u32` marker `1`, `u32` · value `1` |
+| 4 | 4 | `kind` | `u32` | little | spec | The frame stores `u32` marker `1`, `u32` · value `2` |
+| 8 | 4 | `code` | `u32` | little | spec | The frame stores `u32` marker `1`, `u32` |

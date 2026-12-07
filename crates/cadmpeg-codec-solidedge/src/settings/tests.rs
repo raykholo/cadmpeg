@@ -210,3 +210,71 @@ fn unknown_angle_keeps_the_length_unit() {
     assert_eq!(losses.len(), 1);
     assert_eq!(losses[0].code.local_code(), "units.code-unknown");
 }
+
+fn padded_units(padding: usize, length: u32, angle: u32) -> Vec<u8> {
+    let mut bytes = vec![0, 0, 0, 0, 0x51, 0x51, 0, 0];
+    bytes.extend(2u32.to_le_bytes());
+    bytes.extend(2u32.to_le_bytes());
+    for (name, code) in [
+        ("DefaultDistancePrimary", length),
+        ("DefaultAnglePrimary", angle),
+    ] {
+        for word in name.encode_utf16().chain(std::iter::once(0)) {
+            bytes.extend(word.to_le_bytes());
+        }
+        bytes.resize(bytes.len() + padding, 0);
+        bytes.extend(1u32.to_le_bytes());
+        bytes.extend(2u32.to_le_bytes());
+        bytes.extend(code.to_le_bytes());
+    }
+    bytes
+}
+
+#[test]
+fn padded_primary_units_use_integer_codes_after_the_pair() {
+    for padding in [124, 132, 184] {
+        for angle in [78, 357] {
+            let mut losses = Vec::new();
+            let system =
+                unit_system(&sets(&padded_units(padding, 64, angle)), &mut losses).unwrap();
+            assert_eq!(
+                (system.length, system.angle),
+                (UnitSymbol::In, Some(UnitSymbol::Deg))
+            );
+            assert!(losses.is_empty());
+        }
+    }
+}
+
+#[test]
+fn padded_units_keep_unknown_code_losses() {
+    let mut losses = Vec::new();
+    assert!(unit_system(&sets(&padded_units(124, 1000, 357)), &mut losses).is_none());
+    assert_eq!(losses[0].code.local_code(), "units.code-unknown");
+}
+
+#[test]
+fn padded_units_require_complete_frames_in_set_two() {
+    let bytes = padded_units(124, 64, 357);
+    assert!(sets(&bytes[..bytes.len() - 1]).is_empty());
+    let mut other = bytes.clone();
+    other[8..12].copy_from_slice(&1u32.to_le_bytes());
+    assert!(sets(&other).is_empty());
+    let mut bounded = bytes[..bytes.len() - 1].to_vec();
+    bounded.extend(property_set(3, &[]));
+    bounded.push(0);
+    assert!(sets(&bounded).iter().all(|set| set.index != 2));
+}
+
+#[test]
+fn typed_units_take_precedence_over_padded_units() {
+    let mut bytes = padded_units(124, 64, 78);
+    bytes.extend(units(61, 77));
+    let mut losses = Vec::new();
+    let system = unit_system(&sets(&bytes), &mut losses).unwrap();
+    assert_eq!(
+        (system.length, system.angle),
+        (UnitSymbol::Mm, Some(UnitSymbol::Rad))
+    );
+    assert!(losses.is_empty());
+}

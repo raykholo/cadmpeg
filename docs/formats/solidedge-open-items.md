@@ -8,13 +8,13 @@
 
 **Need.** Establish the site-to-partition reference and the saved delta-state selector.
 
-### DR-1011. Governing versions and length units
+### DR-1011. Governing versions
 
-**Question.** Which outer version fields govern document streams, and which field declares document display units?
+**Question.** Which outer version fields govern document streams?
 
 **Known.** The root contains `Versions`, `DocVersion2`, and `BuildVersions`. The embedded kernel token selects the Parasolid grammar. Kernel geometry uses metres, which the reader converts to CADIR millimetres.
 
-**Need.** Establish the outer version record fields, version admission rules, and display-unit declaration.
+**Need.** Save the same document with different outer versions. Compare the outer version record fields and establish the version admission rules.
 
 ### DR-1013. Intersection direction without a chart
 

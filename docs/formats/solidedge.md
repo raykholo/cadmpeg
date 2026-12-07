@@ -101,6 +101,13 @@ record identifiers do not.
 | `DefaultAngleTertiary` | Third angle unit code of a compound display |
 | `DefaultAnglePrecision` | Displayed decimal places of an angle |
 
+A padded unit record stores the terminated UTF-16LE primary name, a run of
+zero bytes, and a 12-byte value frame. The first nonzero byte after the
+terminated name starts the frame. The frame stores `u32` marker `1`, `u32`
+type `2`, and the `u32` unit code, in that order. Both primary names use
+this form in set `2`. The zero-run length can vary. The value frame layout
+is in [the layout table](../layouts/solidedge.md#padded_unit_value).
+
 The primary code is the document unit. A secondary or tertiary code of
 `345` selects no unit.
 

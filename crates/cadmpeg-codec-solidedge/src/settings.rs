@@ -6,7 +6,7 @@ use cadmpeg_core::decode::{DecodeContext, View};
 use cadmpeg_ir::design::units::{UnitSymbol, UnitSystem};
 use cadmpeg_ir::report::loss::LossNote;
 
-use crate::layout::property_set_header as header;
+use crate::layout::{padded_unit_value as padded, property_set_header as header};
 use crate::loss::SolidEdgeLossCode;
 
 /// The stream that holds the document property sets.
@@ -61,7 +61,7 @@ impl PropertySet {
     }
 }
 
-/// Every property set in `bytes` that walks to its declared record count.
+/// Typed property sets and fallback padded primary unit records in `bytes`.
 ///
 /// A tag match that does not walk is not a property set: the stream holds
 /// other object data, and the tag bytes can occur in it.
@@ -77,7 +77,70 @@ pub(crate) fn property_sets(ctx: &DecodeContext<'_>, bytes: &[u8]) -> Vec<Proper
             None => at = found + 1,
         }
     }
+    if !sets
+        .iter()
+        .any(|set| set.index == UNITS_SET_INDEX && set.word(LENGTH_PROPERTY).is_some())
+    {
+        let mut from = 0;
+        while let Some(start) = find(bytes, from) {
+            from = start + header::LEN;
+            let end = find(bytes, from).unwrap_or(bytes.len());
+            if View::u32_le_at(bytes, start + header::INDEX) != Some(UNITS_SET_INDEX) {
+                continue;
+            }
+            let Some(block) = bytes.get(from..end) else {
+                continue;
+            };
+            if let (Some(length), Some(angle)) = (
+                padded_unit(block, LENGTH_PROPERTY),
+                padded_unit(block, ANGLE_PROPERTY),
+            ) {
+                sets.push(PropertySet {
+                    index: UNITS_SET_INDEX,
+                    properties: vec![
+                        Property {
+                            name: LENGTH_PROPERTY.into(),
+                            value: Value::Word(length),
+                        },
+                        Property {
+                            name: ANGLE_PROPERTY.into(),
+                            value: Value::Word(angle),
+                        },
+                    ],
+                });
+                break;
+            }
+        }
+    }
     sets
+}
+
+fn padded_unit(bytes: &[u8], name: &str) -> Option<u32> {
+    let raw: Vec<u8> = name
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut matches = bytes
+        .windows(raw.len())
+        .enumerate()
+        .filter(|(_, window)| *window == raw);
+    let (at, _) = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    let end = at.checked_add(raw.len())?;
+    let skip = bytes.get(end..)?.iter().position(|byte| *byte != 0)?;
+    if skip == 0 {
+        return None;
+    }
+    let value = bytes.get(end.checked_add(skip)?..)?;
+    if View::u32_le_at(value, padded::MARKER) != Some(padded::MARKER_VALUE)
+        || View::u32_le_at(value, padded::KIND) != Some(padded::KIND_VALUE)
+    {
+        return None;
+    }
+    View::u32_le_at(value, padded::CODE)
 }
 
 /// The next header start at or after `from`: a zero `u32` and the `u16`
