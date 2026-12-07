@@ -5894,9 +5894,6 @@ pub(crate) fn resolve_operation_selections(
         }
         (!ids.is_empty()).then_some(ids)
     };
-    // A selection resolves only into the current model: the records of an
-    // intermediate payload belong to a state of its Body or to the object's
-    // native record, not to the geometry (§5.4, §5.5).
     let current =
         |id: &str| crate::native::payload_of(id, |key| intermediate.contains(key)).is_none();
     let face_ids = ir
@@ -5912,7 +5909,6 @@ pub(crate) fn resolve_operation_selections(
         .edges
         .iter()
         .map(|edge| edge.id.as_str())
-        .filter(|id| current(id))
         .map(str::to_owned)
         .collect::<HashSet<_>>();
     let faces = |selection: &mut cadmpeg_ir::features::selections::FaceSelection| {
