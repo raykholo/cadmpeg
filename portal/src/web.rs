@@ -764,7 +764,7 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 10] = [
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 11] = [
     ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["Inventor-builder-latest.zip", "build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder-SolidEdge.zip", "build_solidedge.ps1"]),
@@ -774,6 +774,7 @@ const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 10] = [
     ("solidworks-cam", "SOLIDWORKS CAM", "SOLIDWORKS 2018+ with SOLIDWORKS CAM", "A CAM kit for SOLIDWORKS with CAM, run as macros.", &["FixtureBuilder-CAM.bas", "CamApiProbe.bas", "RUN-ME-FIRST.txt", "controlled-pairs.json"]),
     ("creo", "Creo Parametric", "Creo Parametric (Creo.JS kit)", "A Creo.JS builder kit: every Creo fixture with its steps and expected values, a checker that opens, measures and packs your files, and probes of what your Creo can script.", &["KIT.md", "build_creo.html", "creo_recipes.creojs", "creo_fixtures.json", "probe_creo.html", "probe_creo.ps1", "pack_creo.ps1"]),
     ("nx", "NX", "NX 2412+, not yet checked on a real NX run", "Build native NX parts and assemblies and matching STEP copies inside NX, from one Python journal.", &["FixtureBuilderNX.py"]),
+    ("catia", "CATIA V5", "CATIA V5, not yet checked on a real CATIA run", "Build native CATIA V5 parts for the first five supported booklet recipes, from one CATScript macro.", &["FixtureBuilder.CATScript"]),
     ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
 
@@ -861,6 +862,7 @@ fn native_notice(app: &str) -> String {
         "alibre" => ".AD_PRT, .AD_ASM",
         "creo" => ".prt, .asm",
         "nx" => ".prt",
+        "catia" => ".CATPart, .CATProduct",
         _ => "",
     };
     let tail = "carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.";
@@ -907,6 +909,7 @@ fn builder_cards() -> String {
         "freecad",
         "alibre",
         "nx",
+        "catia",
         "creo",
         "solidworks-cam",
     ] {
@@ -930,6 +933,8 @@ fn builder_cards() -> String {
                 "<li>Download the script to any folder. Start Alibre Design and open any part, or start a new one (the builder never changes it).</li><li>Open the Alibre Script window (<b>Add-Ons &gt; Alibre Script</b>), open <code>build_alibre.py</code> there and click <b>Run Script</b> (or press <b>Ctrl+R</b>).</li><li>Choose <b>Yes</b> at <b>Run in parts?</b> (about 20 recipes and one zip each; run it again for the next part) or <b>No</b> for everything at once.</li><li>The last box says <b>Attach this file in the DM:</b> and shows the zip it put on your Desktop. Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
             "nx" => ("NX 2412 or newer. It runs inside NX (File > Execute > NX Open): no terminal, no command window and no extra Python packages.", "FixtureBuilderNX.py",
                 "<li>Download the journal to any folder.</li><li>In NX choose <b>File → Execute → NX Open</b> (Ctrl+U), pick <code>FixtureBuilderNX.py</code> and run it once. It takes about 5 to 15 minutes.</li><li>When it finishes, NX shows the path of a zip it copied to your Desktop. Send that zip to <b>Dutchy</b> in a DM.</li>"),
+            "catia" => ("Windows and CATIA V5. It runs inside CATIA (Tools → Macro → Macros): no PowerShell and no command window.", "FixtureBuilder.CATScript",
+                "<li>Download the macro to any folder.</li><li>In CATIA choose <b>Tools → Macro → Macros</b>, run <code>FixtureBuilder.CATScript</code> and pick an existing folder for the results. It makes a new run folder there and never overwrites one.</li><li>When it finishes, send the run folder's <code>results.json</code> to <b>Dutchy</b> in a DM. Keep the CATPart files to yourself for now.</li>"),
             "solidworks-cam" => ("Windows, SOLIDWORKS 2018 or newer with SOLIDWORKS CAM.", "RUN-ME-FIRST.txt",
                 "<li>Download the four files from the full guide and run through <code>RUN-ME-FIRST.txt</code> first.</li><li>Import and run the probe macro <code>CamApiProbe.bas</code>, then import and run <code>FixtureBuilder-CAM.bas</code>.</li><li>Send the result ZIP to Dutchy in a Discord direct message.</li>"),
             "creo" => ("Windows, Creo Parametric with Creo.JS. Everything runs inside Creo: no PowerShell or terminal.", "KIT.md",
@@ -1141,7 +1146,7 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         || !matches!(
             ext,
-            "vb" | "bas" | "py" | "ps1" | "md" | "txt" | "json" | "zip" | "html" | "creojs"
+            "vb" | "bas" | "py" | "ps1" | "md" | "txt" | "json" | "zip" | "html" | "creojs" | "CATScript"
         )
     {
         return Err(not_found());
