@@ -90,9 +90,12 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
         let has_primary = snapshot.entries().iter().any(|entry| {
             matches!(entry, CompoundEntry::Stream(_)) && partition::is_primary(entry.path())
         });
-        let has_storage = snapshot.entries().iter().any(|entry| {
-            matches!(entry, CompoundEntry::Storage(_))
-                && entry.path().eq_ignore_ascii_case("PARASOLID")
+        let has_kernel_stream = snapshot.entries().iter().any(|entry| {
+            matches!(entry, CompoundEntry::Stream(_))
+                && entry
+                    .path()
+                    .split_once('/')
+                    .is_some_and(|(storage, _)| storage.eq_ignore_ascii_case("PARASOLID"))
         });
         let mut found = false;
         let mut kernels = Vec::new();
@@ -264,7 +267,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             }
         }
         if !found {
-            let code = if has_storage {
+            let code = if has_kernel_stream {
                 SolidEdgeLossCode::BodiesPending
             } else {
                 SolidEdgeLossCode::BodyPartitionAbsent
