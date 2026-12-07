@@ -1174,8 +1174,8 @@ class Builder:
                       qty("offset", mm(abs(signed))), boolean("oppositeDirection", signed < 0)]
             fid = self.add(feature("cPlane", name or "Plane %d" % (self.features + 1), params))
             # An OFFSET plane's frame follows directly from its defining feature.
-            # Onshape chooses a perpendicular x axis for construction planes.
-            x = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+            # XY offset planes retain the Top plane sketch axes.
+            x = list(DEFAULT_PLANES[base][2]) if base == "XY" else cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
             length = math.sqrt(dot(x, x))
             plane = {"origin": [v * signed for v in normal], "normal": list(normal),
                      "x": [v / length for v in x]}
