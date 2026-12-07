@@ -32,7 +32,7 @@ Each run creates ONE new Onshape document with `isPublic: false` and one Part St
 
 Every run writes to a new folder `build_onshape-Onshape-<builder version>` inside the output folder; if that name exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted or overwritten. The folder holds `results.json`, `run.log` (first line: the full folder path) and `trace.json` (each added feature and Onshape's regeneration status).
 
-API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, one FeatureScript evaluation before each feature that selects existing geometry (faces, edges, sketch points, bodies), and one measurement.
+API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, bodydetails requests for enumerating solid bodies, and measurement requests. The builder makes no FeatureScript calls: it uses ordinary requests from the signed-in browser session. Selection predicates are posted as standard query strings and evaluated by the consuming feature, including assembly occurrence queries. Face sketch frames follow the recipe point and normal. Offset-and-angle chamfers remain NotScripted because selecting entities does not return the area and length probes needed to verify their reference side.
 
 A revolve about a world axis turns the profile about a construction line that the profile sketch draws on that axis, as a UI user draws a centerline; Onshape has no default axes to select.
 
@@ -144,3 +144,33 @@ Three failed attempts leave the row for manual inspection. The queue contains
 document identifiers and local bundle paths: keep it private, together with
 profiles, proof files and developer-page captures. Request logs redact long
 identifiers; these operational files are not publication artifacts.
+
+### Remaining coverage audit (2026-12-06)
+
+The generator remains the source of the scripted recipe set. We reviewed the
+remaining gaps against the checked-in public feature specifications; none can
+be promoted using those specifications alone:
+
+- P15b: the part metadata Appearance property does not establish a face write
+  target. A documented face appearance write endpoint and target field are needed.
+- P17a–P17f: native thread feature parameters and standard-table designation
+  lookup are missing. Substituting a helix would lose the requested thread semantics.
+- S02h: `sheetMetalStart.defaultBendReliefDepthScale` requires 1–5; the
+  requested depth/thickness ratio is 0.5. Clamping would change the recipe.
+- S04c: `sheetMetalHem.hemType` (`SMHemType`) has no double option. Two
+  consecutive hems have no specified dimensions or geometric key proving equivalence.
+- A04a, A04b: `mate.mateType` has no angle-only option preserving five
+  freedoms. PLANAR and FASTENED remove additional freedoms.
+- A08a, A08b: a writable instance `suppressionState` using
+  `BTMSuppressionStateConfigured-2598` is not grounded by the available write schema.
+- A09a, A09b: saved display-state write endpoint and fields are unverified;
+  transient hidden flags do not implement saved representations.
+- A23b: no documented write operation in the adapter detaches the instance's
+  source reference into a virtual component.
+- A24a, A24b: the subassembly instance flexibility write endpoint and property
+  name remain ungrounded.
+
+Read-back now also compares explicit `solids`, `faces`, and `size` expectations.
+Topology counts come from SOLID entries and their faces in REST `bodydetails`;
+size comes from the measured bounds. Offline mock topology counts are answer-key
+fixtures, not evidence of a live Onshape execution. Live validation is still needed.

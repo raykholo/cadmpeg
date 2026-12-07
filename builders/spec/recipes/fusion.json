@@ -7625,6 +7625,69 @@
       "source_text": "Fusion onlyTwo internal components, each with one 20 × 30 × 10 mm block body. We use Assemble → Constraint on existing occurrences, with all constraints in ONE feature. Local block bounds in each component: x −10…10, y −15…15, z 0…10. Fixed block at (0, 0, 0), grounded; moving block initially at (0, 0, 10), axes parallel to world axes. F47a has one plane mate: moving bottom to fixed top, opposing normals, separation 0. Saved bounds: (−10, −15, 0)…(10, 15, 20). Each block has volume 6000 mm³ and 6 planar faces; total 12000 mm³, 12 faces, 2 solids in every variant.How: New design, millimeters, timeline on. Create each block in its own New Component using a fully dimensioned centered XY rectangle 20 × 30 and an Extrude 10, New Body. Return to the root. Ground the fixed occurrence and position the moving occurrence 10 along +Z, with no rotation. Make a construction axis through each block’s straight Y edge at local x = −10: the fixed top edge (z = 10), and the moving bottom edge (z = 0). These axes coincide at the initial pose. Assemble → Constraint: select the existing occurrences and add the plane mate above; accept once and save F47a.f3d. Use the newer Constraint command, not Joint or As-Built Joint. If unavailable, skip F47 and report that on the card. For b and c, reopen F47a and Save As the named file, then edit that same Constraint feature, adding rows before accepting. Inspect its dialog before saving: exactly 1, 2 or 3 constraints, respectively. Do not add separate constraint features or fix the moving component."
     },
     {
+      "base": "F01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "split",
+              "params": {
+                "method": "solid",
+                "tool": {
+                  "base": "XY",
+                  "offset": 5
+                }
+              }
+            },
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    0,
+                    15,
+                    10
+                  ],
+                  "dir": "X"
+                }
+              },
+              "mode": "distance",
+              "d1": 1
+            }
+          ],
+          "source_text": "Fusion onlySplit Body of a 20 × 30 × 10 mm block by an offset construction plane, followed by a chamfer on the upper half.How: New design with history on. Sketch on XY a fully dimensioned rectangle x −10…10, y −15…15; Extrude 10 up, New Body. Construct → Offset Plane from XY, distance 5 mm. Modify → Split Body: Body to Split the block made by the earlier Extrude, Splitting Tool the offset plane; keep both halves. Only after the split, Modify → Chamfer, Equal Distance 1 mm, on the upper half’s edge along X through (0, 15, 10). Keep both bodies visible and save as F49a. Timeline order: sketch, Extrude, offset plane, Split Body, Chamfer; the split must target the earlier block, before the chamfer. We expect two solids: lower volume 3000 mm³, 6 faces, bbox (−10, −15, 0)…(10, 15, 5); upper volume 2990 mm³, 7 faces, bbox (−10, −15, 5)…(10, 15, 10). Total volume 5990 mm³ = 20 × 30 × 10 − 20 × 1 × 1 / 2; 13 faces; overall bbox (−10, −15, 0)…(10, 15, 10)."
+        }
+      },
+      "id": "F49",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Split Body followed by a later upper-half chamfer",
+      "source_text": "Fusion onlySplit Body of a 20 × 30 × 10 mm block by an offset construction plane, followed by a chamfer on the upper half.How: New design with history on. Sketch on XY a fully dimensioned rectangle x −10…10, y −15…15; Extrude 10 up, New Body. Construct → Offset Plane from XY, distance 5 mm. Modify → Split Body: Body to Split the block made by the earlier Extrude, Splitting Tool the offset plane; keep both halves. Only after the split, Modify → Chamfer, Equal Distance 1 mm, on the upper half’s edge along X through (0, 15, 10). Keep both bodies visible and save as F49a. Timeline order: sketch, Extrude, offset plane, Split Body, Chamfer; the split must target the earlier block, before the chamfer. We expect two solids: lower volume 3000 mm³, 6 faces, bbox (−10, −15, 0)…(10, 15, 5); upper volume 2990 mm³, 7 faces, bbox (−10, −15, 5)…(10, 15, 10). Total volume 5990 mm³ = 20 × 30 × 10 − 20 × 1 × 1 / 2; 13 faces; overall bbox (−10, −15, 0)…(10, 15, 10).",
+      "expect": {
+        "a": {
+          "volume": 5990,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "solids": 2,
+          "faces": 13,
+          "manual": "We check that Split Body targets the earlier Extrude body at z = 5, and a later 1 mm equal-distance chamfer changes only the upper half. Lower half: 3000 mm³, 6 faces; upper half: 2990 mm³, 7 faces."
+        }
+      },
+      "scripted": true
+    },
+    {
       "id": "F43",
       "rev": 2,
       "app": "fusion",
