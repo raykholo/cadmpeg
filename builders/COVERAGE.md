@@ -14,7 +14,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | Fusion | 430 | 356 | 74 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
-| Onshape | 221 | 201 | 20 |
+| Onshape | 221 | 200 | 21 |
 | Solid Edge | 262 | 246 | 16 |
 | SolidWorks | 187 | 166 | 21 |
 | FreeCAD | 308 | 0 | 308 |
@@ -401,7 +401,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | X10c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X10d | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X10e | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: cached helix pathType supports only TURNS, PITCH, TURNS_PITCH and endType HEIGHT, END_POINT; no flat spiral mode; the… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X10g | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X11a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | X11b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |

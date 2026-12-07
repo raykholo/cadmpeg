@@ -820,10 +820,8 @@ def analyse(ops, components=None):
             elif kind == "coil":
                 if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height", "spiral"):
                     raise NotScripted("coil size type %s is not scripted for Onshape yet" % params.get("size_type"))
-                if params.get("size_type") == "spiral" and (not isinstance(params.get("axis"), str) or params.get("direction") != "+"):
-                    # The cached helix feature spec has no flat mode (PathType TURNS/PITCH/TURNS_PITCH, EndType
-                    # HEIGHT/END_POINT), so the builder draws the spiral as a fit-point spline about a world axis.
-                    raise NotScripted("the builder draws a flat spiral coil only about a world axis in its default direction")
+                if params.get("size_type") == "spiral":
+                    raise NotScripted("cached helix pathType supports only TURNS, PITCH, TURNS_PITCH and endType HEIGHT, END_POINT; no flat spiral mode; the spline fallback starts oblique to the XY profile")
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1053,8 +1051,8 @@ class Builder:
                 row["plane"] = {"origin": list(point), "normal": normal, "x": [v / length for v in x]}
             else:
                 origin, direction = sel
-                expression = "qNthElement(qCoaxial(qGeometry(%s, GeometryType.CIRCLE), line(%s * millimeter, %s)), 0)" % (
-                    owned("EDGE"), vec(origin), vec(direction))
+                expression = "qNthElement(qCoaxial(qGeometry(%s, GeometryType.CYLINDER), line(%s * millimeter, %s)), 0)" % (
+                    owned("FACE"), vec(origin), vec(direction))
             row["ids"] = [query_string(expression)]
             return row
         return None
