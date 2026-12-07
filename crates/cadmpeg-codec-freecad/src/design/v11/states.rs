@@ -614,11 +614,19 @@ struct Base {
 
 impl Base {
     /// The extent of the current state at `at`: its bodies and the records
-    /// of the payloads that hold them.
+    /// reached from those bodies.
     fn current(ir: &CadIr, at: Position, bodies: &[BodyId]) -> Result<Self, CodecError> {
-        let topology = current_records(ir, bodies)?;
+        let scope = ir
+            .design
+            .scopes
+            .first()
+            .ok_or_else(|| CodecError::malformed("missing design scope"))?;
+        let state = ir
+            .resolved_current_state(&scope.definition, &at)
+            .map_err(CodecError::malformed)?;
+        let topology = state.records();
         let mut resolved = Resolved::default();
-        for (arena, records) in arenas(&topology)? {
+        for (arena, records) in arenas(topology)? {
             resolved
                 .arenas
                 .insert(arena, records.into_iter().collect::<BTreeMap<_, _>>());
@@ -629,46 +637,6 @@ impl Base {
             resolved,
         })
     }
-}
-
-/// The current payload records and the carriers they reference.
-fn current_records(ir: &CadIr, bodies: &[BodyId]) -> Result<Topology, CodecError> {
-    let keys = bodies
-        .iter()
-        .filter_map(|body| id_key(body.as_str()).rsplit_once(':'))
-        .map(|(key, _)| key)
-        .collect::<HashSet<_>>();
-    let mut topology = Topology::default();
-    macro_rules! select {
-            ($($arena:ident),*) => {$(
-                topology.$arena = ir
-                    .geometry
-                    .$arena
-                    .iter()
-                    .filter(|record| payload_of(record.id.as_str(), |key| keys.contains(key)).is_some())
-                    .cloned()
-                    .collect();
-            )*};
-        }
-    select!(
-        bodies,
-        regions,
-        shells,
-        faces,
-        loops,
-        coedges,
-        edges,
-        vertices,
-        points,
-        surfaces,
-        curves,
-        subds,
-        pcurves,
-        procedural_surfaces,
-        procedural_curves
-    );
-    close_carriers(&mut topology, &carrier_index(&ir.geometry)?)?;
-    Ok(topology)
 }
 
 /// The records of one arena, each as its id and its wire value without the
