@@ -77,3 +77,26 @@ We checked the [public SDK type-library reference](https://support.industrysoftw
 | D07a | We now use [Dimensions.AddDimension](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~Dimensions~AddDimension.html) with the collection's DimInitData, ClearCreationData, SetType(igDimTypeRadial = 2), SetNumberOfParents(1) and [SetParentByIndex](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~DimInitData~SetParentByIndex.html). We check radial type and measured value. The standalone [D07a probe](../solidedge/probes/D07a.vb) requires an open draft sheet containing the recipe's drawing-view circle; a real-install result is still needed. |
 
 The [DimensionType property page](https://support.industrysoftware.automation.siemens.com/trainings/se/107/api/SolidEdgeFrameworkSupport~Dimension~DimensionType.html) explicitly marks the property read-only, despite its summary saying “sets and returns.” We do not implement a diameter-to-radius setter. AddRadius/AddRadialDiameter retain their earlier measured initialization failure; the generic initializer is a separate documented creation path, with no claim yet that it avoids that failure on a real installation.
+
+## Remaining coverage review (2026-12-06)
+
+The builder retains 246 scripted designs out of 262. No remaining recipe is
+promoted by a member-name inventory alone: that inventory gives neither argument
+order nor body-selection semantics. Build and independent read-back must both be
+implemented before changing eligibility.
+
+| Designs reviewed | Missing evidence or retained failure |
+|---|---|
+| P18a | TargetDesignBodyOption: no locally documented setter signature or earlier-body targeting contract. |
+| P20a, P20b | AddThroughAllMultiBody and TargetDesignBodyOption: no locally documented signature or explicit target-body contract. |
+| P17a–f | No documented thread standard-table designation lookup and native thread creation/read-back contract in the local API audit. |
+| S02i | MultiEdgeFlanges.Add has no verified bend-transition argument. |
+| S03f | UseGlobalBendReliefWidth with default round relief retains the measured identical geometry, failing differs_from. |
+| S09a, S09b | ContourFlanges.Add/AddEx/AddSync retain the measured failures; AddByEdge is absent from the installed inventory. |
+| S10a | Bends.Add folds one sheet; no verified call joins the requested two faces. |
+| A23b | Occurrence.Replace retains an external reference; no verified embedded-copy operation. |
+| F10h | Relations3d.AddAngular and AddRigidSet retain the measured locked-angle solver failures. |
+
+These are source and metadata reviews, not new Solid Edge execution results. A
+Solid Edge installation with callable signatures is needed to resolve the body
+targeting and thread gaps without guessing COM members.

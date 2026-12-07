@@ -293,23 +293,24 @@ class NXParts(unittest.TestCase):
 
     def test_a_part_has_its_own_folder_zip_and_part_k_of_n_in_every_row(self):
         scope, out, rows, parent = self.run_nx({'FIXTURE_PART': '2', 'FIXTURE_PART_SIZE': '10'})
-        self.assertEqual(len(self.scripted), 30)
-        self.assertTrue(out.name.endswith('-part-2-of-3'))
-        self.assertEqual({r['part'] for r in rows}, {'part 2 of 3'})
-        self.assertEqual({(r['part_number'], r['part_count']) for r in rows}, {(2, 3)})
+        count = -(-len(self.scripted) // 10)   # parts of 10 scripted designs, rounded up
+        self.assertGreater(count, 2)
+        self.assertTrue(out.name.endswith('-part-2-of-%d' % count))
+        self.assertEqual({r['part'] for r in rows}, {'part 2 of %d' % count})
+        self.assertEqual({(r['part_number'], r['part_count']) for r in rows}, {(2, count)})
         self.assertEqual([r['id'] for r in rows], self.scripted[10:20])           # not-scripted designs ride along in part 1 only
         self.assertEqual({r['status'] for r in rows}, {'ok'})
         results = json.loads((out / 'results.json').read_text())
-        self.assertEqual({r['part'] for r in results}, {'part 2 of 3'})
+        self.assertEqual({r['part'] for r in results}, {'part 2 of %d' % count})
         zips = list(parent.glob('*.zip'))
         self.assertEqual(len(zips), 1)
-        self.assertIn('-part-2-of-3', zips[0].name)
+        self.assertIn('-part-2-of-%d' % count, zips[0].name)
         with zipfile.ZipFile(zips[0]) as z:
             self.assertIsNone(z.testzip())
-            self.assertIn('part 2 of 3', z.read('FixtureBuilder.log').decode())
+            self.assertIn('part 2 of %d' % count, z.read('FixtureBuilder.log').decode())
         _, _, first, _ = self.run_nx({'FIXTURE_PART': '1', 'FIXTURE_PART_SIZE': '10'})
-        # P17 r2 adds six declined thread designs.
-        self.assertEqual(len(first), 146 - 20)                                       # 10 built and every declined design
+        declined = len(emit_nx.designs(core.load_spec('nx'))) - len(self.scripted)
+        self.assertEqual(len(first), 10 + declined)                                  # 10 built and every declined design
         self.assertEqual(sum(r['status'] == 'ok' for r in first), 10)
 
     def test_a_whole_run_adds_no_part_keys_and_a_part_past_the_end_stops(self):
@@ -325,7 +326,7 @@ class NXParts(unittest.TestCase):
             scope['budget_start'] = lambda seconds=None, clock=None: real(-1)   # every check is already over the budget
         _, out, rows, _ = self.run_nx({}, patch)
         built = [r for r in rows if r['id'] in self.scripted]
-        self.assertEqual(len(built), 30)
+        self.assertEqual(len(built), len(self.scripted))
         self.assertTrue(all(r['status'] == 'failed' and r.get('skipped') for r in built))
         self.assertTrue(all('time budget' in r['error'] for r in built))
         self.assertEqual([r['status'] for r in rows if r['id'] not in self.scripted][:1], ['not_scripted'])

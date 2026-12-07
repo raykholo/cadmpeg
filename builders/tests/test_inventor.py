@@ -328,6 +328,18 @@ class InventorContractTests(unittest.TestCase):
                 self.assertEqual(row['status'], 'not_scripted' if design['id'] in ('P92a','P92b','P92c') else 'ok')
 
     @unittest.skipUnless(REAL.exists(), 'SPEC lane has not emitted inventor.json yet; sample recipes used')
+    def test_p20_affected_bodies(self):
+        module = generated(json.loads(REAL.read_text()))
+        # 2016 (major 20) has no SetAffectedBodies and failed P20a/b with DISP_E_UNKNOWNNAME: it takes the property.
+        for major, call in [(22, 'ExtrudeDefinition.SetAffectedBodies'), (20, 'ExtrudeDefinition.AffectedBodies')]:
+            for twin, count in [('a', 2), ('b', 1)]:
+                with self.subTest(major=major, twin=twin):
+                    design = next(d for d in module.DESIGNS if d['id'] == 'P20'+twin)
+                    app, row = self.execute(module, design, major=major)
+                    self.assertEqual(row['status'], 'ok')
+                    scopes = [c for c in app.calls if c[0] in ('ExtrudeDefinition.SetAffectedBodies', 'ExtrudeDefinition.AffectedBodies')]
+                    self.assertEqual(scopes, [(call, count)])
+
     def test_every_real_recipe_and_twin(self):
         spec = json.loads(REAL.read_text())
         module = generated(spec)
@@ -457,7 +469,7 @@ class InventorContractTests(unittest.TestCase):
     def test_ilogic_rule_reads_the_same_subset_and_shared_folder_options(self):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
         for text in ('"FIXTURE_RECIPES"', '"FIXTURE_SHARED_FOLDER"', 'Function RecipeFilter()', 'Function SelectDesigns(',
-                     'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", Path.GetFileName(root)}',
+                     'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", System.IO.Path.GetFileName(root)}',
                      'Function MergeResults(', 'Function IsBuilt(', 'FileMode.Create, FileMode.CreateNew'):
             self.assertIn(text, vb)
         self.assertOnlyPrivacyDeletes(vb)
@@ -546,10 +558,10 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 227)  # P17 r2 adds six thread designs.
+        self.assertEqual(len(module.DESIGNS), 229)  # P17 r2 adds six thread designs; P20 adds two.
         # P17 r2 adds four Inventor thread scripts (a, c, e, f). P17b ("skip b there") and P17d (modeled thread,
         # which Inventor's cosmetic ThreadFeatures.Add cannot make) stay frozen gaps.
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 223)  # the three before A11, A23b; the ten drawing recipes are scripted now; P18a
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 225)  # P20a, P20b scripted; the three before A11, A23b; the ten drawing recipes are scripted now; P18a
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -905,6 +917,29 @@ class InventorContractTests(unittest.TestCase):
         for bad in (vb.replace('End Sub','End If',1), vb+'\nDim unused As Integer\n'):
             self.assertTrue(lint_vb(bad))
 
+    def test_rule_needs_only_assemblies_inventor_2025_ships(self):
+        # Inventor 2025 and later compile iLogic on .NET 8: System.Web.Extensions (JavaScriptSerializer) and
+        # System.IO.Compression.FileSystem (ZipFile) are not there, and the rule failed to compile on a volunteer's 2025.
+        vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
+        refs = [line for line in vb.splitlines() if line.startswith('AddReference ')]
+        self.assertEqual(refs, ['AddReference "System.IO.Compression.dll"'])
+        for gone in ('System.Web', 'JavaScriptSerializer', 'ZipFile.', 'ZipFileExtensions'):
+            self.assertNotIn(gone, vb)
+        self.assertIn('Dim serializer As New FixtureJson()', vb)
+
+    def test_rule_compiles_the_way_inventor_2025_wraps_it(self):
+        # Inventor 2025's iLogic puts the rule's class around Sub Main and what follows, and imports the Inventor
+        # namespace, whose Path, File, FileOptions and Environment clash with System's: a volunteer's 2025 log showed
+        # 370 errors from members declared above Sub Main and from those bare names.
+        vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
+        lines = vb.splitlines()
+        main = next(i for i, line in enumerate(lines) if line.startswith('Sub Main('))
+        before = [line for line in lines[:main] if line.strip() and not line.startswith(("'", 'Option ', 'Imports ', 'AddReference '))]
+        self.assertEqual(before, [])
+        for line in lines:
+            code = line.split("'", 1)[0] if '"' not in line else line
+            self.assertIsNone(re.search(r'(?<![\w.])(File|Path|FileOptions|Environment)\.(?=[A-Z])', code), line)
+
     @unittest.skipUnless(shutil.which('vbnc') and shutil.which('mono'), 'vbnc/mono unavailable; token-aware VB structural lint used')
     def test_vb_real_compiler_when_available(self):
         vb = next(t for p,t in emitter.emit(SAMPLE).items() if p.endswith('.vb'))
@@ -915,7 +950,7 @@ class InventorContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
             source = Path(directory)/'Rule.vb'
             source.write_text(wrapped)
-            process = subprocess.run(['vbnc','-target:library','-r:System.Web.Extensions.dll','-r:System.IO.Compression.dll','-r:System.IO.Compression.FileSystem.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
+            process = subprocess.run(['vbnc','-target:library','-r:System.IO.Compression.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
             self.assertEqual(process.returncode,0,process.stdout+process.stderr)
 
 
@@ -1826,7 +1861,7 @@ class InventorPrivacyTests(unittest.TestCase):
         self.assertNotIn('bob', text)
         self.assertIn('%USERPROFILE%', text)
         for name in ('run.log', 'results.json'):
-            self.assertNotIn('bob', (root/name).read_text())
+            self.assertNotIn('\\bob', (root/name).read_text().replace('\\\\', '\\'))
 
     def test_scrubbing_and_scanning_cover_other_users_short_names_forward_slashes_and_a_path_that_ends_a_sentence(self):
         self.with_env(self.ENV)

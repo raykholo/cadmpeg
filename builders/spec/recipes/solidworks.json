@@ -2506,6 +2506,170 @@
       "scripted": true
     },
     {
+      "id": "P20",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Multi-body through-all cut with explicit body scope",
+      "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x −20…−10, y 0…20, extrude 10 upward (+Z). On XY sketch a second rectangle x 10…20, y 0…20, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x −15…15, y 15…25. Cut-extrude Through All toward −Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm³, 16 planar faces, bounding box (−20,0,0) to (20,20,10) mm.",
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    -20,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    -10,
+                    20,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "name": "first",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    20,
+                    20,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "name": "second",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XY",
+                "offset": 10
+              },
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    -15,
+                    15,
+                    10
+                  ],
+                  "p2": [
+                    15,
+                    25,
+                    10
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "-",
+              "op": "cut",
+              "extent": "through_all",
+              "body_scope": "all"
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, Fusion, Solid Edge and Onshape onlyTwo separate blocks: on XY sketch a rectangle x −20…−10, y 0…20, extrude 10 upward (+Z). On XY sketch a second rectangle x 10…20, y 0…20, extrude 10 upward as a New Solid (SolidWorks: Merge result off). On a plane offset +10 from XY sketch a rectangle x −15…15, y 15…25. Cut-extrude Through All toward −Z, Feature scope All bodies. Fully dimension every sketch. Keep two solid bodies. Expected: volume 3500 mm³, 16 planar faces, bounding box (−20,0,0) to (20,20,10) mm."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 5,
+              "set": {
+                "body_scope": "second"
+              }
+            }
+          ],
+          "source_text": "b: from a, edit only the cut Feature scope to Selected bodies, turn Auto-select off and select only the second block (positive X). Save as P20b. Expected: two bodies, volume 3750 mm³, 14 planar faces, same bounding box."
+        }
+      },
+      "expect": {
+        "a": {
+          "volume": 3500,
+          "bbox": [
+            [
+              -20,
+              0,
+              0
+            ],
+            [
+              20,
+              20,
+              10
+            ]
+          ],
+          "size": [
+            40,
+            20,
+            10
+          ],
+          "solids": 2,
+          "faces": 16
+        },
+        "b": {
+          "volume": 3750,
+          "bbox": [
+            [
+              -20,
+              0,
+              0
+            ],
+            [
+              20,
+              20,
+              10
+            ]
+          ],
+          "size": [
+            40,
+            20,
+            10
+          ],
+          "solids": 2,
+          "faces": 14
+        }
+      },
+      "scripted": true
+    },
+    {
       "base": null,
       "variants": {
         "a": {

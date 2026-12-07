@@ -1,6 +1,6 @@
 {
  "app": "Creo",
- "builder": "2026.12.05.1",
+ "builder": "2026.12.05.2",
  "creo_tools": [
   [
    "Planes XY · XZ · YZ (coordinates as written)",
@@ -145,7 +145,8 @@
    "step": "p01a.step",
    "steps": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
    "template": "mmns_part_solid_abs",
-   "title": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1"
+   "title": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
+   "why_not": ""
   },
   {
    "expect": {
@@ -205,7 +206,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
    "twin_change": "extrude 12",
-   "twin_of": "P01a"
+   "twin_of": "P01a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -258,7 +260,8 @@
    "step": "p02a.step",
    "steps": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360° about Z. Fig. 2 Reference drawing (PNG)How: Start 2D Sketch on XZ. Two Point Rectangle, then dimension the corners to x 20/30, z 0/40. XZ: z up? Revolve about the Z axis.",
    "template": "mmns_part_solid_abs",
-   "title": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360° about Z. Fig. 2"
+   "title": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360° about Z. Fig. 2",
+   "why_not": ""
   },
   {
    "expect": {
@@ -337,7 +340,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Sketch on XZ: rectangle from x=20 to x=30, z=0 to z=40, so the ring sits above the XY plane. Revolve 360° about Z. Fig. 2",
    "twin_change": "angle 270°",
-   "twin_of": "P02a"
+   "twin_of": "P02a",
+   "why_not": ""
   },
   {
    "builds_on": "P01a",
@@ -410,7 +414,8 @@
    "step": "p03a.step",
    "steps": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All.",
    "template": "mmns_part_solid_abs",
-   "title": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10)."
+   "title": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10).",
+   "why_not": ""
   },
   {
    "expect": {
@@ -486,7 +491,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10).",
    "twin_change": "counterbore Ø9, depth 3",
-   "twin_of": "P03a"
+   "twin_of": "P03a",
+   "why_not": ""
   },
   {
    "builds_on": "P01a",
@@ -554,7 +560,8 @@
    "step": "p04a.step",
    "steps": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1 Reference drawing (PNG)How: Fillet command, Constant tab, select one edge.",
    "template": "mmns_part_solid_abs",
-   "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1"
+   "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
+   "why_not": ""
   },
   {
    "expect": {
@@ -630,7 +637,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
    "twin_change": "R3",
-   "twin_of": "P04a"
+   "twin_of": "P04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -715,7 +723,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
    "twin_change": "add the vertical edge at x = −10, y = +15 to the same fillet",
-   "twin_of": "P04a"
+   "twin_of": "P04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -800,7 +809,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
    "twin_change": "edit a's fillet to a variable radius (Variable tab) on the same vertical edge (x = +10, y = +15): R1 at its bottom end (z = 0, on the XY plane) and R3 at its top end (z = 10). Add no radius points between them and change nothing else. Leave Smooth radius transition, or any setting for how the radius changes between the ends, as it comes, and write what it shows on the card",
-   "twin_of": "P04a"
+   "twin_of": "P04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -885,7 +895,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Fillet the vertical edge at x = +10, y = +15, R2. Fig. 1",
    "twin_change": "from d: edit the same variable-radius fillet on the vertical edge at x = +10, y = +15, changing only the two radii: R3 at its bottom end (z = 0, on the XY plane) and R1 at its top end (z = 10). Add no radius points between them and change nothing else. Save As P04e",
-   "twin_of": "P04d"
+   "twin_of": "P04d",
+   "why_not": ""
   },
   {
    "builds_on": "P01a",
@@ -953,7 +964,8 @@
    "step": "p05a.step",
    "steps": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1 Reference drawing (PNG)How: Chamfer command, Distance mode, select one edge.",
    "template": "mmns_part_solid_abs",
-   "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1"
+   "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1029,7 +1041,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
    "twin_change": "1.5",
-   "twin_of": "P05a"
+   "twin_of": "P05a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1105,7 +1118,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
    "twin_change": "edit a's chamfer to two unequal distances on the same edge (the top edge along X at y = +15, z = 10): Distance 1 = 1, Distance 2 = 2. Leave the sides as your app puts them (don't press Flip) and change nothing else. Write on the card which face got the 2: the top face or the +Y end face",
-   "twin_of": "P05a"
+   "twin_of": "P05a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1182,7 +1196,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
    "twin_change": "from c: edit the chamfer, press Flip once, so the 1 and the 2 swap faces, OK. Change nothing else, and write on the card which face got the 2",
-   "twin_of": "P05c"
+   "twin_of": "P05c",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1272,7 +1287,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
    "twin_change": "edit a's chamfer to Distance and Angle on the same edge: Distance 2, Angle 30°. If your app asks for a face, pick the top face (z = 10). Leave the sides as they come (don't press Flip) and change nothing else. Write on the card which face the 2 runs along: the top face or the +Y end face",
-   "twin_of": "P05a"
+   "twin_of": "P05a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1363,7 +1379,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Chamfer the top edge along X at y = +15, z = 10, distance 1. Fig. 1",
    "twin_change": "from e: edit the chamfer, press Flip once (or, if there is no Flip, pick the +Y end face instead of the top face), OK, so the 2 runs along the other face. Change nothing else, and write on the card which face the 2 runs along",
-   "twin_of": "P05e"
+   "twin_of": "P05e",
+   "why_not": ""
   },
   {
    "builds_on": "P01a",
@@ -1432,7 +1449,8 @@
    "step": "p06a.step",
    "steps": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside. Reference drawing (PNG)How: Shell command, select the top face to remove.",
    "template": "mmns_part_solid_abs",
-   "title": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside."
+   "title": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1509,7 +1527,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Shell, remove the top face (z = 10), thickness 1.5, inside.",
    "twin_change": "2",
-   "twin_of": "P06a"
+   "twin_of": "P06a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1599,7 +1618,8 @@
    "step": "p07a.step",
    "steps": "Plate x 0…60, y 0…40, z 0…5. One Ø4 hole at (5, 5). Rectangular pattern 3 along +X × 2 along +Y, spacing 10. Reference drawing (PNG)How: Hole command for the first hole, then Rectangular Pattern (Pattern Features) of that hole.",
    "template": "mmns_part_solid_abs",
-   "title": "Plate x 0…60, y 0…40, z 0…5. One Ø4 hole at (5, 5). Rectangular pattern 3 along +X × 2 along +Y, spacing 10."
+   "title": "Plate x 0…60, y 0…40, z 0…5. One Ø4 hole at (5, 5). Rectangular pattern 3 along +X × 2 along +Y, spacing 10.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1698,7 +1718,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Plate x 0…60, y 0…40, z 0…5. One Ø4 hole at (5, 5). Rectangular pattern 3 along +X × 2 along +Y, spacing 10.",
    "twin_change": "4 × 2",
-   "twin_of": "P07a"
+   "twin_of": "P07a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1777,7 +1798,8 @@
    "step": "p08a.step",
    "steps": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
    "template": "mmns_part_solid_abs",
-   "title": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z."
+   "title": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -1865,7 +1887,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z.",
    "twin_change": "8",
-   "twin_of": "P08a"
+   "twin_of": "P08a",
+   "why_not": ""
   },
   {
    "builds_on": "P01a",
@@ -1966,7 +1989,8 @@
    "step": "p09a.step",
    "steps": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
    "template": "mmns_part_solid_abs",
-   "title": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0)."
+   "title": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2075,7 +2099,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
    "twin_change": "boss 6 (along X) × 5 × 5",
-   "twin_of": "P09a"
+   "twin_of": "P09a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2171,7 +2196,8 @@
    "step": "p10a.step",
    "steps": "Path on XY: line (0,0) → (40,0) → (40,30), R10 sketch fillet at (40,0). Circle Ø4 on a plane normal to its start. Sweep. Reference drawing (PNG)How: 2D sketch path with Line + Fillet in the sketch. Work plane Normal to Curve at Point for the circle sketch. Sweep, Path mode.",
    "template": "mmns_part_solid_abs",
-   "title": "Path on XY: line (0,0) → (40,0) → (40,30), R10 sketch fillet at (40,0). Circle Ø4 on a plane normal to its start. Sweep."
+   "title": "Path on XY: line (0,0) → (40,0) → (40,30), R10 sketch fillet at (40,0). Circle Ø4 on a plane normal to its start. Sweep.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2276,7 +2302,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Path on XY: line (0,0) → (40,0) → (40,30), R10 sketch fillet at (40,0). Circle Ø4 on a plane normal to its start. Sweep.",
    "twin_change": "circle Ø5",
-   "twin_of": "P10a"
+   "twin_of": "P10a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2346,7 +2373,8 @@
    "step": "p11a.step",
    "steps": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
    "template": "mmns_part_solid_abs",
-   "title": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft."
+   "title": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2418,7 +2446,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft.",
    "twin_change": "offset 40",
-   "twin_of": "P11a"
+   "twin_of": "P11a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2474,7 +2503,8 @@
    "step": "p12a.step",
    "steps": "User parameter plate_w = 20 mm. Rectangle plate_w × 30, extrude plate_w/2. Reference drawing (PNG)How: Parameters dialog, Add Numeric (user parameter). Type the names into the sketch dimension and extrude distance.",
    "template": "mmns_part_solid_abs",
-   "title": "User parameter plate_w = 20 mm. Rectangle plate_w × 30, extrude plate_w/2."
+   "title": "User parameter plate_w = 20 mm. Rectangle plate_w × 30, extrude plate_w/2.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2532,7 +2562,8 @@
    "template": "mmns_part_solid_abs",
    "title": "User parameter plate_w = 20 mm. Rectangle plate_w × 30, extrude plate_w/2.",
    "twin_change": "plate_w = 25",
-   "twin_of": "P12a"
+   "twin_of": "P12a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2585,7 +2616,8 @@
    "step": "p13a.step",
    "steps": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
    "template": "mmns_part_solid_abs",
-   "title": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward."
+   "title": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2640,7 +2672,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward.",
    "twin_change": "offset 20",
-   "twin_of": "P13a"
+   "twin_of": "P13a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2720,7 +2753,8 @@
    "step": "p14a.step",
    "steps": "3D sketch: polyline (0,0,0) → (20,0,0) → (20,20,10). Sweep a Ø3 circle along it.How: Start 3D Sketch, Line through the three points (type coordinates). Sweep with a 2D circle on a plane normal to the start.",
    "template": "mmns_part_solid_abs",
-   "title": "3D sketch: polyline (0,0,0) → (20,0,0) → (20,20,10). Sweep a Ø3 circle along it."
+   "title": "3D sketch: polyline (0,0,0) → (20,0,0) → (20,20,10). Sweep a Ø3 circle along it.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2809,7 +2843,8 @@
    "template": "mmns_part_solid_abs",
    "title": "3D sketch: polyline (0,0,0) → (20,0,0) → (20,20,10). Sweep a Ø3 circle along it.",
    "twin_change": "last point z = 15",
-   "twin_of": "P14a"
+   "twin_of": "P14a",
+   "why_not": ""
   },
   {
    "builds_on": "P01a",
@@ -2870,7 +2905,8 @@
    "step": "p15a.step",
    "steps": "Copy of P01a. Set the part appearance to the built-in red. Reference drawing (PNG)How: Appearance override on the part (Appearance dropdown), then for b: select the face and set its appearance.",
    "template": "mmns_part_solid_abs",
-   "title": "Copy of P01a. Set the part appearance to the built-in red."
+   "title": "Copy of P01a. Set the part appearance to the built-in red.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2950,7 +2986,8 @@
    "template": "mmns_part_solid_abs",
    "title": "Copy of P01a. Set the part appearance to the built-in red.",
    "twin_change": "also make the top face blue",
-   "twin_of": "P15a"
+   "twin_of": "P15a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -2993,7 +3030,8 @@
    "step": "p16a.step",
    "steps": "Pin: cylinder Ø5 × 20 (for the assembly recipes). Reference drawing (PNG)How: Sketch on XY, circle, Extrude.",
    "template": "mmns_part_solid_abs",
-   "title": "Pin: cylinder Ø5 × 20 (for the assembly recipes)."
+   "title": "Pin: cylinder Ø5 × 20 (for the assembly recipes).",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3068,7 +3106,8 @@
    "step": "p17a.step",
    "steps": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
    "template": "mmns_part_solid_abs",
-   "title": "Standard-table inch and metric threads"
+   "title": "Standard-table inch and metric threads",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3143,7 +3182,8 @@
    "step": "p17b.step",
    "steps": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
    "template": "mmns_part_solid_abs",
-   "title": "Standard-table inch and metric threads"
+   "title": "Standard-table inch and metric threads",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3240,7 +3280,8 @@
    "step": "p17c.step",
    "steps": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
    "template": "mmns_part_solid_abs",
-   "title": "Standard-table inch and metric threads"
+   "title": "Standard-table inch and metric threads",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3315,7 +3356,8 @@
    "step": "p17d.step",
    "steps": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
    "template": "mmns_part_solid_abs",
-   "title": "Standard-table inch and metric threads"
+   "title": "Standard-table inch and metric threads",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3390,7 +3432,8 @@
    "step": "p17e.step",
    "steps": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
    "template": "mmns_part_solid_abs",
-   "title": "Standard-table inch and metric threads"
+   "title": "Standard-table inch and metric threads",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3478,7 +3521,8 @@
    "step": "p17f.step",
    "steps": "New design: on XY, circle Ø6.35 centered at (0,0,0), fully constrained; Extrude 20 in +Z. Thread the outside cylindrical face (3.175,0,10): ANSI Unified Screw Threads, size 1/4 inch, designation 1/4-20 UNC, pitch 1.27 mm (20 TPI), class 2A, right hand, full length 20, offset 0, Modeled off (cosmetic). Use the thread feature standard table, not a helix or sweep.How: Fusion: Create → Thread, select the face, choose type, size, designation and class, then set Modeled and Full Length. Inventor: Thread, select the face and its top circular edge, choose ANSI Unified Screw Threads or ISO Metric profile. SolidWorks: Cosmetic Thread for a/c; Thread feature with its metric standard table for b. Solid Edge: Thread on the cylindrical face; Onshape: use the documented native thread command where available. If the application cannot make the requested native feature, skip that variant and say why. Expected geometry: before threading, a is one solid, 3 faces, volume 201.6125π mm³, bbox (−3.175,−3.175,0)…(3.175,3.175,20); b is one solid, 3 faces, volume 180π mm³, bbox (−3,−3,0)…(3,3,20); c is one solid, 7 faces, volume 6000−62.5π mm³, bbox (−10,−15,0)…(10,15,10). Cosmetic threads preserve these values unless the standard table resizes the cylindrical face. Final modeled-thread volume and face count depend on the installed table profile; we check those by hand, including the helical faces and 1 mm pitch. Record the selected table and any resized diameter. Before threading, d/e are one solid, 3 faces, volume 116.45138π mm³, bbox (−2.413,−2.413,0)…(2.413,2.413,20); f has a’s initial geometry. We check d’s final modeled volume and face count by hand against the installed table, including its 0.79375 mm pitch; cosmetic e/f retain 3 faces, subject to table diameter adjustment.",
    "template": "mmns_part_solid_abs",
-   "title": "Standard-table inch and metric threads"
+   "title": "Standard-table inch and metric threads",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3600,7 +3644,8 @@
    "step": "p18a.step",
    "steps": "Earlier-body feature pattern. In one part, make body A: a fully constrained XY rectangle x 0…60, y 0…40, extruded +Z by 5. Next make body B with a separate New Body extrude: XY rectangle x 80…90, y 0…10, extruded +Z by 10; do not join the bodies. Only after B exists, sketch a Ø4 circle at (5, 5, 5) on A’s top face and cut 5 downward through A. Name this cut seed_cut. Then linear feature-pattern seed_cut along +X, 3 total instances including the seed, spacing 10; use a feature pattern, not a body or sketch pattern. Hole centers are (5,5), (15,5), (25,5). Keep B unchanged. Save as P18a. We expect two solids, 15 faces (9 on A, 6 on B), volume 13000 − 60π = 12811.50 mm³, and bounding box (0,0,0)…(90,40,10).",
    "template": "mmns_part_solid_abs",
-   "title": "Feature pattern with its seed on an earlier body"
+   "title": "Feature pattern with its seed on an earlier body",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3666,7 +3711,8 @@
    "step": "s01a.step",
    "steps": "Face from the rectangle x 0…100, y 0…60 on XY, thickness upward. Reference drawing (PNG)How: New part from the Sheet Metal (mm) template. Sheet Metal Defaults → edit the rule to the values above. Sketch the rectangle, Face command.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "Face from the rectangle x 0…100, y 0…60 on XY, thickness upward."
+   "title": "Face from the rectangle x 0…100, y 0…60 on XY, thickness upward.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3741,7 +3787,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "Face from the rectangle x 0…100, y 0…60 on XY, thickness upward.",
    "twin_change": "thickness 2.5 Reference drawing (PNG)",
-   "twin_of": "S01a"
+   "twin_of": "S01a",
+   "why_not": ""
   },
   {
    "builds_on": "S01a",
@@ -3831,7 +3878,8 @@
    "step": "s02a.step",
    "steps": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4"
+   "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
+   "why_not": ""
   },
   {
    "expect": {
@@ -3929,7 +3977,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "height 25 Reference drawing (PNG)",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4015,7 +4064,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "angle 60° Reference drawing (PNG)",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4094,7 +4144,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "change only the height datum, i.e. which face the 20 is measured from (Height Extents → Measurement; Fig. 3), keep 20 and 90°; note which option Reference drawing (PNG)",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4173,7 +4224,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "change only the bend position (Fig. 4); note which option Reference drawing (PNG)",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4272,7 +4324,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "change only the flange's width: Width Extents type Width, Offset 20 from the corner at x = 0, Width 50, so the flange spans x 20…70 Reference drawing (PNG)",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4366,7 +4419,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "change only the flange's width: Width Extents type Offset, Offset 1 is 10 from x = 0 and Offset 2 is 30 from x = 100, so the flange spans x 10…70 Reference drawing (PNG)",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4459,7 +4513,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "change only the bend relief depth to 1 (Bend tab, Relief Depth), shape and width left as they come",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4539,7 +4594,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "twin_change": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
-   "twin_of": "S02a"
+   "twin_of": "S02a",
+   "why_not": ""
   },
   {
    "builds_on": "S01a",
@@ -4659,7 +4715,8 @@
    "step": "s03a.step",
    "steps": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5 Reference drawing (PNG)How: One Flange command with both edges picked (not two separate flanges). Corner tab: relief shape and size per the twins.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5"
+   "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4781,7 +4838,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
    "twin_change": "relief shape square Reference drawing (PNG)",
-   "twin_of": "S03a"
+   "twin_of": "S03a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -4903,7 +4961,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
    "twin_change": "tear",
-   "twin_of": "S03a"
+   "twin_of": "S03a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5032,7 +5091,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
    "twin_change": "relief size 5 Reference drawing (PNG)",
-   "twin_of": "S03a"
+   "twin_of": "S03a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5161,7 +5221,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
    "twin_change": "corner gap 0.8 Reference drawing (PNG)",
-   "twin_of": "S03a"
+   "twin_of": "S03a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5285,7 +5346,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + one Flange feature on the top edges at y = 60 and at x = 100, height 20, bend radius 1, meeting at the corner (100, 60). Fig. 5",
    "twin_change": "on the Bend tab (not the Corner tab), bend relief shape round, its width as it comes; corner settings untouched",
-   "twin_of": "S03a"
+   "twin_of": "S03a",
+   "why_not": ""
   },
   {
    "builds_on": "S02a",
@@ -5384,7 +5446,8 @@
    "step": "s04a.step",
    "steps": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.How: Hem command, Single type, on the flange top edge.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8."
+   "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5491,7 +5554,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
    "twin_change": "gap 1.5",
-   "twin_of": "S04a"
+   "twin_of": "S04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5592,7 +5656,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
    "twin_change": "type Double, its other values as they come",
-   "twin_of": "S04a"
+   "twin_of": "S04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5693,7 +5758,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
    "twin_change": "type Teardrop, its other values as they come",
-   "twin_of": "S04a"
+   "twin_of": "S04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5794,7 +5860,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
    "twin_change": "type Rolled, its other values as they come",
-   "twin_of": "S04a"
+   "twin_of": "S04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -5895,7 +5962,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
    "twin_change": "the same single hem folded toward +Y (flip its direction)",
-   "twin_of": "S04a"
+   "twin_of": "S04a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6003,7 +6071,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a + single Hem on the flange's free (top) edge, folded toward −Y, gap 1, Length 8.",
    "twin_change": "the single hem with Length 12",
-   "twin_of": "S04a"
+   "twin_of": "S04a",
+   "why_not": ""
   },
   {
    "builds_on": "S03a",
@@ -6134,7 +6203,8 @@
    "step": "s05a.step",
    "steps": "S03a + Create Flat Pattern, then Go To Folded Part, save. Reference drawing (PNG)How: Create Flat Pattern from the ribbon, then Go to Folded Part, then save.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "S03a + Create Flat Pattern, then Go To Folded Part, save."
+   "title": "S03a + Create Flat Pattern, then Go To Folded Part, save.",
+   "why_not": ""
   },
   {
    "builds_on": "S02a",
@@ -6214,7 +6284,8 @@
    "step": "s06a.step",
    "steps": "S02a with bend relief shape round, relief width 3. Reference drawing (PNG)How: Flange command, Bend tab: relief shape and width.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "S02a with bend relief shape round, relief width 3."
+   "title": "S02a with bend relief shape round, relief width 3.",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6295,7 +6366,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a with bend relief shape round, relief width 3.",
    "twin_change": "straight Reference drawing (PNG)",
-   "twin_of": "S06a"
+   "twin_of": "S06a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6377,7 +6449,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a with bend relief shape round, relief width 3.",
    "twin_change": "relief shape back to the default (as S02a has it), width 3 kept",
-   "twin_of": "S06a"
+   "twin_of": "S06a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6459,7 +6532,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S02a with bend relief shape round, relief width 3.",
    "twin_change": "relief width back to the default (as S02a has it), shape round kept",
-   "twin_of": "S06a"
+   "twin_of": "S06a",
+   "why_not": ""
   },
   {
    "builds_on": "S01a",
@@ -6540,7 +6614,8 @@
    "step": "s07a.step",
    "steps": "S01a + Corner Round R3 on the corner at (100, 60). Reference drawing (PNG)How: Corner Round command (sheet metal), pick one corner of the face.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "S01a + Corner Round R3 on the corner at (100, 60)."
+   "title": "S01a + Corner Round R3 on the corner at (100, 60).",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6629,7 +6704,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Corner Round R3 on the corner at (100, 60).",
    "twin_change": "R5 Reference drawing (PNG)",
-   "twin_of": "S07a"
+   "twin_of": "S07a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6726,7 +6802,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "S01a + Corner Round R3 on the corner at (100, 60).",
    "twin_change": "R3 on all four corners of the face, in one Corner Round Reference drawing (PNG)",
-   "twin_of": "S07a"
+   "twin_of": "S07a",
+   "why_not": ""
   },
   {
    "builds_on": "S01a",
@@ -6815,7 +6892,8 @@
    "step": "s13a.step",
    "steps": "High priorityS01a + a Hole Ø6 through at (10, 10). Reference drawing (PNG)How: Sketch on the top face, Point at (10, 10), dimensioned from the origin. Finish Sketch. Hole: Simple Hole, Drilled, Through All, diameter 6, on that point.",
    "template": "mmns_part_sheetmetal_abs",
-   "title": "High priorityS01a + a Hole Ø6 through at (10, 10)."
+   "title": "High priorityS01a + a Hole Ø6 through at (10, 10).",
+   "why_not": ""
   },
   {
    "expect": {
@@ -6920,7 +6998,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "High priorityS01a + a Hole Ø6 through at (10, 10).",
    "twin_change": "add a Rectangular Pattern of the hole: 3 along +X, spacing 15, so holes at x 10, 25, and 40 Reference drawing (PNG)",
-   "twin_of": "S13a"
+   "twin_of": "S13a",
+   "why_not": ""
   },
   {
    "expect": {
@@ -7049,7 +7128,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "High priorityS01a + a Hole Ø6 through at (10, 10).",
    "twin_change": "from b: add a Work Plane offset 50 from the YZ plane, then Mirror the hole and the pattern about it, so there are six holes (x 60, 75, and 90 too) Reference drawing (PNG)",
-   "twin_of": "S13b"
+   "twin_of": "S13b",
+   "why_not": ""
   },
   {
    "expect": {
@@ -7189,7 +7269,8 @@
    "template": "mmns_part_sheetmetal_abs",
    "title": "High priorityS01a + a Hole Ø6 through at (10, 10).",
    "twin_change": "from c: Create Flat Pattern, then Go To Folded Part, save Reference drawing (PNG)",
-   "twin_of": "S13c"
+   "twin_of": "S13c",
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7227,7 +7308,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7272,7 +7354,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7317,7 +7400,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7362,7 +7446,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7407,7 +7492,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -7475,7 +7561,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7544,7 +7631,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -7612,7 +7700,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7681,7 +7770,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -7749,7 +7839,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7825,7 +7916,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7897,7 +7989,8 @@
    "uses": [
     "p03a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -7971,7 +8064,8 @@
    "uses": [
     "p03a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -8035,7 +8129,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -8101,7 +8196,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -8156,7 +8252,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -8219,7 +8316,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -8270,7 +8368,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -8322,7 +8421,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -8373,7 +8473,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -8425,7 +8526,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "builds_on": "A01a",
@@ -8475,7 +8577,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {},
@@ -8526,7 +8629,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -8662,7 +8766,8 @@
    "title": "P01a placed twice, same part, different placements.",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -8800,7 +8905,8 @@
    "twin_of": "A11a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -8938,7 +9044,8 @@
    "twin_of": "A11a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -9134,7 +9241,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -9324,7 +9432,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -9530,7 +9639,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -9734,7 +9844,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -10057,7 +10168,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -10260,7 +10372,8 @@
    "title": "High priorityRigid joint (no motion).",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -10465,7 +10578,8 @@
    "twin_of": "A14a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -10678,7 +10792,8 @@
    "twin_of": "A14a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -10880,7 +10995,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -11092,7 +11208,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -11304,7 +11421,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -11532,7 +11650,8 @@
    "title": "High priorityA sliding motion with travel limits.",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -11762,7 +11881,8 @@
    "twin_of": "A16a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -11992,7 +12112,8 @@
    "twin_of": "A16a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -12183,7 +12304,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -12384,7 +12506,8 @@
    "uses": [
     "p01a.prt",
     "p02a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -12620,7 +12743,8 @@
    "title": "A motion on a plane (slides on it and turns about its normal).",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -12866,7 +12990,8 @@
    "twin_of": "A18a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -13112,7 +13237,8 @@
    "twin_of": "A18a",
    "uses": [
     "p01a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -13265,7 +13391,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -13429,7 +13556,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "creo_skip": "Creo's Ball connection has no cone limit",
@@ -13595,7 +13723,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": "Creo's Ball connection has no cone limit"
   },
   {
    "expect": {
@@ -13742,7 +13871,8 @@
    "title": "A mirrored component.",
    "uses": [
     "p04a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -13891,7 +14021,8 @@
    "twin_of": "A20a",
    "uses": [
     "p04a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -14041,7 +14172,8 @@
    "title": "A mirrored component.",
    "uses": [
     "p04a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -14312,7 +14444,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -14530,7 +14663,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -14803,7 +14937,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -15076,7 +15211,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -15296,7 +15432,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -15433,7 +15570,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "creo_skip": "Creo has no embedded copy to break the link to",
@@ -15578,7 +15716,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": "Creo has no embedded copy to break the link to"
   },
   {
    "expect": {
@@ -15756,7 +15895,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -16024,7 +16164,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -16317,7 +16458,8 @@
    "uses": [
     "p01a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -16521,7 +16663,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -16722,7 +16865,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -16933,7 +17077,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -17146,7 +17291,8 @@
     "p01a.prt",
     "p02a.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -17335,7 +17481,8 @@
     "p01a.prt",
     "p01b.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   },
   {
    "expect": {
@@ -17526,7 +17673,8 @@
     "p01a.prt",
     "p01b.prt",
     "p16a.prt"
-   ]
+   ],
+   "why_not": ""
   }
  ],
  "how": "Make the Inventor part, sheet-metal, and assembly recipes above (P, S, and A IDs, except those marked Inventor only) with the Creo tools below, and save them as p01a.prt, s02b.prt, a02a.asm. Start from the millimeter templates (mmns_part_solid_abs, mmns_part_sheetmetal_abs, and mmns_asm_design_abs; untick Use default template to pick them). Creo keeps names in lower case and numbers each save (p01a.prt.3): that's fine, send the newest one. For a twin, open its a file, File → Save As → Save a Copy under the twin's name, then open the copy and make the one change. Each release is its own set, since a newer release's files don't open in an older one. Make each file fresh in this release: start a new part there, don't open and re-save a file from another release. Derive twins from this release's own base, as usual. Check the extrude/thickness arrow points to +Z (toward you from FRONT); flip it if not. Same rules: one change per twin, every twin from a, fully constrained sketches. If a step has no exact match, use the closest tool and write what you did on the card.",

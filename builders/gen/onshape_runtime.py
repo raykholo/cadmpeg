@@ -1,7 +1,7 @@
 # Onshape Fixture Builder runtime. The generator prepends BUILDER_VERSION, SCRIPT_NAME and DESIGNS.
 # It builds each design as native Onshape features (sketch, extrude, revolve, hole, fillet, chamfer) in ONE new
-# private document, through the Onshape REST API with the user's own API keys. Selections are resolved
-# by one FeatureScript evaluation before the feature that needs them and are posted as deterministic IDs,
+# private document, through ordinary requests from the signed-in browser session. Selections are resolved
+# by standard queries evaluated inside the consuming feature,
 # as the Onshape UI stores them. Every API call is counted; --max-calls stops the run before the budget.
 import argparse
 import base64
@@ -67,7 +67,9 @@ MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
 # export that reads them; 38 without the export), each of its 8 polled
 # requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more times, plus the 2 calls that delete the drawing and its
 # Part Studio when it fails at the last step: 41 + 8 * 15 + 2 = 163. A test recomputes this from the mock.
-DRAWING_CALL_RESERVE = 167
+# Consuming-feature selectors remove 3 FeatureScript and 2 bodydetails calls
+# and add 1 features read in D16a: 45 fixed calls become 41 (167 total becomes 163).
+DRAWING_CALL_RESERVE = 163
 LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
 SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
@@ -454,103 +456,67 @@ def axis_vector(text):
     return [sign * c for c in v]
 
 
-# ---------- selector resolution: one FeatureScript evaluation ----------
-def fs_vec(p):
-    return "vector(%r, %r, %r)" % tuple(float(c) for c in p)
+def query_vector(point):
+    """Vector expression used in a native feature's geometry query."""
+    return "vector(%r, %r, %r)" % tuple(float(c) for c in point)
 
 
-def selector_script(selectors):
-    """FeatureScript returning, per selector, the deterministic IDs of every match and a face's plane."""
-    lines = ["function(context is Context, queries is map) {", "  var out = [];"]
-    for kind, sel in selectors:
-        if kind == "edge":
-            through = sel["through"]
-            d = sel.get("dir") or sel.get("tangent")
-            dvec = axis_vector(d) if isinstance(d, str) else d
-            lines.append("  { var ids = []; for (var e in evaluateQuery(context, qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), %s * millimeter))) {"
-                         % fs_vec(through))
-            lines.append("      const p = evDistance(context, {'side0': e, 'side1': %s * millimeter}).sides[0].parameter;" % fs_vec(through))
-            lines.append("      const t = evEdgeTangentLine(context, {'edge': e, 'parameter': p}).direction;")
-            lines.append("      if (abs(dot(t, %s)) > 1 - %r) ids = append(ids, transientQueriesToStrings(e)); }" % (fs_vec(dvec), EPS_PARALLEL))
-            lines.append("    out = append(out, {'ids': ids}); }")
-        elif kind == "face":
-            contains = sel["contains"]
-            nvec = axis_vector(sel["normal"]) if isinstance(sel["normal"], str) else sel["normal"]
-            lines.append("  { var ids = []; var plane = undefined; for (var f in evaluateQuery(context, qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.FACE), %s * millimeter))) {"
-                         % fs_vec(contains))
-            lines.append("      const uv = evDistance(context, {'side0': f, 'side1': %s * millimeter}).sides[0].parameter;" % fs_vec(contains))
-            lines.append("      const n = evFaceTangentPlane(context, {'face': f, 'parameter': uv}).normal;")
-            lines.append("      if (dot(n, %s) > 1 - %r) { ids = append(ids, transientQueriesToStrings(f));" % (fs_vec(nvec), EPS_PARALLEL))
-            lines.append("        const pl = try silent(evPlane(context, {'face': f}));")
-            lines.append("        if (pl != undefined) plane = {'origin': pl.origin / millimeter, 'x': pl.x, 'normal': pl.normal}; } }")
-            lines.append("    out = append(out, {'ids': ids, 'plane': plane}); }")
-        elif kind == "plane":
-            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qCreatedBy(makeId(%s), EntityType.FACE)))});"
-                         % json.dumps(sel))
-        elif kind == "cplane":
-            lines.append("  { const f = qCreatedBy(makeId(%s), EntityType.FACE); const pl = try silent(evPlane(context, {'face': f})); "
-                         "out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, f)), "
-                         "'plane': pl == undefined ? undefined : {'origin': pl.origin / millimeter, 'x': pl.x, 'normal': pl.normal}}); }"
-                         % json.dumps(sel))
-        elif kind == "region":
-            fid, at = sel
-            lines.append("  { var ids = []; for (var r in evaluateQuery(context, qContainsPoint(qSketchRegion(makeId(%s)), %s * millimeter))) "
-                         "ids = append(ids, transientQueriesToStrings(r)); out = append(out, {'ids': ids}); }" % (json.dumps(fid), fs_vec(at)))
-        elif kind == "vertex":
-            lines.append("  { var ids = []; for (var v in evaluateQuery(context, qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.VERTEX), %s * millimeter))) "
-                         "ids = append(ids, transientQueriesToStrings(v)); out = append(out, {'ids': ids}); }" % fs_vec(sel))
-        elif kind == "created":
-            fid, entity = sel
-            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qCreatedBy(makeId(%s), EntityType.%s)))});"
-                         % (json.dumps(fid), entity))
-        elif kind == "circle_axis":
-            origin, direction = sel
-            lines.append("  { var ids = []; for (var e in evaluateQuery(context, qGeometry(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), GeometryType.CIRCLE))) {")
-            lines.append("      const c = evCurveDefinition(context, {'edge': e});")
-            lines.append("      if (norm(cross(c.coordSystem.zAxis, %s)) < %r && norm(cross(c.coordSystem.origin - %s * millimeter, %s)) < %r * meter) ids = append(ids, transientQueriesToStrings(e)); }"
-                         % (fs_vec(direction), EPS_PARALLEL, fs_vec(origin), fs_vec(direction), EPS_COLLINEAR / 1000.0))
-            lines.append("    out = append(out, {'ids': ids}); }")
-        elif kind == "probe":
-            # The area of a face and the length of an edge, before and after a feature that trims them.
-            face, edge = sel
-            lines.append("  { var ids = []; var area = 0 * meter ^ 2; var length = 0 * meter; for (var f in evaluateQuery(context, qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.FACE), %s * millimeter))) {"
-                         % fs_vec(face))
-            lines.append("      ids = append(ids, transientQueriesToStrings(f)); area = evArea(context, {'entities': f}); }")
-            lines.append("    var edges = []; for (var e in evaluateQuery(context, qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), %s * millimeter))) { length = evLength(context, {'entities': e}); edges = append(edges, transientQueriesToStrings(e)); }"
-                         % fs_vec(edge))
-            lines.append("    out = append(out, {'ids': ids, 'edges': edges, 'area': area / (millimeter ^ 2), 'length': length / millimeter}); }")
-        elif kind == "origin":
-            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qOrigin(EntityType.VERTEX)))});")
-        elif kind == "bodies":
-            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qAllModifiableSolidBodies()))});")
-        elif kind == "sketch_edge":
-            fid, name = sel
-            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, sketchEntityQuery(makeId(%s), EntityType.EDGE, %s)))});"
-                         % (json.dumps(fid), json.dumps(name)))
-        elif kind == "sketch_points":
-            fid, names = sel
-            for n in names:
-                lines.append("  { const v = sketchEntityQuery(makeId(%s), EntityType.VERTEX, %s);" % (json.dumps(fid), json.dumps(n)))
-                lines.append("    const at = try silent(evVertexPoint(context, {'vertex': v}));")
-                lines.append("    out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, v)), 'at': at == undefined ? undefined : at / millimeter}); }")
-        else:
-            raise ValueError("unknown selector kind " + kind)
-    lines += ["  return out;", "}"]
-    return "\n".join(lines)
+SPIRAL_CHORD_MM = 0.01  # mm: the largest distance a flat-spiral fit point segment may leave the true spiral
+SPIRAL_PER_TURN = 128  # fit points per turn to start from; doubled until the chord bound holds
 
 
-def plain(value):
-    """BTFSValue JSON to plain Python."""
-    if not isinstance(value, dict):
-        return value
-    t = value.get("btType", "")
-    if t.endswith("BTFSValueMap"):
-        return {plain(e["key"]): plain(e["value"]) for e in value["value"]}
-    if t.endswith("BTFSValueArray"):
-        return [plain(v) for v in value["value"]]
-    if t.endswith("BTFSValueWithUnits"):
-        return value.get("value")
-    return value.get("value")
+def spiral_point(origin, u, v, r0, pitch, t):
+    """The point of an Archimedean spiral at angle t (rad): radius r0 + pitch * t / 2pi, from u toward v."""
+    r = r0 + pitch * t / (2.0 * math.pi)
+    return [origin[i] + r * (math.cos(t) * u[i] + math.sin(t) * v[i]) for i in range(3)]
+
+
+def chord_deviation(f, t0, t1, pts, samples=8):
+    """The largest distance from the curve f between consecutive fit points to the chord joining them (a sampled sagitta)."""
+    worst, n = 0.0, len(pts) - 1
+    for i in range(n):
+        a, b = pts[i], pts[i + 1]
+        ab = sub(b, a)
+        length = math.sqrt(dot(ab, ab))
+        for k in range(1, samples):
+            q = sub(f(t0 + (t1 - t0) * (i + k / float(samples)) / n), a)
+            c = cross(q, ab)
+            worst = max(worst, math.sqrt(dot(c, c)) / length)
+    return worst
+
+
+def flat_spiral(center, params):
+    """The fit points of the flat spiral an Inventor Coil of size type Spiral sweeps the profile along.
+
+    The spiral lies in the plane through the profile center square to the axis. It starts at the profile center, at the
+    center's distance r0 from the axis, and grows by the pitch each revolution (Archimedean, r = r0 + pitch * t / 2pi),
+    winding right-handed about the axis ("default" rotation; "opposite_default" winds the other way). The fit points sample
+    it evenly in angle, SPIRAL_PER_TURN a turn, doubled until every chord stays within SPIRAL_CHORD_MM of the spiral.
+    Returns (points in world mm, the recipe plane spec, the chord bound)."""
+    name = params["axis"].lstrip("+-")
+    w = list(AXES[name])
+    rel = dot(center, w)
+    origin = [c * rel for c in w]
+    u = sub(center, origin)
+    r0 = math.sqrt(dot(u, u))
+    if r0 <= TOL_MM:
+        raise NotScripted("the coil profile center lies on the coil axis, so a flat spiral has no start radius")
+    u = [c / r0 for c in u]
+    hand = -1.0 if params.get("rotation") == "opposite_default" else 1.0
+    v = [hand * c for c in cross(w, u)]
+    turns, pitch = float(params["revolutions"]), float(params["pitch"])
+    t1 = 2.0 * math.pi * turns
+    f = lambda t: spiral_point(origin, u, v, r0, pitch, t)
+    n = max(4, int(math.ceil(SPIRAL_PER_TURN * turns)))
+    while True:
+        pts = [f(t1 * i / n) for i in range(n + 1)]
+        pts[0] = list(center)
+        bound = chord_deviation(f, 0.0, t1, pts)
+        if bound < SPIRAL_CHORD_MM:
+            break
+        n *= 2
+    base = AXIS_BASE[name]
+    return pts, (base if abs(rel) <= TOL_MM else {"base": base, "offset": rel}), bound
 
 
 # ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
@@ -803,8 +769,9 @@ def analyse(ops, components=None):
             if op.get("intermediate_points"):
                 raise NotScripted("a variable fillet with radius points between its ends (pointOnEdgeSettings) is not scripted")
         elif t == "chamfer":
-            if op["mode"] == "distance_angle" and not (op.get("ref_face") or {}).get("face"):
-                raise NotScripted("distance-angle chamfer states no reference face")
+            if op["mode"] == "distance_angle":
+                raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
+                                  "standard selection queries return no measurements and REST has no mapped probe endpoint")
         elif t == "shell":
             if op.get("direction") not in ("inside", "outside") or not op.get("remove_faces"):
                 raise NotScripted("shell without removed faces or a direction is not scripted for Onshape yet")
@@ -851,8 +818,12 @@ def analyse(ops, components=None):
             elif kind == "appearance":
                 appearance_checks(params)
             elif kind == "coil":
-                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height"):
-                    raise NotScripted("coil size type %s (a flat spiral) is not implemented; cached featurespecs library 3132 exposes PathType only TURNS/PITCH/TURNS_PITCH and EndType HEIGHT/END_POINT, with no Spiral enum; endRadius does not establish a zero-height spiral, and a finite fit-point spline cannot preserve the Archimedean curve length exactly" % params.get("size_type"))
+                if params.get("size_type") not in ("pitch_revolution", "revolution_height", "pitch_height", "spiral"):
+                    raise NotScripted("coil size type %s is not scripted for Onshape yet" % params.get("size_type"))
+                if params.get("size_type") == "spiral" and (not isinstance(params.get("axis"), str) or params.get("direction") != "+"):
+                    # The cached helix feature spec has no flat mode (PathType TURNS/PITCH/TURNS_PITCH, EndType
+                    # HEIGHT/END_POINT), so the builder draws the spiral as a fit-point spline about a world axis.
+                    raise NotScripted("the builder draws a flat spiral coil only about a world axis in its default direction")
                 if params.get("taper") or params.get("ends") != "default" or not sketches:
                     raise NotScripted("a tapered coil or coil ends are not scripted for Onshape yet")
                 axis = params.get("axis")
@@ -1002,19 +973,6 @@ class Builder:
             return "/partstudios/d/%s/v/%s/e/%s" % (self.did, self.version_id, self.eid)
         return "/partstudios/d/%s/w/%s/e/%s" % (self.did, self.wid, self.eid)
 
-    def evaluate(self, script):
-        if script in self.evaluations:
-            # Callers may annotate selector rows; never expose the cached object.
-            return json.loads(json.dumps(self.evaluations[script]))
-        status, out = self.client.call("POST", self.base + "/featurescript", body={"script": script, "queries": {}})
-        if status != 200 or not isinstance(out, dict):
-            raise RuntimeError("FeatureScript evaluation failed (%s): %s" % (status, str(out)[:300]))
-        if out.get("notices"):
-            raise RuntimeError("FeatureScript evaluation notices: " + json.dumps(out["notices"])[:300])
-        result = (plain(out.get("result")), out)
-        self.evaluations[script] = json.loads(json.dumps(result))
-        return result
-
     def rest(self, endpoint, query=None):
         key = (endpoint, json.dumps(query, sort_keys=True))
         if key not in self.evaluations:
@@ -1025,6 +983,30 @@ class Builder:
         return json.loads(json.dumps(self.evaluations[key]))
 
     def geometry_selector(self, kind, sel):
+        if kind == "cplane":
+            for fid, ids, plane in self.planes.values():
+                if fid == sel:
+                    return {"ids": ids, "plane": plane}
+            raise NotScripted("construction plane frame requires a builder-defined OFFSET plane")
+        if kind == "sketch_point":
+            fid, name = sel
+            features = self.rest("features").get("features", [])
+            sketch = next((f for f in features if f.get("featureId") == fid), None)
+            saved = next((s for s in self.sketches if s.fid == fid), None)
+            if sketch is None or saved is None:
+                raise NotScripted("sketch point requires a builder sketch and its REST feature geometry")
+            entity = next((e for e in sketch.get("entities", []) if e.get("entityId") == name), None)
+            if entity is None:
+                return {"ids": []}
+            g = entity.get("geometry", {})
+            xy = [entity["x"], entity["y"]] if "x" in entity else [g["xCenter"], g["yCenter"]]
+            return {"ids": [query_string("sketchEntityQuery(makeId(%s), EntityType.VERTEX, %s)" %
+                                         (json.dumps(fid), json.dumps(name)))],
+                    "at": [saved.frame.origin[i] + 1000 * (xy[0] * saved.frame.x[i] + xy[1] * saved.frame.y[i]) for i in range(3)]}
+        if kind in ("plane", "origin"):
+            fid, entity = (sel, "FACE") if kind == "plane" else ("Origin", "VERTEX")
+            return {"ids": [query_string("qCreatedBy(makeId(%s), EntityType.%s)" %
+                                         (json.dumps(fid), entity))]}
         # These queries are evaluated by the consuming feature in its own context.
         # Keep sketch entity names and picked-region predicates intact.
         if kind == "sketch_edge":
@@ -1034,7 +1016,7 @@ class Builder:
         if kind == "region":
             fid, at = sel
             return {"ids": [query_string("qContainsPoint(qSketchRegion(makeId(%s)), %s * millimeter)" %
-                                        (json.dumps(fid), fs_vec(at)))]}
+                                        (json.dumps(fid), query_vector(at)))]}
         if kind == "created":
             fid, entity = sel
             return {"ids": [query_string("qCreatedBy(makeId(%s), EntityType.%s)" %
@@ -1042,113 +1024,90 @@ class Builder:
         if kind == "bodies":
             return {"ids": [b["id"] for b in self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
                             if b.get("type") == "SOLID"]}
-        if kind == "face":
-            bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
-            faces = [(f, b) for b in bodies if b.get("type") == "SOLID" for f in b.get("faces", [])]
-            def vec(v):
-                return [v[c] for c in "xyz"] if isinstance(v, dict) else v
-            ids, plane = [], None
-            for face, body in faces:
-                surface = face.get("surface", {})
-                # A nonplanar surface may also contain the requested point.
-                if surface.get("type") != "PLANE":
-                    return None
-                normal = surface.get("directionOrientedWithFace")
-                origin = surface.get("origin")
-                if normal is None or origin is None or not face.get("loops"):
-                    return None
-                normal, origin = vec(normal), [v * 1000 for v in vec(origin)]
-                want = axis_vector(sel["normal"]) if isinstance(sel["normal"], str) else sel["normal"]
-                point = sel["contains"]
-                if dot(normal, want) <= 1 - EPS_PARALLEL or abs(dot(normal, [a-b for a,b in zip(point, origin)])) > TOL_MM:
-                    continue
-                axes = sorted(range(3), key=lambda i: abs(normal[i]))[:2]
-                x, y = [point[i] for i in axes]
-                inside, boundary = False, False
-                edges = {e["id"]: e for e in body.get("edges", [])}
-                for loop in face["loops"]:
-                    for coedge in loop.get("coedges", []):
-                        edge = edges.get(coedge["edgeId"], {})
-                        if edge.get("curve", {}).get("type") != "LINE":
-                            return None
-                        g = edge.get("geometry", {})
-                        if not all(k in g for k in ("startPoint", "endPoint")):
-                            return None
-                        a, b = [[v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint")]
-                        ax, ay = [a[i] for i in axes]
-                        bx, by = [b[i] for i in axes]
-                        dx, dy = bx-ax, by-ay
-                        length2 = dx*dx + dy*dy
-                        t = max(0, min(1, ((x-ax)*dx+(y-ay)*dy)/length2)) if length2 else 0
-                        boundary |= math.hypot(x-ax-t*dx, y-ay-t*dy) <= TOL_MM
-                        if (ay > y) != (by > y) and x < ax + (y-ay)*dx/dy:
-                            inside = not inside
-                if inside or boundary:
-                    ids.append(face["id"])
-                    xaxis = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
-                    length = math.sqrt(dot(xaxis, xaxis))
-                    plane = {"origin": origin, "normal": normal, "x": [v / length for v in xaxis]}
-            return {"ids": ids, "plane": plane} if faces else None
-        if kind not in ("edge", "vertex", "circle_axis"):
-            return None
-        bodies = self.rest("bodydetails", {"includeGeometricData": True})["bodies"]
-        entities = [e for b in bodies if b.get("type") == "SOLID"
-                    for e in b.get("vertices" if kind == "vertex" else "edges", [])]
-        # Unknown curves require the kernel's exact point/tangent test.
-        if kind == "edge" and any(e.get("curve", {}).get("type") != "LINE" for e in entities):
-            return None
-        if not entities:
-            return None
-        def vec(v):
-            return [v[c] for c in "xyz"] if isinstance(v, dict) else v
-        ids = []
-        for e in entities:
+        if kind in ("edge", "face", "vertex", "circle_axis"):
+            owned = lambda entity: "qOwnedByBody(qAllModifiableSolidBodies(), EntityType.%s)" % entity
+            vec = lambda v: query_vector(axis_vector(v) if isinstance(v, str) else v)
+            row = {}
             if kind == "vertex":
-                hit = math.dist([v * 1000 for v in vec(e["point"])], sel) <= TOL_MM
+                expression = "qContainsPoint(%s, %s * millimeter)" % (owned("VERTEX"), vec(sel))
             elif kind == "edge":
-                g = e["geometry"]
-                a, b = ([v * 1000 for v in vec(g[k])] for k in ("startPoint", "endPoint"))
-                delta = [y - x for x, y in zip(a, b)]
-                length = math.sqrt(dot(delta, delta))
-                if length <= TOL_MM:
-                    continue
-                unit = [v / length for v in delta]
-                offset = [p - x for p, x in zip(sel["through"], a)]
-                t = dot(offset, unit)
-                d = sel.get("dir") or sel.get("tangent")
-                d = axis_vector(d) if isinstance(d, str) else d
-                hit = (-TOL_MM <= t <= length + TOL_MM and
-                       math.dist(offset, [t * v for v in unit]) <= TOL_MM and
-                       abs(dot(unit, d)) > 1 - EPS_PARALLEL)
+                edges = owned("EDGE")
+                if "tangent" in sel:
+                    # These recipe picks describe circular edges. qContainsPoint retains
+                    # the exact point predicate; qGeometry excludes coincident straight edges.
+                    edges = "qGeometry(%s, GeometryType.CIRCLE)" % edges
+                else:
+                    edges = "qParallelEdges(%s, %s)" % (edges, vec(sel["dir"]))
+                expression = "qContainsPoint(%s, %s * millimeter)" % (edges, vec(sel["through"]))
+            elif kind == "face":
+                point, normal = sel["contains"], sel["normal"]
+                normal = axis_vector(normal) if isinstance(normal, str) else normal
+                # A face pick may lie on a cylinder (assembly tangent contact).
+                # Parallel-plane filtering alone would discard every curved face.
+                faces = owned("FACE")
+                candidates = "qUnion([qParallelPlanes(%s, plane(%s * millimeter, %s)), qSubtraction(%s, qGeometry(%s, GeometryType.PLANE))])" % (
+                    faces, vec(point), vec(normal), faces, faces)
+                expression = "qContainsPoint(%s, %s * millimeter)" % (candidates, vec(point))
+                x = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+                length = math.sqrt(dot(x, x))
+                row["plane"] = {"origin": list(point), "normal": normal, "x": [v / length for v in x]}
             else:
-                c = e.get("curve", {})
-                if c.get("type") != "CIRCLE":
-                    continue
                 origin, direction = sel
-                if not (c.get("normal") or c.get("zAxis") or c.get("direction")) or not c.get("origin"):
-                    return None
-                normal = vec(c.get("normal") or c.get("zAxis") or c.get("direction"))
-                offset = [v * 1000 - p for v, p in zip(vec(c["origin"]), origin)]
-                hit = (math.sqrt(dot(cross(normal, direction), cross(normal, direction))) < EPS_PARALLEL and
-                       math.sqrt(dot(cross(offset, direction), cross(offset, direction))) < EPS_COLLINEAR)
-            if hit:
-                ids.append(e["id"])
-        return {"ids": ids}
+                expression = "qNthElement(qCoaxial(qGeometry(%s, GeometryType.CIRCLE), line(%s * millimeter, %s)), 0)" % (
+                    owned("EDGE"), vec(origin), vec(direction))
+            row["ids"] = [query_string(expression)]
+            return row
+        return None
 
     def resolve(self, selectors):
+        expanded = []
+        for kind, sel in selectors:
+            if kind == "sketch_points":
+                expanded.extend(("sketch_point", (sel[0], name)) for name in sel[1])
+            else:
+                expanded.append((kind, sel))
+        selectors = expanded
         rows = [self.geometry_selector(kind, sel) for kind, sel in selectors]
-        pending = [s for s, row in zip(selectors, rows) if row is None]
-        if pending:
-            fallback, _ = self.evaluate(selector_script(pending))
-            it = iter(fallback)
-            rows = [next(it) if row is None else row for row in rows]
-        if not isinstance(rows, list) or len(rows) != len(selectors):
-            raise RuntimeError("selector evaluation returned %r" % (rows,))
+        for (kind, _), row in zip(selectors, rows):
+            if row is None:
+                raise NotScripted("no standard selection query or REST data mapping for %s" % kind)
         for (kind, sel), row in zip(selectors, rows):
             ids = row.get("ids") or []
-            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_edge", "origin") and len(ids) != 1:
+            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_point", "sketch_edge", "origin") and not any(isinstance(i, dict) and "queryString" in i for i in ids) and len(ids) != 1:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
+
+    @staticmethod
+    def regeneration_detail(out):
+        # Public OpenAPI: POST featureState and GET featureStates both use
+        # BTFeatureState-1688 (only featureStatus and inactive). Neither that
+        # schema nor BTMSketch-151/entities/constraints declares notices or
+        # solve status. Preserve extra state fields returned by the server,
+        # including messages not described by that schema.
+        detail = {k: v for k, v in (out.get("featureState") or {}).items()
+                  if k not in ("btType", "featureStatus")}
+
+        def diagnostics(value):
+            if isinstance(value, dict):
+                result = {}
+                for key, item in value.items():
+                    if any(word in key.lower() for word in ("message", "notice", "status", "error", "warning")):
+                        result[key] = item
+                    else:
+                        nested = diagnostics(item)
+                        if nested:
+                            result[key] = nested
+                if result and "entityId" in value:
+                    result["entityId"] = value["entityId"]
+                return result
+            if isinstance(value, list):
+                return [part for item in value if (part := diagnostics(item))]
+            return None
+
+        extra = diagnostics({k: v for k, v in out.items() if k != "featureState"})
+        if extra:
+            detail["response"] = extra
+        return json.dumps(detail, ensure_ascii=False)[:400] if detail else ""
 
     def add(self, feat):
         self.evaluations.clear()
@@ -1162,16 +1121,16 @@ class Builder:
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("adding %s failed (%s): %s" % (feat.get("name"), status, str(out)[:500]))
         state = (out.get("featureState") or {}).get("featureStatus")
+        detail = self.regeneration_detail(out)
         self.log.append({"element": self.eid, "feature": feat.get("name"), "status": state,
-                         "state": out.get("featureState"), "response": out.get("feature")})
+                         "detail": detail, "state": out.get("featureState"), "response": out.get("feature")})
         # INFO is a notice, not a failure; WARNING and ERROR are failures. A feature that must change the model checks its result.
-        # A sketch that holds a fit-point spline regenerates with WARNING and no message when posted over REST; the
+        # A sketch that holds a fit-point spline can regenerate with WARNING over REST; the
         # following features and the answer-key check judge its geometry.
         if state == "WARNING" and has_fit_spline(feat):
             self.log[-1]["accepted"] = "fit-point spline sketch WARNING"
         elif state not in ("OK", "INFO", None):
-            detail = {k: v for k, v in (out.get("featureState") or {}).items() if k not in ("btType", "featureStatus")}
-            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + json.dumps(detail) if detail else ""))
+            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + detail if detail else ""))
         self.features += 1
         self.measured = None
         return out["feature"]["featureId"]
@@ -1214,10 +1173,14 @@ class Builder:
             params = [enum("cplaneType", "CPlaneType", "OFFSET"), qlist("entities", [ids_query(self.default_plane_ids(base))]),
                       qty("offset", mm(abs(signed))), boolean("oppositeDirection", signed < 0)]
             fid = self.add(feature("cPlane", name or "Plane %d" % (self.features + 1), params))
-            row = self.resolve([("cplane", fid)])[0]
-            if not row.get("plane"):
-                raise RuntimeError("construction plane %s is not planar" % fid)
-            self.planes[key] = (fid, row["ids"], row["plane"])
+            # An OFFSET plane's frame follows directly from its defining feature.
+            # Onshape chooses a perpendicular x axis for construction planes.
+            x = cross(normal, [1, 0, 0] if abs(normal[0]) < .9 else [0, 1, 0])
+            length = math.sqrt(dot(x, x))
+            plane = {"origin": [v * signed for v in normal], "normal": list(normal),
+                     "x": [v / length for v in x]}
+            ids = [query_string("qCreatedBy(makeId(%s), EntityType.FACE)" % json.dumps(fid))]
+            self.planes[key] = (fid, ids, plane)
         return self.planes[key]
 
     # --- app-specific operations ---
@@ -1308,6 +1271,8 @@ class Builder:
     def app_coil(self, op, params):
         sk = self.sketches[-1]
         kind = params["size_type"]
+        if kind == "spiral":
+            return self.coil_spiral(op, params, sk)
         rows = self.resolve([("sketch_edge", (sk.fid, sk.axis)), ("sketch_points", (sk.fid, ["coil_start"]))])
         helix = [enum("axisType", "AxisType", "AXIS"), qlist("axis", [ids_query(rows[0]["ids"])]),
                  enum("startType", "StartType", "START_POINT"), qlist("startPoint", [ids_query(rows[1]["ids"])]),
@@ -1322,6 +1287,26 @@ class Builder:
             helix += [enum("endType", "EndType", "HEIGHT"), qty("height", mm(params["height"]))]
         hid = self.add(feature("helix", self.name(op, "Helix"), helix))
         path = self.resolve([("created", (hid, "EDGE"))])[0]["ids"]
+        return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
+            enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
+            qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
+
+    def coil_spiral(self, op, params, sk):
+        """A flat spiral coil: the cached helix spec has no flat path mode, so the spiral is a fit-point spline sketched on
+        the plane through the profile center square to the axis (flat_spiral), and the profile is swept along it."""
+        if len(sk.circles) != 1:
+            raise NotScripted("a flat spiral coil profile is scripted as one circle")
+        pts, plane, bound = flat_spiral(sk.circles[0], params)
+        nxt, self.next_op = self.next_op, None  # the spiral sketch draws no revolve or coil axis of its own
+        try:
+            path_sk = self.sketch({"type": "sketch", "plane": plane, "dims": False,
+                                   "name": "Spiral sketch %d" % (self.features + 1),
+                                   "entities": [{"type": "interpolated_spline", "points": pts}]})
+        finally:
+            self.next_op = nxt
+        self.sketches.pop()  # a later feature's "last sketch" is still the profile's
+        self.log[-1].update({"spiral_fit_points": len(pts), "chord_deviation_mm": round(bound, 6)})
+        path = self.resolve([("sketch_edge", (path_sk, "e1"))])[0]["ids"]
         return self.add(feature("sweep", "Coil sweep %d" % (self.features + 1), [
             enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", "NEW"),
             qlist("profiles", [region(sk.fid)]), qlist("path", [ids_query(path)])]))
@@ -1401,7 +1386,8 @@ class Builder:
         nxt = self.next_op or {}
         if nxt.get("type") == "revolve":
             axis = self.axis_for(frame, nxt.get("axis"), op["entities"], ents)
-        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil":
+        elif nxt.get("type") == "app_specific" and nxt.get("op") == "coil" and nxt["params"].get("size_type") != "spiral":
+            # A flat spiral needs neither: its path is a spline sketch of its own (app_coil).
             axis = self.coil_axis(frame, nxt["params"], op["entities"], ents)
             circles = [e for e in op["entities"] if e["type"] == "circle"]
             ents.append(point("coil_start", frame.local(circles[0]["c"])))
@@ -1410,6 +1396,7 @@ class Builder:
                 "parameters": [qlist("sketchPlane", [plane_query])], "entities": ents, "constraints": cons.rows}
         fid = self.add(feat)
         sk = Sketch(fid, frame, base, plane_key, points, axis, edges)
+        sk.circles = [list(e["c"]) for e in op["entities"] if e["type"] == "circle"]  # world centers, for a flat spiral coil
         self.sketches.append(sk)
         if op.get("name"):
             self.named[op["name"]] = sk
@@ -1536,7 +1523,13 @@ class Builder:
             params += [boolean("hasDraft", True), qty("draftAngle", "%r deg" % abs(float(op["taper"]))),
                        boolean("draftPullDirection", float(op["taper"]) < 0)]
         if kind != "NEW":
-            params.append(boolean("defaultScope", True))
+            scope = op.get("body_scope")
+            params.append(boolean("defaultScope", scope != "second"))
+            if scope == "second":
+                ids = self.resolve([("created", (self.feature_ids["second"], "BODY"))])[0]["ids"]
+                if len(ids) != 1:
+                    raise RuntimeError("Cut scope must identify exactly one body")
+                params.append(qlist("booleanScope", [ids_query(ids)]))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
 
     def revolve(self, op):
@@ -1650,25 +1643,8 @@ class Builder:
         return self.add(feature("chamfer", self.name(op, "Chamfer"), params))
 
     def chamfer_distance_angle(self, op):
-        """Offset-and-angle chamfer. Onshape names no reference face, so the face that carries the distance is found by
-        measuring the reference face before and after, and the chamfer is rebuilt flipped when it ran along the other face."""
-        sel = op["edge"]["edge"]
-        face = op["ref_face"]["face"]
-        before = self.resolve([("probe", (face["contains"], sel["through"]))])[0]
-        if len(before.get("edges") or []) != 1:
-            raise RuntimeError("chamfer edge %s matched %d entities" % (json.dumps(sel), len(before.get("edges") or [])))
-        edge = {"ids": before["edges"]}
-        along_ref = op["d1"] if not op.get("flip") else op["d1"] * math.tan(math.radians(float(op["angle"])))
-        for flipped in (bool(op.get("flip")), not op.get("flip")):
-            fid = self.add(feature("chamfer", self.name(op, "Chamfer"), [
-                qlist("entities", [ids_query(edge["ids"])]), boolean("tangentPropagation", False),
-                enum("chamferType", "ChamferType", "OFFSET_ANGLE"), qty("width", mm(op["d1"])),
-                qty("angle", "%r deg" % float(op["angle"])), boolean("oppositeDirection", flipped)]))
-            after = self.resolve([("probe", (face["contains"], sel["through"]))])[0]
-            if abs((before["area"] - after["area"]) - before["length"] * along_ref) <= max(1e-3, 1e-4 * before["area"]):
-                return fid
-            self.remove(fid)
-        raise RuntimeError("neither direction of the offset-and-angle chamfer trims the reference face by %.4f mm" % along_ref)
+        raise NotScripted("offset-and-angle chamfer needs reference-face area and edge-length probes; "
+                          "standard selection queries return no measurements and REST has no mapped probe endpoint")
 
     def shell(self, op):
         rows = self.resolve([("face", s["face"]) for s in op["remove_faces"]])
@@ -1903,7 +1879,9 @@ class Builder:
                 raise RuntimeError("no SOLID parts to measure")
             box = {prefix + c: fn(b[prefix + c] for b in boxes)
                    for prefix, fn in (("low", min), ("high", max)) for c in "XYZ"}
-            result = {"volume": volume * 1e9, "centroid": centroid,
+            result = {"solids": len(boxes),
+                      "faces": sum(len(b.get("faces", [])) for b in bodies if b.get("type") == "SOLID"),
+                      "volume": volume * 1e9, "centroid": centroid,
                       "min": [box["low" + c] * 1000 for c in "XYZ"],
                       "max": [box["high" + c] * 1000 for c in "XYZ"]}
             # Linear boundary edges give exact extrema for polyhedral solids.
@@ -1928,6 +1906,14 @@ def check_expect(expect, measured):
         v, want = measured.get("volume") or 0.0, float(expect["volume"])
         if abs(v - want) > max(VOLUME_ABS, VOLUME_REL * abs(want)):
             raise RuntimeError("volume %.4f differs from the answer key %.4f" % (v, want))
+    for key in ("solids", "faces"):
+        if key in expect and measured.get(key) != expect[key]:
+            raise RuntimeError("%s count %s differs from the answer key %s" % (key, measured.get(key), expect[key]))
+    if "size" in expect:
+        lo, hi = measured.get("min") or [], measured.get("max") or []
+        size = [b - a for a, b in zip(lo, hi)]
+        if len(size) != 3 or any(abs(a - b) > BBOX_ABS for a, b in zip(size, expect["size"])):
+            raise RuntimeError("size %s differs from the answer key %s" % (size, expect["size"]))
     if "bbox" in expect:
         lo, hi = expect["bbox"]
         got = list(measured.get("min") or []) + list(measured.get("max") or [])
@@ -2468,7 +2454,7 @@ def build_drawing(client, did, wid, design, root, trace, elements=None):
     (root / names[0]).write_bytes(files["PDF"])
     (root / names[1]).write_bytes(files["DXF"])
     (root / names[2]).write_bytes(raw_json)
-    return dict(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=drawing.deid, files=names)
+    return dict(version="REST", build=library, measured=measured, element=drawing.deid, files=names)
 
 
 ELEMENT_ID = re.compile(r"\w+")
@@ -4064,10 +4050,16 @@ def middle_z(box):
     return (box["min"][2] + box["max"][2]) / 2
 
 
+def occurrence_selection(ids):
+    """811 and 1083 inherit queryString from BTMIndividualQueryBase-139 (OpenAPI)."""
+    query = ids_query(ids)
+    return {k: v for k, v in query.items() if k != "btType"}
+
+
 def occurrence_parameter(pid, path, ids):
     return {"btType": "BTMParameterQueryWithOccurrenceList-67", "parameterId": pid,
             "queries": [{"btType": "BTMIndividualQueryWithOccurrence-811", "path": list(path),
-                         "deterministicIds": list(ids)}]}
+                         **occurrence_selection(ids)}]}
 
 
 def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
@@ -4076,7 +4068,7 @@ def connector_feature(name, kind, path, ids, offset, turn_deg, flip, axis="Z"):
     params = [enum("originType", "Origin type", CONNECTOR_ORIGIN),
               {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
                   {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
-                   "deterministicIds": list(ids)}]},
+                   **occurrence_selection(ids)}]},
               boolean("flipPrimary", bool(flip))]
     for name_axis, value in zip("XYZ", offset):
         if abs(value) > TOL_MM:
@@ -4536,7 +4528,7 @@ class AssemblyRun:
         return text, {"read_back": read_back, "not_compared": skipped}
 
     def build(self):
-        """(element id of the top Assembly, FeatureScript library version, placement report text, {read_back, not_compared})."""
+        """(element id of the top Assembly, measurement source, placement report text, {read_back, not_compared})."""
         plan = analyse_assembly(self.design["ops"], self.components)
         info = self.build_assembly(plan, self.design["id"], {})
         report, counts = self.verify(info, self.design.get("assembly_key") or derive_key(plan))
@@ -4725,7 +4717,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 # Part Studios and Assembly elements, each recorded in leftovers.json the moment it exists
                 elements = Elements(leftovers, did, wid, design["id"])
                 eid, library, report, counts = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
-                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, element=eid, placements=report, placement=counts)
+                row.update(version="REST", build=library, element=eid, placements=report, placement=counts)
                 log("%s placements: %s" % (design["id"], report))
                 elements.release()  # they stay in the document; a later design may reuse the Part Studios
                 if dutchman:
@@ -4759,7 +4751,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                     builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
                     builder.run(op)
                 measured, library = builder.measure()
-                row.update(version=("REST" if library == "REST" else "FeatureScript " + library), build=library, measured=measured, element=eid)
+                row.update(version="REST", build=library, measured=measured, element=eid)
                 check_expect(design.get("expect"), measured)
                 url = "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid)
                 if dutchman:

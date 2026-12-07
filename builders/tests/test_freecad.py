@@ -21,7 +21,7 @@ import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
 # P17 r2 adds six thread designs to the P family.
-FAMILY_COUNTS = {'P': 45, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 30, 'N': 62}
+FAMILY_COUNTS = {'P': 47, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 30, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -160,7 +160,8 @@ class EmitterTests(unittest.TestCase):
             if rid.startswith('P17'):
                 self.assertFalse(row['scripted'], rid)
                 self.assertEqual(row['why_not'], emit_freecad.UNSUPPORTED_OPS['thread'], rid)
-            elif rid[0] in 'PX':
+            # P20 is a five-program design (cut Feature scope); FreeCAD declines it with a reason.
+            elif rid[0] in 'PX' and not rid.startswith('P20'):
                 self.assertTrue(row['scripted'], rid)
 
     def test_generated_script_compiles_and_has_no_placeholders(self):
