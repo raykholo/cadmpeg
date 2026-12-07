@@ -613,6 +613,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F45" => "Extrude up to another body",
         "F47" => "Assembly constraints on existing parts",
         "F48" => "Revolve one of two touching regions",
+        "F49" => "Split body, then chamfer one half",
         "F51" => "Two-sided extrude through all, tapered",
         "D01" => "Block drawing",
         "D02" => "Two sheets",

@@ -5,8 +5,8 @@
     "not_yet": 66
   },
   "fusion": {
-    "designs": 424,
-    "scripted": 345,
+    "designs": 425,
+    "scripted": 346,
     "not_yet": 79
   },
   "inventor": {
@@ -21,8 +21,8 @@
   },
   "onshape": {
     "designs": 221,
-    "scripted": 203,
-    "not_yet": 18
+    "scripted": 201,
+    "not_yet": 20
   },
   "solidedge": {
     "designs": 262,
@@ -43,5 +43,10 @@
     "designs": 148,
     "scripted": 0,
     "not_yet": 148
+  },
+  "catia": {
+    "designs": 229,
+    "scripted": 5,
+    "not_yet": 224
   }
 }
