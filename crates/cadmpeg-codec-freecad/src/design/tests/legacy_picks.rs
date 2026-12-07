@@ -165,5 +165,57 @@ So 1001000 +2 0 *
             cadmpeg_core::serde_erase::json::to_value(&baseline_findings).unwrap()
         );
         assert_valid_document(ir);
+        let modern = document.replace("<Document ", "<Document ProgramVersion=\"1.1\" ");
+        let modern_bytes = archive_entries(&[
+            ("Document.xml", modern.as_bytes()),
+            ("Pad.Shape.brp", brep),
+            ("Fillet.Shape.brp", brep),
+            ("Body.Shape.brp", brep),
+        ]);
+        let modern_result = FcstdCodec
+            .decode(&mut Cursor::new(modern_bytes), &DecodeOptions::default())
+            .unwrap();
+        let modern_feature = modern_result
+            .ir()
+            .model
+            .features
+            .iter()
+            .find(|item| item.id == feature.id)
+            .unwrap();
+        let modern_selection = match modern_feature.evaluation.definition().operation() {
+            FeatureOperation::Fillet { groups, .. } => &groups[0].edges,
+            FeatureOperation::Chamfer { groups, .. } => &groups[0].edges,
+            other => panic!("{other:?}"),
+        };
+        assert!(matches!(
+            modern_selection,
+            cadmpeg_ir::features::selections::EdgeSelection::Native(_)
+        ));
+        assert_valid_document(modern_result.ir());
+        for remove_state in [false, true] {
+            let mut invalid = ir.clone();
+            if remove_state {
+                invalid
+                    .design
+                    .evaluations
+                    .retain(|item| item.id != evaluation.id);
+            } else {
+                invalid
+                    .model
+                    .features
+                    .iter_mut()
+                    .find(|item| item.id == feature.id)
+                    .unwrap()
+                    .dependencies = Default::default();
+            }
+            let findings = cadmpeg_ir::validate_neutral(&invalid, Vec::new())
+                .unwrap()
+                .findings;
+            assert!(findings.iter().any(|finding| {
+                finding.entity.as_deref() == Some(feature.id.as_str())
+                    && finding.rule.as_str() == "referential_integrity.unresolved-typed-reference"
+                    && finding.message.contains(edges[0].as_str())
+            }));
+        }
     }
 }
