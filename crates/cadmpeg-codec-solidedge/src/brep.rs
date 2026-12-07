@@ -1820,7 +1820,7 @@ mod tests {
         for (i, x) in [(1, 1.0), (2, 0.0)] {
             ir.geometry.points.push(Point::new(
                 point_id(0, i),
-                FinitePoint3::new(Point3::new(origin + x, offset, 0.0)).unwrap(),
+                FinitePoint3::new(Point3::new(origin + x, offset, 0.0)).expect("finite point"),
                 None,
             ));
             ir.geometry.vertices.push(Vertex {
@@ -1834,9 +1834,9 @@ mod tests {
             id: curve_id(0, 1),
             geometry: CurveGeometry::Solved(SolvedCurveGeometry::Line(
                 LineCurve::try_new(Point3::new(origin, 0.0, 0.0), Vector3::new(1.0, 0.0, 0.0))
-                    .unwrap(),
+                    .expect("line"),
             )),
-            parameter_range: Some([0.0, 1.0].try_into().unwrap()),
+            parameter_range: Some([0.0, 1.0].try_into().expect("parameter range")),
             source_object: None,
             native_ref: None,
         });
@@ -1864,7 +1864,7 @@ mod tests {
     fn sampled_fit_resolves_reverse_trim() {
         let arena = DecodeArena::new();
         let policy = DecodePolicy::default();
-        let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).unwrap();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).expect("context");
         let mut ir = offset_edge(0.006, 0.0);
         let mut losses = Vec::new();
         trim_edges(
@@ -1874,10 +1874,10 @@ mod tests {
             1.0e-6,
             &mut losses,
         )
-        .unwrap();
+        .expect("trim");
         assert!(ir.geometry.edges[0].param_range().is_some());
         assert_eq!(
-            ir.geometry.edges[0].ends.as_ref().unwrap().start,
+            ir.geometry.edges[0].ends.as_ref().expect("edge ends").start,
             vertex_id(0, 2)
         );
         assert_eq!(ir.geometry.coedges[0].sense, super::Sense::Reversed);
@@ -1888,14 +1888,14 @@ mod tests {
     fn unresolved_reverse_uses_validation_allowance_only() {
         let arena = DecodeArena::new();
         let policy = DecodePolicy::default();
-        let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).unwrap();
+        let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).expect("context");
         for (offset, repaired) in [(0.02, true), (10.0, false)] {
             let mut ir = offset_edge(offset, 1.0e12);
             let mut losses = Vec::new();
-            trim_edges(&ctx, &mut ir, &BTreeMap::new(), 1.0e-6, &mut losses).unwrap();
+            trim_edges(&ctx, &mut ir, &BTreeMap::new(), 1.0e-6, &mut losses).expect("trim");
             assert!(ir.geometry.edges[0].param_range().is_none());
             assert_eq!(
-                ir.geometry.edges[0].ends.as_ref().unwrap().start,
+                ir.geometry.edges[0].ends.as_ref().expect("edge ends").start,
                 vertex_id(0, if repaired { 2 } else { 1 })
             );
             assert_eq!(
