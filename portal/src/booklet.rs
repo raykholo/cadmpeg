@@ -467,10 +467,18 @@ mod tests {
                 .map(|t| t.skipped.clone())
                 .expect("twin")
         };
+        let a_skipped_early = |id: &str, letter: char| {
+            b.recipe(id)
+                .and_then(|r| r.twins.iter().find(|t| t.letter == letter))
+                .map(|t| t.skipped.clone())
+                .unwrap_or_default()
+        };
         assert_eq!(skipped("S02", 'i'), ["solidworks", "solidedge"]);
-        assert_eq!(skipped("S04", 'c'), ["solidworks"]);
+        assert_eq!(skipped("S04", 'c'), ["solidworks", "onshape"]);
         assert_eq!(skipped("S03", 'f'), ["solidedge"]);
-        assert!(skipped("S02", 'h').is_empty());
+        assert_eq!(skipped("S02", 'h'), ["onshape"]);
+        assert_eq!(b.recipe("A04").map(|r| r.skipped_a.clone()).unwrap_or_default(), ["onshape"]);
+        assert_eq!(a_skipped_early("A04", 'b'), ["onshape"]);
         assert_eq!(skipped("P17", 'b'), ["inventor"]);
         assert_eq!(skipped("P17", 'd'), ["inventor"]);
         assert_eq!(
@@ -479,7 +487,7 @@ mod tests {
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            12 // P17b/d add two cosmetic-only Inventor skips.
+            14 // P17b/d add two cosmetic-only Inventor skips; Onshape adds S02h and A04b (A04a is in skipped_a).
         );
         assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));

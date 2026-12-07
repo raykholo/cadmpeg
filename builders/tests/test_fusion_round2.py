@@ -31,6 +31,30 @@ class FusionRoundTwoTests(unittest.TestCase):
             self.assertLess(position,len(log),'Missing ordered call: '+repr(call))
             position += 1
 
+    def test_f44_f47_verified_paths_and_constraint_failures(self):
+        from unittest.mock import patch
+        spec = json.loads(base.SPEC.read_text())
+        rows = [r for r in base.emitter._recipes(spec) if r['id'].startswith(('F44', 'F47'))]
+        _, results, log, _, _ = self.execute({'recipes': rows})
+        self.assertEqual([r['status'] for r in results], ['ok'] * 5, results)
+        for fault in ('pose', 'rows'):
+            import tempfile
+            self.tmp = tempfile.TemporaryDirectory(dir=Path(self.tmp.name).parent)
+            self.addCleanup(self.tmp.cleanup)
+            original = base.mock.ConstraintRows.add
+            def wrong(collection, definition):
+                row = original(collection, definition)
+                if fault == 'rows':
+                    collection.pop()
+                elif hasattr(definition.e1, 'occurrence'):
+                    definition.e1.occurrence.transform2.setCell(0, 3, 1)
+                return row
+            with patch.object(base.mock.ConstraintRows, 'add', wrong):
+                _, results, _, _, _ = self.execute({'recipes': [rows[-1]]})
+            self.assertEqual(results[-1]['status'], 'failed', results)
+            self.assertIn('read-back failed', results[-1]['error'])
+            self.assertFalse(results[-1]['files'])
+
     def test_appearance_twins_build_and_read_back(self):
         spec = json.loads(base.SPEC.read_text())
         rows = [r for r in base.emitter._recipes(spec) if r['id'] in ('F11a', 'F11b')]
@@ -192,11 +216,13 @@ class FusionRoundTwoTests(unittest.TestCase):
         # geometry remains manual and Join refusal is tested separately.
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        # F42a adds one more; F44a/b and F47a-c add five not-yet-scripted designs (sheet-metal Face material side, assembly constraints); F49a adds one scripted design (split body, later chamfer).
-        self.assertEqual(len(queue),197)
+        # F42a adds one more; F44a/b and F47a-c use verified native APIs (checked on a real Fusion); F49a adds one scripted
+        # design (split body, later chamfer); F50a/b add two scripted extrudes from named sketches and F46a-c three body
+        # attribute designs (all checked on a real Fusion).
+        self.assertEqual(len(queue),202)
         # F13a/b script their coils with the section given in the coil itself.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),153)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),44)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),163)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),39)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):
             # Each front end creates fresh face objects. Compare their geometry,
