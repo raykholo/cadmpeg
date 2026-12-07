@@ -55,6 +55,11 @@ pub(crate) fn inferred_history_losses(
     operands
         .iter()
         .filter_map(|operand| {
+            if super::body_recipe_operands::body_recipe_operand_history_pair(operand, scopes, histories).is_none() {
+                return operand.resolved_body_state_id.filter(|_| operand.resolved_body_slot.is_some()).map(|state|
+                    F3dLossCode::ExtrudeTargetStateSubstituted.note(format!(
+                        "body-recipe operand {}: assumed target state {state} from the nearest matching kept state because its scope state pair is absent.", operand.id)));
+            }
             let ((history, state, previous), inferred) =
                 super::body_recipe_operands::body_recipe_operand_history_pair(
                     operand, scopes, histories,

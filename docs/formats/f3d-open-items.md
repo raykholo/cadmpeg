@@ -4348,3 +4348,16 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 **Known.** A straight edge stores ordered start and end vertex references, one explicit double parameter for each end, a curve reference, and a sense Boolean. A vertex stores a point reference. The straight carrier stores a base position and an unnormalized direction. The vertex projection bounds the neutral edge when its stored parameter disagrees and its point lies on the line within the tolerance in force.
 
 **Need.** Create a line-bounded body, split it, and move a split vertex along the same line. Save before and after each operation. Compare the edge parameters, vertex point references, point positions, and carrier directions across the state revisions.
+
+
+### DR-1195. Whole-body targets with an absent scope state pair
+
+**Question.** Which kept state supplies a whole-body target when the scope's current and preceding state identities are absent?
+
+**Known.** The scope stores current and preceding history-state identities. A whole-body recipe stores persistent references with candidate faces. A history stores an ordered chain of states with body and face membership. State identities increase along each history's chain.
+
+**Need.** Save a Cut Extrude before and after moving the rollback marker across it. Compare the scope identities, kept history states, recipe references, and target body membership.
+
+**Conflict.** None.
+
+**Note.** The decoder assumes the nearest matching kept state below the scope identity, else the earliest matching state above it, accepts one body only, and charges `feature.extrude-target-state-substituted` for each bound operand.

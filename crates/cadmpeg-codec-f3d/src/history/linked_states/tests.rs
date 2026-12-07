@@ -154,3 +154,109 @@ fn an_operand_charges_the_inferred_history_only_when_several_histories_hold_its_
     let unmatched = [operand(&["f3d:brep/third.smbh/brep:entity#1"])];
     assert!(inferred_history_losses(&unmatched, &scopes, &shared).is_empty());
 }
+
+fn target_history() -> AsmHistory {
+    use crate::history_records::AsmHistoricalRelation;
+    let id = "f3d:asset/Breps.BlobParts/BREP.target.smbh:asm-history#1";
+    let topology = || AsmHistoricalTopology {
+        bodies: vec![10],
+        regions: vec![20],
+        shells: vec![30],
+        faces: vec![40],
+        body_regions: vec![AsmHistoricalRelation {
+            owner_ref: 10,
+            member_refs: vec![20],
+        }],
+        region_shells: vec![AsmHistoricalRelation {
+            owner_ref: 20,
+            member_refs: vec![30],
+        }],
+        shell_faces: vec![AsmHistoricalRelation {
+            owner_ref: 30,
+            member_refs: vec![40],
+        }],
+        shell_wire_edges: vec![AsmHistoricalRelation {
+            owner_ref: 30,
+            member_refs: vec![],
+        }],
+        shell_free_vertices: vec![AsmHistoricalRelation {
+            owner_ref: 30,
+            member_refs: vec![],
+        }],
+        face_loops: vec![AsmHistoricalRelation {
+            owner_ref: 40,
+            member_refs: vec![],
+        }],
+        face_surfaces: vec![crate::history_records::AsmHistoricalCarrierBinding {
+            entity: 40,
+            carrier: 50,
+        }],
+        ..Default::default()
+    };
+    let mut older = state(id, 2, None);
+    older.1 = Some(topology());
+    let mut newer = state(id, 9, Some(2));
+    newer.1 = Some(topology());
+    crate::test_support::history::history(id.into(), 0, None, false, vec![newer, older])
+}
+
+fn absent_scope() -> DesignParameterScope {
+    let mut scope = DesignParameterScope::empty(
+        &format!("{STREAM}:design-parameter-scope#100"),
+        DesignFeatureKind::Extrude,
+        100,
+    );
+    scope
+        .try_edit(|draft| {
+            draft.payload = crate::records::feature::scope::DesignScopePayload::Extrude(Some(
+                crate::records::feature::scope::DesignExtrudeScope {
+                    extrude_prologue: crate::records::feature::extrude::DesignExtrudePrologue::legacy_class_330_blind_cut(0, false),
+                    ..Default::default()
+                }));
+            draft.history_state_id = Some(7);
+            draft.previous_history_state_id = Some(6);
+            draft.layout_fixture_tail();
+        })
+        .unwrap();
+    scope
+}
+
+#[test]
+fn absent_extrude_state_binds_nearest_kept_target_and_charges_substitution() {
+    let histories = [target_history()];
+    let scopes = [absent_scope()];
+    let mut operands = [operand(&["f3d:brep/target.smbh/brep:entity#40"])];
+    crate::history::body_recipe_operands::bind_body_recipe_operand_history_candidates(
+        &mut operands,
+        &[],
+        &scopes,
+        crate::history::binding_histories::BindingHistories::Shared(&histories),
+    )
+    .unwrap();
+    assert_eq!(operands[0].resolved_body_slot, Some(10));
+    assert_eq!(operands[0].resolved_body_state_id, Some(2));
+    assert_eq!(operands[0].resolved_body_face_slots, vec![40]);
+    let losses = inferred_history_losses(&operands, &scopes, &histories);
+    assert_eq!(losses.len(), 1);
+    assert_eq!(
+        losses[0].code,
+        F3dLossCode::ExtrudeTargetStateSubstituted.kind()
+    );
+}
+
+#[test]
+fn absent_extrude_state_with_ambiguous_kept_targets_stays_unread() {
+    let histories = [target_history(), target_history()];
+    let scopes = [absent_scope()];
+    let mut operands = [operand(&["f3d:brep/target.smbh/brep:entity#40"])];
+    crate::history::body_recipe_operands::bind_body_recipe_operand_history_candidates(
+        &mut operands,
+        &[],
+        &scopes,
+        crate::history::binding_histories::BindingHistories::Shared(&histories),
+    )
+    .unwrap();
+    assert_eq!(operands[0].resolved_body_slot, None);
+    assert_eq!(operands[0].resolved_body_state_id, None);
+    assert!(inferred_history_losses(&operands, &scopes, &histories).is_empty());
+}

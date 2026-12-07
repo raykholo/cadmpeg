@@ -75,6 +75,7 @@ declare_records! {
     design_parameter_owners: DesignParameterOwner, |record| record.id();
     design_parameters: DesignParameter, |record| &record.id;
     design_construction_operand_groups: DesignConstructionOperandGroup, |record| &record.id;
+    design_body_recipe_operands: crate::records::topology::body_recipe::DesignBodyRecipeOperand, |record| &record.id;
     design_face_operands: DesignFaceOperand, |record| &record.id;
     design_entity_selection_operands: DesignEntitySelectionOperand, |record| &record.id;
     design_profile_curve_selections: DesignProfileCurveSelection, |record| &record.id;

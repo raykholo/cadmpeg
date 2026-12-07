@@ -210,7 +210,7 @@ pub(crate) fn bind_body_recipe_operand_history_candidates(
         }
     }
     visit_state_groups_oldest_first(
-        histories,
+        histories.reborrow(),
         jobs,
         |histories, history_index, previous_index, group| {
             let Some(history) = histories.get(history_index) else {
@@ -234,6 +234,15 @@ pub(crate) fn bind_body_recipe_operand_history_candidates(
             }
         },
     );
+    for operand in operands.iter_mut() {
+        if body_recipe_operand_history_pair(operand, scopes, histories.get()).is_some() {
+            continue;
+        }
+        operand.resolved_body_slot = None;
+        if let Some(bound) = substituted_operand(operand, scopes, histories.get(), &recipes_by_id) {
+            *operand = bound;
+        }
+    }
     Ok(())
 }
 
@@ -354,4 +363,88 @@ fn body_recipe_operand_state_indexes(
     let (history_index, state_index) = history_state_indexes(histories, history, state)?;
     let (_, previous_index) = history_state_indexes(histories, history, previous)?;
     Some((history_index, state_index, previous_index))
+}
+
+fn substituted_operand(
+    operand: &crate::records::topology::body_recipe::DesignBodyRecipeOperand,
+    scopes: &[crate::records::feature::scope::DesignParameterScope],
+    histories: &[AsmHistory],
+    recipes: &HashMap<&str, Option<&crate::records::recipes::ConstructionRecipe>>,
+) -> Option<crate::records::topology::body_recipe::DesignBodyRecipeOperand> {
+    let stream = crate::ids::native_stream(&operand.id)?;
+    let mut scopes = scopes.iter().filter(|scope| {
+        scope.record_index == operand.scope_record_index
+            && crate::ids::native_stream(&scope.id) == Some(stream)
+    });
+    let scope = scopes.next()?;
+    if scopes.next().is_some() {
+        return None;
+    }
+    if scope.kind() != crate::records::feature::scope::DesignFeatureKind::Extrude {
+        return None;
+    }
+    let current = scope.history_state_id()?;
+    let mut candidates = Vec::new();
+    for history in histories {
+        let Some(order) = history.states_oldest_first() else {
+            continue;
+        };
+        for index in order {
+            let state = &history.states()[index];
+            let Some(source) = historical_brep_source(&state.id) else {
+                continue;
+            };
+            let Some(topology) = history.topology(state) else {
+                continue;
+            };
+            let mut bound = operand.clone();
+            bound.resolved_body_slot = None;
+            bind_body_recipe_operand_preceding_faces(&mut bound, topology, source);
+            let queries = bound
+                .references()
+                .iter()
+                .map(|reference| {
+                    reference
+                        .preceding_candidate_faces
+                        .iter()
+                        .filter_map(|face| stable_ref(face.as_str()))
+                        .collect::<BTreeSet<_>>()
+                })
+                .collect::<Vec<_>>();
+            if queries.is_empty() || queries.iter().any(BTreeSet::is_empty) {
+                continue;
+            }
+            let Some(bodies) = bodies_touching(topology, &queries.iter().collect::<Vec<_>>())
+            else {
+                continue;
+            };
+            for (reference, bodies) in bound.reference_bindings_mut().into_iter().zip(bodies) {
+                *reference.preceding_body_slots = bodies.into_iter().collect();
+            }
+            resolve_body_recipe_operand_preceding_body(&mut bound);
+            if let Some(body) = design_linked_body_slot(&bound, recipes, topology) {
+                bound.resolved_body_slot = Some(body);
+            }
+            let Some(body) = bound.resolved_body_slot else {
+                continue;
+            };
+            let Some(faces) = CompleteBodyIndex::new(topology).faces(body) else {
+                continue;
+            };
+            bound.resolved_body_state_id = Some(state.state_id);
+            bound.resolved_body_face_slots = faces;
+            let rank = if state.state_id < current {
+                (0, current.abs_diff(state.state_id))
+            } else {
+                (1, current.abs_diff(state.state_id))
+            };
+            candidates.push((rank, bound));
+        }
+    }
+    candidates.sort_by_key(|(rank, _)| *rank);
+    let (rank, bound) = candidates.first()?;
+    if candidates.get(1).is_some_and(|(other, _)| other == rank) {
+        return None;
+    }
+    Some(bound.clone())
 }

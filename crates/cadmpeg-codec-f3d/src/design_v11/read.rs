@@ -55,6 +55,10 @@ pub(super) struct Read<'a> {
     faces: HashMap<OperandKey<'a>, Option<&'a DesignFaceOperand>>,
     entities: HashMap<OperandKey<'a>, Option<&'a DesignEntitySelectionOperand>>,
     profile_curves: HashMap<OperandKey<'a>, Option<&'a DesignProfileCurveSelection>>,
+    body_recipes: HashMap<
+        OperandKey<'a>,
+        Option<&'a crate::records::topology::body_recipe::DesignBodyRecipeOperand>,
+    >,
     edges: HashMap<OperandKey<'a>, Option<EdgeSlot>>,
     scalar_owners: HashMap<OperandKey<'a>, Option<&'a DesignParameterOwner>>,
     placements: HashMap<(&'a str, u64), Option<&'a DesignSketchPlacement>>,
@@ -170,6 +174,18 @@ impl<'a> Read<'a> {
                     let stream = native_stream(&operand.id)?;
                     Some((
                         (stream, operand.scope_record_index, operand.record_index),
+                        operand,
+                    ))
+                },
+            )),
+            body_recipes: unique(records.design_body_recipe_operands.iter().filter_map(
+                |operand| {
+                    Some((
+                        (
+                            native_stream(&operand.id)?,
+                            operand.scope_record_index,
+                            operand.record_index(),
+                        ),
                         operand,
                     ))
                 },
@@ -411,6 +427,32 @@ impl<'a> Read<'a> {
                 .get(&(stream, scope.record_index, record))
         {
             return self.within(stream, selection.owner_text.parse().ok()?);
+        }
+        if let Some(Some(operand)) = self.body_recipes.get(&(stream, scope.record_index, record)) {
+            let feature = crate::ids::neutral_feature_id(scope);
+            let prefix =
+                crate::ids::feature_input_prefix(&feature, operand.resolved_body_state_id?);
+            let state = self
+                .states
+                .get(&crate::ids::history_input_state_id(&prefix))?;
+            let body = crate::ids::history_input_body_id(&prefix, operand.resolved_body_slot?);
+            let mut writers = state
+                .body_writers
+                .iter()
+                .filter(|writer| writer.body == body);
+            let writer = writers.next()?;
+            if writers.next().is_none()
+                && self.features.contains(&writer.writer)
+                && state
+                    .body_writers
+                    .iter()
+                    .filter(|held| held.writer == writer.writer)
+                    .count()
+                    == 1
+            {
+                return Some(PickTarget::FeatureResult(writer.writer.clone()));
+            }
+            return None;
         }
         let selection = self.entity(scope, record)?;
         let Some(secondary) = selection.secondary() else {
