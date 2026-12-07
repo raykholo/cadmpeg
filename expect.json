@@ -113,6 +113,69 @@
    "faces": 6,
    "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
   },
+  "F47a": {
+   "volume": 12000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     20
+    ]
+   ],
+   "size": [
+    20,
+    30,
+    20
+   ],
+   "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 1 constraints; no joints. Moving origin (0, 0, 10)."
+  },
+  "F47b": {
+   "volume": 12000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     20
+    ]
+   ],
+   "size": [
+    20,
+    30,
+    20
+   ],
+   "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 2 constraints; no joints. Moving origin (0, 0, 10)."
+  },
+  "F47c": {
+   "volume": 12000,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     20,
+     20
+    ]
+   ],
+   "size": [
+    20,
+    35,
+    20
+   ],
+   "manual": "Two components, one block each; 2 solids, 12 planar faces (6 per block), volume 6000 mm³ per block. One Assemble > Constraint feature with 3 constraints; no joints. Moving origin (0, 5, 10)."
+  },
   "F45a": {
    "volume": 2560,
    "bbox": [
@@ -4805,6 +4868,24 @@
     ]
    ],
    "manual": "How the radius changes between the two ends is up to the app, so we compare the volume by hand (about 5990.7 mm³ if the radius grows evenly from R1 at the bottom to R3 at the top)."
+  },
+  "F49a": {
+   "volume": 5990,
+   "bbox": [
+    [
+     -10,
+     -15,
+     0
+    ],
+    [
+     10,
+     15,
+     10
+    ]
+   ],
+   "solids": 2,
+   "faces": 13,
+   "manual": "We check that Split Body targets the earlier Extrude body at z = 5, and a later 1 mm equal-distance chamfer changes only the upper half. Lower half: 3000 mm³, 6 faces; upper half: 2990 mm³, 7 faces."
   },
   "F25a": {
    "volume": 5980,

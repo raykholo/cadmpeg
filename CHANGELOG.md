@@ -1,3 +1,6 @@
+## v1.88 — 2026-12-06
+- The booklet's program list says we build the standard Onshape and FreeCAD sets ourselves, and that Onshape users can still send their own designs.
+
 ## v1.87 — 2026-12-05
 - We ask Onshape volunteers for bundles of their own problem designs; our builder makes the fixtures. Keep the O recipes as reference.
 
@@ -17,12 +20,14 @@
 - Add F43: a three-design Fusion .f3z with two nested external references, each rotated and translated, with analytic placement, volume, face count and bounds. Our Fusion builder supplies P01a; cloud insertion and .f3z export remain manual. The PDF is not rebuilt yet; the updated recipe is in the booklet HTML.
 
 ## v1.84 — 2026-12-02
+- Add Fusion-only F49: split a block at z = 5 mm, then chamfer only the upper half. We keep both solids and record the analytic volume, face counts and bounding boxes. The Fusion builder scripts Split Body before the later chamfer. The PDF is not rebuilt yet.
 - We add P20: two separate blocks with a through-all cut, scoped to both bodies or only the second. Analytic volumes, face counts and bounds distinguish the twins. SolidWorks, Inventor, Fusion and Onshape script it; Solid Edge reports its missing multi-model body-scope adapter. The booklet PDF and generated builder distributions still need rebuilding.
 - Add P18: a three-instance linear feature pattern of a plate cut made after a separate new-body block exists. We specify both solids, the history order and analytic geometry.
 - Script P18 for Inventor, SolidWorks, Fusion, Onshape and FreeCAD; Solid Edge reports the missing earlier-body target mapping, and Alibre and NX retain their precise unsupported-operation reasons.
 - We add F42: a split top face with a pocket whose sketch uses the left split face. Analytic volume is 7700 mm³, with twelve final faces. Inventor, Fusion, Solid Edge and Onshape script it; SolidWorks reports the missing documented Split Line adapter.
 - The booklet PDF awaits rebuilding.
 - We add F44, a synthetic Fusion sheet-metal Face on a 60 × 40 mm rectangle with 2 mm rule thickness: Side One (a) and Side Two (b). Both have analytic volume 4800 mm³ and six faces; their bounding boxes distinguish the material sides. We record both variants as not yet scripted because we have no verified public Face creation and material-side mapping. The PDF still needs rebuilding.
+- We add F47a–c: two block components with one Assemble > Constraint feature containing one, two or three constraints. We include exact placement, analytic geometry and manual steps. Fusion coverage is not yet scripted pending verification of the public constraint-feature creation API. The PDF needs rebuilding.
 
 ## v1.84 — 2026-12-02
 - We add F45a/b: one-sided Extrude from the profile plane To Object, ending on another body’s planar face in the same component or a cylinder’s side face in another component. Exact geometry and analytic expectations accompany both. The Fusion builder scripts both with ToEntityExtentDefinition and a component-context face proxy. The PDF still needs rebuilding.

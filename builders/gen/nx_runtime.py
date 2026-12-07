@@ -142,6 +142,12 @@ def apply_op(part, nx, uf, op, state):
     if kind == 'sketch':
         sketch = make_sketch(part, nx, op)
         state['sketches'][op.get('name', 'last')] = state['sketches']['last'] = sketch
+    elif kind == 'app_specific' and op['op'] == 'sketch3d':
+        # NX spatial wire paths are model curves, collected into the sweep guide section.
+        params = op['params']
+        curves = [part.Curves.CreateLine(nx.Point3d(*e['a']), nx.Point3d(*e['b']))
+                  for e in params['entities']]
+        state['sketches'][params['name']] = dict(curves=curves, origin=params['entities'][0]['a'])
     elif kind == 'app_specific' and op['op'] == 'appearance':
         # Guarded by run(): display members and palette indices need a real NX run.
         params = op['params']
@@ -254,6 +260,26 @@ def save_and_export(session, nx, out, part, ident):
         step.Destroy()
 
 
+def verify_part(row, volume, bbox, body_count):
+    """Fail closed on measured geometry; expectations are never measurement substitutes."""
+    expect = row['expect']
+    def check(actual, wanted, label):
+        if wanted is not None and (not math.isfinite(actual) or abs(actual - wanted) > 1e-4 * max(1, abs(wanted))):
+            raise RuntimeError('read-back mismatch: ' + label)
+    # Part recipes here describe one solid unless explicitly specified otherwise.
+    check(body_count, expect.get('bodies', 1), 'body count')
+    if expect.get('volume') is not None:
+        check(volume, expect['volume'], 'volume')
+    if len(bbox) != 6 or any(not math.isfinite(v) for v in bbox) or any(bbox[i] >= bbox[i+3] for i in range(3)):
+        raise RuntimeError('read-back mismatch: bounding box')
+    if expect.get('bbox'):
+        for actual, wanted in zip(bbox, expect['bbox'][0] + expect['bbox'][1]):
+            check(actual, wanted, 'bounding box')
+    if expect.get('size'):
+        for i, wanted in enumerate(expect['size']):
+            check(bbox[i+3] - bbox[i], wanted, 'size')
+
+
 def build_part(session, nx, out, row):
     from NXOpen import UF
     uf = UF.UFSession.GetUFSession()
@@ -276,6 +302,7 @@ def build_part(session, nx, out, row):
             measure.Dispose()
         boxes = [uf.Modl.AskBoundingBox(body.Tag) for body in bodies]
         bbox = [min(b[i] for b in boxes) for i in range(3)] + [max(b[i] for b in boxes) for i in range(3, 6)]
+        verify_part(row, volume, bbox, len(bodies))
         MEASURED[row['id']] = (volume, bbox)
         return volume, bbox
     finally:
@@ -395,6 +422,22 @@ def preflight_nx(session, nx):
     return ''
 
 
+def failure_detail(exc, ident):
+    """What a volunteer's run needs to tell us: NX's exception type and message, and the builder step it came from
+    (function name and that line of this journal). No file paths: frames name functions, the message is scrubbed."""
+    import traceback
+    own = failure_detail.__code__.co_filename   # only this journal's own lines are quoted, never NX's or anyone else's
+    frames = [f for f in traceback.extract_tb(exc.__traceback__) if f.filename == own]
+    where = ''
+    if frames:
+        last = frames[-1]
+        where = ' (at %s: %s)' % (last.name, (last.line or '').strip()[:160])
+    text = re.sub(r'\S*[\\/]\S*', '<path>', str(exc))   # any path, and the file name in it, goes
+    code = getattr(exc, 'ErrorCode', None)
+    message = privacy_scrub_text('%s%s: %s' % (type(exc).__name__, ' %s' % code if code is not None else '', text), ident)
+    return (message[:300] + where)[:480]
+
+
 def run(session=None, parent=None, ident=None):
     import NXOpen as nx
     session = session or nx.Session.GetSession()
@@ -416,13 +459,16 @@ def run(session=None, parent=None, ident=None):
     rows, held = [], set()
     MEASURED.clear()
     release = 'unknown'
-    try:
-        release = session.GetEnvironmentVariableValue('UGII_VERSION') or 'unknown'
-    except Exception:
-        pass
-    # Release is data, never a release gate; no paths or personal strings retained.
-    release = privacy_scrub_text(str(release), ident)
-    release = release if re.fullmatch(r'(?:NX\s*)?\d[\d. -]*', release) else 'unknown'
+    for name in ('UGII_VERSION', 'UGII_FULL_VERSION'):
+        try:
+            value = str(session.GetEnvironmentVariableValue(name) or '').strip()
+        except Exception:
+            value = ''
+        # Release is data, never a release gate; no paths or personal strings retained. NX writes it as "2506", "NX 2506" or "v2506".
+        value = privacy_scrub_text(value, ident)
+        if re.fullmatch(r'(?:NX\s*|[vV])?\d[\d. -]*', value):
+            release = value.lstrip('vV')
+            break
     try:
         for design in designs:
             row = dict(id=design['id'], status='not_scripted', volume=None, bbox=None, error=design.get('not_scripted', ''))
@@ -439,8 +485,8 @@ def run(session=None, parent=None, ident=None):
                 row['status'] = 'ok'
             except BudgetExceeded as exc:
                 budget_row(row, exc)
-            except Exception:
-                row.update(status='failed', error='NX operation failed')
+            except Exception as exc:
+                row.update(status='failed', error='NX operation failed: ' + failure_detail(exc, ident))
             finally:
                 budget_stop()
     finally:
