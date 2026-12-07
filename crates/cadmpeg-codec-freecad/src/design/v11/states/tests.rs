@@ -311,15 +311,15 @@ fn a_member_snapshot_keeps_carriers_outside_the_current_extent() {
         current: vec![CurrentState {
             at: at.clone(),
             bodies: vec![ir.geometry.bodies[0].id.clone()],
-            poses: Default::default(),
+            poses: std::collections::BTreeMap::default(),
             status: cadmpeg_ir::design::evaluation::EvaluationStatus::Current,
             native_ref: None,
         }],
-        roots: Default::default(),
+        roots: Vec::default(),
         active_configuration: None,
-        active_arrangements: Default::default(),
-        occurrences: Default::default(),
-        unproduced: Default::default(),
+        active_arrangements: std::collections::BTreeSet::default(),
+        occurrences: std::collections::BTreeMap::default(),
+        unproduced: std::collections::BTreeSet::default(),
         unstated: None,
     });
     let base = Base::current(
