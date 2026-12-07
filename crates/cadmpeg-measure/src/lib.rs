@@ -51,6 +51,7 @@ mod loss;
 mod occurrence;
 mod orientation;
 mod owners;
+mod parallel;
 mod quadrature;
 pub mod reason;
 mod region;
@@ -61,6 +62,7 @@ mod surface;
 mod tolerance;
 mod traversal;
 pub mod value;
+mod visibility;
 mod witness;
 
 mod bbox;
