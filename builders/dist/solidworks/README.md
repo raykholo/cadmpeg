@@ -146,6 +146,10 @@ Owner feedback: finding the zip under `C:\Users\Public\Documents\FixtureBuilder`
 
 - **S03a to S03f and S05a, corner reliefs, on SolidWorks 2022 and later.** The corner-relief parts now count their solid bodies after the build and before the save. A part that comes out as more than one body fails with `body_count` in its log line instead of being sent. Corner Relief exists from SolidWorks 2022 (revision 30); on an older release these parts still say they are not built there.
 
+### 2026.12.07.1
+
+- **P19a, a cut up to a face.** A cylinder with an Extruded Cut from its top end face down to its bottom end face, end condition Up To Surface, so the terminal face reference stays in the feature history.
+
 ## Running in parts
 
 Why: a full run takes an hour or more. If the computer resets in the middle (a virtual machine that comes back clean), everything not already sent is gone. In parts, each part is a few minutes, you send its zip as it finishes, and a reset loses only the part in progress.
