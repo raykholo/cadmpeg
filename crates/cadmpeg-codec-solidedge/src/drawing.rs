@@ -100,7 +100,11 @@ fn transfer(cluster: &Cluster<'_>, types: &TypeTable, ir: &mut CadIr, losses: &m
             losses.push(Loss::DrawingSheetPrefixUnread.note("sheet group count is unread"));
             continue;
         };
-        let room = object.bytes.len().saturating_sub(group::LEN) / 4;
+        let Some(room) = object.bytes.len().checked_sub(group::LEN).map(|n| n / 4) else {
+            losses
+                .push(Loss::DrawingSheetReferenceUnresolved.note("sheet group list is truncated"));
+            continue;
+        };
         if count > room {
             losses
                 .push(Loss::DrawingSheetReferenceUnresolved.note("sheet group list is truncated"));
