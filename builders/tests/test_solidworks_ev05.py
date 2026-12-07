@@ -38,7 +38,8 @@ class PatternPairs(unittest.TestCase):
         # All block, sketch and direction helpers match the boss base too.
         self.assertEqual(base[:3], variants['a']['ops'][:3])
         self.assertEqual(base[4:], variants['a']['ops'][4:])
-        seed = dict(variants['a']['ops'][3], op='cut', name='SeedCut',
+        # The pocket cuts down into the block, against the boss's '+'.
+        seed = dict(variants['a']['ops'][3], op='cut', direction='-', name='SeedCut',
                     feature_name='SeedCut')
         self.assertEqual(base[3], seed)
         linear = dict(variants['b']['ops'][-1], feature='SeedCut')
