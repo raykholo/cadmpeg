@@ -979,19 +979,32 @@ impl ArrangementRing {
     /// The ring in which consecutive fragments with one curve and direction
     /// join where only curves outside the ring meet that curve. `None` when
     /// no fragments join.
-    fn joined_at_foreign_nodes(&self) -> Option<Self> {
-        let ring_curves = self.curves().collect::<HashSet<_>>();
+    fn joined_at_foreign_nodes(
+        &self,
+        members: &[crate::design::sketches::SketchEntityUse],
+    ) -> Option<Self> {
+        let ring_curves = members
+            .iter()
+            .map(|usage| &usage.entity)
+            .collect::<HashSet<_>>();
         let joins = |previous: &ArrangementFragment, fragment: &ArrangementFragment| {
             let own = &fragment.curve.entity;
             previous.curve == fragment.curve
                 && previous.coincident.is_empty()
                 && fragment.coincident.is_empty()
-                && fragment
-                    .joint_curves
-                    .iter()
-                    .filter(|curve| *curve == own)
-                    .count()
-                    == 2
+                && match (previous.range, fragment.range) {
+                    (Some([previous_low, previous_high]), Some([low, high])) => {
+                        let (end, start) = if fragment.curve.reversed {
+                            (previous_low, high)
+                        } else {
+                            (previous_high, low)
+                        };
+                        end == start
+                            || (end == std::f64::consts::TAU && start == 0.0)
+                            || (end == 0.0 && start == std::f64::consts::TAU)
+                    }
+                    _ => false,
+                }
                 && fragment
                     .joint_curves
                     .iter()
@@ -1631,7 +1644,7 @@ fn member_ring_candidates<'a>(
     unnamed: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
     work: &ProfileGeometryWork,
     crossing: bool,
-    counted: bool,
+    counted: Option<&[crate::design::sketches::SketchEntityUse]>,
 ) -> Option<Vec<MemberRingCandidate<'a>>> {
     let mut candidates = Vec::new();
     for (index, face) in faces.iter().enumerate() {
@@ -1657,11 +1670,9 @@ fn member_ring_candidates<'a>(
                 };
                 filtered
             };
-            let joined = if counted && !crossing {
-                ring.joined_at_foreign_nodes()
-            } else {
-                None
-            };
+            let joined = counted
+                .filter(|_| !crossing)
+                .and_then(|members| ring.joined_at_foreign_nodes(members));
             candidates.push(MemberRingCandidate {
                 face: index,
                 hole,
@@ -1710,21 +1721,21 @@ fn match_member_rings(
             return Ok(None);
         }
     }
-    let candidates = geometric!(member_ring_candidates(
-        faces,
-        unnamed,
-        work,
-        false,
-        counted.is_some()
-    ));
-    let mut alternatives = None;
     let mut outers = Vec::new();
     let mut holes = Vec::new();
     let mut joined_rings = 0usize;
     let mut crossing_runs = false;
     let mut coincident = false;
     let mut identity_unique = true;
+    let mut alternatives = None;
     for (ring_index, members) in rings.iter().enumerate() {
+        let candidates = geometric!(member_ring_candidates(
+            faces,
+            unnamed,
+            work,
+            false,
+            counted.map(|_| members.as_slice())
+        ));
         let mut found = None;
         for crossing in [false, true] {
             if crossing && !fallback {
@@ -1732,9 +1743,7 @@ fn match_member_rings(
             }
             let source: &[MemberRingCandidate<'_>] = if crossing {
                 geometric!(alternatives
-                    .get_or_insert_with(|| member_ring_candidates(
-                        faces, unnamed, work, true, false
-                    ))
+                    .get_or_insert_with(|| member_ring_candidates(faces, unnamed, work, true, None))
                     .as_deref())
             } else {
                 &candidates

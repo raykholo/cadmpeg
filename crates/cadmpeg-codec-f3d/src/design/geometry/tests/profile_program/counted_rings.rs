@@ -185,3 +185,89 @@ fn counted_ring_counts_a_line_beyond_the_corner_as_a_piece() {
     assert!(counted_selection(&sketch, &entities, &[ring([1, 2])]).is_none());
     assert!(counted_selection(&sketch, &entities, &[ring([1, 1])]).is_none());
 }
+
+#[test]
+fn counted_rings_use_their_own_members_at_foreign_split_nodes() {
+    let id = SketchId::mint("synthetic:test:id#two-counted-rings").unwrap();
+    let entities = vec![
+        SketchEntity::new(
+            crate::ids::neutral_sketch_curve_id(&id, 1, 0),
+            id.clone(),
+            SketchGeometry::circle(Point2::new(0.0, 0.0), Length::new(1.0).unwrap()).unwrap(),
+        ),
+        line_entity(&id, "diameter", (-2.0, 0.0), (2.0, 0.0)),
+        SketchEntity::new(
+            crate::ids::neutral_sketch_curve_id(&id, 3, 0),
+            id.clone(),
+            SketchGeometry::circle(Point2::new(0.0, 3.0), Length::new(2.0).unwrap()).unwrap(),
+        ),
+        line_entity(&id, "outside", (0.0, 0.0), (0.0, -2.0)),
+    ];
+    let sketch = sketch_with_loops(id, &[]);
+    let selected = counted_selection(
+        &sketch,
+        &entities,
+        &[
+            vec![(&entities[0], false, [1, 2]), (&entities[1], false, [2, 3])],
+            vec![(&entities[2], false, [1, 1])],
+        ],
+    )
+    .unwrap();
+    assert_eq!(selected.regions.len(), 2);
+    assert_eq!(selected.joined_rings, 1);
+    let SketchProfileRegion::Trimmed {
+        outer_boundary,
+        hole_boundaries,
+    } = &selected.regions[0]
+    else {
+        panic!("trimmed region");
+    };
+    assert!(hole_boundaries.is_empty());
+    for entity in &entities[..2] {
+        assert_eq!(
+            outer_boundary
+                .iter()
+                .filter(|usage| usage.entity == *entity.id())
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
+fn a_counted_join_at_the_circle_seam_uses_continuous_parameters() {
+    use super::super::super::{ArrangementFragment, ArrangementRing};
+    let id = SketchId::mint("synthetic:test:id#counted-seam-join").unwrap();
+    let circle = SketchEntityUse {
+        entity: crate::ids::neutral_sketch_curve_id(&id, 1, 0),
+        reversed: false,
+    };
+    let other_ring = SketchEntityUse {
+        entity: crate::ids::neutral_sketch_curve_id(&id, 2, 0),
+        reversed: false,
+    };
+    let fragment = |range| ArrangementFragment {
+        crossing_join: false,
+        curve: circle.clone(),
+        coincident: Vec::new(),
+        range: Some(range),
+        joint_curves: vec![circle.entity.clone(); 4],
+    };
+    let mut first = fragment([0.0, 1.0]);
+    first.joint_curves.push(other_ring.entity.clone());
+    let ring = ArrangementRing {
+        boundary: Vec::new(),
+        fragments: vec![first, fragment([5.0, std::f64::consts::TAU])],
+    };
+    let joined = ring
+        .joined_at_foreign_nodes(std::slice::from_ref(&circle))
+        .unwrap();
+    assert_eq!(joined.fragments.len(), 1);
+    assert_eq!(joined.fragments[0].range, Some([5.0, 1.0]));
+    assert!(ring
+        .joined_at_foreign_nodes(&[circle.clone(), other_ring])
+        .is_none());
+    let mut discontinuous = ring.clone();
+    discontinuous.fragments[1].range = Some([4.0, 5.0]);
+    assert!(discontinuous.joined_at_foreign_nodes(&[circle]).is_none());
+}
