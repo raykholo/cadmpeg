@@ -694,6 +694,16 @@ The cluster-0 object of class `Constraints Collection Object` lists the
 relations of an assembly document. The `u32` at object offset 16 is the
 relation count `n`. `ceil(n / 8)` bytes follow it, then `n` entries of five
 bytes. An entry is a `u32` identifier of a relation object and one zero byte.
+The collection form byte selects the entry grammar. Form 3 uses the five-byte
+entries. Form 1 uses a four-byte control after the count and eight-byte entries.
+Each eight-byte entry stores a relation identifier and an entry control word.
+The control word takes values 0 and 1. Its semantic meaning is unresolved.
+The old collection header stores a marker, a self reference, a document reference,
+a tag, a type word, and the form byte. See the old collection layout table.
+A `JAsmRefPlane` pick identifies an assembly reference plane. A zero occurrence
+reference with this pick selects the assembly frame. The decoder retains the
+pick identifier and charges `assembly.ref-plane-pick-assumed`.
+
 Every relation object of the document has an entry. The class of a relation
 object selects its layout:
 
