@@ -8,13 +8,13 @@
 
 **Need.** Establish the site-to-partition reference and the saved delta-state selector.
 
-### DR-1011. Governing versions and length units
+### DR-1011. Governing versions
 
-**Question.** Which outer version fields govern document streams, and which field declares document display units?
+**Question.** Which outer version fields govern document streams?
 
-**Known.** The root contains `Versions`, `DocVersion2`, and `BuildVersions`. The embedded kernel token selects the Parasolid grammar. Kernel geometry uses metres, which the reader converts to CADIR millimetres. In the set-2 unit-name counts, both names have one match and a zero run followed by `u32` words `1`, `2` in 51 of 51 cases. The distances from the terminated names to `1` are equal. The word immediately before each name minus that distance is 42 for `DefaultDistancePrimary` and 36 for `DefaultAnglePrimary`. The word after `1` is thus outside both unit-code tables. The next eight bytes fail the finite `f64` range test in 51 of 51 cases for each name. The low payload word is 64 for the distance name; both angle payload words exceed 64. The unit value position remains open.
+**Known.** The root contains `Versions`, `DocVersion2`, and `BuildVersions`. The embedded kernel token selects the Parasolid grammar. Kernel geometry uses metres, which the reader converts to CADIR millimetres.
 
-**Need.** Establish the outer version record fields and version admission rules. Save a document with a changed primary distance unit and a document with a changed primary angle unit. Compare set-2 fields after each name with unchanged-unit controls. Test byte alignment and integer versus real storage against the unit-code tables.
+**Need.** Save the same document with different outer versions. Compare the outer version record fields and establish the version admission rules.
 
 ### DR-1013. Intersection direction without a chart
 

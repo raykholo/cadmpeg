@@ -678,3 +678,19 @@ pub(crate) mod old_constraint_entry {
     /// Offset of `control` (`u32`, little-endian). Spec §9.5.
     pub(crate) const CONTROL: usize = 4;
 }
+
+/// Byte offsets for the `padded_unit_value` record.
+///
+/// Spec §2.2. Record length 12 B.
+pub(crate) mod padded_unit_value {
+    /// Offset of `marker` (`u32`, little-endian). Spec §2.2.
+    pub(crate) const MARKER: usize = 0;
+    /// Stated value of `marker` (`u32`). Spec §2.2.
+    pub(crate) const MARKER_VALUE: u32 = 0x0000_0001;
+    /// Offset of `kind` (`u32`, little-endian). Spec §2.2.
+    pub(crate) const KIND: usize = 4;
+    /// Stated value of `kind` (`u32`). Spec §2.2.
+    pub(crate) const KIND_VALUE: u32 = 0x0000_0002;
+    /// Offset of `code` (`u32`, little-endian). Spec §2.2.
+    pub(crate) const CODE: usize = 8;
+}

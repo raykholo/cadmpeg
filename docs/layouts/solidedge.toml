@@ -2226,3 +2226,34 @@ offset = 4
 type = "u32"
 source = "spec"
 anchor = "Each eight-byte entry stores a relation identifier and an entry control word."
+
+[[record]]
+name = "padded_unit_value"
+kind = "byte"
+size = 12
+section = "2.2"
+anchor = "A padded unit record stores"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/settings.rs"
+
+[[record.field]]
+name = "marker"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "The frame stores `u32` marker `1`, `u32`"
+value = 1
+
+[[record.field]]
+name = "kind"
+offset = 4
+type = "u32"
+source = "spec"
+anchor = "The frame stores `u32` marker `1`, `u32`"
+value = 2
+
+[[record.field]]
+name = "code"
+offset = 8
+type = "u32"
+source = "spec"
+anchor = "The frame stores `u32` marker `1`, `u32`"
