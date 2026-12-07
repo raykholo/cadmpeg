@@ -57,8 +57,20 @@ fn group_order_and_missing_target_keep_resolved_sheets() {
             .collect::<Vec<_>>(),
         [id(2), id(1)]
     );
-    assert_eq!(set.sheets[0].number.as_ref().map(|n| n.as_str()), Some("1"));
-    assert_eq!(set.sheets[1].number.as_ref().map(|n| n.as_str()), Some("3"));
+    assert_eq!(
+        set.sheets[0]
+            .number
+            .as_ref()
+            .map(cadmpeg_core::text::NonBlankString::as_str),
+        Some("1")
+    );
+    assert_eq!(
+        set.sheets[1]
+            .number
+            .as_ref()
+            .map(cadmpeg_core::text::NonBlankString::as_str),
+        Some("3")
+    );
     assert_eq!(ir.model.drawings[0].name.as_deref(), Some("Second"));
     assert_eq!(losses.len(), 4);
 }
@@ -108,7 +120,10 @@ fn reordered_group_sets_tab_numbers() {
     assert_eq!(
         set.sheets
             .iter()
-            .map(|s| s.number.as_ref().map(|n| n.as_str()))
+            .map(|s| s
+                .number
+                .as_ref()
+                .map(cadmpeg_core::text::NonBlankString::as_str))
             .collect::<Vec<_>>(),
         [Some("1"), Some("2"), Some("3")]
     );
