@@ -228,18 +228,9 @@ fn attached_history_preserves_order_states_and_distinct_lengths() {
         name: None,
         frame: Some(cadmpeg_ir::design::construction::FrameValue {
             origin: axes.origin,
-            x_axis: cadmpeg_ir::units::UnitVector3::normalized_nonzero(
-                cadmpeg_ir::math::Vector3::new(1.0, 0.0, 0.0),
-            )
-            .expect("sketch x axis"),
-            y_axis: cadmpeg_ir::units::UnitVector3::normalized_nonzero(
-                cadmpeg_ir::math::Vector3::new(0.0, 1.0, 0.0),
-            )
-            .expect("sketch y axis"),
-            z_axis: cadmpeg_ir::units::UnitVector3::normalized_nonzero(
-                cadmpeg_ir::math::Vector3::new(0.0, 0.0, 1.0),
-            )
-            .expect("sketch normal"),
+            x_axis: cadmpeg_ir::units::UnitVector3::X_AXIS,
+            y_axis: cadmpeg_ir::units::UnitVector3::Y_AXIS,
+            z_axis: cadmpeg_ir::units::UnitVector3::Z_AXIS,
         }),
         axes,
         profiles: vec![vec![crate::sketch::read::CurveUse {
