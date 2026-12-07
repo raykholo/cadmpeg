@@ -764,7 +764,12 @@ class Application:
                     return 404, {"message": "connector on no instance %s" % path}
             elif feat["featureType"] == "mate":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
-                queries = params.get("matedEntities", {}).get("queries", [])
+                if "mateType" in feat or params.get("mateType", {}).get("btType") != "BTMParameterEnum-145":
+                    return 400, {"message": "mate type is a BTMParameterEnum-145 parameter"}
+                connectors = params.get("mateConnectorsQuery", {})
+                if connectors.get("btType") != "BTMParameterQueryWithOccurrenceList-67":
+                    return 400, {"message": "mate requires mateConnectorsQuery"}
+                queries = connectors.get("queries", [])
                 if len(queries) != 2:
                     return 400, {"message": "mate requires two connector queries"}
                 for q in queries:
