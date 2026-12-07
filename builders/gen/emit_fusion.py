@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.06.4'
+BUILDER_VERSION = '2026.12.07.4'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -454,6 +454,35 @@ def asm_expected_pose(motion, r0, t0):
     return r, [at[i]+shift[i]-moved[i] for i in range(3)]
 
 
+def set_dim_expression(dim, expression):
+    """Drive a sketch dimension. In a direct (no history) design a dimension has no model parameter (verified on our Fusion:
+    parameter is None), and the geometry is already drawn at its size, so the dimension stays and only the expression is skipped."""
+    parameter = dim.parameter
+    if parameter is None:
+        return False
+    parameter.expression = expression
+    return True
+
+
+def set_design_type(design, mode, fusion):
+    target = (fusion.DesignTypes.DirectDesignType if mode == 'direct'
+              else fusion.DesignTypes.ParametricDesignType)
+    design.designType = target
+    if design.designType != target:
+        raise RuntimeError('Design history mode did not take: ' + mode)
+
+
+def move_timeline_marker(design, settings, named):
+    # Timeline.markerPosition counts items before the marker; TimelineObject.index is zero-based.
+    timeline = design.timeline
+    position = (named[settings['before']].timelineObject.index
+                if 'before' in settings else timeline.count)
+    timeline.markerPosition = position
+    if timeline.markerPosition != position:
+        raise RuntimeError('Timeline marker did not take the requested position')
+    return position
+
+
 def build(design, recipe, adsk, component=None):
     core, fusion = adsk.core, adsk.fusion
     root = component or design.rootComponent
@@ -705,7 +734,7 @@ def build(design, recipe, adsk, component=None):
                 else:
                     dim = sketch.sketchDimensions.addDistanceDimension(sketch.originPoint,point,direction,
                                                                        core.Point3D.create(-2,-2,0))
-                    dim.parameter.expression = str(abs(getattr(position,key))*10)+' mm'
+                    set_dim_expression(dim, str(abs(getattr(position,key))*10)+' mm')
         if owner:
             point = point.createForAssemblyContext(owner)
         return fusion.JointGeometry.createByPoint(point)
@@ -805,6 +834,14 @@ def build(design, recipe, adsk, component=None):
                 if obj.timelineObject.isSuppressed != bool(spec['suppressed']):
                     raise RuntimeError('The component did not take the suppressed state')
                 observations['suppressed'] = bool(obj.timelineObject.isSuppressed)
+        elif kind == 'DesignType':
+            set_design_type(design, spec['params']['mode'], fusion)
+            records.append({'type':kind, 'recipe':spec, 'observations':{'design_type':spec['params']['mode']}})
+            continue
+        elif kind == 'TimelineMarker':
+            position = move_timeline_marker(design, spec['params'], named)
+            records.append({'type':kind, 'recipe':spec, 'observations':{'marker_position':position}})
+            continue
         elif kind == 'ActivateRoot':
             design.activateRootComponent()
             obj = root
@@ -1189,7 +1226,7 @@ def build(design, recipe, adsk, component=None):
                             dim = obj.sketchDimensions.addDistanceDimension(obj.originPoint, point, direction,
                                                                            core.Point3D.create(-4, -4, 0))
                             made.append(dim)
-                            dim.parameter.expression = str(abs(value)*10) + ' mm'
+                            set_dim_expression(dim, str(abs(value)*10) + ' mm')
                 except RuntimeError as error:
                     # Measured on a real Fusion install (F35, four hole points on a face sketch): Fusion refuses
                     # a second origin dimension for a point that shares a coordinate with an already dimensioned
@@ -1224,11 +1261,11 @@ def build(design, recipe, adsk, component=None):
                     a, b = lines.item(0).startSketchPoint, lines.item(0).endSketchPoint
                     d = dims.addDistanceDimension(a, b, orient.HorizontalDimensionOrientation,
                                                   core.Point3D.create(0, -2, 0))
-                    d.parameter.expression = spec.get('width_expression', str(abs(corners[1].x-corners[0].x)*10) + ' mm')
+                    set_dim_expression(d, spec.get('width_expression', str(abs(corners[1].x-corners[0].x)*10) + ' mm'))
                     a, b = lines.item(1).startSketchPoint, lines.item(1).endSketchPoint
                     d = dims.addDistanceDimension(a, b, orient.VerticalDimensionOrientation,
                                                   core.Point3D.create(4, 0, 0))
-                    d.parameter.expression = str(abs(corners[1].y-corners[0].y)*10) + ' mm'
+                    set_dim_expression(d, str(abs(corners[1].y-corners[0].y)*10) + ' mm')
                     a = lines.item(0).startSketchPoint
                     corner_at_origin = abs(corners[0].x) < 1e-9 and abs(corners[0].y) < 1e-9
                     if corner_at_origin:
@@ -1246,13 +1283,13 @@ def build(design, recipe, adsk, component=None):
                         else:
                             d = dims.addDistanceDimension(obj.originPoint, a, orientation,
                                                           core.Point3D.create(-4, -4, 0))
-                            d.parameter.expression = str(abs(offset)*10) + ' mm'
+                            set_dim_expression(d, str(abs(offset)*10) + ' mm')
                 elif entity['type'] == 'circle':
                     center = sketch_point(entity['c'])
                     circle = obj.sketchCurves.sketchCircles.addByCenterRadius(center, entity['r']/10)
                     locate(circle.centerSketchPoint, center)
                     dim = obj.sketchDimensions.addDiameterDimension(circle, core.Point3D.create(2, 2, 0))
-                    dim.parameter.expression = str(entity['r']*2) + ' mm'
+                    set_dim_expression(dim, str(entity['r']*2) + ' mm')
                 elif entity['type'] == 'line':
                     a, b = [sketch_point(entity[key]) for key in ('a', 'b')]
                     line = obj.sketchCurves.sketchLines.addByTwoPoints(a, b)
@@ -1278,7 +1315,7 @@ def build(design, recipe, adsk, component=None):
                     locate(first, a)
                     locate(second, b)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(through.x/2, through.y/2, 0))
-                    dim.parameter.expression = str(entity['r']) + ' mm'
+                    set_dim_expression(dim, str(entity['r']) + ' mm')
                 elif entity['type'] == 'arc_center':
                     centre, a, b = [sketch_point(entity[key]) for key in ('c', 'a', 'b')]
                     # Fusion arcs run counter-clockwise from start to end; keep the minor arc between a and b.
@@ -1292,7 +1329,7 @@ def build(design, recipe, adsk, component=None):
                     locate(arc.startSketchPoint, start)
                     locate(arc.endSketchPoint, end)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(centre.x+1, centre.y+1, 0))
-                    dim.parameter.expression = str(entity['r']) + ' mm'
+                    set_dim_expression(dim, str(entity['r']) + ' mm')
                 elif entity['type'] == 'arc':
                     a, through, b = [sketch_point(entity[key]) for key in ('a', 'through', 'b')]
                     arc = obj.sketchCurves.sketchArcs.addByThreePoints(a, through, b)
@@ -1319,7 +1356,7 @@ def build(design, recipe, adsk, component=None):
                 arc = obj.sketchCurves.sketchArcs.addFillet(meeting[0][0], near(meeting[0][1]),
                                                             meeting[1][0], near(meeting[1][1]), corner['r']/10)
                 dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(where.x, where.y, 0))
-                dim.parameter.expression = str(corner['r']) + ' mm'
+                set_dim_expression(dim, str(corner['r']) + ' mm')
             if 'text' in spec:
                 text = spec['text']
                 text_input = obj.sketchTexts.createInput2(text['value'], text['height']/10)
@@ -1423,6 +1460,27 @@ def build(design, recipe, adsk, component=None):
                     if match is None:
                         raise RuntimeError('No pattern instance at %s; the instances are %s' % (want_t, [asm_text(*pair) for pair in made]))
                     del made[match]
+        elif kind in ('BodyMaterial', 'BodyName'):
+            if root.bRepBodies.count != 1:
+                raise RuntimeError('Body attribute needs exactly one body')
+            body = root.bRepBodies.item(0)
+            obj = body
+            if kind == 'BodyName':
+                body.name = spec['value']
+                if body.name != spec['value']:
+                    raise RuntimeError('Body name did not hold')
+            else:
+                # BRepBody.material and MaterialLibrary.materials are public Fusion API properties.
+                material = None
+                for library in core.Application.get().materialLibraries:
+                    material = library.materials.itemByName(spec['material'])
+                    if material:
+                        break
+                if not material:
+                    raise RuntimeError('Physical material not found in Fusion libraries: ' + spec['material'])
+                body.material = material
+                if body.material.id != material.id:
+                    raise RuntimeError('Body physical material did not hold')
         elif kind == 'Appearance':
             library = None
             for candidate in core.Application.get().materialLibraries:
@@ -1582,6 +1640,73 @@ def build(design, recipe, adsk, component=None):
             if not ok:
                 raise RuntimeError('Hole extent failed')
             obj = holes.add(inp)
+        elif kind == 'SheetFace':
+            a = spec['params']
+            flanges = root.features.flangeFeatures
+            inp = flanges.createBaseFlangeInput([sketches[-1].profiles.item(0)])
+            inp.orientation = getattr(fusion.FlangeOrientations,
+                'SideOneFlangeOrientation' if a['material_side'] == 'side_one' else 'SideTwoFlangeOrientation')
+            obj = flanges.add(inp)
+            rule = root.activeSheetMetalRule
+            rule.name = 'Fixture 2 mm'
+            for key, member in (('thickness', 'thickness'), ('bend_radius', 'bendRadius'), ('gap', 'gap')):
+                getattr(rule, member).expression = str(a[key]) + ' mm'
+            body = obj.bodies.item(0)
+            if root.bRepBodies.count != 1 or not body.isSolid or abs(body.volume*1000-4800)>0.01 or body.faces.count != 6:
+                raise RuntimeError('Sheet-metal Face read-back failed')
+        elif kind == 'AssemblyConstraintFeature':
+            a = spec['params']
+            axes = []
+            for index, settings in enumerate(a['components']):
+                matrix = core.Matrix3D.create()
+                matrix.translation = core.Vector3D.create(0, 0, index)
+                occ = root.occurrences.addNewComponent(matrix)
+                occ.component.name = settings['name']
+                occurrences[settings['name']] = occ
+                build(design, translate([
+                    dict(type='sketch', plane='XY', dims=True, entities=[dict(type='rect_center', c=[0,0,0], w=20, h=30)]),
+                    dict(type='extrude', distance=10, op='new')]), adsk, occ.component)
+                z = 1 if index == 0 else 0
+                edges = []
+                for edge in occ.component.bRepBodies.item(0).edges:
+                    u, v = edge.startVertex.geometry, edge.endVertex.geometry
+                    if (abs(u.x+1)<1e-6 and abs(v.x+1)<1e-6 and abs(u.z-z)<1e-6
+                            and abs(v.z-z)<1e-6 and abs(u.y-v.y)>1):
+                        edges.append(edge)
+                if len(edges) != 1:
+                    raise RuntimeError('Constraint axis edge selection failed')
+                inp = occ.component.constructionAxes.createInput()
+                inp.setByEdge(edges[0])
+                axes.append(occ.component.constructionAxes.add(inp).createForAssemblyContext(occ))
+            fixed, moving = occurrences['fixed'], occurrences['moving']
+            fixed.isGrounded = True
+            design.activateRootComponent()
+            sets = root.assemblyConstraintSets
+            inp = sets.createInput()
+            definition = inp.assemblyConstraintDefinitions.addAlign(
+                face_at(dict(component='moving', face=dict(contains=[0,0,10], normal='-Z'))),
+                face_at(dict(component='fixed', face=dict(contains=[0,0,10], normal='+Z'))), V(0))
+            definition.isFlipped = True
+            obj = sets.add(inp)
+            count = len(a['constraints'])
+            for index in range(1, count):
+                obj.timelineObject.rollTo(True)
+                try:
+                    e1, e2 = (axes[1], axes[0]) if index == 1 else (
+                        moving.component.xZConstructionPlane.createForAssemblyContext(moving),
+                        fixed.component.xZConstructionPlane.createForAssemblyContext(fixed))
+                    definition = obj.assemblyConstraints.createAlignDefinition(e1, e2, V(0 if index == 1 else -5))
+                    definition.isFlipped = False
+                    obj.assemblyConstraints.add(definition)
+                finally:
+                    design.timeline.moveToEnd()
+            rotation, translation = asm_read(moving)
+            if (not asm_same(rotation, translation, [[1,0,0],[0,1,0],[0,0,1]], [0,5 if count == 3 else 0,10])
+                    or obj.assemblyConstraints.count != count or sets.count != 1 or root.joints.count != 0):
+                raise RuntimeError('Assembly Constraint read-back failed')
+            bodies = [occ.bRepBodies.item(0) for occ in (fixed, moving)]
+            if any(abs(b.volume*1000-6000)>0.01 or b.faces.count != 6 for b in bodies):
+                raise RuntimeError('Assembly Constraint body read-back failed')
         elif kind in ('SheetBase', 'SheetContour'):
             # Measured on Fusion 2706.1.17: a new design has no sheet-metal rule. A copy of the library rule is
             # made in the design (the first copy raises InternalValidationError smDataRoot but is made), its
@@ -1903,7 +2028,11 @@ def build(design, recipe, adsk, component=None):
             obj = features.add(inp)
         else:
             raise RuntimeError('Unsupported recipe feature')
-        if hasattr(obj, 'healthState') and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState:
+        # A sketch made while the design is direct has no history entry, and reading its healthState raises
+        # "InternalValidationError : iDcSketch" (verified on our Fusion, F50b): only history objects have a health state.
+        # The design type is checked first: hasattr() itself reads the property, and only AttributeError is swallowed.
+        if (design.designType != fusion.DesignTypes.DirectDesignType and hasattr(obj, 'healthState')
+                and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState):
             raise RuntimeError('Feature is not healthy')
         if spec.get('name'):
             named[spec['name']] = obj
@@ -2317,6 +2446,8 @@ class NotScripted(Exception):
     pass
 
 
+F47_PARAMS = [{'existing_occurrences': True, 'components': [{'name': 'fixed', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 0], 'grounded': True}, {'name': 'moving', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 10], 'grounded': False}], 'constraints': [{'kind': 'plane_mate', 'fixed_plane': {'normal': 'Z', 'offset': 10}, 'moving_plane': {'normal': 'Z', 'offset': 0}, 'opposing_normals': True, 'distance': 0}]}, {'existing_occurrences': True, 'components': [{'name': 'fixed', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 0], 'grounded': True}, {'name': 'moving', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 10], 'grounded': False}], 'constraints': [{'kind': 'plane_mate', 'fixed_plane': {'normal': 'Z', 'offset': 10}, 'moving_plane': {'normal': 'Z', 'offset': 0}, 'opposing_normals': True, 'distance': 0}, {'kind': 'axis_align', 'direction': 'Y', 'fixed_axis_point': [-10, 0, 10], 'moving_axis_point': [-10, 0, 0], 'same_direction': True}]}, {'existing_occurrences': True, 'components': [{'name': 'fixed', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 0], 'grounded': True}, {'name': 'moving', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 5, 10], 'grounded': False}], 'constraints': [{'kind': 'plane_mate', 'fixed_plane': {'normal': 'Z', 'offset': 10}, 'moving_plane': {'normal': 'Z', 'offset': 0}, 'opposing_normals': True, 'distance': 0}, {'kind': 'axis_align', 'direction': 'Y', 'fixed_axis_point': [-10, 0, 10], 'moving_axis_point': [-10, 0, 0], 'same_direction': True}, {'kind': 'offset_distance', 'plane': 'XZ', 'distance': 5, 'direction': '+Y'}]}]
+
 def translate(ops):
     """Validate supported semantics before opening a document; never approximate."""
     features = []
@@ -2391,6 +2522,14 @@ def translate(ops):
         return value
     def sheet_op(action, a):
         corner_shapes = {'round': 'Round', 'square': 'Square', 'tear': 'Tear'}
+        if action == 'face':
+            if (set(a) != {'profile', 'thickness', 'bend_radius', 'gap', 'thickness_source', 'material_side'}
+                    or a['profile'] != 'last' or last_support != 'XY' or a['thickness_source'] != 'rule'
+                    or a['material_side'] not in ('side_one', 'side_two')):
+                reject('Unsupported sheet-metal Face settings')
+            for key in ('thickness', 'bend_radius', 'gap'):
+                number(a[key], key)
+            return dict(type='SheetFace', params=a)
         if action == 'base_flange':
             if set(a) - {'thickness', 'bend_radius', 'k_factor', 'gap', 'corner_relief', 'corner_relief_size',
                          'corner_gap', 'bend_relief', 'direction', 'profile'}:
@@ -2984,7 +3123,17 @@ def translate(ops):
             # The shared recipes were written against Inventor; these actions mean the same in Fusion.
             if op.get('app') != 'fusion' and not (op.get('app') == COMMON_SOURCE and action in COMMON_ACTIONS):
                 reject('App-specific operation is for another app')
-            if action == 'construction_plane':
+            if action == 'design_type':
+                if set(params) != {'mode'} or params['mode'] not in ('direct', 'parametric'):
+                    reject('Design type needs mode direct or parametric')
+                result = dict(type='DesignType', params=params)
+            elif action == 'timeline_marker':
+                if not ((set(params) == {'before'} and isinstance(params['before'], str)
+                         and params['before'] in names)
+                        or (set(params) == {'end'} and params['end'] is True)):
+                    reject('Timeline marker needs an earlier named feature or end: true')
+                result = dict(type='TimelineMarker', params=params)
+            elif action == 'construction_plane':
                 method = params.get('method')
                 fields = {'offset':{'method','base','offset'}, 'angle':{'method','edge','angle'},
                           'midplane':{'method','faces'}, 'tangent':{'method','face','reference','angle'},
@@ -3014,6 +3163,11 @@ def translate(ops):
                     if key in params and set(params[key])-{'min','max','rest','min_enabled','max_enabled','rest_enabled'}:
                         reject('Joint limit settings are not implemented')
                 result = dict(type='Joint',params=params)
+            elif action == 'assembly_constraint_feature':
+                # Only the verified F47 component geometry and row sequence are mapped.
+                if params not in F47_PARAMS:
+                    reject('Unsupported assembly Constraint settings')
+                result = dict(type='AssemblyConstraintFeature', params=params)
             elif action == 'drive_joint':
                 if (set(params)-{'distance','angle','capture_position'} or params.get('capture_position',False)
                         or ('distance' in params) == ('angle' in params)):
@@ -3132,6 +3286,18 @@ def translate(ops):
                 last_support = support
                 result = dict(type='Sketch', plane=support,
                               entities=[dict(type='spline', points=params['points'], closed=bool(params['closed']))])
+            elif action == 'body_attribute':
+                if set(params) != {'kind', 'value'}:
+                    reject('Body attribute needs kind and value')
+                attribute, value = params['kind'], params['value']
+                if attribute == 'appearance' and value in APPEARANCES:
+                    result = dict(type='Appearance', target='part', appearance=APPEARANCES[value])
+                elif attribute == 'material' and value == 'Steel':
+                    result = dict(type='BodyMaterial', material=value)
+                elif attribute == 'name' and isinstance(value, str) and value.strip():
+                    result = dict(type='BodyName', value=value)
+                else:
+                    reject('Unsupported body attribute or value')
             elif action == 'appearance':
                 color = params.get('color')
                 target = params.get('target')
@@ -3368,7 +3534,8 @@ def run_main(app, adsk):
             if note:
                 row['observations'].append(note)
             for body in design.rootComponent.bRepBodies:
-                body.name = recipe['id']
+                if not any(f['type'] == 'BodyName' for f in translated['features']):
+                    body.name = recipe['id']
             budget_step('before export')
             # Let Fusion finish loading the design's default material asset before it is written out. Exported right after
             # the design is made, the asset copy in the archive can carry the Fusion account's user id (about a third of

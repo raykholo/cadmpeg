@@ -1,8 +1,8 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.12.06.1 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.12.06.1"
+' Fixture Builder version 2026.12.07.1 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.12.07.1"
 ' The neutral value written into the summary fields SolidWorks lets a macro set (author, saved-by) before each save.
 Private Const NEUTRAL_VALUE As String = "Fixture Builder"
 ' No PowerShell, no terminal: the zip is written by the macro itself.
@@ -18926,7 +18926,7 @@ Private Sub Build44()
 18926     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": Build44 FeatureCut4"
     BudgetCheck
-18929     Set feature = doc.FeatureManager.FeatureCut4(True, False, True, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, True, True, False, 0, 0#, False, False)
+18929     Set feature = doc.FeatureManager.FeatureCut4(True, False, False, 0, 0, 0.005#, 0.005#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, True, True, True, False, 0, 0#, False, False)
 18930     Remember "seed_cut", feature
 18931     apiInputs = "op=6 inputs(mm)={""dir1"": {""axis"": ""X"", ""count"": 3, ""spacing"": 10}, ""feature"": ""seed_cut"", ""kind"": ""pattern_rect"", ""type"": ""pattern_rect""}"
 18932     callInputs = ""
@@ -19067,7 +19067,7 @@ Private Sub Build45()
 19067     If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"
     stepLabel = currentIdentity & ": Build45 FeatureCut4"
     BudgetCheck
-19070     Set feature = doc.FeatureManager.FeatureCut4(True, False, True, 1, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, False, True, True, True, False, 0, 0#, False, False)
+19070     Set feature = doc.FeatureManager.FeatureCut4(True, False, False, 1, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, False, True, True, True, False, 0, 0#, False, False)
 19071     Remember "5", feature
 End Sub
 
@@ -19189,7 +19189,7 @@ Private Sub Build46()
 19189     SelectCutBody Ref("second")
     stepLabel = currentIdentity & ": Build46 FeatureCut4"
     BudgetCheck
-19192     Set feature = doc.FeatureManager.FeatureCut4(True, False, True, 1, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, False, True, True, False, 0, 0#, False, False)
+19192     Set feature = doc.FeatureManager.FeatureCut4(True, False, False, 1, 0, 0.01#, 0.01#, False, False, False, False, 0#, 0#, False, False, False, False, False, True, False, True, True, False, 0, 0#, False, False)
 19193     Remember "5", feature
 End Sub
 
@@ -27504,7 +27504,7 @@ Private Sub Build172()
     BudgetCheck
 27505     feature.Name = "SeedSketch"
 27506     Remember "SeedSketch", feature
-27507     apiInputs = "op=3 inputs(mm)={""direction"": ""+"", ""distance"": 3, ""extent"": ""distance"", ""feature_name"": ""SeedCut"", ""kind"": ""extrude"", ""name"": ""SeedCut"", ""op"": ""cut"", ""profile"": ""SeedSketch"", ""type"": ""extrude""}"
+27507     apiInputs = "op=3 inputs(mm)={""direction"": ""-"", ""distance"": 3, ""extent"": ""distance"", ""feature_name"": ""SeedCut"", ""kind"": ""extrude"", ""name"": ""SeedCut"", ""op"": ""cut"", ""profile"": ""SeedSketch"", ""type"": ""extrude""}"
 27508     callInputs = ""
     stepLabel = currentIdentity & ": Build172 ClearSelection2"
     BudgetCheck
@@ -27629,7 +27629,7 @@ Private Sub Build173()
     BudgetCheck
 27630     feature.Name = "SeedSketch"
 27631     Remember "SeedSketch", feature
-27632     apiInputs = "op=3 inputs(mm)={""direction"": ""+"", ""distance"": 3, ""extent"": ""distance"", ""feature_name"": ""SeedCut"", ""kind"": ""extrude"", ""name"": ""SeedCut"", ""op"": ""cut"", ""profile"": ""SeedSketch"", ""type"": ""extrude""}"
+27632     apiInputs = "op=3 inputs(mm)={""direction"": ""-"", ""distance"": 3, ""extent"": ""distance"", ""feature_name"": ""SeedCut"", ""kind"": ""extrude"", ""name"": ""SeedCut"", ""op"": ""cut"", ""profile"": ""SeedSketch"", ""type"": ""extrude""}"
 27633     callInputs = ""
     stepLabel = currentIdentity & ": Build173 ClearSelection2"
     BudgetCheck

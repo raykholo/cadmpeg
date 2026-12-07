@@ -47,11 +47,14 @@ class Recorder(Application):
     def __init__(self, design):
         super().__init__(design)
         self.features = []
+        self.assembly_feature_posts = []
 
     def call(self, method, path, query=None, body=None):
         if path.endswith('/features') and method == 'POST':
             self.features.append(body['feature'])
         status, out = super().call(method, path, query, body)
+        if '/assemblies/' in path and path.endswith('/features') and method == 'POST':
+            self.assembly_feature_posts.append((path, body['feature'], status, out))
         if status == 429:  # as the real client does: a 429 raises Throttled and the run stops
             raise runtime.throttle_error(method, path, 429, '82800')
         return status, out
@@ -769,6 +772,44 @@ class PlacementReportTest(unittest.TestCase):
 
 
 class MateTest(unittest.TestCase):
+    def test_every_mate_references_connectors_returned_earlier_in_its_assembly(self):
+        count = 0
+        for design_id in SCRIPTED:
+            row, client, _ = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            returned = {}
+            for path, feature, status, response in client.assembly_feature_posts:
+                self.assertEqual(status, 200)
+                ids = returned.setdefault(path, set())
+                if feature['featureType'] == 'mateConnector':
+                    ids.add(response['feature']['featureId'])
+                elif feature['featureType'] == 'mate':
+                    queries = params(feature)['mateConnectorsQuery']['queries']
+                    self.assertEqual(len(queries), 2)
+                    for query in queries:
+                        self.assertIn(query['featureId'], ids, design_id)
+                        self.assertEqual(query, {
+                            'btType': 'BTMFeatureQueryWithOccurrence-157',
+                            'featureId': query['featureId'], 'path': [], 'queryData': ''})
+                    count += 1
+        self.assertGreater(count, 0)
+
+    def test_mock_rejects_query_string_only_mated_entities(self):
+        original = runtime.mate_feature
+
+        def legacy(*args, **kwargs):
+            feature = original(*args, **kwargs)
+            params(feature)['mateConnectorsQuery']['queries'] = [
+                {'btType': 'BTMIndividualQuery-138',
+                 'queryString': 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % fid}
+                for fid in args[2]]
+            return feature
+
+        with mock.patch.object(runtime, 'mate_feature', side_effect=legacy):
+            row, _, _ = build('A02a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('mate requires an assembly connector feature query', row['error'])
+
     def test_a_face_mate_is_a_planar_mate_between_two_connectors_with_the_offset_on_the_moving_one(self):
         for design_id, offset in (('A02a', None), ('A02b', '5.0 mm')):
             row, client, _ = build(design_id)
@@ -777,7 +818,7 @@ class MateTest(unittest.TestCase):
             self.assertEqual(params(a).get('translationZ', {}).get('expression'), offset, design_id)
             self.assertNotIn('translationZ', params(b))
             [mate] = mates(client)
-            self.assertEqual((mate['btType'], mate['mateType'], mate['suppressed']), ('BTMMate-64', 'PLANAR', False))
+            self.assertEqual((mate['btType'], params(mate)['mateType']['value'], mate['suppressed']), ('BTMMate-64', 'PLANAR', False))
             self.assertEqual(kinds(client)[-4:], ['connector', 'connector', 'mate', 'read'])
             # each connector is on the instance of its part, at the face the selector found in that part's Part Studio
             query = params(a)['originQuery']['queries'][0]
@@ -786,7 +827,7 @@ class MateTest(unittest.TestCase):
             self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', query['queryString'])
             self.assertNotEqual(query['path'], params(b)['originQuery']['queries'][0]['path'])
             # the mate names the two connector features by the entities they created
-            queries = params(mate)['matedEntities']['queries']
+            queries = params(mate)['mateConnectorsQuery']['queries']
             self.assertEqual(len(queries), 2)
 
     def test_a_flush_mate_flips_the_moving_connector(self):
@@ -803,7 +844,7 @@ class MateTest(unittest.TestCase):
             row, client, _ = build(design_id)
             self.assertEqual(row['status'], 'ok', row['error'])
             [mate] = mates(client)
-            self.assertEqual(mate['mateType'], 'REVOLUTE')
+            self.assertEqual(params(mate)['mateType']['value'], 'REVOLUTE')
             self.assertEqual(params(connectors(client)[0]).get('translationZ', {}).get('expression'), offset)
 
     def test_a_suppressed_mate_is_posted_suppressed_and_the_pin_stays_where_it_was_placed(self):
@@ -835,7 +876,7 @@ class JointTest(unittest.TestCase):
         [(t, rot)] = [(t, r) for r, t in self.posed(client)]
         self.assertEqual([round(c, 9) for c in t], [0.0, 0.0, 0.0])
         self.assertAlmostEqual(rot[0][0], math.cos(math.radians(30)), places=9)
-        self.assertEqual(mates(client)[0]['mateType'], 'REVOLUTE')
+        self.assertEqual(params(mates(client)[0])['mateType']['value'], 'REVOLUTE')
         # A15a is at its home pose already: no transform at all
         _, client, _ = build('A15a')
         self.assertEqual(bodies(client, 'transforms'), [])
@@ -852,7 +893,7 @@ class JointTest(unittest.TestCase):
         self.assertEqual(params(fixed)['translationZ']['expression'], '10.0 mm')
         self.assertEqual(params(fixed)['originQuery']['queries'][0]['inferenceType'], 'POINT')
         self.assertNotIn('translationZ', params(moving))
-        self.assertEqual(mates(client)[0]['mateType'], 'PLANAR')
+        self.assertEqual(params(mates(client)[0])['mateType']['value'], 'PLANAR')
 
     def test_cylindrical_home_is_the_pose_without_its_travel(self):
         _, client, _ = build('A17b')
@@ -888,14 +929,14 @@ class JointTest(unittest.TestCase):
             self.assertEqual({k: got[k]['expression'] for k in ('translationX', 'translationY', 'translationZ', 'rotation') if k in got},
                              expect, design_id)
             self.assertFalse({'translationX', 'translationY', 'translationZ', 'rotation'} & set(params(moving)), design_id)
-            self.assertEqual(mates(client)[0]['mateType'], 'FASTENED')
+            self.assertEqual(params(mates(client)[0])['mateType']['value'], 'FASTENED')
             self.assertAlmostEqual(self.posed(client)[0][1][2], 10.0)
 
     def test_a_ball_joint_is_homed_without_its_tilt(self):
         _, client, _ = build('A19b')
         [pose] = [p for p in self.posed(client) if abs(p[0][1][1] - 1.0) > 1e-6]
         self.assertAlmostEqual(pose[0][1][1], math.cos(math.radians(30)), places=9)
-        self.assertEqual(mates(client)[0]['mateType'], 'BALL')
+        self.assertEqual(params(mates(client)[0])['mateType']['value'], 'BALL')
 
     def test_origin_connectors_use_the_part_studio_origin_found_once_per_studio(self):
         _, client, _ = build('A15a')
@@ -945,7 +986,7 @@ class JointTest(unittest.TestCase):
             self.assertEqual(params(a)['translationZ'], runtime.qty('translationZ', '10.0 mm'))
             self.assertNotIn('translationZ', params(b))
             mate = next(f for f in client.features if f['featureType'] == 'mate')
-            self.assertEqual(mate['mateType'], 'SLIDER')
+            self.assertEqual(params(mate)['mateType']['value'], 'SLIDER')
             self.assertTrue(params(mate)['limitsEnabled']['value'])
             self.assertEqual(params(mate)['maximumOffset']['expression'], '%s.0 mm' % high)
             self.assertEqual(params(mate)['minimumOffset']['expression'], '0.0 mm' if high == 40 else '-20.0 mm')
@@ -964,7 +1005,7 @@ class CleanUpTest(unittest.TestCase):
         row, client, log = build('A25a', client)
         self.assertEqual(row['status'], 'failed')
         self.assertIn('adding pin_top failed (400)', row['error'])
-        self.assertIn("sent fields ['btType', 'featureType', 'mateType', 'name', 'parameters', 'suppressed', 'parameters=matedEntities']",
+        self.assertIn("sent fields ['btType', 'featureType', 'name', 'parameters', 'suppressed', 'parameters=mateType,mateConnectorsQuery']",
                       row['error'])
         made = client.made
         self.assertEqual(len(made), 4)  # the assembly and three Part Studios

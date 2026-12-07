@@ -495,8 +495,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.06.1'
-LAST_PUBLISHED = '2026.12.04.1'
+BUILDER_VERSION = '2026.12.07.1'
+LAST_PUBLISHED = '2026.12.06.1'
 
 
 def next_version(last_published=None, today=None):
@@ -7172,7 +7172,9 @@ class Builder:
             if kind == 'extrude':
                 depth = float(op.get('distance', 1))*MM
                 end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
-                reverse = op.get('direction') == '-'
+                # FeatureCut4 cuts against the sketch normal by default, the reverse of
+                # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
+                reverse = op.get('direction') == ('+' if operation(op) == 'cut' else '-')
                 if operation(op) == 'cut':
                     scoped = op.get('body_scope') == 'second'
                     if scoped:
@@ -20654,9 +20656,12 @@ def _vb_raw(ops, helpers):
             lines.append('    If Not feature.Select2(False, 0) Then Err.Raise 5, , "Profile selection failed"')
             depth = op.get('distance', 1)*.001
             end = 1 if op.get('extent') == 'through_all' else (6 if op.get('direction') == 'sym' else 0)
-            prefix = 'True, False, ' + _vb(op.get('direction') == '-') + ', ' + str(end) + ', 0, ' + _vb(depth) + ', ' + _vb(depth)
-            common = ', False, False, False, False, 0#, 0#, False, False, False, False, '
             boolean = op.get('operation', op.get('op_type', op.get('op', 'new')))
+            # FeatureCut4 cuts against the sketch normal by default, the reverse of
+            # FeatureExtrusion3, so a cut reverses for '+' and a boss for '-'.
+            reverse = op.get('direction') == ('+' if boolean == 'cut' else '-')
+            prefix = 'True, False, ' + _vb(reverse) + ', ' + str(end) + ', 0, ' + _vb(depth) + ', ' + _vb(depth)
+            common = ', False, False, False, False, 0#, 0#, False, False, False, False, '
             if boolean == 'cut':
                 if op.get('body_scope') == 'second':
                     lines.append('    SelectCutBody Ref("second")')

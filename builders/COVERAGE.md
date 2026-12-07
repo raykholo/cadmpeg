@@ -11,10 +11,10 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 425 | 346 | 79 |
+| Fusion | 430 | 356 | 74 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
-| Onshape | 221 | 201 | 20 |
+| Onshape | 221 | 200 | 21 |
 | Solid Edge | 262 | 246 | 16 |
 | SolidWorks | 187 | 166 | 21 |
 | FreeCAD | 308 | 0 | 308 |
@@ -311,16 +311,21 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F40a | — | scripted | — | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — | — |
 | F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — | not yet: app_specific build and read-back not implemented |
-| F44a | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — | — |
-| F44b | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — | — |
-| F47a | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
-| F47b | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
-| F47c | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
+| F44a | — | scripted | — | — | — | — | — | — | — | — |
+| F44b | — | scripted | — | — | — | — | — | — | — | — |
+| F46a | — | scripted | — | — | — | — | — | — | — | — |
+| F46b | — | scripted | — | — | — | — | — | — | — | — |
+| F46c | — | scripted | — | — | — | — | — | — | — | — |
+| F47a | — | scripted | — | — | — | — | — | — | — | — |
+| F47b | — | scripted | — | — | — | — | — | — | — | — |
+| F47c | — | scripted | — | — | — | — | — | — | — | — |
 | F49a | — | scripted | — | — | — | — | — | — | — | — |
 | F43a | — | not yet: Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs… | — | — | — | — | — | — | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — | — |
 | F45b | — | scripted | — | — | — | — | — | — | — | — |
 | F48a | — | scripted | — | — | — | — | — | — | — | — |
+| F50a | — | scripted | — | — | — | — | — | — | — | — |
+| F50b | — | scripted | — | — | — | — | — | — | — | — |
 | F51a | — | scripted | — | — | — | — | — | — | — | — |
 | F51b | — | scripted | — | — | — | — | — | — | — | — |
 | F51c | — | scripted | — | — | — | — | — | — | — | — |
@@ -396,7 +401,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | X10c | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X10d | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X10e | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
-| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
+| X10f | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | — | not yet: cached helix pathType supports only TURNS, PITCH, TURNS_PITCH and endType HEIGHT, END_POINT; no flat spiral mode; the… | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X10g | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: app_specific build and read-back not implemented |
 | X11a | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
 | X11b | — | scripted | scripted | — | scripted | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | not yet: general profile support and curved-edge extrema read-back are not implemented; offset sketch support and general curv… |
