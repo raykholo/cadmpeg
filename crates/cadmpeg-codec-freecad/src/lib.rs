@@ -1220,7 +1220,13 @@ impl CodecBackend for FcstdCodec {
                 &mut transfer_losses,
                 &mut state_ids,
             )?;
-            if !state_ids.is_empty() {
+            if !state_ids.is_empty()
+                && document
+                    .program_version
+                    .as_deref()
+                    .and_then(design::freecad_program_version)
+                    .is_none_or(|version| version < (1, 1))
+            {
                 design::resolve_operation_selections(
                     ctx,
                     &mut ir,

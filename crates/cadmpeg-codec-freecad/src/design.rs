@@ -7798,7 +7798,7 @@ fn hole_definition(
     })))
 }
 
-fn freecad_program_version(value: &str) -> Option<(u64, u64)> {
+pub(super) fn freecad_program_version(value: &str) -> Option<(u64, u64)> {
     value
         .split(|character: char| !character.is_ascii_digit() && character != '.')
         .filter(|part| part.contains('.'))
