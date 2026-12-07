@@ -645,3 +645,34 @@ fn angular_operand_directions_are_independent() {
         }
     }
 }
+
+#[test]
+fn axial_orientation_states_follow_the_flag_bits() {
+    for (bits, orientation) in [
+        (0, Some("unspecified")),
+        (0x0080_0000, Some("antialigned")),
+        (0x0180_0000, Some("aligned")),
+        (0x0100_0000, None),
+    ] {
+        let flags = bits | 0x8;
+        let result = decode(&[
+            ground_first(),
+            RelationSpec::Axial {
+                id: 32,
+                operands: [SECOND, FIRST],
+                picks: PICKS,
+                flags,
+            },
+        ]);
+        let records = records(&result);
+        let axial = records.iter().find(|r| r["kind"] == "axial").unwrap();
+        assert_eq!(axial["orientation"].as_str(), orientation);
+        assert_eq!(axial["flags"], flags);
+        assert_eq!(axial["operands"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            count(&result, "assembly.axial-orientation-unknown"),
+            usize::from(orientation.is_none())
+        );
+        assert_eq!(count(&result, "assembly.relation-unread"), 0);
+    }
+}

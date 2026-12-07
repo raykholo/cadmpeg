@@ -100,14 +100,6 @@
 
 **Need.** For each of plane, cylinder face and edge selections, a document pair that differs only in the selected entity.
 
-### DR-1099. Axial normal sense
-
-**Question.** Which field states axial normal sense?
-
-**Known.** An axial relation has class `CLSID_JAsmAxialConstraint`. Its flag word is at object offset 36. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. The constraints collection stores ordered relation identifiers after its count.
-
-**Need.** Build a grounded block and a pin with one axial relation and free rotation. Save aligned, opposed and unspecified orientations, an aligned relation changed through Flip, and an unchanged aligned control. Repeat aligned and opposed states with coordinate-system axes on both operands. Reopen each save and read the solved operand axes and orientation. Resolve the constraints collection entries to the axial class and compare the referenced pick objects and flag bits. Check the collection entry boundary and identifier width before comparison.
-
 ### DR-1065. Relation kinds not read
 
 **Question.** Which classes and layouts store fixed, connect, parallel, perpendicular, distance and other relations between occurrences?

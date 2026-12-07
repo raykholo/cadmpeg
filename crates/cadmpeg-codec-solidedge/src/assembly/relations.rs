@@ -35,7 +35,7 @@ use serde::Serialize;
 use crate::extents::MM_PER_M;
 use crate::layout::{
     assembly_angular, assembly_angular_operand, assembly_axial, assembly_ground, assembly_planar,
-    assembly_tangent, constraint_entry, constraints_collection,
+    assembly_tangent, constraint_entry, constraints_collection, token,
 };
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, TypeTable};
@@ -103,6 +103,8 @@ struct RelationRecord {
     opposed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     flags: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    orientation: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     dimension: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -325,6 +327,7 @@ fn ground(placements: &Placements, object: &Object<'_>) -> Result<Relation, Stri
             offset: None,
             angle: None,
             opposed: None,
+            orientation: None,
             flags: None,
             dimension: None,
             suppressed: None,
@@ -370,6 +373,7 @@ fn placement(
         offset: None,
         angle: None,
         opposed: None,
+        orientation: None,
         flags: None,
         dimension: None,
         suppressed: None,
@@ -391,7 +395,17 @@ fn placement(
             record.operands = pair(cluster, types, placements, bytes)?;
             record.kind = "axial";
             record.suppressed = relation_suppressed(bytes, assembly_axial::ONE, &mut notes)?;
-            record.flags = Some(word(bytes, assembly_axial::FLAGS)?);
+            let flags = word(bytes, assembly_axial::FLAGS)?;
+            record.flags = Some(flags);
+            record.orientation =
+                match flags & (token::AXIAL_ORIENTATION_STATED | token::AXIAL_ALIGNED) {
+                    0 => Some("unspecified"),
+                    value if value == token::AXIAL_ORIENTATION_STATED => Some("antialigned"),
+                    value if value == (token::AXIAL_ORIENTATION_STATED | token::AXIAL_ALIGNED) => {
+                        Some("aligned")
+                    }
+                    _ => None,
+                };
             expect_word(bytes, assembly_axial::TAIL, ONE, &mut notes)?;
         }
         _ => {
@@ -488,6 +502,7 @@ fn angular(
             offset: None,
             angle: Some(real(bytes, assembly_angular::ANGLE)?),
             opposed: None,
+            orientation: None,
             flags: Some(word(bytes, assembly_angular::FLAGS)?),
             dimension: Some(word(bytes, assembly_angular::DIMENSION)?),
             suppressed,
@@ -541,6 +556,11 @@ pub(super) fn project(
         }
         match read_relation(cluster, types, placements, id) {
             Ok(relation) => {
+                if relation.record.kind == "axial" && relation.record.orientation.is_none() {
+                    losses.push(SolidEdgeLossCode::AssemblyAxialOrientationUnknown.note(format!(
+                        "relation object {id:#x} sets aligned without orientation stated; the native flags are kept"
+                    )));
+                }
                 for note in &relation.notes {
                     losses.push(SolidEdgeLossCode::AssemblyRelationUnread.note(format!(
                         "relation object {id:#x}: {note}; the relation is kept"

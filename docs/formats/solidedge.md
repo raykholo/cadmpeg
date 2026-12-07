@@ -740,6 +740,13 @@ A `CLSID_JAsmAxialConstraint` object is 64 bytes long and continues:
 | 36 | `u32` flags |
 | 52 | `u32` `1` |
 
+The axial flags at offset 36 use bit 23 (`0x0080_0000`) for orientation
+stated and bit 24 (`0x0100_0000`) for aligned. Both bits set state aligned;
+bit 23 set and bit 24 clear state antialigned; both clear state unspecified.
+Bit 24 set with bit 23 clear is an unknown combination. These states apply
+to cylindrical-face operands and coordinate-system-axis operands. The byte
+at offset 38 and the word at offset 35 overlap this flag word.
+
 A `CLSID_JAsmTangentConstraint` object is 60 bytes long and continues:
 
 | Offset | Field |

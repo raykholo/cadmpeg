@@ -31,6 +31,7 @@ pub(crate) enum SolidEdgeLossCode {
     AssemblyReferenceUnread,
     AssemblyVisibilityUnread,
     AssemblyRelationUnread,
+    AssemblyAxialOrientationUnknown,
     AssemblyRelationNotTyped,
     AssemblyGroundDisagrees,
     PartitionIncomplete,
@@ -110,6 +111,10 @@ impl SolidEdgeLossCode {
             Self::AssemblyVisibilityUnread => (
                 "assembly.visibility-unread",
                 LossTaxonomy::MetadataNotTransferred,
+            ),
+            Self::AssemblyAxialOrientationUnknown => (
+                "assembly.axial-orientation-unknown",
+                LossTaxonomy::DecodeDiagnostic,
             ),
             Self::AssemblyRelationUnread => {
                 ("assembly.relation-unread", LossTaxonomy::DecodeDiagnostic)

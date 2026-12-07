@@ -4,6 +4,14 @@
 //! Do not edit by hand. Regenerate with:
 //! `UPDATE_LAYOUT_CODE=1 cargo test -p cadmpeg-layout-tables`.
 
+/// Tag constants from the table inventory.
+pub(crate) mod token {
+    /// `axial_orientation_stated` (`0x00800000`). Spec §9.7.
+    pub(crate) const AXIAL_ORIENTATION_STATED: u32 = 0x0080_0000;
+    /// `axial_aligned` (`0x01000000`). Spec §9.7.
+    pub(crate) const AXIAL_ALIGNED: u32 = 0x0100_0000;
+}
+
 /// Byte offsets for the `property_set_header` record.
 ///
 /// Spec §2.1. Record length 16 B.

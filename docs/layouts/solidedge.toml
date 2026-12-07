@@ -1591,3 +1591,17 @@ offset = 12
 type = "u32"
 source = "spec"
 anchor = "at object offset 12. Bit `0x01000000` is set for a driving dimension and"
+
+[[token]]
+name = "axial_orientation_stated"
+tag = "0x00800000"
+section = "9.7"
+anchor = "bit 23 (`0x0080_0000`) for orientation"
+note = "Bit 23 of the axial flags at object offset 36 states orientation."
+
+[[token]]
+name = "axial_aligned"
+tag = "0x01000000"
+section = "9.7"
+anchor = "bit 24 (`0x0100_0000`) for aligned"
+note = "Bit 24 of the axial flags at object offset 36 states aligned when bit 23 is set."

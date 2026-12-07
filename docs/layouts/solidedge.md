@@ -7,6 +7,13 @@
 Source of truth: [`docs/formats/solidedge.md`](../../docs/formats/solidedge.md).
 Table source: `docs/layouts/solidedge.toml`.
 
+## Tag inventory
+
+| Tag | Name | Payload | Meaning | Spec |
+| --- | ---- | ------: | ------- | ---- |
+| `0x00800000` | axial_orientation_stated | variable | Bit 23 of the axial flags at object offset 36 states orientation. | §9.7 |
+| `0x01000000` | axial_aligned | variable | Bit 24 of the axial flags at object offset 36 states aligned when bit 23 is set. | §9.7 |
+
 ## `property_set_header`
 
 Spec §2.1 · layout: byte offsets · size: 16 B
