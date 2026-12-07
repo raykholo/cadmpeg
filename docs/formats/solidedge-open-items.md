@@ -138,5 +138,3 @@ Collection form 3 stores a byte bitmap and five-byte entries with a zero mark.
 
 **Need.** Save an assembly with one relation enabled, then suppressed. Compare
 the collection controls and the relation state.
-
-**Note.** The allocator is unavailable to lanes. DR-1246 is a placeholder.
