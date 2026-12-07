@@ -1,5 +1,0 @@
-Resolve Inventor assembly conflicts with current main
-
-Preserve main's Inventor 2025 rule layout and qualified system calls while
-restoring assembly recipe support and dependency packaging. Bump the builder
-to 2026.12.06.3 and regenerate the Inventor outputs.

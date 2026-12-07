@@ -3064,9 +3064,10 @@ Function BuildNestedAssemblyFile(name As String, operations As Object, kind As I
     Dim target As String = System.IO.Path.Combine(outputRoot, name & If(kind = 12291, ".iam", ".ipt"))
     assemblyFiles.Add(name & If(kind = 12291, ".iam", ".ipt"))
     If assemblyWritten.Contains(target) AndAlso System.IO.File.Exists(target) Then Return target
-    If System.IO.File.Exists(target) Then System.IO.File.Delete(target)
+    ' Every run writes into a new folder, and the rule deletes only through RemoveFile: refuse rather than delete.
+    If System.IO.File.Exists(target) Then Throw New Exception("nested assembly file already exists in this run folder: " & System.IO.Path.GetFileName(target))
     If factorySpec IsNot Nothing AndAlso Directory.Exists(System.IO.Path.Combine(outputRoot, name)) Then
-        Directory.Delete(System.IO.Path.Combine(outputRoot, name), True)
+        Throw New Exception("iPart factory folder already exists in this run folder: " & name)
     End If
     ' Each nested document owns its references and sketch state; always restore the parent's state.
     Dim parentPoses = assemblyPoses
