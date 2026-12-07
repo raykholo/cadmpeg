@@ -1114,7 +1114,6 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             },
         )?,
     );
-    losses.extend(profile_work.losses());
     let unprofiled = crate::design::profile_select::unprofiled_region_losses(
         ctx,
         unprofiled,
@@ -1203,6 +1202,9 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
     crate::design::swept_selections::bind_operand_regions(
         &mut design.design_parameter_scopes,
         &crate::design::swept_selections::OperandSources {
+            tolerance: geometry.tolerances.linear.get(),
+            work: &profile_work,
+            ctx,
             groups: &design.design_construction_operand_groups,
             placements: &design.design_sketch_placements,
             curves: &design.sketch_curve_identities,
@@ -1210,7 +1212,8 @@ pub(super) fn decode(inputs: &DesignInputs<'_>) -> Result<DesignOutputs, CodecEr
             entities: &sketches.entities,
             arrangements: &arrangements,
         },
-    );
+    )?;
+    losses.extend(profile_work.losses());
     crate::history::input_states::bind(
         &mut design.design_parameter_scopes,
         &crate::history::input_states::Sources {

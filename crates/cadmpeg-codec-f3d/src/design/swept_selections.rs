@@ -194,6 +194,9 @@ fn limits(
 
 /// The sketches that operands name regions of.
 pub(crate) struct OperandSources<'a> {
+    pub(crate) tolerance: f64,
+    pub(crate) work: &'a crate::design::geometry::ProfileGeometryWork,
+    pub(crate) ctx: &'a cadmpeg_core::decode::DecodeContext<'a>,
     pub(crate) groups: &'a [DesignConstructionOperandGroup],
     pub(crate) placements: &'a [DesignSketchPlacement],
     pub(crate) curves: &'a [SketchCurveIdentity],
@@ -209,31 +212,48 @@ impl OperandSources<'_> {
         &self,
         stream: &str,
         operand: &DesignSketchProfileOperand,
-    ) -> Option<DesignProfileRegions> {
-        let mut placements = self.placements.iter().filter(|placement| {
-            native_stream(&placement.id) == Some(stream)
-                && placement.entity_id.suffix() == operand.entity_id.suffix()
-        });
-        let id = crate::ids::neutral_sketch_id(placements.next()?);
-        if placements.next().is_some() {
-            return None;
-        }
-        let sketch = self.sketches.iter().find(|sketch| sketch.id == id)?;
-        let loops = resolved_sketch_profile_regions(
+    ) -> Result<Option<DesignProfileRegions>, cadmpeg_core::CodecError> {
+        let locate = || {
+            let mut placements = self.placements.iter().filter(|placement| {
+                native_stream(&placement.id) == Some(stream)
+                    && placement.entity_id.suffix() == operand.entity_id.suffix()
+            });
+            let id = crate::ids::neutral_sketch_id(placements.next()?);
+            if placements.next().is_some() {
+                return None;
+            }
+            let sketch = self.sketches.iter().find(|sketch| sketch.id == id)?;
+            Some((id, sketch))
+        };
+        let Some((id, sketch)) = locate() else {
+            return Ok(None);
+        };
+        let Some(loops) = resolved_sketch_profile_regions(
             stream,
             operand,
             sketch,
             self.curves,
             self.entities,
-            false,
-        )?;
-        Some(DesignProfileRegions {
-            record_index: operand.record_index,
-            selected: DesignSelectedRegions {
-                regions: regions(sketch, (self.entities, self.arrangements), &loops)?,
-                sketch: id,
+            crate::design::profile_select::ProfilePartitionResolution {
+                linear_tolerance: self.tolerance,
+                profile_work: self.work,
+                ctx: self.ctx,
             },
-        })
+        )?
+        else {
+            return Ok(None);
+        };
+        Ok(
+            regions(sketch, (self.entities, self.arrangements), &loops).map(|regions| {
+                DesignProfileRegions {
+                    record_index: operand.record_index,
+                    selected: DesignSelectedRegions {
+                        regions,
+                        sketch: id,
+                    },
+                }
+            }),
+        )
     }
 }
 
@@ -241,7 +261,7 @@ impl OperandSources<'_> {
 pub(crate) fn bind_operand_regions(
     scopes: &mut [DesignParameterScope],
     sources: &OperandSources<'_>,
-) {
+) -> Result<(), cadmpeg_core::CodecError> {
     let mut grouped = HashMap::<_, Vec<_>>::new();
     for group in sources.groups {
         if let Some(operand) = &group.sketch_profile {
@@ -265,10 +285,13 @@ pub(crate) fn bind_operand_regions(
             {
                 continue;
             }
-            bound.extend(stream.and_then(|stream| sources.regions(stream, operand)));
+            if let Some(stream) = stream {
+                bound.extend(sources.regions(stream, operand)?);
+            }
         }
         scope.profile_regions = bound;
     }
+    Ok(())
 }
 
 fn member_slots(

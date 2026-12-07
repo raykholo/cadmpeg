@@ -15,7 +15,7 @@ use std::f64::consts::TAU;
 /// with its curve and direction, and that fragment is piece `k` of the `n`
 /// pieces into which the other curves of the ring cut the curve. Pieces
 /// follow the curve's parameter direction. The first piece of a circle
-/// holds angle zero, or ends there.
+/// holds angle zero, or starts there.
 pub(super) fn ring_holds(
     ring: &ArrangementRing,
     members: &[(SketchEntityUse, [u32; 2])],
@@ -176,10 +176,14 @@ fn curve_pieces(
             [] => vec![[0.0, TAU]],
             [first, ..] => {
                 let mut pieces = Vec::new();
-                if let Some(last) = angles.last() {
-                    pieces.push([*last, first + TAU]);
+                let last = angles[angles.len() - 1];
+                if *first > parameter_tolerance {
+                    pieces.push([last, first + TAU]);
                 }
                 pieces.extend(angles.windows(2).map(|pair| [pair[0], pair[1]]));
+                if *first <= parameter_tolerance {
+                    pieces.push([last, first + TAU]);
+                }
                 pieces
             }
         };
@@ -208,4 +212,58 @@ fn curve_pieces(
         parameter_tolerance: tolerance / speed.max(tolerance),
         periodic: false,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cadmpeg_ir::design::ids::SketchId;
+    use cadmpeg_ir::scalar::Length;
+    use std::f64::consts::{FRAC_PI_2, PI};
+
+    fn circle() -> SketchEntity {
+        let sketch = SketchId::mint("synthetic:test:sketch#circle-partition").unwrap();
+        SketchEntity::new(
+            crate::ids::neutral_sketch_curve_id(&sketch, 1, 0),
+            sketch,
+            SketchGeometry::circle(Point2::new(0.0, 0.0), Length::new(1.0).unwrap()).unwrap(),
+        )
+    }
+
+    #[test]
+    fn a_cut_at_zero_starts_the_first_circle_piece() {
+        let pieces = curve_pieces(
+            &circle(),
+            &[Point2::new(1.0, 0.0), Point2::new(-1.0, 0.0)],
+            1.0e-7,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(pieces.pieces.len(), 2);
+        for (actual, expected) in pieces.pieces.iter().zip([[0.0, PI], [PI, TAU]]) {
+            for (actual, expected) in actual.iter().zip(expected) {
+                assert!((actual - expected).abs() <= pieces.parameter_tolerance);
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_circle_piece_contains_zero_without_a_seam_cut() {
+        let pieces = curve_pieces(
+            &circle(),
+            &[Point2::new(0.0, 1.0), Point2::new(0.0, -1.0)],
+            1.0e-7,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(pieces.pieces.len(), 2);
+        for (actual, expected) in pieces.pieces.iter().zip([
+            [3.0 * FRAC_PI_2, TAU + FRAC_PI_2],
+            [FRAC_PI_2, 3.0 * FRAC_PI_2],
+        ]) {
+            for (actual, expected) in actual.iter().zip(expected) {
+                assert!((actual - expected).abs() <= pieces.parameter_tolerance);
+            }
+        }
+    }
 }

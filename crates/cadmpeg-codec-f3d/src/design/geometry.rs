@@ -714,7 +714,7 @@ impl ProfileGeometryWork {
         let piece_partition = self.piece_partition_assumed_selections.get();
         if piece_partition != 0 {
             losses.push(F3dLossCode::FeatureProfilePiecePartitionAssumed.note(format!(
-                "{piece_partition} extrude profile selection(s) matched counted members to a face whose edges curves outside the member list split. The reading takes the participating curves of each member's piece words from its member list; whether the serialized tracking graph names other curves is open (DR-500)."
+                "{piece_partition} profile selection(s) matched counted members to a face through the member-list piece partition. The reading takes the participating curves of each member's piece words from its member list; whether the serialized tracking graph names other curves is open (DR-500)."
             )));
         }
         let island_absence = self.island_absence_assumed_selections.get();
@@ -1491,6 +1491,7 @@ pub(super) fn arrangement_regions_matching_member_rings(
         MemberRings {
             uses: rings,
             counted: None,
+            partition_required: false,
         },
         unnamed,
         tolerance,
@@ -1528,6 +1529,39 @@ pub(super) fn arrangement_regions_matching_counted_rings(
         MemberRings {
             uses: &uses,
             counted: Some(rings),
+            partition_required: false,
+        },
+        unnamed,
+        tolerance,
+        work,
+        ctx,
+    )
+}
+
+pub(super) fn arrangement_regions_matching_partitioned_rings(
+    sketch: &crate::design::sketches::Sketch,
+    entities: &[crate::design::sketches::SketchEntity],
+    rings: &CountedMemberRings,
+    unnamed: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
+    tolerance: f64,
+    work: &ProfileGeometryWork,
+    ctx: &DecodeContext<'_>,
+) -> Result<Option<MemberRingRegions>, CodecError> {
+    let uses = rings
+        .iter()
+        .map(|ring| {
+            ring.iter()
+                .map(|(use_, _)| use_.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    member_ring_regions(
+        sketch,
+        entities,
+        MemberRings {
+            uses: &uses,
+            counted: Some(rings),
+            partition_required: true,
         },
         unnamed,
         tolerance,
@@ -1553,10 +1587,14 @@ pub(super) fn arrangement_regions_matching_counted_named_rings(
     if rings
         .iter()
         .flatten()
-        .any(|(_, words)| words.iter().any(|word| *word == 0 || *word > 2))
+        .any(|(_, words)| words.iter().any(|word| *word == 0))
     {
         return Ok(None);
     }
+    let extended = rings
+        .iter()
+        .flatten()
+        .any(|(_, words)| words.iter().any(|word| *word > 2));
     let named = rings
         .iter()
         .flatten()
@@ -1633,14 +1671,18 @@ pub(super) fn arrangement_regions_matching_counted_named_rings(
             .flat_map(|face| std::iter::once(&face.ring).chain(face.holes.iter().flatten()))
         {
             if walk.curves().collect::<HashSet<_>>() == ids
-                && member_loop_union::first_region_pieces_lie_on_boundary(
-                    &kept,
-                    &members,
-                    &walk.boundary,
-                    tolerance,
-                    work,
-                    ctx,
-                )?
+                && if extended {
+                    counted_incidence::ring_holds(walk, ring, &kept, tolerance, work)?
+                } else {
+                    member_loop_union::first_region_pieces_lie_on_boundary(
+                        &kept,
+                        &members,
+                        &walk.boundary,
+                        tolerance,
+                        work,
+                        ctx,
+                    )?
+                }
             {
                 let Some(face) = named_faces
                     .iter()
@@ -1678,6 +1720,7 @@ pub(super) fn arrangement_regions_matching_counted_named_rings(
         MemberRings {
             uses: &uses,
             counted: Some(rings),
+            partition_required: extended,
         },
         &HashSet::new(),
         &kept,
@@ -1701,6 +1744,7 @@ fn member_ring_regions(
     MemberRings {
         uses: rings,
         counted,
+        partition_required,
     }: MemberRings<'_>,
     unnamed: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
     tolerance: f64,
@@ -1737,6 +1781,7 @@ fn member_ring_regions(
     let rings = MemberRings {
         uses: rings,
         counted,
+        partition_required,
     };
     if let Some(selected) =
         match_member_rings(&faces, rings, unnamed, entities, tolerance, work, false)?
@@ -1825,6 +1870,7 @@ fn match_member_rings(
     MemberRings {
         uses: rings,
         counted,
+        partition_required,
     }: MemberRings<'_>,
     unnamed: &HashSet<cadmpeg_ir::design::ids::SketchEntityId>,
     entities: &[crate::design::sketches::SketchEntity],
@@ -1912,7 +1958,7 @@ fn match_member_rings(
                 if !ring.matches_members(members) {
                     continue;
                 }
-                if *joined {
+                if *joined || partition_required {
                     let program = geometric!(counted.and_then(|counted| counted.get(ring_index)));
                     if !counted_incidence::ring_holds(ring, program, entities, tolerance, work)? {
                         continue;
@@ -1930,7 +1976,7 @@ fn match_member_rings(
             }
         }
         let (face, hole, joined) = geometric!(found);
-        joined_rings += usize::from(joined);
+        joined_rings += usize::from(joined || partition_required);
         match hole {
             None if !outers.contains(&face) => outers.push(face),
             Some(hole) if !holes.contains(&(face, hole)) => holes.push((face, hole)),
@@ -1992,6 +2038,7 @@ type CountedMemberRings = [Vec<(crate::design::sketches::SketchEntityUse, [u32; 
 struct MemberRings<'a> {
     uses: &'a [Vec<crate::design::sketches::SketchEntityUse>],
     counted: Option<&'a CountedMemberRings>,
+    partition_required: bool,
 }
 
 enum MemberRingMultiplicity {

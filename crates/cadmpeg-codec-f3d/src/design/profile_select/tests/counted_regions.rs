@@ -138,7 +138,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
     .unwrap();
 
     assert_eq!(
-        resolved_sketch_profile_regions(
+        complete_sketch_profile_regions(
             "stream",
             &operand,
             &source,
@@ -163,17 +163,25 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
     for scope in scopes(&operand) {
         let mut scopes = [scope];
         let placements = [super::placement()];
-        crate::design::swept_selections::bind_operand_regions(
-            &mut scopes,
-            &crate::design::swept_selections::OperandSources {
-                groups: &[],
-                placements: &placements,
-                curves: &curves,
-                sketches: std::slice::from_ref(&source),
-                entities: &sketch_entities,
-                arrangements: &cadmpeg_ir::design::regions::Arrangements::default(),
-            },
-        );
+        crate::test_support::with_decode_context(|ctx| {
+            let work = ProfileGeometryWork::new();
+            crate::design::swept_selections::bind_operand_regions(
+                &mut scopes,
+                &crate::design::swept_selections::OperandSources {
+                    tolerance: 1.0e-7,
+                    work: &work,
+                    ctx,
+                    groups: &[],
+                    placements: &placements,
+                    curves: &curves,
+                    sketches: std::slice::from_ref(&source),
+                    entities: &sketch_entities,
+                    arrangements: &cadmpeg_ir::design::regions::Arrangements::default(),
+                },
+            )
+            .unwrap();
+            assert!(work.losses().is_empty());
+        });
         let [bound] = scopes[0].profile_regions.as_slice() else {
             panic!(
                 "expected the regions of one operand of {:?}",
@@ -195,7 +203,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
             region.region_ordinal = 0;
             region.hole = hole;
         }
-        resolved_sketch_profile_regions(
+        complete_sketch_profile_regions(
             "stream",
             &operand,
             &source,
@@ -223,7 +231,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         .regions[0]
         .members
         .push(profile_region_member(100));
-    assert!(resolved_sketch_profile_regions(
+    assert!(complete_sketch_profile_regions(
         "stream",
         &mixed_region,
         &source,
@@ -241,7 +249,7 @@ fn planar_profile_regions_resolve_by_persistent_curve_members() {
         entity: second_entity,
         reversed: false,
     });
-    assert!(resolved_sketch_profile_regions(
+    assert!(complete_sketch_profile_regions(
         "stream",
         &operand,
         &source,

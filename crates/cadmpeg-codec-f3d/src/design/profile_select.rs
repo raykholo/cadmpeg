@@ -608,7 +608,7 @@ fn bind_one_extrude_profile_selection(
                     .extrude_profile()
                     .zip(native_stream(&scope.id))
                     .and_then(|(profile_operand, stream)| {
-                        resolved_sketch_profile_regions(
+                        complete_sketch_profile_regions(
                             stream,
                             profile_operand,
                             sketch,
@@ -722,7 +722,7 @@ fn bind_one_extrude_profile_selection(
                             ));
                             break 'feature_edit;
                         }
-                        if let Some(regions) = resolved_sketch_profile_regions(
+                        if let Some(regions) = complete_sketch_profile_regions(
                             stream,
                             operand,
                             sketch,
@@ -5663,9 +5663,39 @@ fn sketch_profile_member_entity<'a>(
     Some(entity.id())
 }
 
-/// The regions of the counted selection whose loops are sketch profile loops:
-/// those that make up its selected regions, or the `whole` selected regions.
+#[derive(Clone, Copy)]
+pub(crate) struct ProfilePartitionResolution<'a> {
+    pub(crate) linear_tolerance: f64,
+    pub(crate) profile_work: &'a ProfileGeometryWork,
+    pub(crate) ctx: &'a DecodeContext<'a>,
+}
+
+/// Resolve whole loops first, then counted pieces through the member-list partition.
 pub(crate) fn resolved_sketch_profile_regions(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &crate::design::sketches::Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[crate::design::sketches::SketchEntity],
+    resolution: ProfilePartitionResolution<'_>,
+) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
+    let complete =
+        complete_sketch_profile_regions(stream, profile, sketch, curves, entities, false);
+    if complete.is_some()
+        || !profile
+            .planar_region_selection()
+            .is_some_and(DesignSketchProfileRegionSelection::has_extended_incidence)
+    {
+        return Ok(complete);
+    }
+    let regions =
+        region_members::resolve_partition(stream, profile, sketch, curves, entities, resolution)?;
+    resolution.profile_work.finish_selection();
+    Ok(regions)
+}
+
+/// The regions whose boundaries are complete Sketch loops.
+pub(crate) fn complete_sketch_profile_regions(
     stream: &str,
     profile: &DesignSketchProfileOperand,
     sketch: &crate::design::sketches::Sketch,
@@ -5991,6 +6021,28 @@ fn native_revolve_profile(
     PlanarProfileRef::sketch_selection(sketch, vec![group.id.clone()]).unwrap_or_else(|_| native())
 }
 
+fn resolve_named_swept_profile(
+    stream: &str,
+    profile: &DesignSketchProfileOperand,
+    sketch: &crate::design::sketches::Sketch,
+    curves: &[SketchCurveIdentity],
+    entities: &[crate::design::sketches::SketchEntity],
+    resolution: ScopedExtrudeProfileResolution<'_>,
+    losses: &mut Vec<cadmpeg_ir::report::loss::LossNote>,
+) -> Result<Option<crate::design::profiles::PlanarProfileRef>, CodecError> {
+    let selected =
+        region_members::resolve_named(stream, profile, sketch, curves, entities, resolution, true)?;
+    if selected.is_some() {
+        losses.push(
+            crate::loss::F3dLossCode::FeatureProfileUnnamedSplitIgnored.note(format!(
+                "Profile {} omits unnamed tail-marker-1 curves that split its profile face.",
+                profile.record_index
+            )),
+        );
+    }
+    Ok(selected)
+}
+
 /// Bind stored profile selections through Sketch curve identities and retain
 /// unresolved region selections as native profile groups.
 pub(crate) fn bind_loft_and_revolve_sketch_selections(
@@ -6183,16 +6235,28 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 .find(|source| source.id == sketch);
             if profile.planar_region_selection().is_some() {
                 let selected = if let Some(source) = source {
-                    match resolved_sketch_profile_regions(
+                    let selected = resolved_sketch_profile_regions(
                         stream,
                         &profile,
                         source,
                         resolution.curve_identities,
                         resolution.sketch_entities,
-                        false,
-                    )
-                    .and_then(|regions| PlanarProfileRef::sketch_regions(sketch, regions).ok())
+                        ProfilePartitionResolution {
+                            linear_tolerance: scoped.linear_tolerance,
+                            profile_work,
+                            ctx: scoped.ctx,
+                        },
+                    )?;
+                    if selected.is_some()
+                        && profile
+                            .planar_region_selection()
+                            .is_some_and(DesignSketchProfileRegionSelection::has_extended_incidence)
                     {
+                        inferred.insert(group.id.clone());
+                    }
+                    let selected = selected
+                        .and_then(|regions| PlanarProfileRef::sketch_regions(sketch, regions).ok());
+                    match selected {
                         Some(selected) => Some(selected),
                         None => {
                             let (selected, assumed) = profile_work.assuming(|| {
@@ -6209,7 +6273,24 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                             if assumed {
                                 inferred.insert(group.id.clone());
                             }
-                            selected?
+                            match selected? {
+                                Some(selected) => Some(selected),
+                                None => {
+                                    let selected = resolve_named_swept_profile(
+                                        stream,
+                                        &profile,
+                                        source,
+                                        resolution.curve_identities,
+                                        resolution.sketch_entities,
+                                        scoped,
+                                        &mut losses,
+                                    )?;
+                                    if selected.is_some() {
+                                        inferred.insert(group.id.clone());
+                                    }
+                                    selected
+                                }
+                            }
                         }
                     }
                 } else {
@@ -6344,7 +6425,7 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                 continue;
             }
             if profile.planar_region_selection().is_some() {
-                let selected = resolved_sketch_profile_regions(
+                let selected = complete_sketch_profile_regions(
                     stream,
                     &profile,
                     sketch,
@@ -6353,6 +6434,32 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                     false,
                 )
                 .and_then(|regions| PlanarProfileRef::sketch_regions(sketch_id, regions).ok());
+                let selected = match selected {
+                    Some(selected) => Some(selected),
+                    None => {
+                        let selected = region_members::resolve(
+                            stream,
+                            &profile,
+                            sketch,
+                            resolution.curve_identities,
+                            resolution.sketch_entities,
+                            scoped,
+                            false,
+                        )?;
+                        match selected {
+                            Some(selected) => Some(selected),
+                            None => resolve_named_swept_profile(
+                                stream,
+                                &profile,
+                                sketch,
+                                resolution.curve_identities,
+                                resolution.sketch_entities,
+                                scoped,
+                                &mut losses,
+                            )?,
+                        }
+                    }
+                };
                 let Some(selected) = selected else {
                     continue;
                 };

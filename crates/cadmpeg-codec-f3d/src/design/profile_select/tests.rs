@@ -3,8 +3,8 @@
 use cadmpeg_core::decode::u64_from_index;
 
 use super::{
-    historical_profile_face_candidates, resolve_entity_selection_path,
-    resolve_entity_selection_profile, resolved_sketch_profile_regions,
+    complete_sketch_profile_regions, historical_profile_face_candidates,
+    resolve_entity_selection_path, resolve_entity_selection_profile,
     resolved_spatial_extrude_profile_selection, resolved_spatial_sketch_profile_regions,
     spatial_profile_containing_entity, EntitySelectionPathResolution, ExtrudeProfileResolution,
     SketchProfileResolution,
