@@ -72,6 +72,7 @@ def exclusion(rid,twin,text):
         'F49':'a Split Body whose upper half a later chamfer picks is native feature history; OpenSCAD keeps only the resulting solid.',
         'F47':'assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.',
         'F43':'three levels of linked external designs, each placed with its own rotation and offset, are native component links; OpenSCAD keeps only the resulting solid.',
+        'F50':'whether a sketch has its own timeline entry is native feature history; OpenSCAD keeps only the resulting solid.',
         'P17':'an ANSI Unified thread is chosen from the native thread table by designation and class (1/4-20 UNC 2A), cosmetic or modeled; OpenSCAD has no thread feature and keeps only the resulting solid.',
         'F45':'native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.',
         'F13':'native Coil sweep and section orientation are required; OpenSCAD has no native helix/sweep feature.',

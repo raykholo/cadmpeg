@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.07.1'
+BUILDER_VERSION = '2026.12.07.3'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -454,6 +454,33 @@ def asm_expected_pose(motion, r0, t0):
     return r, [at[i]+shift[i]-moved[i] for i in range(3)]
 
 
+def set_dim_expression(dim, expression):
+    """Drive a sketch dimension. In a direct (no history) design a dimension has no model parameter (verified on our Fusion:
+    parameter is None), and the geometry is already drawn at its size, so the dimension stays and only the expression is skipped."""
+    parameter = dim.parameter
+    if parameter is None:
+        return False
+    parameter.expression = expression
+    return True
+
+
+def set_design_type(design, mode, fusion):
+    target = (fusion.DesignTypes.DirectDesignType if mode == 'direct'
+              else fusion.DesignTypes.ParametricDesignType)
+    design.designType = target
+    if design.designType != target:
+        raise RuntimeError('Design history mode did not take: ' + mode)
+
+
+def move_timeline_marker(design, settings, named):
+    # Timeline.markerPosition counts items before the marker; TimelineObject.index is zero-based.
+    timeline = design.timeline
+    position = (named[settings['before']].timelineObject.index
+                if 'before' in settings else timeline.count)
+    timeline.markerPosition = position
+    if timeline.markerPosition != position:
+        raise RuntimeError('Timeline marker did not take the requested position')
+    return position
 
 
 def build(design, recipe, adsk, component=None):
@@ -707,7 +734,7 @@ def build(design, recipe, adsk, component=None):
                 else:
                     dim = sketch.sketchDimensions.addDistanceDimension(sketch.originPoint,point,direction,
                                                                        core.Point3D.create(-2,-2,0))
-                    dim.parameter.expression = str(abs(getattr(position,key))*10)+' mm'
+                    set_dim_expression(dim, str(abs(getattr(position,key))*10)+' mm')
         if owner:
             point = point.createForAssemblyContext(owner)
         return fusion.JointGeometry.createByPoint(point)
@@ -807,6 +834,14 @@ def build(design, recipe, adsk, component=None):
                 if obj.timelineObject.isSuppressed != bool(spec['suppressed']):
                     raise RuntimeError('The component did not take the suppressed state')
                 observations['suppressed'] = bool(obj.timelineObject.isSuppressed)
+        elif kind == 'DesignType':
+            set_design_type(design, spec['params']['mode'], fusion)
+            records.append({'type':kind, 'recipe':spec, 'observations':{'design_type':spec['params']['mode']}})
+            continue
+        elif kind == 'TimelineMarker':
+            position = move_timeline_marker(design, spec['params'], named)
+            records.append({'type':kind, 'recipe':spec, 'observations':{'marker_position':position}})
+            continue
         elif kind == 'ActivateRoot':
             design.activateRootComponent()
             obj = root
@@ -1191,7 +1226,7 @@ def build(design, recipe, adsk, component=None):
                             dim = obj.sketchDimensions.addDistanceDimension(obj.originPoint, point, direction,
                                                                            core.Point3D.create(-4, -4, 0))
                             made.append(dim)
-                            dim.parameter.expression = str(abs(value)*10) + ' mm'
+                            set_dim_expression(dim, str(abs(value)*10) + ' mm')
                 except RuntimeError as error:
                     # Measured on a real Fusion install (F35, four hole points on a face sketch): Fusion refuses
                     # a second origin dimension for a point that shares a coordinate with an already dimensioned
@@ -1226,11 +1261,11 @@ def build(design, recipe, adsk, component=None):
                     a, b = lines.item(0).startSketchPoint, lines.item(0).endSketchPoint
                     d = dims.addDistanceDimension(a, b, orient.HorizontalDimensionOrientation,
                                                   core.Point3D.create(0, -2, 0))
-                    d.parameter.expression = spec.get('width_expression', str(abs(corners[1].x-corners[0].x)*10) + ' mm')
+                    set_dim_expression(d, spec.get('width_expression', str(abs(corners[1].x-corners[0].x)*10) + ' mm'))
                     a, b = lines.item(1).startSketchPoint, lines.item(1).endSketchPoint
                     d = dims.addDistanceDimension(a, b, orient.VerticalDimensionOrientation,
                                                   core.Point3D.create(4, 0, 0))
-                    d.parameter.expression = str(abs(corners[1].y-corners[0].y)*10) + ' mm'
+                    set_dim_expression(d, str(abs(corners[1].y-corners[0].y)*10) + ' mm')
                     a = lines.item(0).startSketchPoint
                     corner_at_origin = abs(corners[0].x) < 1e-9 and abs(corners[0].y) < 1e-9
                     if corner_at_origin:
@@ -1248,13 +1283,13 @@ def build(design, recipe, adsk, component=None):
                         else:
                             d = dims.addDistanceDimension(obj.originPoint, a, orientation,
                                                           core.Point3D.create(-4, -4, 0))
-                            d.parameter.expression = str(abs(offset)*10) + ' mm'
+                            set_dim_expression(d, str(abs(offset)*10) + ' mm')
                 elif entity['type'] == 'circle':
                     center = sketch_point(entity['c'])
                     circle = obj.sketchCurves.sketchCircles.addByCenterRadius(center, entity['r']/10)
                     locate(circle.centerSketchPoint, center)
                     dim = obj.sketchDimensions.addDiameterDimension(circle, core.Point3D.create(2, 2, 0))
-                    dim.parameter.expression = str(entity['r']*2) + ' mm'
+                    set_dim_expression(dim, str(entity['r']*2) + ' mm')
                 elif entity['type'] == 'line':
                     a, b = [sketch_point(entity[key]) for key in ('a', 'b')]
                     line = obj.sketchCurves.sketchLines.addByTwoPoints(a, b)
@@ -1280,7 +1315,7 @@ def build(design, recipe, adsk, component=None):
                     locate(first, a)
                     locate(second, b)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(through.x/2, through.y/2, 0))
-                    dim.parameter.expression = str(entity['r']) + ' mm'
+                    set_dim_expression(dim, str(entity['r']) + ' mm')
                 elif entity['type'] == 'arc_center':
                     centre, a, b = [sketch_point(entity[key]) for key in ('c', 'a', 'b')]
                     # Fusion arcs run counter-clockwise from start to end; keep the minor arc between a and b.
@@ -1294,7 +1329,7 @@ def build(design, recipe, adsk, component=None):
                     locate(arc.startSketchPoint, start)
                     locate(arc.endSketchPoint, end)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(centre.x+1, centre.y+1, 0))
-                    dim.parameter.expression = str(entity['r']) + ' mm'
+                    set_dim_expression(dim, str(entity['r']) + ' mm')
                 elif entity['type'] == 'arc':
                     a, through, b = [sketch_point(entity[key]) for key in ('a', 'through', 'b')]
                     arc = obj.sketchCurves.sketchArcs.addByThreePoints(a, through, b)
@@ -1321,7 +1356,7 @@ def build(design, recipe, adsk, component=None):
                 arc = obj.sketchCurves.sketchArcs.addFillet(meeting[0][0], near(meeting[0][1]),
                                                             meeting[1][0], near(meeting[1][1]), corner['r']/10)
                 dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(where.x, where.y, 0))
-                dim.parameter.expression = str(corner['r']) + ' mm'
+                set_dim_expression(dim, str(corner['r']) + ' mm')
             if 'text' in spec:
                 text = spec['text']
                 text_input = obj.sketchTexts.createInput2(text['value'], text['height']/10)
@@ -1972,7 +2007,11 @@ def build(design, recipe, adsk, component=None):
             obj = features.add(inp)
         else:
             raise RuntimeError('Unsupported recipe feature')
-        if hasattr(obj, 'healthState') and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState:
+        # A sketch made while the design is direct has no history entry, and reading its healthState raises
+        # "InternalValidationError : iDcSketch" (verified on our Fusion, F50b): only history objects have a health state.
+        # The design type is checked first: hasattr() itself reads the property, and only AttributeError is swallowed.
+        if (design.designType != fusion.DesignTypes.DirectDesignType and hasattr(obj, 'healthState')
+                and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState):
             raise RuntimeError('Feature is not healthy')
         if spec.get('name'):
             named[spec['name']] = obj
@@ -3063,7 +3102,17 @@ def translate(ops):
             # The shared recipes were written against Inventor; these actions mean the same in Fusion.
             if op.get('app') != 'fusion' and not (op.get('app') == COMMON_SOURCE and action in COMMON_ACTIONS):
                 reject('App-specific operation is for another app')
-            if action == 'construction_plane':
+            if action == 'design_type':
+                if set(params) != {'mode'} or params['mode'] not in ('direct', 'parametric'):
+                    reject('Design type needs mode direct or parametric')
+                result = dict(type='DesignType', params=params)
+            elif action == 'timeline_marker':
+                if not ((set(params) == {'before'} and isinstance(params['before'], str)
+                         and params['before'] in names)
+                        or (set(params) == {'end'} and params['end'] is True)):
+                    reject('Timeline marker needs an earlier named feature or end: true')
+                result = dict(type='TimelineMarker', params=params)
+            elif action == 'construction_plane':
                 method = params.get('method')
                 fields = {'offset':{'method','base','offset'}, 'angle':{'method','edge','angle'},
                           'midplane':{'method','faces'}, 'tangent':{'method','face','reference','angle'},

@@ -194,6 +194,8 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F47c: history-only: assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.
 - F48a: history-only: revolving one of two sketch regions that share an edge tests which region the program picks in a sketch; OpenSCAD has no sketch regions and keeps only the resulting solid.
 - F49a: history-only: a Split Body whose upper half a later chamfer picks is native feature history; OpenSCAD keeps only the resulting solid.
+- F50a: history-only: whether a sketch has its own timeline entry is native feature history; OpenSCAD keeps only the resulting solid.
+- F50b: history-only: whether a sketch has its own timeline entry is native feature history; OpenSCAD keeps only the resulting solid.
 - F51a: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - F51b: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.
 - F51c: history-only: a two-sided extrude with both extents All, a taper on each side and empty participant bodies is native feature history; OpenSCAD keeps only the resulting solid.

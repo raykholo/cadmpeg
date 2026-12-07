@@ -216,10 +216,11 @@ class FusionRoundTwoTests(unittest.TestCase):
         # geometry remains manual and Join refusal is tested separately.
         # F45 adds two scripted To Object designs.
         # F48a (one region of two touching line loops) runs since the mock finds line-network regions.
-        # F42a adds one more; F44a/b and F47a-c use verified native APIs (checked on a real Fusion); F49a adds one scripted design (split body, later chamfer).
-        self.assertEqual(len(queue),197)
+        # F42a adds one more; F44a/b and F47a-c use verified native APIs (checked on a real Fusion); F49a adds one scripted
+        # design (split body, later chamfer); F50a/b add two scripted extrudes from named sketches (checked on a real Fusion).
+        self.assertEqual(len(queue),199)
         # F13a/b script their coils with the section given in the coil itself.
-        self.assertEqual(sum(r['status']=='ok' for r in queue),158)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),160)
         self.assertEqual(sum(r['status']=='not_scripted' for r in queue),39)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         def comparable(value):

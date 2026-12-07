@@ -165,6 +165,8 @@ class FusionTests(unittest.TestCase):
         # F51 records supported All extents and empty participants; mock success
         # checks API scripting, while real Join refusals have a separate test.
         expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
+        # F50 r2 adds two scripted extrudes from named sketches (variants a and b).
+        expected.update(('F50a', 'F50b'))
         # F44a/b (sheet-metal Face, material side) and F47a-c (one Assemble > Constraint set with 1-3 rows),
         # mapped from the calls verified on a real Fusion (2707.1.23).
         expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
