@@ -620,6 +620,9 @@ class PlacementTest(unittest.TestCase):
                 with mock.patch.object(runtime.AssemblyRun, 'verify', capture):
                     row, client, _ = build(design_id)
                 self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+                moves = bodies(client, 'transforms')
+                self.assertTrue(moves)
+                self.assertTrue(all(move['isRelative'] for move in moves))
                 got = {}
                 for path, ids in leaves.items():
                     instances = {inst['id']: inst for inst in top_instances(client)}
