@@ -32,7 +32,19 @@ pub(super) fn project(
         cadmpeg_core::CodecError,
     >,
 > {
+    let sheet_cut = label.class_id() == super::sheet_cut::CLASS_ID;
+    if sheet_cut && !super::sheet_cut::accepts(source, index) {
+        losses.push(operand_loss());
+        return None;
+    }
     let projected = super::project_extrusion(ctx, source, label, index);
+    if sheet_cut && matches!(projected, Some(Ok(_))) {
+        let [layout, controls] = super::sheet_cut::losses();
+        losses.push(layout);
+        if boolean(source, 16, index) == Some(true) || boolean(source, 18, index) == Some(true) {
+            losses.push(controls);
+        }
+    }
     match &projected {
         Some(Ok((feature, _))) if has_native_profile(feature.evaluation.definition()) => {
             losses.push(profile_loss());
@@ -329,7 +341,11 @@ pub(super) fn indexed_operands(
     if boolean(source, 3, index)? {
         direction = direction.reversed();
     }
-    let extent_value = enum16(source, 6, PmDcFeatureEnumFamily::Extent, index)?;
+    let extent_value = if label.class_id() == super::sheet_cut::CLASS_ID {
+        super::sheet_cut::extent(source, index)?
+    } else {
+        enum16(source, 6, PmDcFeatureEnumFamily::Extent, index)?
+    };
     let symmetric = boolean(source, 7, index)?;
     let second_extent = source
         .properties
@@ -440,7 +456,9 @@ pub(super) fn native_profile(
     index: &ProjectionIndex<'_>,
 ) -> Option<super::maps::ProfileRead> {
     let slots = source.properties.references();
-    if slots.get(23)? != slots.get(1)? {
+    if !(label.class_id() == super::sheet_cut::CLASS_ID && slots.len() == 20)
+        && slots.get(23)? != slots.get(1)?
+    {
         return None;
     }
     let [participant] = label.participants.references() else {

@@ -15,6 +15,7 @@ mod body;
 mod dressup;
 mod recorded;
 mod selections;
+pub(super) mod sheet_controls;
 mod sheet_metal;
 mod swept;
 
