@@ -22,7 +22,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.07.1'
+BUILDER_VERSION = '2026.12.07.2'
 LAST_PUBLISHED='2026.12.04.1'
 
 
@@ -1586,12 +1586,44 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Function
+    Private Function FaceOnPlane(ByVal model As Object, ByVal refPlane As Object) As Object
+        ' The planar body face whose whole range lies in the reference plane, or Nothing.
+        Try
+            Dim root(2), normal(2) As Double
+            refPlane.GetRootPoint(root)
+            refPlane.GetNormal(normal)
+            For Each candidate As Object In model.Body.Faces(1)
+                Dim low(2), high(2) As Double
+                candidate.GetRange(low, high)
+                Dim a As Double = 0
+                Dim b As Double = 0
+                For k As Integer = 0 To 2
+                    a += (low(k) - root(k)) * normal(k)
+                    b += (high(k) - root(k)) * normal(k)
+                Next
+                If Math.Abs(a) < 0.000001 AndAlso Math.Abs(b) < 0.000001 Then Return candidate
+            Next
+        Catch ex As Exception
+        End Try
+        Return Nothing
+    End Function
     Private Function FromToFace(ByVal model As Object, ByVal kind As String, ByVal profile As Object, ByVal fromPlane As Object, ByVal face As Object, ByVal side As Integer) As Object
         Try
         Dim features As Object = CallByName(model, kind, CallType.Get)
         Try
             Return features.AddFromTo(profile, 1, fromPlane, face)
         Catch ex As System.Runtime.InteropServices.COMException
+            ' Measured on Solid Edge 2026 (P19a): from a reference plane made on a body face the call reports E_FAIL, and from
+            ' that body face itself it works. So the body face lying on the reference plane is tried next.
+            Dim onPlane As Object = FaceOnPlane(model, fromPlane)
+            If onPlane IsNot Nothing Then
+                Try
+                    Dim made As Object = features.AddFromTo(profile, 1, onPlane, face)
+                    LogMessage("AddFromTo from the sketch plane failed; from the body face on that plane it worked")
+                    Return made
+                Catch exFace As System.Runtime.InteropServices.COMException
+                End Try
+            End If
             ' Measured on Solid Edge 2026: the from-to call reports E_FAIL when the end face is the curved face of an arc profile.
             ' A finite extrusion that ends inside the body gives the same solid: it runs from the profile plane to the
             ' middle of the end face's range, which lies inside the material.
