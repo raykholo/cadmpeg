@@ -189,6 +189,18 @@ pub(super) fn check_typed_references_with(
             }
         }
     }
+    for feature in &ir.model.features {
+        let (state_edges, state_faces) =
+            super::topology::dependency_selection_ids(ctx, ir, feature);
+        resolved
+            .entry(feature.id.as_str().to_owned())
+            .or_default()
+            .extend(state_edges);
+        resolved
+            .entry(feature.id.as_str().to_owned())
+            .or_default()
+            .extend(state_faces);
+    }
     for (definition, body) in ir.stored_listed_bodies() {
         if !index.contains(body.as_str()) {
             resolved
