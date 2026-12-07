@@ -1083,6 +1083,8 @@ separate streams. The kernel token declares the embedded node grammar.
 ### 14.1 Drawing document
 
 A `.dft` drawing uses the compound container of §1 and the PSM storage of §3.
+The directory entries `JSitesList`, `PSMroots`, and
+`JDraftViewerInfo/JDraftDocumentInfo` identify a drawing by content.
 Its drawing classes include `JSheets Object`, `JSheet Object`, `SheetView`,
 `CLSID_JSheetGroup`, `CLSID_JBackgroundSheetWrapper`, `CLSID_JDrawingView3d`,
 `CLSID_ViewTable`, and `View Set Object`.
@@ -1151,7 +1153,8 @@ the view-section count can be zero.
 
 `CLSID_JSheetGroup` stores working sheets in tab order. Its little-endian
 `u32` count is at object offset 8. The four-byte sheet references start at
-offset 12. Collection order and tab order are separate orders.
+offset 12. Each reference position gives the one-based sheet number.
+Collection order and tab order are separate orders.
 
 `View Set Object` has its own object identity at offset 4 in the PSM frame,
 a sheet reference at offset 8, a zero word at offset 12, a word with value

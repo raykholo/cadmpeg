@@ -130,7 +130,7 @@ fn transfer(cluster: &Cluster<'_>, types: &TypeTable, ir: &mut CadIr, losses: &m
             drawing.name = name;
             set.sheets.push(SetSheet {
                 sheet: drawing.id.clone(),
-                number: None,
+                number: cadmpeg_core::text::NonBlankString::new((index + 1).to_string()),
             });
             ir.model.drawings.push(drawing);
         }

@@ -57,6 +57,8 @@ fn group_order_and_missing_target_keep_resolved_sheets() {
             .collect::<Vec<_>>(),
         [id(2), id(1)]
     );
+    assert_eq!(set.sheets[0].number.as_ref().map(|n| n.as_str()), Some("1"));
+    assert_eq!(set.sheets[1].number.as_ref().map(|n| n.as_str()), Some("3"));
     assert_eq!(ir.model.drawings[0].name.as_deref(), Some("Second"));
     assert_eq!(losses.len(), 4);
 }
@@ -73,4 +75,41 @@ fn truncated_name_keeps_dimensions() {
     assert!(name.is_none());
     assert!(size.is_some());
     assert_eq!(losses.len(), 2);
+}
+
+#[test]
+fn reordered_group_sets_tab_numbers() {
+    let objects = [
+        drawing_sheet(1, 1, 0, "Sheet1"),
+        drawing_sheet(2, 1, 0, "Sheet2"),
+        drawing_sheet(3, 1, 0, "Sheet3"),
+        drawing_group(&[3, 1, 2]),
+    ];
+    let (bytes, map) = cluster_and_map(&objects);
+    let map = SpaceMap::parse(&map).unwrap();
+    let cluster = Cluster::parse(&bytes, &map).unwrap();
+    let table = type_table(
+        &["JSheets Object", "JSheet Object", "CLSID_JSheetGroup"],
+        &[],
+    );
+    let types = TypeTable::parse(&table).unwrap();
+    let mut ir = CadIr::empty();
+    transfer(&cluster, &types, &mut ir, &mut Vec::new());
+    let DrawingDefinition::Set(set) = &ir.model.drawings[3].definition else {
+        panic!("set")
+    };
+    assert_eq!(
+        set.sheets
+            .iter()
+            .map(|s| s.sheet.clone())
+            .collect::<Vec<_>>(),
+        [id(3), id(1), id(2)]
+    );
+    assert_eq!(
+        set.sheets
+            .iter()
+            .map(|s| s.number.as_ref().map(|n| n.as_str()))
+            .collect::<Vec<_>>(),
+        [Some("1"), Some("2"), Some("3")]
+    );
 }
