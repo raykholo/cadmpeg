@@ -445,3 +445,23 @@ fn primary_zero_field_edit_owns_empty_instances() {
         assert_eq!(declaration_end, 4);
     });
 }
+
+#[test]
+fn primary_schema_1100136_11004_uses_direct_11004_fields() {
+    with_decode_context(|_ctx| {
+        let description = b": TRANSMIT FILE (partition) schema contract";
+        let schema = b"SCH_1100136_11004";
+        let mut bytes = b"PS".to_vec();
+        bytes.extend_from_slice(&u32::try_from(description.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(description);
+        bytes.extend_from_slice(&u32::try_from(schema.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(schema);
+        bytes.extend_from_slice(&0u32.to_be_bytes());
+        bytes.extend(edge(false, 3));
+        bytes.extend(END);
+        let parsed = PrimaryRecords::read(&bytes).unwrap().unwrap();
+        assert_eq!(parsed.version, crate::records::BaseVersion::V11004);
+        assert_eq!(parsed.records.len(), 1);
+        assert!(matches!(parsed.end, PrimaryEnd::Terminated { .. }));
+    });
+}

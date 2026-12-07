@@ -12,7 +12,9 @@ The binary transmit header begins with `PS`, a big-endian u32 description
 length and its ASCII bytes, then a big-endian u32 schema-token length and its
 ASCII bytes. `SCH_<modeller>_<schema>` selects that schema directly.
 `SCH_<modeller>_<schema>_<base>` selects embedded schema edits relative to
-`<base>`; `13006` is a base-schema number. An embedded-schema header adds the
+`<base>`; `11004` and `13006` are base-schema numbers. The token
+`SCH_1100136_11004` selects direct schema `11004`; `1100136` is the
+modeller number. An embedded-schema header adds the
 maximum node type as a big-endian u16. The following big-endian u32 is the
 user-field size.
 
