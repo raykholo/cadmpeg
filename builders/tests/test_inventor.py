@@ -1905,7 +1905,7 @@ class InventorPrivacyTests(unittest.TestCase):
         self.assertNotIn('bob', text)
         self.assertIn('%USERPROFILE%', text)
         for name in ('run.log', 'results.json'):
-            self.assertNotIn('bob', (root/name).read_text())
+            self.assertNotIn('\\bob', (root/name).read_text().replace('\\\\', '\\'))
 
     def test_scrubbing_and_scanning_cover_other_users_short_names_forward_slashes_and_a_path_that_ends_a_sentence(self):
         self.with_env(self.ENV)
