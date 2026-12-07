@@ -23,7 +23,7 @@ except ImportError:
 # When a version is published, set LAST_PUBLISHED to it.
 HANDOFF = Path(__file__).with_name('handoff_runtime.py')   # hand-off, parts, budget and preflight block, shared with the other Python builders
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.12.06.4'
+BUILDER_VERSION = '2026.12.07.1'
 LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -452,6 +452,8 @@ def asm_expected_pose(motion, r0, t0):
         r = asm_matmul(asm_rotation([(pose['tilt_axis'], pose['tilt_deg'])]), r0)
     moved = asm_apply(r, local)
     return r, [at[i]+shift[i]-moved[i] for i in range(3)]
+
+
 
 
 def build(design, recipe, adsk, component=None):
@@ -1582,6 +1584,73 @@ def build(design, recipe, adsk, component=None):
             if not ok:
                 raise RuntimeError('Hole extent failed')
             obj = holes.add(inp)
+        elif kind == 'SheetFace':
+            a = spec['params']
+            flanges = root.features.flangeFeatures
+            inp = flanges.createBaseFlangeInput([sketches[-1].profiles.item(0)])
+            inp.orientation = getattr(fusion.FlangeOrientations,
+                'SideOneFlangeOrientation' if a['material_side'] == 'side_one' else 'SideTwoFlangeOrientation')
+            obj = flanges.add(inp)
+            rule = root.activeSheetMetalRule
+            rule.name = 'Fixture 2 mm'
+            for key, member in (('thickness', 'thickness'), ('bend_radius', 'bendRadius'), ('gap', 'gap')):
+                getattr(rule, member).expression = str(a[key]) + ' mm'
+            body = obj.bodies.item(0)
+            if root.bRepBodies.count != 1 or not body.isSolid or abs(body.volume*1000-4800)>0.01 or body.faces.count != 6:
+                raise RuntimeError('Sheet-metal Face read-back failed')
+        elif kind == 'AssemblyConstraintFeature':
+            a = spec['params']
+            axes = []
+            for index, settings in enumerate(a['components']):
+                matrix = core.Matrix3D.create()
+                matrix.translation = core.Vector3D.create(0, 0, index)
+                occ = root.occurrences.addNewComponent(matrix)
+                occ.component.name = settings['name']
+                occurrences[settings['name']] = occ
+                build(design, translate([
+                    dict(type='sketch', plane='XY', dims=True, entities=[dict(type='rect_center', c=[0,0,0], w=20, h=30)]),
+                    dict(type='extrude', distance=10, op='new')]), adsk, occ.component)
+                z = 1 if index == 0 else 0
+                edges = []
+                for edge in occ.component.bRepBodies.item(0).edges:
+                    u, v = edge.startVertex.geometry, edge.endVertex.geometry
+                    if (abs(u.x+1)<1e-6 and abs(v.x+1)<1e-6 and abs(u.z-z)<1e-6
+                            and abs(v.z-z)<1e-6 and abs(u.y-v.y)>1):
+                        edges.append(edge)
+                if len(edges) != 1:
+                    raise RuntimeError('Constraint axis edge selection failed')
+                inp = occ.component.constructionAxes.createInput()
+                inp.setByEdge(edges[0])
+                axes.append(occ.component.constructionAxes.add(inp).createForAssemblyContext(occ))
+            fixed, moving = occurrences['fixed'], occurrences['moving']
+            fixed.isGrounded = True
+            design.activateRootComponent()
+            sets = root.assemblyConstraintSets
+            inp = sets.createInput()
+            definition = inp.assemblyConstraintDefinitions.addAlign(
+                face_at(dict(component='moving', face=dict(contains=[0,0,10], normal='-Z'))),
+                face_at(dict(component='fixed', face=dict(contains=[0,0,10], normal='+Z'))), V(0))
+            definition.isFlipped = True
+            obj = sets.add(inp)
+            count = len(a['constraints'])
+            for index in range(1, count):
+                obj.timelineObject.rollTo(True)
+                try:
+                    e1, e2 = (axes[1], axes[0]) if index == 1 else (
+                        moving.component.xZConstructionPlane.createForAssemblyContext(moving),
+                        fixed.component.xZConstructionPlane.createForAssemblyContext(fixed))
+                    definition = obj.assemblyConstraints.createAlignDefinition(e1, e2, V(0 if index == 1 else -5))
+                    definition.isFlipped = False
+                    obj.assemblyConstraints.add(definition)
+                finally:
+                    design.timeline.moveToEnd()
+            rotation, translation = asm_read(moving)
+            if (not asm_same(rotation, translation, [[1,0,0],[0,1,0],[0,0,1]], [0,5 if count == 3 else 0,10])
+                    or obj.assemblyConstraints.count != count or sets.count != 1 or root.joints.count != 0):
+                raise RuntimeError('Assembly Constraint read-back failed')
+            bodies = [occ.bRepBodies.item(0) for occ in (fixed, moving)]
+            if any(abs(b.volume*1000-6000)>0.01 or b.faces.count != 6 for b in bodies):
+                raise RuntimeError('Assembly Constraint body read-back failed')
         elif kind in ('SheetBase', 'SheetContour'):
             # Measured on Fusion 2706.1.17: a new design has no sheet-metal rule. A copy of the library rule is
             # made in the design (the first copy raises InternalValidationError smDataRoot but is made), its
@@ -2317,6 +2386,8 @@ class NotScripted(Exception):
     pass
 
 
+F47_PARAMS = [{'existing_occurrences': True, 'components': [{'name': 'fixed', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 0], 'grounded': True}, {'name': 'moving', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 10], 'grounded': False}], 'constraints': [{'kind': 'plane_mate', 'fixed_plane': {'normal': 'Z', 'offset': 10}, 'moving_plane': {'normal': 'Z', 'offset': 0}, 'opposing_normals': True, 'distance': 0}]}, {'existing_occurrences': True, 'components': [{'name': 'fixed', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 0], 'grounded': True}, {'name': 'moving', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 10], 'grounded': False}], 'constraints': [{'kind': 'plane_mate', 'fixed_plane': {'normal': 'Z', 'offset': 10}, 'moving_plane': {'normal': 'Z', 'offset': 0}, 'opposing_normals': True, 'distance': 0}, {'kind': 'axis_align', 'direction': 'Y', 'fixed_axis_point': [-10, 0, 10], 'moving_axis_point': [-10, 0, 0], 'same_direction': True}]}, {'existing_occurrences': True, 'components': [{'name': 'fixed', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 0, 0], 'grounded': True}, {'name': 'moving', 'bounds': [[-10, -15, 0], [10, 15, 10]], 'at': [0, 5, 10], 'grounded': False}], 'constraints': [{'kind': 'plane_mate', 'fixed_plane': {'normal': 'Z', 'offset': 10}, 'moving_plane': {'normal': 'Z', 'offset': 0}, 'opposing_normals': True, 'distance': 0}, {'kind': 'axis_align', 'direction': 'Y', 'fixed_axis_point': [-10, 0, 10], 'moving_axis_point': [-10, 0, 0], 'same_direction': True}, {'kind': 'offset_distance', 'plane': 'XZ', 'distance': 5, 'direction': '+Y'}]}]
+
 def translate(ops):
     """Validate supported semantics before opening a document; never approximate."""
     features = []
@@ -2391,6 +2462,14 @@ def translate(ops):
         return value
     def sheet_op(action, a):
         corner_shapes = {'round': 'Round', 'square': 'Square', 'tear': 'Tear'}
+        if action == 'face':
+            if (set(a) != {'profile', 'thickness', 'bend_radius', 'gap', 'thickness_source', 'material_side'}
+                    or a['profile'] != 'last' or last_support != 'XY' or a['thickness_source'] != 'rule'
+                    or a['material_side'] not in ('side_one', 'side_two')):
+                reject('Unsupported sheet-metal Face settings')
+            for key in ('thickness', 'bend_radius', 'gap'):
+                number(a[key], key)
+            return dict(type='SheetFace', params=a)
         if action == 'base_flange':
             if set(a) - {'thickness', 'bend_radius', 'k_factor', 'gap', 'corner_relief', 'corner_relief_size',
                          'corner_gap', 'bend_relief', 'direction', 'profile'}:
@@ -3014,6 +3093,11 @@ def translate(ops):
                     if key in params and set(params[key])-{'min','max','rest','min_enabled','max_enabled','rest_enabled'}:
                         reject('Joint limit settings are not implemented')
                 result = dict(type='Joint',params=params)
+            elif action == 'assembly_constraint_feature':
+                # Only the verified F47 component geometry and row sequence are mapped.
+                if params not in F47_PARAMS:
+                    reject('Unsupported assembly Constraint settings')
+                result = dict(type='AssemblyConstraintFeature', params=params)
             elif action == 'drive_joint':
                 if (set(params)-{'distance','angle','capture_position'} or params.get('capture_position',False)
                         or ('distance' in params) == ('angle' in params)):

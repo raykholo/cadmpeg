@@ -11,7 +11,7 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 425 | 346 | 79 |
+| Fusion | 425 | 351 | 74 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
 | Onshape | 221 | 201 | 20 |
@@ -311,11 +311,11 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | F40a | — | scripted | — | — | — | — | — | — | — | — |
 | F41a | — | scripted | — | — | — | — | — | — | — | — |
 | F42a | — | scripted | scripted | — | scripted | scripted | not yet: not yet: the Split Line creation signature and face-selection marks are not documented in our API reference; the buil… | — | — | not yet: app_specific build and read-back not implemented |
-| F44a | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — | — |
-| F44b | — | not yet: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. Th… | — | — | — | — | — | — | — | — |
-| F47a | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
-| F47b | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
-| F47c | — | not yet: Not yet: the public Fusion assembly Constraint feature collection and creation API have not been verified. Joint and… | — | — | — | — | — | — | — | — |
+| F44a | — | scripted | — | — | — | — | — | — | — | — |
+| F44b | — | scripted | — | — | — | — | — | — | — | — |
+| F47a | — | scripted | — | — | — | — | — | — | — | — |
+| F47b | — | scripted | — | — | — | — | — | — | — | — |
+| F47c | — | scripted | — | — | — | — | — | — | — | — |
 | F49a | — | scripted | — | — | — | — | — | — | — | — |
 | F43a | — | not yet: Fusion can insert a cloud DataFile with Occurrences.addByInsert, but this local builder does not create cloud designs… | — | — | — | — | — | — | — | — |
 | F45a | — | scripted | — | — | — | — | — | — | — | — |
