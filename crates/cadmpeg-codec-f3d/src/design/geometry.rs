@@ -1584,11 +1584,7 @@ pub(super) fn arrangement_regions_matching_counted_named_rings(
     if rings.is_empty() || rings.iter().any(Vec::is_empty) {
         return Ok(None);
     }
-    if rings
-        .iter()
-        .flatten()
-        .any(|(_, words)| words.iter().any(|word| *word == 0))
-    {
+    if rings.iter().flatten().any(|(_, words)| words.contains(&0)) {
         return Ok(None);
     }
     let extended = rings
