@@ -16,7 +16,7 @@ except ImportError:
     import version_guard
 
 BUILDER_VERSION = '2026.12.07.2'
-LAST_PUBLISHED = '2026.12.07.1'
+LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
