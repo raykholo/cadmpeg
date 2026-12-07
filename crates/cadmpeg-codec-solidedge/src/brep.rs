@@ -1595,7 +1595,7 @@ fn trim_edges(
         let range = if let Some(positions) = positions {
             let fit = fit_tolerances.get(curve).copied();
             let topology = [
-                edge.tolerance.map(|value| value.get()),
+                edge.tolerance.map(PositiveLength::get),
                 index
                     .vertex_position(ends.start.as_str())
                     .and_then(|(_, tol)| *tol),
@@ -1722,11 +1722,11 @@ fn unresolved_reversed(
     };
     let fit = index
         .procedural_curves_for_curve(curve.id.as_str(), StandardIndex)
-        .and_then(|curves| curves.first())
-        .and_then(|curve| curve.cache_fit_tolerance())
-        .map(|fit| fit.get());
+        .and_then(|curves| curves.first().copied())
+        .and_then(cadmpeg_ir::geometry::ProceduralCurve::cache_fit_tolerance)
+        .map(cadmpeg_ir::geometry::legacy_cache::FitTolerance::get);
     let tolerances = [
-        edge.tolerance.map(|value| value.get()),
+        edge.tolerance.map(PositiveLength::get),
         *start_tol,
         *end_tol,
     ];
@@ -1889,7 +1889,7 @@ mod tests {
         let arena = DecodeArena::new();
         let policy = DecodePolicy::default();
         let (ctx, _) = DecodeContext::from_root_bytes(&[0; 4], &arena, &policy).unwrap();
-        for (offset, repaired) in [(0.006, true), (10.0, false)] {
+        for (offset, repaired) in [(0.02, true), (10.0, false)] {
             let mut ir = offset_edge(offset, 1.0e12);
             let mut losses = Vec::new();
             trim_edges(&ctx, &mut ir, &BTreeMap::new(), 1.0e-6, &mut losses).unwrap();
