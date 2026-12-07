@@ -456,12 +456,12 @@
   "why_not": ""
  },
  "P05e": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measurements and REST has no mapped probe endpoint"
  },
  "P05f": {
-  "scripted": true,
-  "why_not": ""
+  "scripted": false,
+  "why_not": "offset-and-angle chamfer needs reference-face area and edge-length probes; standard selection queries return no measurements and REST has no mapped probe endpoint"
  },
  "P06a": {
   "scripted": true,
