@@ -534,6 +534,14 @@
                             End If
                             dv = sh.DrawingViews.AddByFold(baseView, fold, px, py)
                             If Math.Abs(ratio - 1.0) > 0.000001 Then
+                                ' Measured on Solid Edge 2026: a folded view stays aligned with its parent, and ScaleFactor on any
+                                ' aligned view rescales every view of the group (D07a came out with all views at 2:1). Selecting the
+                                ' folded view and DrawingViews.Unalign() frees it first; its own scale then holds after a reopen.
+                                stepName = "sheet " & CStr(number) & " view " & t & " Unalign"
+                                app.ActiveSelectSet.RemoveAll()
+                                app.ActiveSelectSet.Add(dv)
+                                sh.DrawingViews.Unalign()
+                                app.ActiveSelectSet.RemoveAll()
                                 dv.ScaleFactor = scale
                             End If
                         End If
@@ -694,7 +702,7 @@
             dft.SaveAs(dftPath)
             files.Add(id & ".dft")
             stepName = "SaveAs PDF"
-            dft.SaveAs(pdfPath)
+            DSavePdfAllSheets(app, dft, pdfPath)
             files.Add(id & ".pdf")
             If DHas(data, "export") Then
                 stepName = "export DXF"
@@ -707,7 +715,9 @@
         Dim problems As List(Of String) = DReadback(app, id, dftPath, data, dimRecords, notes, pdfPath)
         Dim pdfInfo As New FileInfo(pdfPath)
         If Not pdfInfo.Exists OrElse pdfInfo.Length < 600 Then problems.Add("the exported PDF is empty (" & CStr(If(pdfInfo.Exists, pdfInfo.Length, -1)) & " bytes)")
-        row("measured") = New Dictionary(Of String, Object) From {{"sheets", sheetsData.Length}, {"views", viewCounts.ToArray()}, {"dimensions", dimRecords.ToArray()}, {"pdf_bytes", pdfInfo.Length}}
+        Dim pdfPages As Integer = If(pdfInfo.Exists, DPdfPageCount(pdfPath), 0)
+        If pdfInfo.Exists AndAlso pdfPages <> sheetsData.Length Then problems.Add("the exported PDF has " & pdfPages & " page(s) for " & sheetsData.Length & " sheet(s)")
+        row("measured") = New Dictionary(Of String, Object) From {{"sheets", sheetsData.Length}, {"views", viewCounts.ToArray()}, {"dimensions", dimRecords.ToArray()}, {"pdf_bytes", pdfInfo.Length}, {"pdf_pages", pdfPages}}
         row("observations") = notes.ToArray()
         If problems.Count > 0 Then
             row("status") = "fail"
@@ -749,6 +759,38 @@
         Next
         Return made
     End Function
+    ' Measured on Solid Edge 2026: DraftDocument.SaveAs(.pdf) writes only the active sheet while the application option
+    ' seApplicationGlobalDraftSaveAsPDFSheetOptions is ActiveSheet (0, the installed default). The option is set to AllSheets for
+    ' the export and put back to the value it had, so the person's own Solid Edge setting is unchanged afterwards (it persists
+    ' across restarts). The value goes back as CInt(before): passing the variable itself late-bound sends it by reference,
+    ' which SetGlobalParameter ignores without an error (measured: the option stayed AllSheets after a restart).
+    Private Sub DSavePdfAllSheets(ByVal app As Object, ByVal doc As Object, ByVal pdfPath As String)
+        Dim key As Object = ApiConstant("ApplicationGlobalConstants", "seApplicationGlobalDraftSaveAsPDFSheetOptions")
+        Dim before As Object = Nothing
+        app.GetGlobalParameter(key, before)
+        app.SetGlobalParameter(key, CInt(ApiConstant("DraftSaveAsPDFSheetOptionsConstants", "seDraftSaveAsPDFSheetOptionsConstantsAllSheets")))
+        Try
+            doc.SaveAs(pdfPath)
+        Finally
+            app.SetGlobalParameter(key, CInt(before))
+        End Try
+        Dim after As Object = Nothing
+        app.GetGlobalParameter(key, after)
+        If CInt(after) <> CInt(before) Then Throw New Exception("the Solid Edge PDF sheet option could not be put back to " & CStr(before) & " (it is " & CStr(after) & "): set it in Solid Edge under Save As PDF options")
+    End Sub
+
+    ' Pages in a PDF: the largest /Count of its page tree (the root counts every page); without one, the /Type /Page objects.
+    Private Function DPdfPageCount(ByVal pdfPath As String) As Integer
+        Dim text As String = System.Text.Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(pdfPath))
+        Dim best As Integer = 0
+        For Each m As System.Text.RegularExpressions.Match In System.Text.RegularExpressions.Regex.Matches(text, "/Type\s*/Pages\b[^>]*?/Count\s+(\d+)|/Count\s+(\d+)[^>]*?/Type\s*/Pages\b")
+            Dim g As String = If(m.Groups(1).Success, m.Groups(1).Value, m.Groups(2).Value)
+            best = Math.Max(best, CInt(g))
+        Next
+        If best > 0 Then Return best
+        Return System.Text.RegularExpressions.Regex.Matches(text, "/Type\s*/Page(?![s\w])").Count
+    End Function
+
     Private Function DReadback(ByVal app As Object, ByVal id As String, ByVal path As String, ByVal data As Dictionary(Of String, Object), ByVal dimRecords As List(Of Object), ByVal notes As List(Of String), ByVal pdfPath As String) As List(Of String)
         Dim problems As New List(Of String)()
         Dim doc As Object = Nothing
@@ -784,15 +826,23 @@
                     types.Add(CStr(CInt(vw.DrawingViewType)) & "@" & CStr(Math.Round(CDbl(vw.ScaleFactor), 4)) & cap)
                 Next
                 notes.Add("sheet " & CStr(i + 1) & " " & CStr(sd("size")) & " " & CStr(sd("orientation")) & " " & CStr(Math.Round(CDbl(sh.SheetSetup.SheetWidth) * 1000, 1)) & "x" & CStr(Math.Round(CDbl(sh.SheetSetup.SheetHeight) * 1000, 1)) & " mm, view type@scale: " & String.Join(", ", types.ToArray()))
-                Dim expectScales As New List(Of Double)()
+                ' The scale of each view, in the recipe's view order (the order they were placed): its own scale, or for a projected
+                ' or section view without one the base view's scale. Views without either (an iso with no scale) are not checked.
                 Dim baseScale As Double = 1.0
+                Dim viewIndex As Integer = 0
                 For Each vv As Object In DList(sd("views"))
                     Dim v As Dictionary(Of String, Object) = DDict(vv)
+                    viewIndex += 1
+                    Dim want As Double = -1
                     If DHas(v, "scale") Then
-                        expectScales.Add(DScale(v("scale")))
-                        If CStr(v("type")) = "base" Then baseScale = DScale(v("scale"))
+                        want = DScale(v("scale"))
+                        If CStr(v("type")) = "base" AndAlso viewIndex = 1 Then baseScale = want
                     ElseIf CStr(v("type")) = "projected" OrElse CStr(v("type")) = "section" Then
-                        expectScales.Add(baseScale)
+                        want = baseScale
+                    End If
+                    If want > 0 AndAlso viewIndex <= gotViews Then
+                        Dim got As Double = CDbl(sh.DrawingViews.Item(viewIndex).ScaleFactor)
+                        If Math.Abs(got - want) > 0.000001 Then problems.Add("sheet " & CStr(i + 1) & " view " & CStr(viewIndex) & " scale: read back " & CStr(Math.Round(got, 4)) & ", expected " & CStr(Math.Round(want, 4)))
                     End If
                 Next
                 Dim expectCenterlines As Integer = DList(sd("centerlines")).Length
@@ -847,7 +897,7 @@
                 ' Measured on Solid Edge 2026: a PDF saved from the drawing in the session that updated it after a part edit is 16 bytes;
                 ' the same export from the reopened drawing is the full page.
                 doc.UpdateAll(True)
-                doc.SaveAs(pdfPath)
+                DSavePdfAllSheets(app, doc, pdfPath)
             End If
         Finally
             If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)

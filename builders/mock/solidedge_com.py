@@ -1122,8 +1122,12 @@ def draft_run(d, app, folder, row):
     for n,sheet in enumerate(data['sheets'],1):
         app.record('Sheets.Add' if n>1 else 'Sheets.ActiveSheet',n)
         app.record('SheetSetup.SheetSizeOption',sheet['size'],sheet['orientation'])
+        base_scale=None
         for view in sheet['views']:
             app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView','iso':'AddPartView'}[view['type']],n,view.get('scale'))
+            if view['type']=='base' and base_scale is None:base_scale=view.get('scale') or '1:1'
+            if view['type']=='projected' and view.get('direction') and view.get('scale') and view['scale']!=base_scale:
+                app.record('ActiveSelectSet.Add','folded view');app.record('DrawingViews.Unalign');app.record('DrawingView.ScaleFactor',view['scale'])
         for dim in sheet['dimensions']:
             if dim['type']=='radius':
                 app.record('Dimensions.DimInitData')
@@ -1141,8 +1145,14 @@ def draft_run(d, app, folder, row):
         part=folder/data['models'][0]['file']
         app.record('ExtrudedProtrusion.Depth',data['edit']['distance']);app.record('SaveAs',str(part.with_suffix('.step')));app.record('DraftDocument.UpdateAll',True)
     (folder/(d['id']+'.dft')).write_bytes(b'dft '+json.dumps(data['sheets']).encode());files.append(d['id']+'.dft')
-    (folder/(d['id']+'.pdf')).write_bytes(b'%PDF-1.4 '+b'x'*700);files.append(d['id']+'.pdf')
+    # DSavePdfAllSheets: the AllSheets PDF option is set for the export and the previous value put back.
+    app.record('Application.GetGlobalParameter','seApplicationGlobalDraftSaveAsPDFSheetOptions')
+    app.record('Application.SetGlobalParameter','seApplicationGlobalDraftSaveAsPDFSheetOptions','seDraftSaveAsPDFSheetOptionsConstantsAllSheets')
+    pages=app.readback_override.get('pdf_pages',lambda n:n)(len(data['sheets']))
+    body=b'%PDF-1.4\n1 0 obj << /Type /Pages /Count '+str(pages).encode()+b' >> endobj\n'+b''.join(b'%d 0 obj << /Type /Page /Parent 1 0 R >> endobj\n'%(k+2) for k in range(pages))
+    (folder/(d['id']+'.pdf')).write_bytes(body+b'x'*700);files.append(d['id']+'.pdf')
     app.record('SaveAs',str(folder/(d['id']+'.pdf')))
+    app.record('Application.SetGlobalParameter','seApplicationGlobalDraftSaveAsPDFSheetOptions','previous value')
     if data.get('export'):
         if len(data['sheets'])>1:
             with zipfile.ZipFile(folder/(d['id']+'.zip'),'w') as z:
@@ -1157,7 +1167,8 @@ def draft_run(d, app, folder, row):
     for n,s in enumerate(data['sheets']):
         if reread['views'][n]!=len(s['views']):problems.append(f"sheet {n+1} views: read back {reread['views'][n]}, expected {len(s['views'])}")
     if reread['dimensions']!=draft_dimension_values(d):problems.append(f"dimension values: read back {reread['dimensions']}, expected {draft_dimension_values(d)}")
-    row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size)
+    if pages!=len(data['sheets']):problems.append(f"the exported PDF has {pages} page(s) for {len(data['sheets'])} sheet(s)")
+    row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size,pdf_pages=pages)
     row['observations']=notes
     if problems:
         row['status']='fail';row['mismatches']=problems
