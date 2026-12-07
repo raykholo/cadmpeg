@@ -21,7 +21,7 @@ import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
 # P17 r2 adds six thread designs to the P family.
-FAMILY_COUNTS = {'P': 47, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 30, 'N': 62}
+FAMILY_COUNTS = {'P': 47, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 33, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -80,7 +80,7 @@ class EmitterTests(unittest.TestCase):
         for row in rt['RECIPES']:
             if row['id'][0] == 'D':
                 rows[row['id']] = row
-        self.assertEqual(len(rows), 30)
+        self.assertEqual(len(rows), 33)
         for rid, row in rows.items():
             if rid in ('D04a', 'D06a'):
                 self.assertEqual(row['kind'], 'part', rid)
@@ -88,6 +88,11 @@ class EmitterTests(unittest.TestCase):
             self.assertEqual(row['kind'], 'drawing', rid)
             self.assertTrue(row['models'], rid)
         self.assertEqual(sorted(rows['D09b']['models']), ['D09-part'])
+        # D20: one Top view of F04a and exactly one dimension, a diameter, a radius or an angle by variant.
+        kinds = {v: [d['type'] for d in rows['D20' + v]['ops'][0]['dimensions']] for v in 'abc'}
+        self.assertEqual(kinds, {'a': ['diameter'], 'b': ['radius'], 'c': ['angle']})
+        for v in 'abc':
+            self.assertEqual([x['orientation'] for x in rows['D20' + v]['ops'][0]['views']], ['Top'], v)
         self.assertEqual(sorted(rows['D08a']['models']), ['F10a'])
 
     def test_drawing_companions_are_drawing_rows_that_show_their_part(self):
@@ -380,7 +385,7 @@ class DrawingHelperTests(unittest.TestCase):
         self.assertTrue(data.startswith(b'%PDF-1.4'))
         self.assertIn(b'%%EOF', data)
         self.assertIn(b'/Count 1', data)
-        self.assertIn(b'R5 \\(a\\) ?', data)
+        self.assertIn(b'R5 \\(a\\) \\260', data)   # the degree sign, in WinAnsiEncoding
         self.assertNotIn(b'/Author', data)
 
     def test_svg_path_points(self):
@@ -1924,3 +1929,18 @@ class CoverageEvidenceTest(unittest.TestCase):
         rows = coverage.mock_results('freecad', core.load_specs())
         self.assertEqual(len(rows), len(coverage.core.load_emitter('freecad').capability(core.load_specs())))
         self.assertTrue(all(r['status'] == 'not_scripted' and r['error'] for r in rows))
+
+
+class PdfSheetTextTest(unittest.TestCase):
+    """D20a's diameter dimension printed as '?5': the sheet PDF wrote ASCII only. Helvetica in WinAnsiEncoding has the diameter sign."""
+
+    def test_the_diameter_and_degree_signs_are_written_not_replaced(self):
+        rt = load_runtime()
+        pdf = rt['PdfSheet']()
+        page = pdf.new_page(297, 210)
+        pdf.text(page, 10, 10, 3.5, '\u00d85 (R2.5) 90\u00b0 \u2713')
+        self.assertIn('(\\3305 \\(R2.5\\) 90\\260 ?) Tj', page['ops'][-1])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'sheet.pdf')
+            pdf.save(path)
+            self.assertIn(b"/Encoding /WinAnsiEncoding", pathlib.Path(path).read_bytes())

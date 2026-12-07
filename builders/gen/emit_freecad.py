@@ -15,8 +15,8 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.07.1'
-LAST_PUBLISHED = '2026.11.26.1'
+BUILDER_VERSION = '2026.12.07.2'
+LAST_PUBLISHED = '2026.12.07.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
@@ -64,7 +64,7 @@ APP_OPS = {
 # app_specific operations of a drawing recipe: the part the drawing shows, and its later edit (D09).
 DRAWING_APP_OPS = frozenset(('external_design', 'edit_external_design'))
 DRAWING_VIEW_TYPES = frozenset(('base', 'projected', 'section', 'detail', 'iso'))
-DRAWING_DIM_TYPES = frozenset(('linear', 'aligned', 'radius', 'angle'))
+DRAWING_DIM_TYPES = frozenset(('linear', 'aligned', 'diameter', 'radius', 'angle'))
 # Drawing sheet features this builder cannot make, by recipe key, with the reason (filled from what FreeCADCmd does).
 DRAWING_WHY = {}
 
