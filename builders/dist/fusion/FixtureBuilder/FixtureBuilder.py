@@ -24,7 +24,7 @@ import time
 import zipfile
 from pathlib import Path
 
-BUILDER_VERSION = '2026.12.07.1'
+BUILDER_VERSION = '2026.12.07.3'
 # Run in parts: 'all' runs every recipe in one go. Put a part number here (or in part.txt beside this script, or
 # FIXTURE_PART) to run only that part: about 20 recipes, its own folder and zip, "part k of N" in results.json.
 RUN_PART = 'all'
@@ -131,6 +131,16 @@ def asm_expected_pose(motion, r0, t0):
         r = asm_matmul(asm_rotation([(pose['tilt_axis'], pose['tilt_deg'])]), r0)
     moved = asm_apply(r, local)
     return r, [at[i]+shift[i]-moved[i] for i in range(3)]
+
+
+def set_dim_expression(dim, expression):
+    """Drive a sketch dimension. In a direct (no history) design a dimension has no model parameter (verified on our Fusion:
+    parameter is None), and the geometry is already drawn at its size, so the dimension stays and only the expression is skipped."""
+    parameter = dim.parameter
+    if parameter is None:
+        return False
+    parameter.expression = expression
+    return True
 
 
 def set_design_type(design, mode, fusion):
@@ -403,7 +413,7 @@ def build(design, recipe, adsk, component=None):
                 else:
                     dim = sketch.sketchDimensions.addDistanceDimension(sketch.originPoint,point,direction,
                                                                        core.Point3D.create(-2,-2,0))
-                    dim.parameter.expression = str(abs(getattr(position,key))*10)+' mm'
+                    set_dim_expression(dim, str(abs(getattr(position,key))*10)+' mm')
         if owner:
             point = point.createForAssemblyContext(owner)
         return fusion.JointGeometry.createByPoint(point)
@@ -895,7 +905,7 @@ def build(design, recipe, adsk, component=None):
                             dim = obj.sketchDimensions.addDistanceDimension(obj.originPoint, point, direction,
                                                                            core.Point3D.create(-4, -4, 0))
                             made.append(dim)
-                            dim.parameter.expression = str(abs(value)*10) + ' mm'
+                            set_dim_expression(dim, str(abs(value)*10) + ' mm')
                 except RuntimeError as error:
                     # Measured on a real Fusion install (F35, four hole points on a face sketch): Fusion refuses
                     # a second origin dimension for a point that shares a coordinate with an already dimensioned
@@ -930,11 +940,11 @@ def build(design, recipe, adsk, component=None):
                     a, b = lines.item(0).startSketchPoint, lines.item(0).endSketchPoint
                     d = dims.addDistanceDimension(a, b, orient.HorizontalDimensionOrientation,
                                                   core.Point3D.create(0, -2, 0))
-                    d.parameter.expression = spec.get('width_expression', str(abs(corners[1].x-corners[0].x)*10) + ' mm')
+                    set_dim_expression(d, spec.get('width_expression', str(abs(corners[1].x-corners[0].x)*10) + ' mm'))
                     a, b = lines.item(1).startSketchPoint, lines.item(1).endSketchPoint
                     d = dims.addDistanceDimension(a, b, orient.VerticalDimensionOrientation,
                                                   core.Point3D.create(4, 0, 0))
-                    d.parameter.expression = str(abs(corners[1].y-corners[0].y)*10) + ' mm'
+                    set_dim_expression(d, str(abs(corners[1].y-corners[0].y)*10) + ' mm')
                     a = lines.item(0).startSketchPoint
                     corner_at_origin = abs(corners[0].x) < 1e-9 and abs(corners[0].y) < 1e-9
                     if corner_at_origin:
@@ -952,13 +962,13 @@ def build(design, recipe, adsk, component=None):
                         else:
                             d = dims.addDistanceDimension(obj.originPoint, a, orientation,
                                                           core.Point3D.create(-4, -4, 0))
-                            d.parameter.expression = str(abs(offset)*10) + ' mm'
+                            set_dim_expression(d, str(abs(offset)*10) + ' mm')
                 elif entity['type'] == 'circle':
                     center = sketch_point(entity['c'])
                     circle = obj.sketchCurves.sketchCircles.addByCenterRadius(center, entity['r']/10)
                     locate(circle.centerSketchPoint, center)
                     dim = obj.sketchDimensions.addDiameterDimension(circle, core.Point3D.create(2, 2, 0))
-                    dim.parameter.expression = str(entity['r']*2) + ' mm'
+                    set_dim_expression(dim, str(entity['r']*2) + ' mm')
                 elif entity['type'] == 'line':
                     a, b = [sketch_point(entity[key]) for key in ('a', 'b')]
                     line = obj.sketchCurves.sketchLines.addByTwoPoints(a, b)
@@ -984,7 +994,7 @@ def build(design, recipe, adsk, component=None):
                     locate(first, a)
                     locate(second, b)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(through.x/2, through.y/2, 0))
-                    dim.parameter.expression = str(entity['r']) + ' mm'
+                    set_dim_expression(dim, str(entity['r']) + ' mm')
                 elif entity['type'] == 'arc_center':
                     centre, a, b = [sketch_point(entity[key]) for key in ('c', 'a', 'b')]
                     # Fusion arcs run counter-clockwise from start to end; keep the minor arc between a and b.
@@ -998,7 +1008,7 @@ def build(design, recipe, adsk, component=None):
                     locate(arc.startSketchPoint, start)
                     locate(arc.endSketchPoint, end)
                     dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(centre.x+1, centre.y+1, 0))
-                    dim.parameter.expression = str(entity['r']) + ' mm'
+                    set_dim_expression(dim, str(entity['r']) + ' mm')
                 elif entity['type'] == 'arc':
                     a, through, b = [sketch_point(entity[key]) for key in ('a', 'through', 'b')]
                     arc = obj.sketchCurves.sketchArcs.addByThreePoints(a, through, b)
@@ -1025,7 +1035,7 @@ def build(design, recipe, adsk, component=None):
                 arc = obj.sketchCurves.sketchArcs.addFillet(meeting[0][0], near(meeting[0][1]),
                                                             meeting[1][0], near(meeting[1][1]), corner['r']/10)
                 dim = obj.sketchDimensions.addRadialDimension(arc, core.Point3D.create(where.x, where.y, 0))
-                dim.parameter.expression = str(corner['r']) + ' mm'
+                set_dim_expression(dim, str(corner['r']) + ' mm')
             if 'text' in spec:
                 text = spec['text']
                 text_input = obj.sketchTexts.createInput2(text['value'], text['height']/10)
@@ -1609,7 +1619,11 @@ def build(design, recipe, adsk, component=None):
             obj = features.add(inp)
         else:
             raise RuntimeError('Unsupported recipe feature')
-        if hasattr(obj, 'healthState') and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState:
+        # A sketch made while the design is direct has no history entry, and reading its healthState raises
+        # "InternalValidationError : iDcSketch" (verified on our Fusion, F50b): only history objects have a health state.
+        # The design type is checked first: hasattr() itself reads the property, and only AttributeError is swallowed.
+        if (design.designType != fusion.DesignTypes.DirectDesignType and hasattr(obj, 'healthState')
+                and obj.healthState != fusion.FeatureHealthStates.HealthyFeatureHealthState):
             raise RuntimeError('Feature is not healthy')
         if spec.get('name'):
             named[spec['name']] = obj

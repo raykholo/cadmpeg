@@ -95,12 +95,18 @@ def enum_namespace(group):
     return NS(**ENUMS[group])
 
 
+# The open design's type (1 parametric, 0 direct). Real Fusion: a sketch dimension made in a direct design has no parameter.
+DESIGN_TYPE = [1]
+
+
 class EnumProperties(NS):
     def __setattr__(self, name, value):
         group = {'designType': 'DesignTypes', 'distanceDisplayUnits': 'DistanceUnits',
                  'continuity': 'SurfaceContinuityTypes'}.get(name)
         if group:
             validate_enum(group, value)
+        if name == 'designType':
+            DESIGN_TYPE[0] = value
         super().__setattr__(name, value)
 
 
@@ -168,7 +174,7 @@ REFUSE_DIMENSIONS = set()
 class Dimension:
     def __init__(self, sketch, args, driving):
         self.sketch, self.args = sketch, args
-        self.parameter = Parameter(sketch.log)
+        self.parameter = Parameter(sketch.log) if DESIGN_TYPE[0] != 0 else None
         self._driving = False
         if driving and len(args) == 4:
             b = args[1]; axis = {1:'x', 2:'y', 0:'aligned'}[args[2]]
@@ -461,6 +467,7 @@ class Curves(NS):
 class Sketch:
     def __init__(self, log, plane):
         self.log, self.plane = log, plane
+        self._direct = DESIGN_TYPE[0] == 0
         self.name = 'Sketch'
         self.isFullyConstrained = True
         self.originPoint = SketchPoint(Point(0, 0, 0))
@@ -507,6 +514,13 @@ class Sketch:
             ('addHorizontal', 'addVertical', 'addVerticalPoints', 'addHorizontalPoints', 'addCoincident', 'addFixed')})
         self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension,
                                    addRadialDimension=self.dimension)
+
+    @property
+    def healthState(self):
+        # Real Fusion: a sketch made in a direct design has no history entry; reading its health raises (F50b, 2707.1.23).
+        if self._direct:
+            raise RuntimeError('2 : InternalValidationError : iDcSketch')
+        return ENUMS['FeatureHealthStates']['HealthyFeatureHealthState']
 
     @property
     def profiles(self):
@@ -2103,6 +2117,7 @@ def make_api():
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
     design.timeline = root.timeline
     root.design = design
+    DESIGN_TYPE[0] = 1
     def set_suppressed(entities, flag):
         log.append(('suppress', len(entities), flag))
         for entity in entities:
