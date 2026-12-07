@@ -40,15 +40,17 @@
 
 **Need.** A document saved with one feature suppressed, one saved with the rollback position moved, and a no-edit resave of each.
 
-### DR-1097. Body role values and the position of body records
+### DR-1097. Body roles, owner framing and active-body selection
 
-**Question.** Which role numbers other than 86 and 96 occur, which role number does a design sheet body or a design wire body carry, which field locates the first body record in a `CLSID_JMPartOwner` object, what does the word at body-record offset 37 state, and what do the other bits of the flag word of a body entry state?
+**Question.** Which role numbers other than 86 and 96 occur, which role number does a design sheet body or a design wire body carry, which field locates the first body record in a `CLSID_JMPartOwner` object, what does the word at body-record offset 37 state, and which fields select the active body and the body type?
 
-**Known.** The role numbers 86 and 96 are stated in §12.1. Body records and body entries are stated in §12.2 and §12.3. The position of the first body record differs between objects of different content. The body-record word at offset 37 can differ from the PartsLiteData entry ordinal. Suppression can change the entry ordinal while that word stays the same.
+**Known.** Role numbers 86 and 96 are stated in §12.1. Body entries and owner body records are stated in §12.2 and §12.3. The position of the first owner body record depends on object content. The word at body-record offset 37 can differ from the PartsLiteData entry ordinal. Suppression can change the entry ordinal while that word stays the same. A change of active body leaves the two streams with growth steps of 54 and 102 bytes unchanged. Thus those streams do not select the active body. The 54-byte growth is three 18-byte space-map items; it does not establish a body-record stride. The 102-byte growth includes object frames; its division into body records remains unknown. A change of active body changes bit `0x02` of the word at PartsLiteData body-entry offset 12. The relation between this bit and the selected body remains unknown. Additional streams have the compound-file signature `D0 CF 11 E0 A1 B1 1A E1` and equal first 64 bytes. These bytes describe a compound container, rather than a body-type declaration.
 
-**Need.** Independent parts with several features in one body, with each feature suppressed in turn; compare the owner prefix and the word at body-record offset 37. A part with a design sheet body and a part with a design wire body, and parts with a body in each state that changes bits of the flag word other than `0x0800`.
+**Need.** A part with two bodies, saved with each body active in turn, with all body entries and owner objects read in full. Compare the offset-12 word for both bodies and the owner references to establish the selector and its polarity. A part with three bodies and a part with several features in one body, with each feature suppressed in turn; compare complete owner prefixes and records to locate the body count and first record. Read the growing streams by object frame and type-table class to separate body records from other objects. Read the child directories of each additional compound stream and compare their object references with the owner body identifiers. Save a part with a body whose type reads back as sheet metal, then change only that type to part and compare the owner and child objects. A part with a design sheet body and a part with a design wire body, and parts with a body in each state that changes the remaining entry flag bits.
 
-**Note.** A design sheet body and a design wire body cannot be created through the producer's automation interface: converting an open construction surface to a design body produces no model.
+**Conflict.** A requested sheet-metal type reads back as part type. This control does not establish a sheet-metal type word.
+
+**Note.** The stream identifiers in the count tables do not supply member paths. The changed-region words omit unchanged prefixes and mask text. They cannot establish a complete owner grammar or locate the child objects of the additional compound streams. A design sheet body and a design wire body cannot be created through the producer's automation interface: converting an open construction surface to a design body produces no model.
 
 ### DR-1021. Topology proxy selections
 
