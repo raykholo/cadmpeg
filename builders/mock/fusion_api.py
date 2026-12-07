@@ -1350,6 +1350,9 @@ class Body:
         self.faces = Items([PlanarFace(list(low),list(high),axis,sign) for axis in range(3) for sign in (-1,1)])
         self.vertices = Items()
         self.appearance = None
+        # Fusion gives every BRepBody a default name ("Body1", "Body2", ...) and a physical material.
+        self.name = 'Body1'
+        self.material = None
         self.isSolid = True
         self.isSheetMetal = False
         self.isLightBulbOn = True
@@ -2164,7 +2167,9 @@ def make_api():
         log.append(('appearance', name))
         return NS(name=name)
     library = NS(name='Fusion Appearance Library', appearances=NS(itemByName=lambda name: NS(name=name)
-                 if name.startswith('Paint - Enamel Glossy (') else None))
+                 if name.startswith('Paint - Enamel Glossy (') else None),
+                 materials=NS(itemByName=lambda name: NS(name=name, id='steel')
+                              if name == 'Steel' else None))
     library_rules = SheetMetalRules(log)
     library_rules.append(Rule('Steel (mm)', log))
     library_rules.itemByName = lambda name: next((r for r in library_rules if r.name == name), None)

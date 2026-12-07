@@ -611,6 +611,7 @@ pub fn title(recipe: &str) -> &'static str {
         "F43" => "Nested external placements",
         "F44" => "Sheet-metal Face, material side",
         "F45" => "Extrude up to another body",
+        "F46" => "Body attributes after three features",
         "F47" => "Assembly constraints on existing parts",
         "F48" => "Revolve one of two touching regions",
         "F49" => "Split body, then chamfer one half",

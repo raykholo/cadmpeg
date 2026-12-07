@@ -189,6 +189,9 @@ These exclusions concern the required native feature semantics or unspecified ke
 - F44b: history-only: a sheet-metal Face feature and the side its material goes to are native sheet-metal rules; OpenSCAD keeps only the resulting solid.
 - F45a: history-only: native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.
 - F45b: history-only: native To Object face references and cross-component ownership cannot be stored in OpenSCAD CSG history.
+- F46a: history-only: the body attributes left by the last of three geometry features are native body state; OpenSCAD keeps only the resulting solid.
+- F46b: history-only: the body attributes left by the last of three geometry features are native body state; OpenSCAD keeps only the resulting solid.
+- F46c: history-only: the body attributes left by the last of three geometry features are native body state; OpenSCAD keeps only the resulting solid.
 - F47a: history-only: assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.
 - F47b: history-only: assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.
 - F47c: history-only: assembly constraints between existing occurrences are native joint state; OpenSCAD keeps only the resulting solid.

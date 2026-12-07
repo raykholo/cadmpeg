@@ -113,6 +113,9 @@
    "faces": 6,
    "manual": "We check the timeline for a sheet-metal Face using rule thickness 2 mm and material on Side Two."
   },
+  "F46a": {"volume": 5865.75222, "bbox": [[-10, -15, 0], [10, 15, 10]], "faces": 8},
+  "F46b": {"volume": 5865.75222, "bbox": [[-10, -15, 0], [10, 15, 10]], "faces": 8},
+  "F46c": {"volume": 5865.75222, "bbox": [[-10, -15, 0], [10, 15, 10]], "faces": 8},
   "F47a": {
    "volume": 12000,
    "bbox": [
