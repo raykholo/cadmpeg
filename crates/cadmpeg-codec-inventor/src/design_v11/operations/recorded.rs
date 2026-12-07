@@ -70,7 +70,7 @@ pub(super) fn stated_with_nodes(
     operation: &Operation,
     nodes: crate::feature::node::Nodes<'_>,
     sketches: SketchData<'_>,
-) -> (FeatureOperation, Option<&'static str>, bool) {
+) -> (FeatureOperation, Option<String>, bool) {
     fn complete(
         operation: &Operation,
         nodes: crate::feature::node::Nodes<'_>,
@@ -102,7 +102,7 @@ pub(super) fn stated_with_nodes(
     {
         return (
             unresolved(operation),
-            Some("the attached sheet-metal dependency is unresolved"),
+            Some("the attached sheet-metal dependency is unresolved".to_owned()),
             false,
         );
     }
