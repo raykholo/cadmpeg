@@ -17,9 +17,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J5"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"Right\"), EntityType.FACE);"
             }
           ]
         },
@@ -52,9 +50,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J5"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"Right\"), EntityType.FACE);"
             }
           ]
         },
@@ -81,9 +77,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J4"
-              ]
+              "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
             }
           ]
         },
@@ -168,9 +162,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J7"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"F4\"), EntityType.FACE);"
             }
           ]
         },
@@ -186,9 +178,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J9"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"F6\"), EntityType.FACE);"
             }
           ]
         }
@@ -213,9 +203,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J5"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"Right\"), EntityType.FACE);"
             }
           ]
         },
@@ -248,9 +236,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J5"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"Right\"), EntityType.FACE);"
             }
           ]
         },
@@ -277,9 +263,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J4"
-              ]
+              "queryString": "query=qContainsPoint(qParallelEdges(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), vector(1.0, 0.0, 0.0)), vector(50.0, 60.0, 2.0) * millimeter);"
             }
           ]
         },
@@ -364,9 +348,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J7"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"F4\"), EntityType.FACE);"
             }
           ]
         },
@@ -382,9 +364,7 @@
           "queries": [
             {
               "btType": "BTMIndividualQuery-138",
-              "deterministicIds": [
-                "J9"
-              ]
+              "queryString": "query=qCreatedBy(makeId(\"F6\"), EntityType.FACE);"
             }
           ]
         }

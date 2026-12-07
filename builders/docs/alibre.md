@@ -110,7 +110,7 @@ The builder uses public calls only: AlibreX and AlibreScript. AlibreScript 6.1 (
 Every other design appears in `results.json` as `not_scripted` with its reason, and the same reason is in `COVERAGE.md`.
 
 - P06a, P06b, shell: `AddShellFeature` builds an outward shell (outward flag set, a thickness face in the multi-thickness collector: 2728.5 mm3, exactly an outward 1.5 mm shell open at the top), but every inward form fails in the engine (VALUE_NEGATIVE for a positive thickness, LOP_OFF_BAD_OFFSET for a negative one, an empty multi-thickness list is refused with "Array sizes not matching"). The recipes ask for an inward shell.
-- P07a, P07b, P08a, P08b: the API has no pattern call.
+- P07a, P07b, P08a, P08b, P18a: the API has no pattern call.
 - P09a, P09b: the API has no mirror-feature call.
 - P15b: a face color cannot be set (`IADFace.Color` is read-only); only the part and a whole feature can be colored.
 - S01a to S13d, all 36 sheet-metal recipes: Alibre can create a sheet-metal part (`CreateEmptyPartEx(name, true, ...)`, saved as `.AD_SMP`) but the API has no call that makes a base flange, edge flange, hem, corner relief or flat pattern, and an extrude in a sheet-metal part is a plain extrusion with no thickness or K-factor.
@@ -121,9 +121,11 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 - A24a, A24b: `IsFlexible` sets and reads back, but nothing moves a Mated child inside a flexible instance: `ApplyTransform`, `ApplyConstrainedTransformations` and `ApplyTransformations(..., true)` leave it in place, `ApplyTransformations(..., false)` throws "Not applicable for assembly with constrained or fixed occurrences", and a temporary top-level constraint on the child is rejected by the solver (HasError).
 - A23b: no embedded copy to break the link to: every placed part is a reference to its own file, and a part made inside an assembly (`AddEmptyPart`) is written as its own part file beside the assembly when it is saved, so no component is ever local to the assembly.
 
-### Gap audit (builder 2026.12.02.2)
+### Gap audit
 
-We retain 82 scripted booklet designs and 59 exclusions: 36 sheet-metal designs and 23 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 23 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
+We retain 82 scripted booklet designs and 60 exclusions: 36 sheet-metal designs and 24 other designs. The public calls and measured failures recorded above do not establish an exact implementation for any of those 24 remaining designs. We keep the recipe operations unchanged rather than substitute separate holes for a feature pattern, whole-feature color for one face, or a new part file for an embedded component.
+
+The sheet-metal prerequisite is reported before later pattern or mirror operations, including S13b, S13c and S13d. This keeps all 36 sheet-metal gaps together rather than hiding three under the pattern group. None of these gaps has been promoted to scripted or assigned an unverified API call.
 
 For A08a and A08b, adding a configuration alone is insufficient: `ring` must be suppressed only in `second`, with `master` active in a and `second` active in b. The recorded `IsSuppressed` readback loses that distinction regardless of which configuration is saved active. The result reason now records the requested active state for each twin.
 

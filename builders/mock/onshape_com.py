@@ -1,7 +1,6 @@
 """Recording stand-in for the Onshape REST API used by the Onshape Fixture Builder.
 
-It answers document, Part Studio, feature and FeatureScript calls with the shapes the runtime reads. Selector
-evaluations return one match per selector, and a face's plane from the selector itself. Measurements return
+It answers document, Part Studio, feature and bodydetails requests with the shapes the runtime reads. Measurements return
 the design's answer key: coverage certifies dispatch, not geometry.
 
 An assembly design (one that carries `components`) also gets the Assembly endpoints: create an Assembly element,
@@ -17,30 +16,12 @@ import math
 import re
 
 
-def fs(value):
-    if isinstance(value, dict):
-        return {"btType": "com.belmonttech.serialize.fsvalue.BTFSValueMap", "value": [
-            {"btType": "BTFSValueMapEntry-2077", "key": fs(k), "value": fs(v)} for k, v in value.items()]}
-    if isinstance(value, (list, tuple)):
-        return {"btType": "com.belmonttech.serialize.fsvalue.BTFSValueArray", "value": [fs(v) for v in value]}
-    if isinstance(value, str):
-        return {"btType": "com.belmonttech.serialize.fsvalue.BTFSValueString", "value": value}
-    if isinstance(value, bool):
-        return {"btType": "com.belmonttech.serialize.fsvalue.BTFSValueBoolean", "value": value}
-    if value is None:
-        return {"btType": "com.belmonttech.serialize.fsvalue.BTFSValueUndefined"}
-    return {"btType": "com.belmonttech.serialize.fsvalue.BTFSValueNumber", "value": value}
-
-
-VEC = r"vector\(([-0-9.e+]+), ([-0-9.e+]+), ([-0-9.e+]+)\)"
-
-
-IDENTITY_16 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
-
-
 def compose(a, b):
     """The 4x4 product a * b of two row-major 16-number transforms."""
     return [sum(a[4 * i + k] * b[4 * k + j] for k in range(4)) for i in range(4) for j in range(4)]
+
+
+IDENTITY_16 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
 
 
 def perpendicular(n):
@@ -391,11 +372,11 @@ VIEW_NAMES_BACK = {"base": "front", "top": "top", "right": "right"}
 
 class Application:
     def __init__(self, design=None):
+        self.feature_state = {}  # Optional server diagnostics for offline tests.
         self.design = design or {}
         # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
         self.model = self.design.get("model") or self.design
         self.calls = 0
-        self.featurescript_calls = 0
         self.log = []
         self.ids = 0
         self.holes = [op for op in self.model.get("ops", []) if op.get("type") == "hole"]
@@ -406,7 +387,6 @@ class Application:
         self.plane_normals = {"JDC": (0.0, 0.0, 1.0), "JCC": (0.0, -1.0, 0.0)}
         self.plane_names = {"Top": (0.0, 0.0, 1.0), "Front": (0.0, -1.0, 0.0), "Right": (1.0, 0.0, 0.0)}
         self.cplanes = {}
-        self.probes = 0
         self.thicken = None  # a posted Sheet metal model THICKEN: {"id", "down", "t"}; the default side is below the sketch
         self.feature_types = {}  # feature id -> feature type
         self.bodies = 1  # solid bodies in the Part Studio; a Split Solid adds one
@@ -490,8 +470,6 @@ class Application:
 
     def call(self, method, path, query=None, body=None, raw=False):
         self.calls += 1
-        if method == "POST" and path.endswith("/featurescript"):
-            self.featurescript_calls += 1
         self.log.append((method, path))
         answer = self.drawing.call(method, path, query, body, raw)
         if answer is not None:
@@ -607,9 +585,16 @@ class Application:
             if self.thicken and path.endswith("/" + self.thicken["id"]):
                 self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
+        if path.endswith("/features") and method == "GET":
+            return 200, {"features": list(getattr(self, "rest_features", {}).values())}
         if path.endswith("/features") and method == "POST":
             assert "BTCurveGeometryInterpolatedSpline'" not in repr(body)
-            feat = dict(body["feature"], featureId=self.next_id("F"))
+            feat = json.loads(json.dumps(dict(body["feature"], featureId=self.next_id("F"))))
+            # Trust selections for feature simulation, retaining the posted query string.
+            self.resolve_queries(feat)
+            if not hasattr(self, "rest_features"):
+                self.rest_features = {}
+            self.rest_features[feat["featureId"]] = json.loads(json.dumps(feat))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
             if feat.get("featureType") == "newSketch":
@@ -633,9 +618,9 @@ class Application:
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
                     self.bodies += 1
-            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
+            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat), **self.feature_state}}
         if method == "GET" and path.endswith("/boundingboxes"):
-            measured = self.evaluate("evVolume")
+            measured = self.measure()
             mirrored = getattr(self, "mirrored", None)
             if mirrored and "/partid/%s/" % mirrored["body"] in path:
                 # The mirrored body: the seed reflected across the plane through the origin.
@@ -646,7 +631,7 @@ class Application:
                          for prefix, key in (("low", "min"), ("high", "max"))
                          for i, axis in enumerate("XYZ")}
         if method == "GET" and path.endswith("/massproperties"):
-            measured = self.evaluate("evVolume")
+            measured = self.measure()
             volume = (measured["volume"] or (1 if self.thicken else 0)) / 1e9 * (2 if getattr(self, "mirrored", None) else 1)
             centroid = [(a + b) / 2000 for a, b in zip(measured["min"], measured["max"])]
             if any(kind.startswith("sheetMetal") for kind in self.feature_types.values()):
@@ -656,11 +641,35 @@ class Application:
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
             return 200, self.model.get("bodydetails", {"bodies": [
-                {"id": "body%d" % i, "type": "SOLID", "faces": [], "edges": [], "vertices": []}
-                for i in range(self.bodies)]})
-        if path.endswith("/featurescript"):
-            return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
+                {"id": "body%d" % i, "type": "SOLID",
+                 "faces": [{"id": "face%d" % n} for n in range(self.model.get("expect", {}).get("faces", 0))] if i == 0 else [],
+                 "edges": [], "vertices": []}
+                for i in range(self.model.get("expect", {}).get("solids", self.bodies))]})
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+
+    def resolve_queries(self, value):
+        """Trust query predicates; attach stub ids for feature simulation, retaining queryString."""
+        if isinstance(value, dict):
+            text = value.get("queryString", "")
+            if text and "deterministicIds" not in value:
+                pid = self.next_id("J")
+                named = re.fullmatch(r'query=qCreatedBy\(makeId\("([^"\n]+)"\), EntityType.FACE\);', text)
+                if named:
+                    pid = named[1]
+                    if pid in self.plane_names:
+                        self.plane_normals[pid] = self.plane_names[pid]
+                    elif pid in self.cplanes:
+                        self.id_planes[pid] = self.cplanes[pid]
+                if "qParallelPlanes(" in text:
+                    vectors = re.findall(r'vector\(([^)]+)\)', text)
+                    origin, normal = [[float(v) for v in row.split(",")] for row in vectors[:2]]
+                    self.id_planes[pid] = {"origin": origin, "normal": normal, "x": perpendicular(normal)}
+                value["deterministicIds"] = [pid]
+            for child in list(value.values()):
+                self.resolve_queries(child)
+        elif isinstance(value, list):
+            for child in value:
+                self.resolve_queries(child)
 
     def assembly_call(self, method, path, body):
         """The Assembly endpoints. Returns (status, body)."""
@@ -744,6 +753,16 @@ class Application:
             failed = self.trip(name)
             if failed:
                 return failed
+            for param in feat.get("parameters", []):
+                for query in param.get("queries", []):
+                    path = query.get("path", [])
+                    if path and path[0] in asm["instances"]:
+                        source = asm["instances"][path[0]]
+                        for child in path[1:]:
+                            source = self.assemblies[source["elementId"]]["instances"][child]
+                        studio = self.studios.get(source["elementId"])
+                        if studio:
+                            studio.resolve_queries(query)
             if name == "connector":
                 path = feat["parameters"][1]["queries"][0]["path"]
                 if not path or path[0] not in asm["instances"]:
@@ -904,60 +923,14 @@ class Application:
         offset = float(p["offset"]["expression"].split()[0]) * (-1 if p["oppositeDirection"]["value"] else 1)
         self.cplanes[feat["featureId"]] = {"origin": [c * offset for c in base], "x": perpendicular(base), "normal": list(base)}
 
-    def evaluate(self, script):
-        if "evVolume" in script:
-            expect = self.model.get("expect") or {}
-            lo, hi = expect.get("bbox") or [[0, 0, 0], [1000, 1000, 1000]]
-            free = lambda row: [0.0 if v is None else v for v in row]
-            lo, hi = free(lo), free(hi)
-            if self.thicken and self.thicken["down"]:
-                lo, hi = [lo[0], lo[1], -self.thicken["t"]], [hi[0], hi[1], 0.0]
-            return {"volume": expect.get("volume") or 0, "min": lo, "max": hi}
-        rows = []
-        for block in script.split("\n  ")[1:]:
-            if not block.startswith(("{ var ids", "{ const v", "{ const f", "out = append(out, {'ids'")):
-                continue
-            row = {"ids": [self.next_id("J")]}
-            named = re.search(r'makeId\("(\w+)"\)', block)
-            if block.startswith("{ const f"):
-                row["plane"] = self.cplanes[named[1]]
-                self.id_planes[row["ids"][0]] = row["plane"]
-            if "qAllModifiableSolidBodies()))" in block:
-                row["ids"] = [self.next_id("B") for _ in range(self.bodies)]
-            elif named and named[1] in self.plane_names:
-                self.plane_normals[row["ids"][0]] = self.plane_names[named[1]]
-            sketched = None
-            if block.startswith("{ const v"):
-                sketched = self.sketch_point(named[1], re.search(r'VERTEX, "(\w+)"', block)[1])
-            if sketched is not None:
-                row["at"] = sketched
-            elif block.startswith("{ const v") and not self.holes:
-                # a coil's start point: the centre of the sketch circle
-                circle = next(e for o in self.model["ops"] if o["type"] == "sketch" for e in o["entities"] if e["type"] == "circle")
-                row["at"] = circle["c"]
-            elif block.startswith("{ const v"):
-                hole = self.holes[0]
-                points = hole["at"] if isinstance(hole["at"][0], list) else [hole["at"]]
-                row["at"] = points[len([b for b in rows if "at" in b])]
-                if len([b for b in rows if "at" in b]) + 1 == len(points):
-                    self.holes.pop(0)
-            if "EntityType.FACE), vector" in block and "var area" not in block:
-                origin = [float(v) for v in re.search(VEC, block).groups()]
-                normal = [float(v) for v in re.findall(r"dot\(n, " + VEC, script[script.index(block):])[0]]
-                # A planar face reports an origin on the face away from the world origin, as evPlane does.
-                x = perpendicular(normal)
-                row["plane"] = {"origin": [origin[i] + 17.0 * x[i] for i in range(3)], "x": x, "normal": normal}
-                self.id_planes[row["ids"][0]] = row["plane"]
-            if "var area" in block:
-                # The reference face of an offset-and-angle chamfer: the mock answers as Onshape would for the recipe's own side.
-                self.probes += 1
-                row.update(area=1000.0, length=20.0, edges=[self.next_id("J")])
-                if self.probes % 2 == 0:
-                    op = next(o for o in self.model["ops"] if o.get("mode") == "distance_angle")
-                    along = op["d1"] if not op.get("flip") else op["d1"] * math.tan(math.radians(op["angle"]))
-                    row["area"] = 1000.0 - 20.0 * along
-            rows.append(row)
-        return rows
+    def measure(self):
+        expect = self.model.get("expect") or {}
+        lo, hi = expect.get("bbox") or [[0, 0, 0], expect.get("size", [1000, 1000, 1000])]
+        free = lambda row: [0.0 if v is None else v for v in row]
+        lo, hi = free(lo), free(hi)
+        if self.thicken and self.thicken["down"]:
+            lo, hi = [lo[0], lo[1], -self.thicken["t"]], [hi[0], hi[1], 0.0]
+        return {"volume": expect.get("volume") or 0, "min": lo, "max": hi}
 
 
 def prepare_design(application, design, directory, module=None):

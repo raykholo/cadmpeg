@@ -471,13 +471,15 @@ mod tests {
         assert_eq!(skipped("S04", 'c'), ["solidworks"]);
         assert_eq!(skipped("S03", 'f'), ["solidedge"]);
         assert!(skipped("S02", 'h').is_empty());
+        assert_eq!(skipped("P17", 'b'), ["inventor"]);
+        assert_eq!(skipped("P17", 'd'), ["inventor"]);
         assert_eq!(
             b.recipes
                 .iter()
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            10
+            12 // P17b/d add two cosmetic-only Inventor skips.
         );
         assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
@@ -589,6 +591,11 @@ mod tests {
         assert!(b.recipe("M10").unwrap().twins.is_empty());
         let onshape: Vec<_> = b.recipes.iter().filter(|r| r.group == 'O').collect();
         assert_eq!(onshape.len(), 9);
+        let html = std::fs::read_to_string("../recipes.html")
+            .or_else(|_| std::fs::read_to_string("recipes.html")).unwrap();
+        assert!(html.contains("Our builder makes all the Onshape fixtures"));
+        assert!(html.contains("CAD Lifeboat can also make the bundle"));
+        assert!(html.contains("Your keys stay on your computer"));
         assert!(onshape
             .iter()
             .all(|r| r.only.as_deref() == Some("Onshape") && r.twins.is_empty()));

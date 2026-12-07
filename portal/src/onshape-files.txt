@@ -13,8 +13,6 @@ P05a
 P05b
 P05c
 P05d
-P05e
-P05f
 P06a
 P06b
 P07a
@@ -36,6 +34,8 @@ P14b
 P15a
 P16a
 P18a
+P20a
+P20b
 X01a
 X01b
 X01c
@@ -62,6 +62,7 @@ X10b
 X10c
 X10d
 X10e
+X10f
 X10g
 X11a
 X11b

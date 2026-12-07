@@ -682,7 +682,7 @@ pub(super) async fn index(State(st): St) -> R {
         format!(" Results as of {}.", esc(&d.score.generated))
     };
     let body = format!(
-        r##"<nav class="crumbs"><a href="/">Home</a><a href="/scoreboard">Progress scoreboard</a><a href="/booklet.pdf">Booklet (PDF, print copy)</a></nav>
+        r##"<nav class="crumbs"><a href="/">Home</a><a href="/scoreboard">Progress scoreboard</a><a href="/booklet.pdf">Booklet v{ver} (PDF)</a></nav>
 <h1>Recipes</h1>
 <p class="lede">Every standard test part in the booklet (v{ver}), what a correct file measures, and how far each CAD program has got with it.{scoreboard_note} Open a recipe for its steps, its numbers and the public CC0 files.</p>
 <div class="tools"><form class="search" id="rsearch" role="search" onsubmit="return false" hidden><label class="sr" for="rq">Search recipes</label><input id="rq" type="search" placeholder="Search: P04, fillet, sheet metal…" autocomplete="off"></form><span class="count" id="rcount" aria-live="polite">{total} recipes</span></div>
@@ -872,7 +872,7 @@ fn recipe_page(d: &Data, r: &Recipe) -> Response {
     let tools = tool_rows(d, r);
     let id = &r.id;
     let body = format!(
-        r##"<nav class="crumbs"><a href="/recipes">← All recipes</a><a href="/booklet.pdf">Booklet (PDF, print copy)</a><a href="/scoreboard/#{id}a">Scoreboard</a></nav>
+        r##"<nav class="crumbs"><a href="/recipes">← All recipes</a><a href="/booklet.pdf">Booklet v{ver} (PDF)</a><a href="/scoreboard/#{id}a">Scoreboard</a></nav>
 <h1><span class="mono">{id}</span> {title}</h1>
 <p>{badges}<span class="muted">Booklet v{ver}</span></p>
 <h2>What to make</h2>
@@ -883,7 +883,7 @@ fn recipe_page(d: &Data, r: &Recipe) -> Response {
 <p class="muted">Every file starts from <span class="mono">{id}a</span>. Each twin changes one thing.</p>
 {twins_html}
 {tools}
-<p class="muted">This page and the <a href="/booklet.pdf">printable booklet</a> are made from the same source.</p>"##,
+<p class="muted">This page and the <a href="/booklet.pdf">Booklet v{ver} (PDF)</a> are made from the same source.</p>"##,
         title = esc(&title),
         ver = esc(&b.version),
         make = r.make_html,
@@ -1135,7 +1135,7 @@ fn tool_rows(d: &Data, r: &Recipe) -> String {
         return String::new();
     }
     format!(
-        r#"<h2>Tool tables</h2><p class="muted">The booklet's rows that name {id}, per program. The general rows (planes, extrude, and so on) are in the <a href="/booklet.pdf">booklet</a>.</p>{out}"#,
+        r#"<h2>Tool tables</h2><p class="muted">The booklet's rows that name {id}, per program. The general rows (planes, extrude, and so on) are in the <a href="/booklet.pdf">Booklet v{} (PDF)</a>.</p>{out}"#, esc(&d.content.booklet.version),
         id = esc(&r.id)
     )
 }

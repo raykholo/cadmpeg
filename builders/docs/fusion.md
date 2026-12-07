@@ -65,9 +65,26 @@ If Discord is not an option, upload the zip to **Google Drive or Dropbox** and s
 
 Privacy: the builder writes your home folder, and everything below it, as `%USERPROFILE%\<path>` (Windows) or `~/<path>` in every log and JSON file inside the zip (a path in a network-share form (backslashes, forward slashes or `smb://`) likewise; a path ends at the end of its line or at a quote, so a sentence after a path on the same line can be lost), sets the name properties of a saved document (CreatedBy, LastModifiedBy, Company, Author and so on) to "Fixture Builder", scrubs any text in the .f3d, gives the STEP header the bare file name and "Fixture Builder" as author and organization, and then scans every file in the run folder (also inside the zips and compressed streams) for your user folder path, your user name, your profile folder name, your computer name and OneDrive, as ASCII, UTF-8 and UTF-16. The scan looks for UTF-8 and UTF-16 only: both builders write UTF-8, and legacy ANSI code pages are not searched. A file that still has a hit, cannot be checked, or is too big to check in time (a binary part over 64 MB) is not kept: its row says "a file still contains your user folder path; it was not kept", and the run goes on. An output folder whose path has your user name, profile folder name or OneDrive is refused before anything is built. An account display name such as "John Smith" is removed only from the document properties named above and from paths, not from anywhere else in a file. Fusion's own archives compress some parts with zstd; a Python older than 3.14 cannot open those parts, so those parts are not scrubbed and are checked only in their packed form, and the row says so. The parts it can read are still scrubbed.
 
+F49 keeps design history: we split the earlier extruded block with an XY offset plane at 5 mm, keep both bodies, then chamfer only the upper half’s top edge. We use the public [SplitBodyFeatures.createInput](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/SplitBodyFeatures_createInput.htm) and [SplitBodyFeatures.add](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/SplitBodyFeatures_add.htm) calls, followed by the equal-distance chamfer. The split target is selected while the block is still the sole solid, before the later feature exists.
+P20 uses NewBodyFeatureOperation for each block, ThroughAllExtentDefinition
+for the cut and [ExtrudeFeatureInput.participantBodies](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ExtrudeFeatureInput_participantBodies.htm)
+to supply both bodies or only the positive-X block. We select before adding
+the cut, and reject an ambiguous body count.
+
+P17d/e select the numbered inch table entry #10-32 UNF (nominal diameter
+0.190 inch), modeled/cosmetic respectively. P17f creates a standalone
+`thread_len = 8 mm` user parameter and uses its name as the partial thread
+length expression. We retain the dependency when saving, so editing the
+parameter updates the thread. The native API is documented under
+[ThreadFeatureInput.threadLength](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/ThreadFeatureInput_threadLength.htm)
+and [UserParameters.add](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/UserParameters_add.htm).
+
 ## F44: sheet-metal Face
 
 We keep F44a and F44b as `not_scripted`: Fusion Face creation with rule thickness and Side One/Side Two has no verified public API mapping in this builder. The existing FlangeFeatures.createBaseFlangeInput path creates a base flange and does not map a Face command or its material-side choice; we cannot preserve the requested Face history with that path. We do not substitute an Extrude or a Flange for the requested Face. This is a mapping limitation, not a claim that every Fusion release lacks the UI command. We need public documentation for Face creation, rule selection and material-side control before enabling either variant.
+## F47: assembly Constraint feature
+
+We make F47a–c manually with Assemble > Constraint on existing occurrences: one feature containing a plane mate, then an axis align, then a 5 mm offset distance. We do not substitute Joint or As-Built Joint. Coverage remains not yet: we have not verified a public creation API for this feature and its constraint rows. The reference pages to check are [Features](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Features.htm) and [Component](https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/Component.htm). This is not a claim that the API has no such collection; creation support needs verification before scripting. The booklet gives the complete manual procedure and analytic geometry.
 
 ## F43: nested external archive
 
