@@ -13,7 +13,7 @@ from types import SimpleNamespace as NS
 # Independent documented numeric API values, NOT values copied from the emitter.
 # https://help.autodesk.com/cloudhelp/ENU/Fusion-360-API/files/fusion_<enum>.htm
 # DocumentTypes, SurfaceTypes and Curve3DTypes use core_<enum>.htm.
-ENUMS = {'ThinExtrudeWallLocation': {'Center': 0},'FeatureOperations': {'CutFeatureOperation': 1,
+ENUMS = {'FlangeOrientations': {'SideOneFlangeOrientation': 0, 'SideTwoFlangeOrientation': 1}, 'ThinExtrudeWallLocation': {'Center': 0},'FeatureOperations': {'CutFeatureOperation': 1,
                        'IntersectFeatureOperation': 2,
                        'JoinFeatureOperation': 0,
                        'NewBodyFeatureOperation': 3,
@@ -916,6 +916,7 @@ def make_joint_motion(log, inp):
 class FeatureCollection:
     def __init__(self, log, kind):
         self.log, self.kind = log, kind
+        self.count = 0
         self.root = None
 
     def createInput(self, *args):
@@ -952,6 +953,7 @@ class FeatureCollection:
         return self.hole_input(diameter)
 
     def add(self, inp=None):
+        self.count += 1
         self.log.append(('feature', self.kind))
         if self.kind == 'extrude' and getattr(inp.args[0], 'open_curve', None) is not None:
             a, b = inp.args[0].open_curve
@@ -1329,6 +1331,11 @@ class CircleEdge:
 
 
 class Body:
+    @property
+    def volume(self):
+        box = self.boundingBox
+        return (box.maxPoint.x-box.minPoint.x)*(box.maxPoint.y-box.minPoint.y)*(box.maxPoint.z-box.minPoint.z)
+
     def __init__(self, low=(-1,-1.5,0), high=(1,1.5,1)):
         self.edges = Items()
         for axis in range(3):
@@ -1565,12 +1572,15 @@ def sheet_metal(root, log):
 
         def add(self, inp):
             log.append(('flange', inp.kind))
+            if inp.kind == 'base' and not getattr(root, 'activeSheetMetalRule', None):
+                root.activeSheetMetalRule = Rule('Default', log)
+                root.activeSheetMetalRule.thickness.value = .2
             t = thickness()
             if inp.kind == 'base':
                 sketch = inp.edges[0].sketch
                 shape = next(e for e in sketch.entities if e[0] == 'rectangle')
                 a, b = [sketch.sketchToModelSpace(p) for p in shape[1:]]
-                body = Body((min(a.x, b.x), min(a.y, b.y), 0), (max(a.x, b.x), max(a.y, b.y), t))
+                body = Body((min(a.x, b.x), min(a.y, b.y), -t if getattr(inp, 'orientation', 0) == 1 else 0), (max(a.x, b.x), max(a.y, b.y), 0 if getattr(inp, 'orientation', 0) == 1 else t))
                 body.isSheetMetal = True
                 root.bRepBodies.append(body)
                 made = body
@@ -1634,17 +1644,54 @@ class Timeline:
         self._marker = position
         self.log.append(('timeline_marker', position))
 
+    def moveToEnd(self):
+        self._marker = self.count
+        self.log.append(('timeline_end',))
+
     def insert(self, obj):
         obj.timelineObject = NS(index=self._marker, isSuppressed=False)
         self.items.insert(self._marker, obj)
         self._marker += 1
         for index, item in enumerate(self.items):
             item.timelineObject.index = index
+class ConstraintRows(Items):
+    def createAlignDefinition(self, e1, e2, offset):
+        return NS(e1=e1, e2=e2, offset=number(offset), isFlipped=False)
+
+    def addAlign(self, e1, e2, offset):
+        definition = self.createAlignDefinition(e1, e2, offset)
+        self.append(definition)
+        return definition
+
+    def add(self, definition):
+        self.append(definition)
+        if hasattr(definition.e1, 'plane'):
+            matrix = definition.e1.occurrence.transform2
+            matrix.setCell(1, 3, -definition.offset)
+        return NS(definition=definition)
+
+
+class ConstraintSets(Items):
+    def __init__(self, log):
+        super().__init__()
+        self.log = log
+
+    def createInput(self):
+        return NS(assemblyConstraintDefinitions=ConstraintRows())
+
+    def add(self, inp):
+        rows = ConstraintRows(inp.assemblyConstraintDefinitions)
+        self.log.append(('constraint_set', len(rows)))
+        obj = NS(name='Constraint 1', healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'], assemblyConstraints=rows, timelineObject=NS(
+            rollTo=lambda before: self.log.append(('constraint_roll', before))))
+        self.append(obj)
+        return obj
 
 
 def make_root(log):
     class BasePlane(str):
-        pass
+        def createForAssemblyContext(self, occurrence):
+            return NS(plane=str(self), occurrence=occurrence)
     def base_plane(name, normal):
         plane = BasePlane(name)
         plane.geometry = NS(normal=Point(*normal))
@@ -1688,6 +1735,16 @@ def make_root(log):
     root.joints.root = root
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
     root.jointOrigins.root = root
+    root.assemblyConstraintSets = ConstraintSets(log)
+    def axis_input():
+        inp = NS()
+        def set_edge(edge):
+            inp.edge = edge
+            return True
+        inp.setByEdge = set_edge
+        return inp
+    root.constructionAxes = NS(createInput=axis_input, add=lambda inp:
+        NS(createForAssemblyContext=lambda occ: NS(axis=inp.edge, occurrence=occ)))
     root.occurrences = Items()
     def occurrence_add(matrix):
         log.append(('component',))
@@ -2111,7 +2168,7 @@ def make_api():
     library_rules = SheetMetalRules(log)
     library_rules.append(Rule('Steel (mm)', log))
     library_rules.itemByName = lambda name: next((r for r in library_rules if r.name == name), None)
-    design = EnumProperties(rootComponent=root, unitsManager=EnumProperties(), exportManager=Exports(log),
+    design = EnumProperties(timeline=NS(moveToEnd=lambda:log.append(('timeline_end',))), rootComponent=root, unitsManager=EnumProperties(), exportManager=Exports(log),
                 designSheetMetalRules=SheetMetalRules(log), librarySheetMetalRules=library_rules,
                 appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))

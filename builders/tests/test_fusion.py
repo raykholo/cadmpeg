@@ -167,6 +167,9 @@ class FusionTests(unittest.TestCase):
         expected.update(('F51a', 'F51b', 'F51c', 'F51d'))
         # F50 r2 adds two scripted extrudes from named sketches (variants a and b).
         expected.update(('F50a', 'F50b'))
+        # F44a/b (sheet-metal Face, material side) and F47a-c (one Assemble > Constraint set with 1-3 rows),
+        # mapped from the calls verified on a real Fusion (2707.1.23).
+        expected.update(('F44a', 'F44b', 'F47a', 'F47b', 'F47c'))
         self.assertEqual({r['id'] for r in rows if r['status'] == 'ok'}, expected)
         self.assertIn(('hole_depth', '6 mm', '180 deg'), log)
         self.assertIn(('hole_depth', '6 mm', '118 deg'), log)
@@ -193,6 +196,9 @@ class FusionTests(unittest.TestCase):
                     result.extend(native_sequence(feature['recipe']['features']))
                 elif feature['type'] == 'Split':
                     result.append('splitBody' if feature['method'] in ('solid', 'trim') else 'splitFace')
+                elif feature['type'] == 'AssemblyConstraintFeature':
+                    # F47 builds each component's block with one native Extrude before the constraint set.
+                    result.extend(['extrude'] * len(feature['params']['components']))
                 elif feature['type'] in api_names:
                     result.append(api_names[feature['type']])
             return result
