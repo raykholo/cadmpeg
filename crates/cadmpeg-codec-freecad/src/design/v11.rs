@@ -314,6 +314,7 @@ pub(crate) fn project(
     ir.design.spreadsheets = sheets.into_values().collect();
     // A member of the Group that changes state has its own result, the
     // bodies of its shape (§5.3).
+    let mut member_states = Vec::new();
     for member in grouped {
         let Member::Feature(id) = &member else {
             continue;
@@ -335,6 +336,9 @@ pub(crate) fn project(
                 .map_or(EvaluationStatus::Current, |object| source.status(object)),
             native_ref: legacy.native_ref.clone(),
         };
+        member_states.push(state);
+    }
+    for state in member_states {
         states::group_evaluation(ctx, ir, &definition, &state)?;
         current.push(state);
     }
