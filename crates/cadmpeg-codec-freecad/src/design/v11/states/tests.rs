@@ -296,9 +296,51 @@ fn current_and_drained_states_close_over_a_shared_point() {
     }
     assert_eq!(geometry.points[0].id, shared);
     assert_eq!(drained[key].points[0].id, shared);
+}
+
+#[test]
+fn a_member_snapshot_keeps_carriers_outside_the_current_extent() {
+    use cadmpeg_ir::design::evaluation::CurrentState;
+    use cadmpeg_ir::design::scope::DesignScope;
     let mut ir = CadIr::empty();
-    ir.geometry = geometry;
-    let records = super::current_records(&ir, &[ir.geometry.bodies[0].id.clone()]).unwrap();
-    assert_eq!(records.points[0].id, shared);
-    assert_eq!(records.vertices[0].point, shared);
+    ir.geometry = state("Body:Shape:Body.brp", &[("1", 3.0)]);
+    let at = Position::After(Member::Feature(feature("Tip")));
+    ir.design.scopes.push(DesignScope {
+        definition: cadmpeg_ir::ids::ProductDefinitionId::mint("fcstd:model:definition#Document")
+            .unwrap(),
+        current: vec![CurrentState {
+            at: at.clone(),
+            bodies: vec![ir.geometry.bodies[0].id.clone()],
+            poses: Default::default(),
+            status: cadmpeg_ir::design::evaluation::EvaluationStatus::Current,
+            native_ref: None,
+        }],
+        roots: Default::default(),
+        active_configuration: None,
+        active_arrangements: Default::default(),
+        occurrences: Default::default(),
+        unproduced: Default::default(),
+        unstated: None,
+    });
+    let base = Base::current(
+        &ir,
+        at,
+        &ir.geometry
+            .bodies
+            .iter()
+            .map(|body| body.id.clone())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    let shared = ir.geometry.points[0].id.clone();
+    let mut member = state("Member:Shape:Member.brp", &[]);
+    member.vertices = topology(&cadmpeg_core::json!({
+        "vertices": [{"id": "fcstd:model:vertex#Member:Shape:Member.brp:1%40location1", "point": shared}]
+    })).vertices;
+    super::close_carriers(&mut member, &super::carrier_index(&ir.geometry).unwrap()).unwrap();
+    let snapshot = snapshot(&member, Some(&base)).unwrap();
+    assert_eq!(snapshot.records.points.len(), 1);
+    for vertex in &snapshot.records.vertices {
+        assert!(snapshot.resolved.arenas["points"].contains_key(vertex.point.as_str()));
+    }
 }
