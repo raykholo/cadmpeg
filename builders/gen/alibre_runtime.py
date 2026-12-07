@@ -2427,6 +2427,14 @@ def folder_ok():
         return exc_text(e)
 
 
+def open_documents():
+    """How many documents Alibre has open, or -1 when that cannot be read."""
+    try:
+        return int(root().Sessions.Count)
+    except Exception:
+        return -1
+
+
 def check_preconditions(designs):
     """One check before recipe 1: a broken precondition stops here with one clear box, instead of the same failure on every recipe. Checked:
     Alibre's own Script window (an open document and the engine), the output folder, no open document of the person's with a recipe's name, a blank
@@ -2438,7 +2446,10 @@ def check_preconditions(designs):
         except Exception as e:
             why = exc_text(e)
     if why:
-        raise Stop('Alibre Script needs a part or assembly open to run.\n\nIn Alibre, open any part (or start a new one), then run build_alibre.py again.\n\nNothing was built.')
+        if 'session does not exist' in why.lower() or open_documents() == 0:
+            raise Stop('Alibre Script needs a part or assembly open to run.\n\nIn Alibre, open any part (or start a new one), then run build_alibre.py again.\n\nNothing was built.')
+        # A document is open, so the scanner failed for another reason (seen on a newer Alibre): say what it was.
+        raise Stop('Alibre Script could not start the builder\'s file check on this Alibre version (%s).\n\nPlease send us a screenshot of this box, with your Alibre version (Help > About).\n\nNothing was built.' % scrub(why))
     why = folder_ok()
     if why:
         raise Stop('The output folder %s cannot be written (%s).\n\nCheck that this folder exists and that your account may write to it, then run again.\n\nNothing was built.' % (OUT_ROOT, scrub(why)))

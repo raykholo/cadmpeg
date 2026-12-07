@@ -25,7 +25,7 @@ Environment variables, set before Alibre starts: `FIXTURE_ONLY=A12a,A15b` builds
 
 One check runs once, before recipe 1, and stops with one clear box instead of the same failure on every recipe:
 
-- the script is running in Alibre's Script window, a document is open there, and the compiled privacy scanner runs (the box says: open any part, then run again);
+- the script is running in Alibre's Script window, a document is open there, and the compiled privacy scanner runs (with no document open the box says: open any part, then run again; with one open it names the scanner's error and asks for a screenshot and your Alibre version);
 - the output folder `C:\Users\Public\FixtureOut` can be created and written;
 - none of your own open documents has the name of a recipe (the box names it; save and close it);
 - Alibre makes a blank part, sketches and extrudes in it, makes a 3D sketch, saves it and exports its STEP file, and makes a blank assembly (the checks are made in documents of its own, closed and deleted at once). If the 3D sketch alone is missing in your edition, the recipes that need one are skipped with one line in the log; any other failure stops the run, with the Alibre message and the menu to repair or modify the installation.
