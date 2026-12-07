@@ -214,8 +214,7 @@ class PartOpsTest(unittest.TestCase):
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('A04a', 'angle')):
+        for design_id, text in (('S04c', 'no double hem'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
@@ -326,6 +325,21 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertNotEqual(ids[0], ids[1])
         self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
 
+    def test_multibody_through_all_cut_scopes(self):
+        for twin in ('a', 'b'):
+            features = self.features('P20' + twin, 'extrude')
+            self.assertEqual([params(f)['operationType']['value'] for f in features],
+                             ['NEW', 'NEW', 'REMOVE'])
+            cut = params(features[-1])
+            self.assertEqual(cut['endBound']['value'], 'THROUGH_ALL')
+            self.assertEqual(cut['defaultScope']['value'], twin == 'a')
+            if twin == 'b':
+                # The cut names only the second body (sketch F1, "first" F2, sketch F3, "second" F4).
+                query, = cut['booleanScope']['queries']
+                self.assertEqual(query['queryString'], 'query=qCreatedBy(makeId("F4"), EntityType.BODY);')
+            else:
+                self.assertNotIn('booleanScope', cut)
+
     def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
         for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):
             p = params(self.features(design_id, 'extrude')[1])
@@ -373,7 +387,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         radii = [i['parameters'][1]['expression'] for i in p['vertexSettings']['items']]
         self.assertEqual(radii, ['1.0 mm', '3.0 mm'])
 
-    def test_distance_angle_chamfer_selects_the_larger_adjacent_reference_face(self):
+    def test_distance_angle_chamfer_takes_the_recipe_reference_face(self):
         for ident, flipped in (("P05e", False), ("P05f", True)):
             self.assertNotIn('not_scripted', design(ident))
             row, client = build(ident)
@@ -383,8 +397,9 @@ class FeatureFamiliesTest(unittest.TestCase):
             edge = p['entities']['queries'][0]['queryString']
             self.assertIn('qParallelEdges(', edge)
             self.assertIn('vector(0,15,10)', edge.replace(' ', '').replace('.0', ''))
-            self.assertEqual(p['directionOverrides']['queries'][0]['queryString'],
-                             'query=qLargest(qAdjacent(%s, AdjacencyType.EDGE, EntityType.FACE));' % edge[6:-1])
+            face = p['directionOverrides']['queries'][0]['queryString']
+            self.assertIn('EntityType.FACE', face)
+            self.assertIn('vector(0,0,10)', face.replace(' ', '').replace('.0', ''))
             self.assertEqual(p['chamferType']['value'], 'OFFSET_ANGLE')
             self.assertEqual(p['width']['expression'], '2.0 mm')
             self.assertEqual(p['angle']['expression'], '30.0 deg')

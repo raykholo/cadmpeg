@@ -372,6 +372,7 @@ VIEW_NAMES_BACK = {"base": "front", "top": "top", "right": "right"}
 
 class Application:
     def __init__(self, design=None):
+        self.feature_state = {}  # Optional server diagnostics for offline tests.
         self.design = design or {}
         # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
         self.model = self.design.get("model") or self.design
@@ -617,7 +618,7 @@ class Application:
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
                     self.bodies += 1
-            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
+            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat), **self.feature_state}}
         if method == "GET" and path.endswith("/boundingboxes"):
             measured = self.measure()
             mirrored = getattr(self, "mirrored", None)
@@ -640,8 +641,10 @@ class Application:
         if method == "GET" and path.endswith("/bodydetails"):
             # Explicit topology fixtures model curves independently of selector requests.
             return 200, self.model.get("bodydetails", {"bodies": [
-                {"id": "body%d" % i, "type": "SOLID", "faces": [], "edges": [], "vertices": []}
-                for i in range(self.bodies)]})
+                {"id": "body%d" % i, "type": "SOLID",
+                 "faces": [{"id": "face%d" % n} for n in range(self.model.get("expect", {}).get("faces", 0))] if i == 0 else [],
+                 "edges": [], "vertices": []}
+                for i in range(self.model.get("expect", {}).get("solids", self.bodies))]})
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
 
     def resolve_queries(self, value):
@@ -917,7 +920,7 @@ class Application:
 
     def measure(self):
         expect = self.model.get("expect") or {}
-        lo, hi = expect.get("bbox") or [[0, 0, 0], [1000, 1000, 1000]]
+        lo, hi = expect.get("bbox") or [[0, 0, 0], expect.get("size", [1000, 1000, 1000])]
         free = lambda row: [0.0 if v is None else v for v in row]
         lo, hi = free(lo), free(hi)
         if self.thicken and self.thicken["down"]:

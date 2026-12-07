@@ -15,7 +15,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.06.4'
+BUILDER_VERSION = '2026.12.07.2'
 LAST_PUBLISHED = '2026.11.27.2'
 SCRIPT_NAME = 'build_onshape'
 
@@ -43,6 +43,8 @@ def check_version_date(version=None, today=None, last_published=None):
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside. An assembly design carries its `components`."""
+    if any(o['type'] == 'thread' for o in design['ops']):
+        return 'No native thread feature payload or standard-table lookup is documented in the REST adapter; custom FeatureScript is outside this recipe.'
     return _runtime().static_reason(design['ops'], design.get('components'))
 
 

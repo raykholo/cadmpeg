@@ -49,6 +49,40 @@ class CommonTests(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row)
         return log
 
+    def test_f49_split_targets_earlier_block_before_upper_half_chamfer(self):
+        api, app, design, log = mock.make_api()
+        scope = {'__name__': 'f49_test'}
+        exec(compile(self.source, 'FixtureBuilder.py', 'exec'), scope)
+        recipe = next(r for r in scope['RECIPES'] if r['id'] == 'F49a')
+        splits = design.rootComponent.features.splitBodyFeatures
+        create_input = splits.createInput
+        targets = []
+        def capture_target(body, tool, extend):
+            self.assertEqual(len(design.rootComponent.bRepBodies), 1)
+            targets.append((body.preciseBoundingBox.minPoint.z * 10,
+                            body.preciseBoundingBox.maxPoint.z * 10))
+            return create_input(body, tool, extend)
+        splits.createInput = capture_target
+        result = scope['build'](design, scope['translate'](recipe['ops']), api)
+        self.assertEqual(targets, [(0, 10)])
+        kinds = [r['type'] for r in result['features']]
+        self.assertEqual(kinds, ['Sketch', 'Extrude', 'Split', 'Chamfer'])
+        self.assertLess(log.index(('split', 'splitBody')),
+                        log.index(('equal_chamfer', 1, '1 mm', True)))
+        bodies = list(design.rootComponent.bRepBodies)
+        self.assertEqual(len(bodies), 2)
+        bounds = sorted((b.preciseBoundingBox.minPoint.z * 10,
+                         b.preciseBoundingBox.maxPoint.z * 10) for b in bodies)
+        self.assertEqual(bounds, [(0, 5), (5, 10)])
+        # The top edge can belong only to the upper half, even when body order changes.
+        design.rootComponent.bRepBodies.reverse()
+        edge = result['selectors']['edge_at']({'edge': {'through': [0, 15, 10], 'dir': 'X'}})
+        self.assertEqual(edge.startVertex.geometry.z * 10, 10)
+        # The answer lives in the spec (the generated recipe carries only its ops).
+        expect = next(r for r in SPEC['recipes'] if r['id'] == 'F49')['expect']['a']
+        self.assertEqual(expect['volume'], 20 * 30 * 10 - 20 * 1 * 1 / 2)
+        self.assertEqual(expect['faces'], 6 + 7)
+
     # The table.
     def test_table_decides_every_common_recipe(self):
         shared = core.load_spec(emitter.COMMON_SOURCE)
@@ -102,6 +136,15 @@ class CommonTests(unittest.TestCase):
         flips = [c[4] for c in log if c[0] == 'angle_chamfer']
         self.assertEqual(flips, [False, True])
         self.assertEqual(log.count(('delete', 'chamfer')), 1)
+
+    def test_p20_cut_participants(self):
+        for twin, count in [('a', 2), ('b', 1)]:
+            log = self.feature_calls('P20' + twin)
+            scopes = [c[2] for c in log if c[:2] == ('input_property', 'participantBodies')]
+            self.assertEqual(len(scopes), 1)
+            self.assertEqual(len(scopes[0]), count)
+            if twin == 'b':
+                self.assertGreater(scopes[0][0].boundingBox.minPoint.x, 0)
 
     def test_p06_shell_inside(self):
         log = self.feature_calls('P06a')

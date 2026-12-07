@@ -166,6 +166,39 @@ A companion is in the spec of the programs whose spec has the model recipe: Inve
 (D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
 takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.
 
+P20 uses `extrude.body_scope`: `all` cuts both solids; `second` cuts only
+ the positive-X solid created by the named `second` extrude. This field is
+supported for the P20 two-body through-all cut. SolidWorks selects that
+feature's body at mark 8 with UseFeatScope true and UseAutoSelect false;
+all-body scope uses UseFeatScope false. Fusion uses participantBodies,
+Inventor uses SetAffectedBodies, and Onshape uses booleanScope with a
+qCreatedBy BODY query and defaultScope false for the selected-body twin.
+
+## Standard-table threads
+
+P17 uses `thread.face` to select the cylindrical support by point and outward
+normal (the hole wall has a radially inward normal). `spec.designation` selects
+the standard-table entry; `pitch` is its nominal pitch in mm, including inch
+threads (20 TPI = 1.27 mm). We retain this metadata rather than synthesizing a
+helical profile. Fusion uses `profile`, nominal `size` (inches for ANSI Unified,
+mm for ISO Metric), `class`, `hand`, `internal`, `modeled`, and `full_length`.
+Inventor uses `family`, `right_handed`, and a geometric `start_edge` instead;
+its ThreadFeatures.Add creates a cosmetic feature, so modeled P17b is declined.
+The Fusion common-recipe adapter translates those fields and enables P17b.
+
+We check the initial solids analytically. Standard tables may resize cosmetic
+thread faces, and modeled profile topology varies by installed table, so the
+final volume and face-count checks are manual, following F17.
+
+P17d/e use numbered inch size #10 (0.190 inch = 4.826 mm), #10-32 UNF,
+pitch 25.4/32 = 0.79375 mm, modeled/cosmetic respectively. P17f adds an
+`app_specific` parameter operation (`thread_len`, 8, `mm`) before threading.
+Its thread spec carries `length: 8` and `length_expression: "thread_len"`,
+`full_length: false`, `offset: 0`. The expression is passed as a native length
+expression, not evaluated to a number: Fusion uses ValueInput.createByString;
+Inventor ThreadFeatures.Add accepts a string expression for ThreadLength.
+Inventor declines modeled d for the same reason as b.
+
 Fusion archive F43 keeps its manual placement answer under `expect.json/files/F43a/placement`: `instances`, `bbox`, `solids`, `levels` and `external_refs` use the same meanings as the A-family assembly answers. For F43 r2, the path is `mid/sub/block`: three insertion edges through three assembly designs (top, mid, sub), followed by the leaf part. `levels` counts the assembly designs, so it is 3, excluding P01a. Each occurrence stores both its turn and its translation in its containing frame. The shared `assemblies` table remains the A-family builder contract.
 
 F45 uses `extrude` with `start: "profile"`, `extent: "to_face"`, `direction: "+"` and `op: "new"`. Its `to_face` selects a bounded face by point and local axial normal, with optional `component` name. F45a ends on a separate slab; F45b creates Target before Source using `assembly.component` with nested `ops`, and selects Target’s cylindrical face in assembly context. Neither twin joins the target.

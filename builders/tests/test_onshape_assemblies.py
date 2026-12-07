@@ -274,6 +274,7 @@ class SpecTest(unittest.TestCase):
                 for query in parameter.get('queries', []):
                     if 'queryString' in query:
                         self.assertIn('qContainsPoint(', query.pop('queryString'))
+                        query['deterministicIds'] = ['entity']
                     query['path'] = ['occurrence']
                     if query['deterministicIds']:
                         query['deterministicIds'] = ['entity']
@@ -298,7 +299,7 @@ class SpecTest(unittest.TestCase):
                 self.assertTrue(p['autoExtend']['value'])
                 for key in ('firstEntityQuery', 'secondEntityQuery'):
                     self.assertTrue(p[key]['queries'][0]['path'])
-                    self.assertTrue(p[key]['queries'][0]['deterministicIds'])
+                    self.assertTrue(p[key]['queries'][0]['queryString'])
             else:
                 self.assertEqual(feature['featureType'], 'pattern')
                 self.assertEqual(p['patternType']['value'], 'LINEAR')
@@ -321,11 +322,12 @@ class SpecTest(unittest.TestCase):
                 self.assertEqual(len(direction_query['path']), 2)
                 self.assertEqual(direction_query['path'][0], seed_query['path'][0])
                 self.assertEqual(seed_query['deterministicIds'], [])
-                self.assertTrue(direction_query['deterministicIds'])
+                self.assertTrue(direction_query['queryString'])
                 for parameter in pinned['parameters']:
                     for query in parameter.get('queries', []):
                         if 'queryString' in query:
                             self.assertIn('qParallelPlanes(', query.pop('queryString'))
+                            query['deterministicIds'] = ['face']
                         query['path'] = ['seed'] if parameter['parameterId'] == 'seeds' else ['seed', 'block']
                         if query['deterministicIds']:
                             query['deterministicIds'] = ['face']

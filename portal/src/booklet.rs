@@ -85,6 +85,22 @@ pub struct Booklet {
 }
 
 impl Booklet {
+    /// Accept the leading-zero spelling only for a published O file ID.
+    pub fn typed_id<'a>(&self, id: &'a str) -> std::borrow::Cow<'a, str> {
+        let b = id.as_bytes();
+        if b.len() == 4 && b[0] == b'0' && b[1..3].iter().all(u8::is_ascii_digit)
+            && b[3].is_ascii_lowercase()
+        {
+            let canonical = format!("O{}", &id[1..]);
+            if self.recipe(&canonical[..3]).is_some_and(|r|
+                b[3] == b'a' || r.twins.iter().any(|t| t.letter == b[3] as char))
+            {
+                return canonical.into();
+            }
+        }
+        id.into()
+    }
+
     pub fn recipe(&self, id: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|r| r.id == id)
     }
@@ -122,6 +138,10 @@ fn first(re: &Regex, s: &str) -> String {
 }
 
 pub fn parse(src: &str) -> Result<Booklet, String> {
+    // Display-only wrappers must not change instruction/reference parsing.
+    let unstyled = re(r#"<(?:span|tspan) class="mono recipe-id">([A-Z][0-9]{2}[a-z]?)</(?:span|tspan)>"#)?
+        .replace_all(src, "$1");
+    let src = unstyled.as_ref();
     let mut b = Booklet {
         version: first(&re(r#"<div class="ver">Version ([0-9.]+)"#)?, src),
         date: first(&re(r#"<div class="ver">Version [0-9.]+ · ([0-9-]+)"#)?, src),
@@ -386,6 +406,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn typed_zero_is_only_a_published_onshape_variant() {
+        let b = parse(include_str!("../../recipes.html")).unwrap();
+        for (input, expected) in [("001a", "O01a"), ("O01a", "O01a"),
+            ("001z", "001z"), ("P01a", "P01a"), ("S01a", "S01a"),
+            ("0O1a", "0O1a"), ("001A", "001A"), ("001", "001")] {
+            assert_eq!(b.typed_id(input), expected);
+        }
+    }
+
+    #[test]
     fn parses_the_real_booklet() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../recipes.html");
         let src = std::fs::read_to_string(path).expect("booklet");
@@ -441,13 +471,15 @@ mod tests {
         assert_eq!(skipped("S04", 'c'), ["solidworks"]);
         assert_eq!(skipped("S03", 'f'), ["solidedge"]);
         assert!(skipped("S02", 'h').is_empty());
+        assert_eq!(skipped("P17", 'b'), ["inventor"]);
+        assert_eq!(skipped("P17", 'd'), ["inventor"]);
         assert_eq!(
             b.recipes
                 .iter()
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            10
+            12 // P17b/d add two cosmetic-only Inventor skips.
         );
         assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
@@ -559,6 +591,11 @@ mod tests {
         assert!(b.recipe("M10").unwrap().twins.is_empty());
         let onshape: Vec<_> = b.recipes.iter().filter(|r| r.group == 'O').collect();
         assert_eq!(onshape.len(), 9);
+        let html = std::fs::read_to_string("../recipes.html")
+            .or_else(|_| std::fs::read_to_string("recipes.html")).unwrap();
+        assert!(html.contains("Our builder makes all the Onshape fixtures"));
+        assert!(html.contains("CAD Lifeboat can also make the bundle"));
+        assert!(html.contains("Your keys stay on your computer"));
         assert!(onshape
             .iter()
             .all(|r| r.only.as_deref() == Some("Onshape") && r.twins.is_empty()));

@@ -154,12 +154,12 @@ class FusionTests(unittest.TestCase):
         # F45 adds the planar and cross-component curved To Object designs.
         expected = set("""F01a F01b F02a F02b F03a F03b F03c F03d F04a F04b F04c F04d F04e
             F05a F05b F06a F06b F07a F07b F07c F08a F08b F08c F08d F08e F08f F08g F08h F09a F10a F10b F10c F10d F10e F10f F10g F10h
-            F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l F13a F13b
+            F11a F11b F12a F12b F12c F12d F12e F12f F12g F12h F12i F12j F12k F12l F13a F13b
             F15a F15b F15c F15d F15e F15f F16a F16b F16c F16d F16e F16f F16h
             F17a F17b F17c F17d F17e F17f F17g F18a F18b F18c F18d F18e
             F20a F20b F20c F20d F22a F22c F23a F24a F25a F25b F25c F25d F26a F27a F27b F27c
             F28a F28b F28c F29a F29b F29c F29d F32a F32b F33a F33b
-            F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F42a F45a F45b F48a
+            F35a F35b F35c F36a F36b F37a F37b F37c F38a F38b F39a F39b F40a F41a F42a F45a F45b F48a F49a
             M01a M01b M01c M01d M01e M01f M02a M02b M03a M03b M04a M04b M05a M05b M06a M06b
             M07a M07b M08a M08b M09a M09b M10a M11a M11b""".split())
         # F51 records supported All extents and empty participants; mock success
