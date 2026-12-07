@@ -3,6 +3,7 @@
 
 use crate::test_support::test_archive::{archive_entries, assert_valid_document};
 use crate::FcstdCodec;
+use cadmpeg_ir::features::selections::DistinctMembers;
 use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
 use cadmpeg_ir::{Codec, DecodeOptions};
 use std::io::Cursor;
@@ -117,7 +118,7 @@ So 1001000 +2 0 *
             .geometry
             .bodies
             .iter()
-            .any(|body| &body.id == &feature.evaluation.outputs()[0]));
+            .any(|body| body.id == feature.evaluation.outputs()[0]));
         let mut baseline = ir.clone();
         let baseline_feature = baseline
             .model
@@ -206,14 +207,19 @@ So 1001000 +2 0 *
                     .iter_mut()
                     .find(|item| item.id == feature.id)
                     .unwrap()
-                    .dependencies = Default::default();
+                    .dependencies = DistinctMembers::default();
             }
             let findings = cadmpeg_ir::validate_neutral(&invalid, Vec::new())
                 .unwrap()
                 .findings;
             assert!(findings.iter().any(|finding| {
                 finding.entity.as_deref() == Some(feature.id.as_str())
-                    && finding.rule.as_str() == "referential_integrity.unresolved-typed-reference"
+                    && finding.severity >= cadmpeg_ir::report::Severity::Error
+                    && matches!(
+                        finding.rule.as_str(),
+                        "referential_integrity.unresolved-typed-reference"
+                            | "topology.references-missing"
+                    )
                     && finding.message.contains(edges[0].as_str())
             }));
         }
