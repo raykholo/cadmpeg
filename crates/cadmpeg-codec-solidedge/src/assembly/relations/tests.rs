@@ -666,7 +666,11 @@ fn axial_orientation_states_follow_the_flag_bits() {
         ]);
         let records = records(&result);
         let axial = records.iter().find(|r| r["kind"] == "axial").unwrap();
-        assert_eq!(axial["orientation"].as_str(), orientation);
+        assert_eq!(axial.contains_key("orientation"), orientation.is_some());
+        assert_eq!(
+            axial.get("orientation").and_then(Value::as_str),
+            orientation
+        );
         assert_eq!(axial["flags"], flags);
         assert_eq!(axial["operands"].as_array().unwrap().len(), 2);
         assert_eq!(
