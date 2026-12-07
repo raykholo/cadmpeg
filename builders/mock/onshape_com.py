@@ -868,6 +868,25 @@ class Application:
             entities = (self.sketches.get(fid) or {}).get("entities") or []
             if any(is_fit_spline(e) for e in entities) and not has_closed_loop(entities):
                 return "ERROR"
+        if feat.get("featureType") == "sweep":
+            q = {x["parameterId"]: x for x in feat["parameters"]}
+            path = str(q.get("path", {}))
+            profiles = region_sketches(feat)
+            for fid, sketch in self.sketches.items():
+                if 'makeId("%s")' % fid not in path:
+                    continue
+                for entity in sketch["entities"]:
+                    if not is_fit_spline(entity):
+                        continue
+                    pts = entity["geometry"]["interpolationPoints"]
+                    for profile in profiles:
+                        posted = self.rest_features.get(profile, {})
+                        plane = str(posted.get("parameters", []))
+                        # XZ spline at a circle on XY: radial growth makes its
+                        # initial tangent oblique to the profile normal (+Z).
+                        path_plane = str(self.rest_features.get(fid, {}).get("parameters", []))
+                        if ('JDC' in plane or '"Top"' in plane) and ('JCC' in path_plane or '"Front"' in path_plane) and len(pts) > 4 and abs(pts[2] - pts[0]) > 1e-9:
+                            return "ERROR"
         if feat.get("featureType") == "fillet":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             if q.get("isVariable", {}).get("value"):
@@ -879,6 +898,9 @@ class Application:
                 return "ERROR"  # a RADIUS fillet, variable or not, regenerates with an error without its edge radius
         if feat.get("featureType") == "circularPattern":
             q = {x["parameterId"]: x for x in feat["parameters"]}
+            axis = q["axis"]["queries"][0].get("queryString", "")
+            if "qCoaxial(" in axis and "GeometryType.CIRCLE" in axis:
+                return "ERROR"  # qCoaxial filters cylindrical faces, not circular edges
             ids = q["instanceFunction"]["featureIds"]
             if any(self.feature_types.get(i) == "hole" for i in ids) and not q.get("fullFeaturePattern", {}).get("value"):
                 return "ERROR"  # a hole is made again at each instance ("Reapply features")
