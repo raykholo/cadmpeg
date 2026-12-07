@@ -763,9 +763,21 @@ class Application:
                 if not path or path[0] not in asm["instances"]:
                     return 404, {"message": "connector on no instance %s" % path}
             elif feat["featureType"] == "mate":
-                for q in feat["parameters"][0]["queries"]:
-                    if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
-                        return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+                params = {p["parameterId"]: p for p in feat["parameters"]}
+                if "mateType" in feat or params.get("mateType", {}).get("btType") != "BTMParameterEnum-145":
+                    return 400, {"message": "mate type is a BTMParameterEnum-145 parameter"}
+                connectors = params.get("mateConnectorsQuery", {})
+                if connectors.get("btType") != "BTMParameterQueryWithOccurrenceList-67":
+                    return 400, {"message": "mate requires mateConnectorsQuery"}
+                queries = connectors.get("queries", [])
+                if len(queries) != 2:
+                    return 400, {"message": "mate requires two connector queries"}
+                for q in queries:
+                    connector = asm["features"].get(q.get("featureId"), {})
+                    if (q.get("btType") != "BTMFeatureQueryWithOccurrence-157"
+                            or q.get("path") != [] or q.get("queryData") != ""
+                            or "queryString" in q or connector.get("featureType") != "mateConnector"):
+                        return 400, {"message": "mate requires an assembly connector feature query"}
             if feat["featureType"] == "assemblyMirror":
                 params = {p["parameterId"]: p for p in feat["parameters"]}
                 strategy = {p["parameterId"]: p for p in params["actionTypeArray"]["items"][0]["parameters"]}
