@@ -18,6 +18,7 @@ use cadmpeg_ir::document::CadIr;
 use cadmpeg_ir::features::FeatureId;
 use cadmpeg_ir::ids::ProductDefinitionId;
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::topology::Unstated;
 
 use crate::loss::SolidEdgeLossCode;
 use crate::psm::{Cluster, Object, SpaceMap, TypeTable, SPACE_MAP_STREAM, TYPE_TABLE_STREAM};
@@ -276,6 +277,7 @@ fn operation(kind: &Kind) -> Option<(FeatureOperation, Option<String>)> {
     let family = match kind {
         Kind::Group => Some(OperationFamily::Pattern),
         Kind::Function(Some(function)) => function_family(function),
+        Kind::Other(class) if class == "CLSID_JProfile" => Some(OperationFamily::Sketch),
         Kind::Function(None) | Kind::Other(_) => None,
         Kind::Folder | Kind::Unreadable => return None,
     };
@@ -360,7 +362,8 @@ fn timeline(listed: &[Listed], losses: &mut Vec<LossNote>) -> Option<Vec<Feature
             placement: None,
             component: None,
             driven_by: None,
-            unstated: None,
+            // Operands and targets remain unread until operation projection.
+            unstated: Some(Unstated::Members),
             native_ref: None,
         });
     }

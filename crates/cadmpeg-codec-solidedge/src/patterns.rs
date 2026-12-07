@@ -467,6 +467,9 @@ pub(crate) fn project(
                 let id = feature_id(entry.object);
                 if let Some(feature) = ir.design.features.iter_mut().find(|f| f.id == id) {
                     feature.definition.operation = read.operation;
+                    if !read.sense_unread {
+                        feature.unstated = None;
+                    }
                 }
                 if read.sense_unread {
                     losses.push(SolidEdgeLossCode::FeaturePatternSenseUnread.note(format!(

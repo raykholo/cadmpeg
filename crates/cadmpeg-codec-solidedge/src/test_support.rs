@@ -1804,3 +1804,25 @@ pub(crate) fn sphere_partition_with_unused_surface() -> Vec<u8> {
     bytes.extend_from_slice(&[0, 1, 0, 1]);
     bytes
 }
+
+pub(crate) fn standalone_profile_document() -> Vec<u8> {
+    let frame = ProfileFrame {
+        origin: [0.0; 3],
+        normal: [0.0, 0.0, 1.0],
+        x_axis: [1.0, 0.0, 0.0],
+    };
+    let mut objects = profile_group(20, &frame, 1, 30, &[Member2d::Line([0.0, 0.0, 1.0, 0.0])]);
+    objects.push(Object {
+        id: 5000,
+        form: 4,
+        flags: 0,
+        body: navigator_body([1, 2, 3], &[21]),
+    });
+    objects.sort_by_key(|object| object.id);
+    let (cluster, map) = cluster_and_map(&objects);
+    document(&[
+        ("PSMcluster0", cluster),
+        ("PSMspacemap/0x00000000", map),
+        ("PSMtypetable", type_table(&SKETCH_CLASSES, &[])),
+    ])
+}
