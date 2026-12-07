@@ -185,6 +185,9 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                     .model
                     .product_definitions
                     .retain(|definition| !definition.is_root());
+                if std::env::var("SOLIDEDGE_DIAG_EDGES").as_deref() == Ok("1") {
+                    diag_edges(ctx, &records, stream, &candidate, &report);
+                }
                 if !report.is_ok() {
                     return Err(CodecError::Malformed(
                         report
@@ -289,4 +292,141 @@ fn root_definition() -> ProductDefinitionId {
         &cadmpeg_ir::identity_namespace!("solidedge", "model", "product-definition"),
         cadmpeg_ir::identity_key!("root"),
     )
+}
+
+fn diag_edges(
+    ctx: &DecodeContext<'_>,
+    records: &PrimaryRecords,
+    stream: u32,
+    ir: &CadIr,
+    report: &cadmpeg_ir::report::check::ValidationReport,
+) {
+    use cadmpeg_ir::ids::EdgeId;
+    use cadmpeg_ir::math::Point3;
+    use cadmpeg_ir::units::{binding_allowance, coincidence_allowance, tolerance_in_force};
+    use cadmpeg_parasolid::records::node_type as kind;
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let nodes: crate::geometry::Nodes<'_> =
+        records.nodes().map(|node| (node.index(), node)).collect();
+    let index = cadmpeg_ir::index::ModelIndex::new_model_only(ir);
+    let mut census = BTreeMap::<u16, [usize; 5]>::new();
+    for node in nodes.values().filter(|node| node.kind() == kind::EDGE) {
+        let id = EdgeId::compose(
+            &cadmpeg_ir::identity_namespace!("solidedge", "brep", "edge"),
+            (u64::from(stream) << 32) | u64::from(node.index()),
+        );
+        let Some(edge) = ir.geometry.edges.iter().find(|edge| edge.id == id) else {
+            continue;
+        };
+        let fins: Vec<_> = nodes
+            .values()
+            .filter(|fin| fin.kind() == kind::FIN && fin.pointer("edge") == Some(node.index()))
+            .copied()
+            .collect();
+        let source = node
+            .pointer("curve")
+            .and_then(|id| nodes.get(&id).copied())
+            .or_else(|| {
+                fins.iter()
+                    .find_map(|fin| fin.pointer("curve").and_then(|id| nodes.get(&id).copied()))
+            });
+        let Some(source) = source else { continue };
+        let sign = |node: cadmpeg_parasolid::records::primary::Node<'_>| match node.char("sense") {
+            Some(b'-') => "-",
+            Some(b'+') => "+",
+            _ => "0",
+        };
+        let counts = census.entry(source.kind()).or_default();
+        counts[0] += 1;
+        counts[1] += usize::from(sign(source) == "+");
+        counts[2] += usize::from(sign(source) == "-");
+        counts[3] += usize::from(fins.iter().any(|fin| sign(*fin) == "+"));
+        counts[4] += usize::from(fins.iter().any(|fin| sign(*fin) == "-"));
+        let mut chain = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut basis = source;
+        while seen.insert(basis.index()) {
+            chain.push(format!("{}:{}", basis.kind(), sign(basis)));
+            if basis.kind() != kind::TRIMMED_CURVE {
+                break;
+            }
+            let Some(next) = basis.pointer("basis_curve").and_then(|id| nodes.get(&id)) else {
+                break;
+            };
+            basis = *next;
+        }
+        for _finding in report.findings.iter().filter(|finding| {
+            finding.severity >= cadmpeg_ir::report::Severity::Error
+                && finding.entity.as_deref() == Some(id.as_str())
+                && (finding.rule
+                    == cadmpeg_ir::rule_name!(
+                        "geometry_consistency.edge-runs-against-curve-start-vertex"
+                    )
+                    || finding.rule
+                        == cadmpeg_ir::rule_name!(
+                            "geometry_consistency.edge-curve-endpoints-miss-edge-vertex"
+                        ))
+        }) {
+            let measured = (|| {
+                let curve = edge
+                    .curve()
+                    .and_then(|id| ir.geometry.curves.iter().find(|c| &c.id == id))?;
+                let domain = edge
+                    .param_range()
+                    .map(|range| range.get())
+                    .or_else(|| cadmpeg_ir::eval::bounded_curve_domain(curve))?;
+                let ends = edge.ends.as_ref()?;
+                let (start, start_tol) = index.vertex_position(ends.start.as_str())?;
+                let (end, end_tol) = index.vertex_position(ends.end.as_str())?;
+                let at_start =
+                    cadmpeg_ir::eval::decode::curve_point(ctx, &curve.geometry, domain[0])
+                        .ok()?
+                        .get();
+                let at_end = cadmpeg_ir::eval::decode::curve_point(ctx, &curve.geometry, domain[1])
+                    .ok()?
+                    .get();
+                let fit = index
+                    .procedural_curves_for_curve(
+                        curve.id.as_str(),
+                        cadmpeg_ir::index::StandardIndex,
+                    )
+                    .and_then(|curves| curves.first())
+                    .and_then(|p| p.cache_fit_tolerance())
+                    .map(|v| v.get());
+                let tolerances = [edge.tolerance.map(|v| v.get()), *start_tol, *end_tol];
+                let magnitude = [at_start, at_end, *start, *end]
+                    .iter()
+                    .flat_map(|p| [p.x, p.y, p.z])
+                    .filter(|v| v.is_finite())
+                    .fold(0.0_f64, |a, b| a.max(b.abs()));
+                let bound = coincidence_allowance(
+                    tolerance_in_force(ir.tolerances.linear, &tolerances),
+                    &[fit],
+                    magnitude,
+                )
+                .max(binding_allowance(
+                    ir.tolerances.linear,
+                    &[tolerances[0], tolerances[1], tolerances[2], fit],
+                ));
+                Some((
+                    Point3::distance(at_start, *start).max(Point3::distance(at_end, *end)),
+                    Point3::distance(at_start, *end).max(Point3::distance(at_end, *start)),
+                    bound,
+                ))
+            })();
+            let (fwd, rev, bound) = measured.unwrap_or((f64::NAN, f64::NAN, f64::NAN));
+            let fin_senses = fins
+                .iter()
+                .map(|fin| sign(*fin))
+                .collect::<Vec<_>>()
+                .join(",");
+            eprintln!("DIAG edge carrier={} carrier_sense={} basis_chain={} fin_senses={} trimmed={} trim_resolved={} fwd={:e} rev={:e} bound={:e}",
+                source.kind(), sign(source), chain.join(","), if fin_senses.is_empty() { "0" } else { &fin_senses },
+                u8::from(source.kind() == kind::TRIMMED_CURVE), u8::from(edge.param_range().is_some()), fwd, rev, bound);
+        }
+    }
+    for (class, [edges, plus, minus, fin_plus, fin_minus]) in census {
+        eprintln!("DIAG census carrier={class} edges={edges} carrier_plus={plus} carrier_minus={minus} fin_plus={fin_plus} fin_minus={fin_minus}");
+    }
 }
