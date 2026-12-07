@@ -244,9 +244,11 @@ impl OperandSources<'_> {
             sketch,
             self.curves,
             self.entities,
-            self.tolerance,
-            self.work,
-            self.ctx,
+            crate::design::profile_select::ProfilePartitionResolution {
+                linear_tolerance: self.tolerance,
+                profile_work: self.work,
+                ctx: self.ctx,
+            },
         )?
         else {
             return Ok(None);

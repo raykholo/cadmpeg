@@ -5638,6 +5638,13 @@ fn sketch_profile_member_entity<'a>(
     Some(entity.id())
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct ProfilePartitionResolution<'a> {
+    pub(crate) linear_tolerance: f64,
+    pub(crate) profile_work: &'a ProfileGeometryWork,
+    pub(crate) ctx: &'a DecodeContext<'a>,
+}
+
 /// Resolve whole loops first, then counted pieces through the member-list partition.
 pub(crate) fn resolved_sketch_profile_regions(
     stream: &str,
@@ -5645,23 +5652,20 @@ pub(crate) fn resolved_sketch_profile_regions(
     sketch: &crate::design::sketches::Sketch,
     curves: &[SketchCurveIdentity],
     entities: &[crate::design::sketches::SketchEntity],
-    tolerance: f64,
-    work: &ProfileGeometryWork,
-    ctx: &DecodeContext<'_>,
+    resolution: ProfilePartitionResolution<'_>,
 ) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
     let complete =
         complete_sketch_profile_regions(stream, profile, sketch, curves, entities, false);
     if complete.is_some()
         || !profile
             .planar_region_selection()
-            .is_some_and(|selection| selection.has_extended_incidence())
+            .is_some_and(DesignSketchProfileRegionSelection::has_extended_incidence)
     {
         return Ok(complete);
     }
-    let regions = region_members::resolve_partition(
-        stream, profile, sketch, curves, entities, tolerance, work, ctx,
-    )?;
-    work.finish_selection();
+    let regions =
+        region_members::resolve_partition(stream, profile, sketch, curves, entities, resolution)?;
+    resolution.profile_work.finish_selection();
     Ok(regions)
 }
 
@@ -6190,17 +6194,18 @@ pub(crate) fn bind_loft_and_revolve_sketch_selections(
                         source,
                         resolution.curve_identities,
                         resolution.sketch_entities,
-                        scoped.linear_tolerance,
-                        profile_work,
-                        scoped.ctx,
+                        ProfilePartitionResolution {
+                            linear_tolerance: scoped.linear_tolerance,
+                            profile_work,
+                            ctx: scoped.ctx,
+                        },
                     )?
                     .and_then(|regions| PlanarProfileRef::sketch_regions(sketch, regions).ok())
                     {
                         Some(selected) => {
-                            if profile
-                                .planar_region_selection()
-                                .is_some_and(|selection| selection.has_extended_incidence())
-                            {
+                            if profile.planar_region_selection().is_some_and(
+                                DesignSketchProfileRegionSelection::has_extended_incidence,
+                            ) {
                                 inferred.insert(group.id.clone());
                             }
                             Some(selected)

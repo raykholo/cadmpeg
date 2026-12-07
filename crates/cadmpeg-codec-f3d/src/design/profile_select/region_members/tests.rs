@@ -393,7 +393,16 @@ fn a_two_member_counted_revolve_ring_selects_trimmed_pieces() {
     crate::test_support::with_decode_context(|ctx| {
         let work = crate::design::geometry::ProfileGeometryWork::new();
         let selected = crate::design::profile_select::resolved_sketch_profile_regions(
-            "stream", &profile, &sketch, &curves, &entities, 1.0e-7, &work, ctx,
+            "stream",
+            &profile,
+            &sketch,
+            &curves,
+            &entities,
+            crate::design::profile_select::ProfilePartitionResolution {
+                linear_tolerance: 1.0e-7,
+                profile_work: &work,
+                ctx,
+            },
         )
         .unwrap()
         .unwrap();
@@ -414,6 +423,14 @@ fn a_two_member_counted_revolve_ring_selects_trimmed_pieces() {
         assert!((start - 0.25).abs() < 1.0e-7);
         assert!((end - 0.75).abs() < 1.0e-7);
         assert!(!line.reversed);
+        let circle = outer_boundary
+            .iter()
+            .find(|usage| usage.entity == *entities[0].id())
+            .unwrap();
+        let [start, end] = circle.parameter_range.endpoints();
+        assert!(start.abs() < 1.0e-7);
+        assert!((end - std::f64::consts::PI).abs() < 1.0e-7);
+        assert!(!circle.reversed);
         assert!(work.losses().iter().any(|loss| loss.code
             == crate::loss::F3dLossCode::FeatureProfilePiecePartitionAssumed.kind()));
     });
@@ -428,7 +445,16 @@ fn a_counted_revolve_ring_with_a_wrong_partition_selects_nothing() {
         let work = crate::design::geometry::ProfileGeometryWork::new();
         assert!(
             crate::design::profile_select::resolved_sketch_profile_regions(
-                "stream", &profile, &sketch, &curves, &entities, 1.0e-7, &work, ctx,
+                "stream",
+                &profile,
+                &sketch,
+                &curves,
+                &entities,
+                crate::design::profile_select::ProfilePartitionResolution {
+                    linear_tolerance: 1.0e-7,
+                    profile_work: &work,
+                    ctx,
+                },
             )
             .unwrap()
             .is_none()

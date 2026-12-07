@@ -405,29 +405,26 @@ pub(super) fn resolve_arc_bridges(
 #[cfg(test)]
 mod tests;
 
+type CountedMemberRing = Vec<(SketchEntityUse, [u32; 2])>;
+
 fn counted_rings(
     stream: &str,
     profile: &DesignSketchProfileOperand,
     sketch: &Sketch,
     curves: &[SketchCurveIdentity],
     entities: &[SketchEntity],
-) -> Option<Vec<Vec<(SketchEntityUse, [u32; 2])>>> {
+) -> Option<Vec<CountedMemberRing>> {
     let selection = profile.planar_region_selection()?;
     let Ok(owner) = u32::try_from(profile.entity_id.suffix()) else {
         return None;
     };
-    let Some(regions) = selection.resolution_regions() else {
-        return None;
-    };
+    let regions = selection.resolution_regions()?;
     let mut rings = Vec::new();
     for region in regions {
         let mut members = Vec::new();
         for member in &region.members {
-            let Some(entity) =
-                sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)
-            else {
-                return None;
-            };
+            let entity =
+                sketch_profile_member_entity(stream, owner, member, sketch, curves, entities)?;
             members.push((
                 SketchEntityUse {
                     entity: entity.clone(),
@@ -447,9 +444,7 @@ pub(super) fn resolve_partition(
     sketch: &Sketch,
     curves: &[SketchCurveIdentity],
     entities: &[SketchEntity],
-    tolerance: f64,
-    work: &crate::design::geometry::ProfileGeometryWork,
-    ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+    resolution: super::ProfilePartitionResolution<'_>,
 ) -> Result<Option<Vec<crate::design::profiles::SketchProfileRegion>>, CodecError> {
     let Some(rings) = counted_rings(stream, profile, sketch, curves, entities) else {
         return Ok(None);
@@ -459,9 +454,9 @@ pub(super) fn resolve_partition(
         entities,
         &rings,
         &unnamed_curves(curves, sketch, entities),
-        tolerance,
-        work,
-        ctx,
+        resolution.linear_tolerance,
+        resolution.profile_work,
+        resolution.ctx,
     )?
     else {
         return Ok(None);
@@ -469,6 +464,6 @@ pub(super) fn resolve_partition(
     if selected.crossing_runs_assumed() || selected.coincident || selected.island_absence {
         return Ok(None);
     }
-    work.note_piece_partition_assumed();
+    resolution.profile_work.note_piece_partition_assumed();
     Ok(Some(selected.regions))
 }
