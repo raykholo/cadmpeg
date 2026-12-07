@@ -2224,45 +2224,87 @@ name = "sheet_short_dimension_prefix"
 kind = "byte"
 section = "14.2"
 anchor = "dimensions at `E + 20`"
-size = 20
+size = 36
 
 [[record.gap]]
 offset = 0
 size = 20
-note = "Opaque prefix selected by the sheet selector."
+note = "Reference-sequence terminator, prefix-form selector, and opaque property block. Relative to E."
+
+[[record.field]]
+name = "height"
+offset = 20
+type = "f64"
+source = "spec"
+anchor = "| 0 | `f64` height in metres |"
+
+[[record.field]]
+name = "width"
+offset = 28
+type = "f64"
+source = "spec"
+anchor = "| 8 | `f64` width in metres |"
 
 [[record]]
 name = "sheet_long_dimension_prefix"
 kind = "byte"
 section = "14.2"
 anchor = "dimensions at `E + 110`"
-size = 110
+size = 126
 
 [[record.gap]]
 offset = 0
 size = 110
-note = "Opaque prefix selected by the sheet selector."
+note = "Reference-sequence terminator, prefix-form selector, and opaque property block. Relative to E."
+
+[[record.field]]
+name = "height"
+offset = 110
+type = "f64"
+source = "spec"
+anchor = "| 0 | `f64` height in metres |"
+
+[[record.field]]
+name = "width"
+offset = 118
+type = "f64"
+source = "spec"
+anchor = "| 8 | `f64` width in metres |"
 
 [[record]]
 name = "sheet_short_name_prefix"
 kind = "byte"
 section = "14.2"
-anchor = "name count at `D + 57`"
-size = 57
+anchor = "Zero puts the name count at `D + 57`"
+size = 61
 
 [[record.gap]]
 offset = 0
 size = 57
-note = "Opaque prefix selected by the sheet selector."
+note = "Dimension pair, name-prefix selector, and unresolved properties. Relative to D."
+
+[[record.field]]
+name = "name_count"
+offset = 57
+type = "u32"
+source = "spec"
+anchor = "Zero puts the name count at `D + 57`"
 
 [[record]]
 name = "sheet_long_name_prefix"
 kind = "byte"
 section = "14.2"
-anchor = "name count at `D + 75`"
-size = 75
+anchor = "puts the name count at `D + 75`"
+size = 79
 
 [[record.gap]]
 offset = 0
 size = 75
-note = "Opaque prefix selected by the sheet selector."
+note = "Dimension pair, name-prefix selector, 18-byte extension, and unresolved properties. Relative to D."
+
+[[record.field]]
+name = "name_count"
+offset = 75
+type = "u32"
+source = "spec"
+anchor = "puts the name count at `D + 75`"

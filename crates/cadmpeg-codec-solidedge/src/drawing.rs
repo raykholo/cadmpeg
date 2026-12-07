@@ -100,7 +100,7 @@ fn transfer(cluster: &Cluster<'_>, types: &TypeTable, ir: &mut CadIr, losses: &m
             losses.push(Loss::DrawingSheetPrefixUnread.note("sheet group count is unread"));
             continue;
         };
-        let room = object.bytes.len().checked_sub(group::LEN).unwrap_or(0) / 4;
+        let room = object.bytes.len().saturating_sub(group::LEN) / 4;
         if count > room {
             losses
                 .push(Loss::DrawingSheetReferenceUnresolved.note("sheet group list is truncated"));
@@ -150,8 +150,8 @@ fn sheet(bytes: &[u8], losses: &mut Vec<LossNote>) -> (Option<String>, Option<Sh
             e = e.checked_add(4)?;
         }
         let skip = match View::u32_le_at(bytes, e.checked_add(end::FORM)?)? {
-            0 => short_dim::LEN,
-            1 => long_dim::LEN,
+            0 => short_dim::HEIGHT,
+            1 => long_dim::HEIGHT,
             _ => return None,
         };
         e.checked_add(skip)
@@ -181,8 +181,8 @@ fn sheet(bytes: &[u8], losses: &mut Vec<LossNote>) -> (Option<String>, Option<Sh
     }
     let text = (|| {
         let skip = match *bytes.get(d.checked_add(locator::EXTENSION)?)? {
-            0 => short_name::LEN,
-            1 => long_name::LEN,
+            0 => short_name::NAME_COUNT,
+            1 => long_name::NAME_COUNT,
             _ => return None,
         };
         let n = d.checked_add(skip)?;

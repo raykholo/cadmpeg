@@ -919,44 +919,50 @@ Unstated regions:
 
 ## `sheet_short_dimension_prefix`
 
-Spec §14.2 · layout: byte offsets · size: 20 B
+Spec §14.2 · layout: byte offsets · size: 36 B
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 20 | 8 | `height` | `f64` | little | spec | \| 0 \| `f64` height in metres \| |
+| 28 | 8 | `width` | `f64` | little | spec | \| 8 \| `f64` width in metres \| |
 
 Unstated regions:
 
-- `0..20` (20 B): Opaque prefix selected by the sheet selector.
+- `0..20` (20 B): Reference-sequence terminator, prefix-form selector, and opaque property block. Relative to E.
 
 ## `sheet_long_dimension_prefix`
 
-Spec §14.2 · layout: byte offsets · size: 110 B
+Spec §14.2 · layout: byte offsets · size: 126 B
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 110 | 8 | `height` | `f64` | little | spec | \| 0 \| `f64` height in metres \| |
+| 118 | 8 | `width` | `f64` | little | spec | \| 8 \| `f64` width in metres \| |
 
 Unstated regions:
 
-- `0..110` (110 B): Opaque prefix selected by the sheet selector.
+- `0..110` (110 B): Reference-sequence terminator, prefix-form selector, and opaque property block. Relative to E.
 
 ## `sheet_short_name_prefix`
 
-Spec §14.2 · layout: byte offsets · size: 57 B
+Spec §14.2 · layout: byte offsets · size: 61 B
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 57 | 4 | `name_count` | `u32` | little | spec | Zero puts the name count at `D + 57` |
 
 Unstated regions:
 
-- `0..57` (57 B): Opaque prefix selected by the sheet selector.
+- `0..57` (57 B): Dimension pair, name-prefix selector, and unresolved properties. Relative to D.
 
 ## `sheet_long_name_prefix`
 
-Spec §14.2 · layout: byte offsets · size: 75 B
+Spec §14.2 · layout: byte offsets · size: 79 B
 
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 75 | 4 | `name_count` | `u32` | little | spec | puts the name count at `D + 75` |
 
 Unstated regions:
 
-- `0..75` (75 B): Opaque prefix selected by the sheet selector.
+- `0..75` (75 B): Dimension pair, name-prefix selector, 18-byte extension, and unresolved properties. Relative to D.
