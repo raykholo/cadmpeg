@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Sketches (`docs/formats/solidedge.md` §5): the profile a feature consumes,
 //! stated as one planar design sketch on the stored frame with its lines,
-//! circles, arcs and hole positions. Constraints and dimensions are not read.
+//! circles, arcs and hole positions. Dimension driving states are retained as native options.
 //!
 //! A profile that does not read is a loss and the rest of the document still
 //! projects. Stored lengths are metres; the design states millimetres.
@@ -176,6 +176,7 @@ enum Member {
     Keypoint,
     /// A constraint, a dimension or another item that is not read.
     Other,
+    Dimension(bool),
     /// A curve member whose values do not read, or a member the cluster does
     /// not hold.
     Unread,
@@ -194,6 +195,9 @@ fn member(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Member {
         ARC_CLASS => arc(object.bytes),
         HOLE_2D_CLASS => hole_position(object.bytes),
         KEYPOINT_CLASS => return Member::Keypoint,
+        "CLSID_JDim" => {
+            return crate::dimension::driving(object.bytes).map_or(Member::Other, Member::Dimension)
+        }
         _ => return Member::Other,
     };
     read.map_or(Member::Unread, Member::Curve)
@@ -206,6 +210,7 @@ struct Profile {
     curves: Vec<(u32, PlanarCurve)>,
     /// Members that are constraints, dimensions or other items.
     unstated: usize,
+    dimension_states: NativeOptions,
     /// Members that name a curve whose values do not read.
     unread: usize,
 }
@@ -235,6 +240,7 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         frame,
         curves: Vec::new(),
         unstated: 0,
+        dimension_states: NativeOptions::new(),
         unread: 0,
     };
     let mut seen = BTreeSet::new();
@@ -250,6 +256,20 @@ fn read_profile(cluster: &Cluster<'_>, types: &TypeTable, id: u32) -> Result<Pro
         match member(cluster, types, member_id) {
             Member::Curve(curve) => profile.curves.push((member_id, curve)),
             Member::Keypoint => {}
+            Member::Dimension(driving) => {
+                if let Some(key) = CodecName::new(
+                    &cadmpeg_ir::codec_id!("solidedge"),
+                    &format!("dimension-{member_id}-driving"),
+                ) {
+                    profile.dimension_states.insert(
+                        key,
+                        NativeOption::Bool(cadmpeg_ir::design::dimension::Dimension::Literal(
+                            driving,
+                        )),
+                    );
+                }
+                profile.unstated += 1;
+            }
             Member::Other => profile.unstated += 1,
             Member::Unread => profile.unread += 1,
         }
@@ -337,6 +357,7 @@ pub(crate) fn project(
     let mut sketches = Vec::new();
     let mut entities = Vec::new();
     let mut unstated = 0_usize;
+    let mut dimension_states_retained = false;
     for entry in listed {
         let Kind::Function(Some(_)) = &entry.kind else {
             continue;
@@ -385,6 +406,7 @@ pub(crate) fn project(
         unstated = unstated
             .checked_add(profile.unstated)
             .ok_or_else(|| CodecError::malformed("sketch member count overflows"))?;
+        dimension_states_retained |= !profile.dimension_states.is_empty();
         ctx.charge_entities(1, "project Solid Edge sketch")?;
         let id = sketch_id(profile_id);
         sketches.push(Sketch {
@@ -399,7 +421,7 @@ pub(crate) fn project(
                 state: None,
                 status: EvaluationStatus::Current,
             },
-            native_options: BTreeMap::new(),
+            native_options: profile.dimension_states,
             source_settings: BTreeMap::new(),
             native_ref: None,
         });
@@ -420,9 +442,14 @@ pub(crate) fn project(
         }
     }
     if unstated > 0 {
+        let detail = if dimension_states_retained {
+            "not fully read; dimension driving states are retained in sketch native options"
+        } else {
+            "not read; the sketches state their curves only"
+        };
         losses.push(SolidEdgeLossCode::SketchRelationsUnread.note(format!(
             "{unstated} profile member(s) are constraints, dimensions or other items that are \
-             not read; the sketches state their curves only"
+             {detail}"
         )));
     }
     sketches.sort_by(|a, b| a.id.cmp(&b.id));

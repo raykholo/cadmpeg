@@ -100,17 +100,13 @@
 
 **Need.** For each of plane, cylinder face and edge selections, a document pair that differs only in the selected entity.
 
-### DR-1099. Axial normal sense and driven dimensions
+### DR-1099. Axial normal sense
 
-**Question.** Which field states axial normal sense, and which dimension field states driving or driven status?
+**Question.** Which field states axial normal sense?
 
-**Known.** The axial flags include `0x80003000`. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. Planar flag bit `0x4` states a free offset. Angular operand direction bytes are `2` and `3` for original and reversed directions.
+**Known.** An axial relation has class `CLSID_JAsmAxialConstraint`. Its flag word is at object offset 36. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. The constraints collection stores ordered relation identifiers after its count.
 
-**Need.** Build a grounded block and a pin with one axial relation. Save aligned, opposed and unspecified orientations with rotation free. Save an aligned relation changed through Flip, and repeat aligned and opposed orientations with coordinate-system axes on both operands. Reopen each save and read the orientation and solved operand axes. Compare the relation reached through the relation list, its class, flags and operand pick objects. Record the flag mask and its polarity for each orientation.
-
-Build one closed rectangular sketch with a line-length dimension. Save driving and driven states with the same dimension value. Create the driven state both before and after dimension creation. Repeat the driving and driven states with the profile consumed by an extrusion. Save a driving dimension with only its value changed. Reopen each save and read the constraint state. Compare the dimension reached through the profile, its class, state fields and value. Include an unchanged save for each context. Record the state mask and its polarity independently of the dimension value.
-
-**Note.** A differing byte range identifies a candidate field. Its offset and length do not state the bit mask, polarity, class or relation membership.
+**Need.** Build a grounded block and a pin with one axial relation and free rotation. Save aligned, opposed and unspecified orientations, an aligned relation changed through Flip, and an unchanged aligned control. Repeat aligned and opposed states with coordinate-system axes on both operands. Reopen each save and read the solved operand axes and orientation. Resolve the constraints collection entries to the axial class and compare the referenced pick objects and flag bits. Check the collection entry boundary and identifier width before comparison.
 
 ### DR-1065. Relation kinds not read
 

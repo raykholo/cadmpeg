@@ -1571,3 +1571,23 @@ offset = 28
 type = "u32"
 source = "spec"
 anchor = "| 28 | `u32` name count `n` |"
+
+[[record]]
+name = "profile_dimension_state"
+kind = "byte"
+parsed_by = "crates/cadmpeg-codec-solidedge/src/dimension.rs"
+section = "7.1"
+anchor = "A `CLSID_JDim` member of a `CLSID_JProfile2d` list stores a `u32` state"
+size = 16
+
+[[record.gap]]
+offset = 0
+size = 12
+note = "§7.1 states no field before the profile dimension state."
+
+[[record.field]]
+name = "state"
+offset = 12
+type = "u32"
+source = "spec"
+anchor = "at object offset 12. Bit `0x01000000` is set for a driving dimension and"

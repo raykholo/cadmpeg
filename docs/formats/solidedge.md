@@ -430,6 +430,11 @@ the object it dimensions at offset `p`, then a `u32` type code. The `u32` at
 `p` + 50 is `T` again, and the `f64` at `p` + 54 is the value. `p` is 148 in
 the 459-byte and 466-byte layouts and 144 in the 455-byte layout.
 
+A `CLSID_JDim` member of a `CLSID_JProfile2d` list stores a `u32` state
+at object offset 12. Bit `0x01000000` is set for a driving dimension and
+clear for a driven dimension. This state is independent of the dimension
+value and applies to both sketch and consumed feature profiles.
+
 ### 7.2 Holes
 
 A `CLSID_JMPart` feature with function `JMHoleFunction` stores these object

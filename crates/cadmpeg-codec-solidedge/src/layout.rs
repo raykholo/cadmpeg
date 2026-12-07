@@ -520,3 +520,11 @@ pub(crate) mod parts_lite_body_entry {
     /// Offset of `name_count` (`u32`, little-endian). Spec §12.2.
     pub(crate) const NAME_COUNT: usize = 28;
 }
+
+/// Byte offsets for the `profile_dimension_state` record.
+///
+/// Spec §7.1. Record length 16 B.
+pub(crate) mod profile_dimension_state {
+    /// Offset of `state` (`u32`, little-endian). Spec §7.1.
+    pub(crate) const STATE: usize = 12;
+}

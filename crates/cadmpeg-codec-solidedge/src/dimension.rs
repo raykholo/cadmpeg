@@ -49,3 +49,27 @@ fn read(bytes: &[u8], form: &Form) -> Option<f64> {
 pub(crate) fn value(bytes: &[u8]) -> Option<f64> {
     FORMS.iter().find_map(|form| read(bytes, form))
 }
+
+/// Driving state of a dimension in a profile member list (§7.1).
+pub(crate) fn driving(bytes: &[u8]) -> Option<bool> {
+    View::u32_le_at(bytes, crate::layout::profile_dimension_state::STATE)
+        .map(|state| state & 0x0100_0000 != 0)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn profile_dimension_driving_bit_is_independent_of_other_state_bits() {
+        for (state, expected) in [
+            (0x8100_0000_u32, true),
+            (0x8000_0000, false),
+            (0x0100_0000, true),
+            (0, false),
+        ] {
+            let mut bytes = [0; 16];
+            bytes[12..16].copy_from_slice(&state.to_le_bytes());
+            assert_eq!(super::driving(&bytes), Some(expected));
+        }
+        assert_eq!(super::driving(&[0; 15]), None);
+    }
+}
