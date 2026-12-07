@@ -106,7 +106,11 @@
 
 **Known.** The axial flags include `0x80003000`. Bit `0x8` locks rotation. Placement relation state `0x80000200` states suppression. Planar flag bit `0x4` states a free offset. Angular operand direction bytes are `2` and `3` for original and reversed directions.
 
-**Need.** Save a dimension with each constraint state, reopen it, and read its constraint state. Save axial relations with opposed and aligned axes and read the solved axes. Compare the dimension and operand records.
+**Need.** Build a grounded block and a pin with one axial relation. Save aligned, opposed and unspecified orientations with rotation free. Save an aligned relation changed through Flip, and repeat aligned and opposed orientations with coordinate-system axes on both operands. Reopen each save and read the orientation and solved operand axes. Compare the relation reached through the relation list, its class, flags and operand pick objects. Record the flag mask and its polarity for each orientation.
+
+Build one closed rectangular sketch with a line-length dimension. Save driving and driven states with the same dimension value. Create the driven state both before and after dimension creation. Repeat the driving and driven states with the profile consumed by an extrusion. Save a driving dimension with only its value changed. Reopen each save and read the constraint state. Compare the dimension reached through the profile, its class, state fields and value. Include an unchanged save for each context. Record the state mask and its polarity independently of the dimension value.
+
+**Note.** A differing byte range identifies a candidate field. Its offset and length do not state the bit mask, polarity, class or relation membership.
 
 ### DR-1065. Relation kinds not read
 
