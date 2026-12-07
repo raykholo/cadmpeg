@@ -1963,3 +1963,5 @@ fn extent_and_hole_form_type_values_follow_the_segment_major_version() {
         assert_eq!(crate::feature::hole_type_value(major), hole, "{major}");
     }
 }
+
+mod sheet_cut;
