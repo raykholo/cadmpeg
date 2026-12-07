@@ -671,40 +671,6 @@ fn current_records(ir: &CadIr, bodies: &[BodyId]) -> Result<Topology, CodecError
     Ok(topology)
 }
 
-pub(super) fn group_evaluation(
-    ctx: &DecodeContext<'_>,
-    ir: &mut CadIr,
-    scope: &ProductDefinitionId,
-    current: &cadmpeg_ir::design::evaluation::CurrentState,
-) -> Result<(), CodecError> {
-    let records = current_records(ir, &current.bodies)?;
-    let keys = current
-        .bodies
-        .iter()
-        .filter_map(|body| id_key(body.as_str()).rsplit_once(':'))
-        .map(|(key, _)| key)
-        .collect::<BTreeSet<_>>();
-    if let Some(key) = keys.first() {
-        ctx.charge_entities(1, "state a FreeCAD Group member state")?;
-        ir.design.evaluations.push(Evaluation {
-            id: evaluation_id(key)?,
-            scope: scope.clone(),
-            configuration: None,
-            of: Evaluated::State(current.at.clone()),
-            status: current.status,
-            content: Some(StateContent {
-                base: StateBase::Empty,
-                delta: StateDelta {
-                    records,
-                    ..StateDelta::default()
-                },
-            }),
-            native_ref: None,
-        });
-    }
-    Ok(())
-}
-
 /// The records of one arena, each as its id and its wire value without the
 /// `id` field.
 type Records = Vec<(String, Value)>;
