@@ -4193,15 +4193,15 @@ class AssemblyRun:
             info.ids[n]: {"value": str(bool(value)).lower()} for n in names}},
             "setting suppression on %s" % ", ".join(names))
 
-    def move(self, info, placements, force=False):
-        """Absolute transforms, one call per distinct transform; an identity placement is where an instance starts."""
+    def move(self, info, placements, force=False, relative_names=()):
+        """Place instances, grouping by transform and mode; new subassemblies move relative to their inserted pose."""
         groups = {}
         for name, (rot, t) in placements.items():
             if force or not is_identity(rot, t):
-                groups.setdefault(tuple(transform_16(rot, t)), []).append(name)
-        for flat, names in groups.items():
+                groups.setdefault((name in relative_names, tuple(transform_16(rot, t))), []).append(name)
+        for (relative, flat), names in groups.items():
             self.post(info, ASM_TRANSFORMS, {"occurrences": [{"path": [info.ids[n]]} for n in names], "transform": list(flat),
-                                             "isRelative": False}, "placing %s" % ", ".join(names))
+                                             "isRelative": relative}, "placing %s" % ", ".join(names))
 
     def new_instance_id(self, info, out, before, name):
         """The id of the instance an insert just made: from the insert's answer, else the one new rootAssembly.instances id."""
@@ -4347,7 +4347,8 @@ class AssemblyRun:
             linked.version_id = updated
             measured, _ = linked.measure()
             check_expect(self.components[edit["becomes"]].get("expect"), measured)
-        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed})
+        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"] if i["name"] not in placed},
+                  relative_names={i["name"] for i in plan["inserts"] if i["kind"] != "part"})
         for mirror in plan["mirrors"]:
             comp = mirror["component"]
             axis = "XYZ".index(mirror["plane"]["normal"])
