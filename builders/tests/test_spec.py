@@ -72,7 +72,7 @@ def booklet_rows(app):
         # An assembly row the booklet marks "... only" belongs to the programs it names (A24 names Solid Edge, Onshape, ...);
         # the marked sheet-metal rows (S08 to S15) are common recipes, built from the Inventor spec.
         marked = marked_programs(text)
-        named = not marked or (rid[0] in 'PA' and PROGRAM_NAMES.get(app) in marked)
+        named = not marked or (rid[0] in 'AP' and PROGRAM_NAMES.get(app) in marked)
         if app in ('solidworks', 'solidedge', 'onshape', 'alibre', 'nx') and section == 'inventor':
             include = rid[0] in 'PSA' and named
         if app == 'onshape' and section == 'inventor':
@@ -235,7 +235,7 @@ class SpecTests(unittest.TestCase):
             self.assertEqual((kit/'README.md').read_bytes(),
                              (core.BUILDERS/'docs'/'solidworks-cam.md').read_bytes())
             totals = json.loads((Path(folder)/'coverage.json').read_text())
-            self.assertEqual(set(totals), set(core.APPS) | {'freecad', 'creo'})
+            self.assertEqual(set(totals), set(core.APPS) | {'freecad', 'creo', 'catia'})
             self.assertEqual((core.BUILDERS/'dist/coverage.json').read_bytes(),
                              (Path(folder)/'coverage.json').read_bytes())
             table = (core.BUILDERS/'COVERAGE.md').read_text()
@@ -244,7 +244,7 @@ class SpecTests(unittest.TestCase):
                 # Fusion also reports the common recipes it makes or declines (emit_fusion.design_ids).
                 if app == 'freecad':
                     expected = len(emitter.capability(self.specs))
-                elif app == 'creo':
+                elif app in ('creo', 'catia'):
                     expected = len(emitter.designs())
                 else:
                     expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
@@ -275,7 +275,7 @@ class SpecTests(unittest.TestCase):
                     relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
                     if relative == 'inventor/Inventor-builder-latest.zip':
                         continue  # assembled at deploy time by builders/package/inventor_bundle.py, never stored in git
-                    self.assertRegex(relative, r'\A(?:inventor|solidworks|solidworks-cam|fusion|solidedge|onshape|alibre|nx|freecad|creo)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs)\Z')
+                    self.assertRegex(relative, r'\A(?:inventor|solidworks|solidworks-cam|fusion|solidedge|onshape|alibre|nx|freecad|creo|catia)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs|CATScript)\Z')
                     self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
 
     def test_unsafe_output_paths_rejected(self):

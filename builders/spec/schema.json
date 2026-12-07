@@ -735,6 +735,7 @@
         "name": {
           "type": "string"
         },
+        "body_scope": {"enum": ["all", "second"]},
         "profile": {},
         "distance": {
           "type": "number"
@@ -1676,6 +1677,33 @@
             "string",
             "null"
           ]
+        },
+        "answer_key": {
+          "type": "object",
+          "properties": {
+            "geometry_of": {
+              "type": "string",
+              "pattern": "^[a-z]$"
+            },
+            "not_applied": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            },
+            "note": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "geometry_of",
+            "not_applied",
+            "note"
+          ],
+          "additionalProperties": false
         }
       },
       "required": []

@@ -15,7 +15,7 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.12.04.5'
+BUILDER_VERSION = '2026.12.07.1'
 LAST_PUBLISHED = '2026.11.26.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
@@ -40,6 +40,7 @@ SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fi
                            'pattern_rect', 'pattern_circ', 'shell', 'loft', 'sweep', 'assembly', 'app_specific',
                            'sheetmetal'))
 UNSUPPORTED_OPS = {
+    'thread': 'No native standard-table Thread feature adapter is implemented; a helix or sweep would not preserve the requested thread construction.',
 }
 # app_specific operations: name -> None (built) or the reason it is not.
 APP_OPS = {
@@ -104,6 +105,9 @@ def _design_why(design):
     seen_unfold = False
     for op in _walk(design['ops']):
         t = op.get('type')
+        if op.get('body_scope'):
+            return ('FreeCAD PartDesign has no Feature scope on a cut: a Pocket changes only its own Body, so a cut that chooses which '
+                    'solids it touches cannot be stored; the booklet asks for this design only in Inventor, SolidWorks, Fusion, Solid Edge and Onshape')
         if t == 'sheetmetal':
             reason = _sheet_op_why(op, seen_unfold)
             if reason:
@@ -149,8 +153,9 @@ def _designs(specs):
             continue
         for design in core.iter_recipes(spec):
             if design['id'][0] in FAMILIES and design['id'] not in seen:
-                if app == 'fusion':
-                    # The Fusion spec's scripted flag and reason describe Fusion's API, not FreeCAD's.
+                if app in ('inventor', 'fusion'):
+                    # The Inventor and Fusion specs' scripted flags and reasons describe their own APIs, not
+                    # FreeCAD's: FreeCAD's verdict comes from the operations (see _design_why).
                     design['scripted'], design['why_not'] = True, ''
                 seen[design['id']] = design
     for path in (N_SPEC, ASM_SPEC):

@@ -503,7 +503,43 @@
   "scripted": true,
   "why_not": ""
  },
+ "P17a": {
+  "scripted": false,
+  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ },
+ "P17b": {
+  "scripted": false,
+  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ },
+ "P17c": {
+  "scripted": false,
+  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ },
+ "P17d": {
+  "scripted": false,
+  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ },
+ "P17e": {
+  "scripted": false,
+  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ },
+ "P17f": {
+  "scripted": false,
+  "why_not": "Cosmetic Thread and Thread feature adapters require documented selection marks and standard-table profile mapping; this builder has neither adapter."
+ },
+ "P18a": {
+  "scripted": true,
+  "why_not": ""
+ },
  "P19a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P20b": {
   "scripted": true,
   "why_not": ""
  },
@@ -557,33 +593,33 @@
  },
  "S03a": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S03b": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S03c": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S03d": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S03e": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S03f": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S04a": {
   "scripted": true,
@@ -615,8 +651,8 @@
  },
  "S05a": {
   "min_version": 2022,
-  "scripted": false,
-  "why_not": "sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision 26"
+  "scripted": true,
+  "why_not": ""
  },
  "S06a": {
   "scripted": true,

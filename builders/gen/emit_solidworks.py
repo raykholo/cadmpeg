@@ -427,6 +427,10 @@ def _designs(spec):
         for d in iter_recipes(spec):
             design = dict(id=d['id'], scripted=d['scripted'], why_not=d.get('why_not', ''),
                           expect=_checked_expect(d.get('expect')), ops=_name_part_files(d['id'], _normalise_ops(d['ops'])))
+            # The corner-relief parts are one solid. The shared answer key (expect.json) states no
+            # solid count for them, so the SolidWorks front ends add the read-back here.
+            if d['id'] in ('S03a', 'S03b', 'S03c', 'S03d', 'S03e', 'S03f', 'S05a'):
+                design['expect']['body_count'] = 1
             if assembly_key(d['id']):
                 design['placements'] = assembly_key(d['id'])
             elif _derived_placements(design['ops']):
@@ -491,8 +495,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.12.02.1'
-LAST_PUBLISHED = '2026.12.01.1'
+BUILDER_VERSION = '2026.12.07.1'
+LAST_PUBLISHED = '2026.12.04.1'
 
 
 def next_version(last_published=None, today=None):
@@ -1563,6 +1567,11 @@ def flange_bend_override(doc):
 def verify_expect(doc, expect):
     """Fail the recipe unless the built part matches expect.json; return what was measured."""
     failures, report = [], []
+    if 'body_count' in expect:
+        measured = len(solid_bodies(doc))
+        report.append('body_count=%d' % measured)
+        if measured != expect['body_count']:
+            failures.append('body_count %d, expected %d' % (measured, expect['body_count']))
     if 'volume' in expect:
         measured, expected = measured_volume(doc), float(expect['volume'])
         tolerance = max(0.05, 1e-4*abs(expected))
@@ -7169,9 +7178,15 @@ class Builder:
                     select(doc, resolve(doc, op['to_face']), True, 1)  # select() checks the selection itself
                 reverse = op.get('direction') == '-'
                 if operation(op) == 'cut':
+                    scoped = op.get('body_scope') == 'second'
+                    if scoped:
+                        body = self.reference('second').GetFaces()[0].GetBody()
+                        data = doc.SelectionManager.CreateSelectData()
+                        data.Mark = 8
+                        check(body.Select2(True, data), 'cut body scope selection failed')
                     feature = fm.FeatureCut4(True, False, reverse, end, 0, depth, depth,
                         False, False, False, False, 0.0, 0.0, False, False, False, False,
-                        False, True, True, True, True, False, 0, 0.0, False, False)
+                        False, op.get('body_scope') != 'all', not scoped, True, True, False, 0, 0.0, False, False)
                 else:
                     feature = fm.FeatureExtrusion3(True, False, reverse, end, 0, depth, depth,
                         False, False, False, False, 0.0, 0.0, False, False, False, False,
@@ -17161,6 +17176,15 @@ Private Sub VerifyEquations()
     Next i
 End Sub
 
+Private Sub SelectCutBody(ByVal bossFeature As Object)
+    Dim faces As Variant, body As Object, selection As Object
+    faces = bossFeature.GetFaces()
+    Set body = faces(LBound(faces)).GetBody()
+    Set selection = doc.SelectionManager.CreateSelectData()
+    selection.Mark = 8
+    If Not body.Select2(True, selection) Then Err.Raise 5, , "Cut body scope selection failed"
+End Sub
+
 Private Function NewestFeature() As Object
     ' A sheet-metal part keeps Flat-Pattern last and inserts features above it.
     Dim feature As Object
@@ -17275,6 +17299,14 @@ Private Function MeasuredExtreme(ByVal axisIndex As Long, ByVal side As Long) As
         first = False
     Next body
 End Function
+
+Private Sub ExpectBodyCount(ByVal expected As Long)
+    Dim bodies As Variant, measured As Long
+    bodies = SolidBodies()
+    measured = UBound(bodies) - LBound(bodies) + 1
+    checkReport = checkReport & " body_count=" & CStr(measured)
+    If measured <> expected Then checkFailures = checkFailures & "; body_count " & CStr(measured) & ", expected " & CStr(expected)
+End Sub
 
 Private Sub ExpectVolume(ByVal expected As Double)
     Dim measured As Double, tolerance As Double
@@ -20632,7 +20664,9 @@ def _vb_raw(ops, helpers):
             common = ', False, False, False, False, 0#, 0#, False, False, False, False, '
             boolean = op.get('operation', op.get('op_type', op.get('op', 'new')))
             if boolean == 'cut':
-                call = 'FeatureCut4(' + prefix + common + 'False, True, True, True, True, False, 0, 0#, False, False)'
+                if op.get('body_scope') == 'second':
+                    lines.append('    SelectCutBody Ref("second")')
+                call = 'FeatureCut4(' + prefix + common + 'False, ' + _vb(op.get('body_scope') != 'all') + ', ' + _vb(op.get('body_scope') != 'second') + ', True, True, False, 0, 0#, False, False)'
             else:
                 call = 'FeatureExtrusion3(' + prefix + common + _vb(boolean != 'new') + ', True, True, 0, 0#, False)'
             lines.append('    Set feature = doc.FeatureManager.' + call)
@@ -21080,6 +21114,8 @@ def vba_reserved_identifiers(vb):
 def _vb_checks(expect):
     """VBA expect.json checks; mirrors verify_expect in the Python front end."""
     checks = []
+    if 'body_count' in expect:
+        checks.append('ExpectBodyCount ' + str(expect['body_count']))
     if 'volume' in expect:
         checks.append('ExpectVolume ' + _vb(float(expect['volume'])))
     if 'bbox' in expect:

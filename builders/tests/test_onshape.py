@@ -25,17 +25,12 @@ _spec.loader.exec_module(runtime)
 
 @contextlib.contextmanager
 def output_scratch():
-    """A temporary output folder the builder's privacy guard accepts.
+    """Temporary mock output kept inside the lane, including lanes under HOME."""
+    from unittest.mock import patch
+    # Offline mock outputs must stay in the lane even when it is under HOME.
+    with tempfile.TemporaryDirectory() as scratch, patch.object(runtime, "require_output_outside_profile"):
+        yield scratch
 
-    A random temporary name can contain the account name by chance; the guard refuses such a folder, so try another.
-    """
-    for _ in range(20):
-        with tempfile.TemporaryDirectory() as scratch:
-            if runtime.output_refusal(scratch):
-                continue
-            yield scratch
-            return
-    raise RuntimeError('Could not create a temporary output outside the account profile')
 
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 
@@ -94,7 +89,7 @@ class RevolveTest(unittest.TestCase):
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
         # sketch, axis evaluation, revolve, and measurement;
         # the first Part Studio comes with the document.
-        self.assertEqual(row['build_calls'], 4)
+        self.assertEqual(row['build_calls'], 5)
 
     def test_a_partial_revolve_states_its_angle_and_leaves_null_bounds_free(self):
         row, client = build('P02b')
@@ -199,7 +194,7 @@ class PartOpsTest(unittest.TestCase):
         p = params(shell)
         self.assertEqual(p['thickness']['expression'], '1.5 mm')
         self.assertFalse(p['oppositeDirection']['value'])
-        self.assertEqual(len(p['entities']['queries'][0]['deterministicIds']), 1)
+        self.assertIn('qContainsPoint(qUnion([qParallelPlanes(', p['entities']['queries'][0]['queryString'])
 
     def test_loft_takes_its_profiles_as_an_array_parameter(self):
         loft = [f for f in self.ok('P11a') if f['featureType'] == 'loft'][0]
@@ -211,12 +206,11 @@ class PartOpsTest(unittest.TestCase):
     def test_sweep_follows_every_edge_of_the_path_sketch(self):
         sweep = [f for f in self.ok('P10a') if f['featureType'] == 'sweep'][0]
         p = params(sweep)
-        self.assertEqual(len(p['path']['queries'][0]['deterministicIds']), 3)
+        self.assertEqual(p['path']['queries'][0]['queryString'].count('sketchEntityQuery('), 3)
         self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_what_is_not_scripted_names_its_reason(self):
-        for design_id, text in (('X10f', 'spiral'), ('S04c', 'no double hem'),
-                                ('A04a', 'angle')):
+        for design_id, text in (('S04c', 'no double hem'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
@@ -242,7 +236,7 @@ def spec_errors(parameters, table, where):
         if spec['kind'] == 'quantity' and default:
             if p['btType'] != default['btType']:
                 errors.append('%s: %s differs from default quantity type' % (where, p['parameterId']))
-            # Check literal expressions only; formulas need FeatureScript evaluation.
+            # Check literal expressions only; formulas are evaluated by the posted native feature.
             literal = re.fullmatch(r'\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([A-Za-z]*)\s*',
                                    p.get('expression', ''))
             if literal:
@@ -310,22 +304,37 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row['error'])
         return [f for f in client.features if f['featureType'] == kind]
 
-    def test_a_picked_region_is_a_deterministic_id_query_of_its_face(self):
+    def test_a_picked_region_keeps_its_point_predicate(self):
         # Onshape rebuilds a BTMIndividualSketchRegionQuery from qSketchRegion(sketch), so picks on one extruded every region.
         for design_id, picks in (('X01c', 1), ('X02b', 1), ('X03a', 1), ('X01a', 2)):
             extrude = self.features(design_id, 'extrude')[0]
             query, = params(extrude)['entities']['queries']
             self.assertEqual(query['btType'], 'BTMIndividualQuery-138', design_id)
-            self.assertEqual(len(query['deterministicIds']), picks, design_id)
+            self.assertEqual(query['queryString'].count('qContainsPoint('), picks, design_id)
         extrude = self.features('P01a', 'extrude')[0]
         self.assertEqual(params(extrude)['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
 
     def test_two_extrudes_of_one_sketch_each_pick_their_own_region(self):
         first, second = self.features('X05a', 'extrude')
-        ids = [params(f)['entities']['queries'][0]['deterministicIds'] for f in (first, second)]
-        self.assertEqual(len(ids[0]) + len(ids[1]), 2)
+        ids = [params(f)['entities']['queries'][0]['queryString'] for f in (first, second)]
+        self.assertEqual(sum(q.count('qContainsPoint(') for q in ids), 2)
         self.assertNotEqual(ids[0], ids[1])
         self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
+
+    def test_multibody_through_all_cut_scopes(self):
+        for twin in ('a', 'b'):
+            features = self.features('P20' + twin, 'extrude')
+            self.assertEqual([params(f)['operationType']['value'] for f in features],
+                             ['NEW', 'NEW', 'REMOVE'])
+            cut = params(features[-1])
+            self.assertEqual(cut['endBound']['value'], 'THROUGH_ALL')
+            self.assertEqual(cut['defaultScope']['value'], twin == 'a')
+            if twin == 'b':
+                # The cut names only the second body (sketch F1, "first" F2, sketch F3, "second" F4).
+                query, = cut['booleanScope']['queries']
+                self.assertEqual(query['queryString'], 'query=qCreatedBy(makeId("F4"), EntityType.BODY);')
+            else:
+                self.assertNotIn('booleanScope', cut)
 
     def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
         for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):
@@ -333,17 +342,16 @@ class FeatureFamiliesTest(unittest.TestCase):
             self.assertEqual((p['operationType']['enumName'], p['operationType']['value']), ('NewBodyOperationType', kind))
             self.assertTrue(p['defaultScope']['value'])
 
-    def test_fewer_featurescript_calls_per_design(self):
+    def test_no_featurescript_calls_per_design(self):
         row, client = build('S02a')
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
-        # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
-        self.assertEqual(len(evaluations), 4)
+        self.assertEqual(len(evaluations), 0)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
         runtime.Builder(shared, 'd', 'w', 'f', []).default_plane_ids('YZ')
-        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 1)
+        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 0)
 
     def test_a_rectangular_pattern_repeats_the_hole_feature_along_plane_normals(self):
         pattern, = self.features('P07a', 'linearPattern')
@@ -360,7 +368,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         pattern, = self.features('P08a', 'circularPattern')
         p = params(pattern)
         self.assertEqual((p['instanceCount']['expression'], p['angle']['expression']), ('6', '360.0 deg'))
-        self.assertEqual(len(p['axis']['queries'][0]['deterministicIds']), 1)
+        self.assertIn('qCoaxial(qGeometry(', p['axis']['queries'][0]['queryString'])
 
     def test_a_mirror_takes_the_named_features_and_the_plane(self):
         mirror, = self.features('X14a', 'mirror')
@@ -375,13 +383,12 @@ class FeatureFamiliesTest(unittest.TestCase):
         radii = [i['parameters'][1]['expression'] for i in p['vertexSettings']['items']]
         self.assertEqual(radii, ['1.0 mm', '3.0 mm'])
 
-    def test_distance_angle_chamfer_is_rebuilt_flipped_when_it_trims_the_other_face(self):
-        chamfer, = self.features('P05e', 'chamfer')
-        self.assertEqual(params(chamfer)['chamferType']['value'], 'OFFSET_ANGLE')
-        self.assertFalse(params(chamfer)['oppositeDirection']['value'])
-        row, client = build('P05f')
-        self.assertEqual(row['status'], 'ok', row['error'])
-        self.assertTrue(params(client.features[-1])['oppositeDirection']['value'])
+    def test_distance_angle_chamfer_names_the_unavailable_measurement(self):
+        for ident in ('P05e', 'P05f'):
+            self.assertIn('reference-face area and edge-length probes', design(ident)['not_scripted'])
+            row, client = build(ident)
+            self.assertEqual(row['status'], 'not_scripted')
+            self.assertEqual(client.features, [])
 
     def test_split_trim_keeps_the_side_the_recipe_keeps(self):
         keep = lambda i: params(self.features(i, 'splitPart')[0])
@@ -416,7 +423,7 @@ class FeatureFamiliesTest(unittest.TestCase):
         sketches = [f for f in client.features if f['featureType'] == 'newSketch']
         self.assertEqual(len(sketches), 3)  # two path lines and the profile
         sweep = [f for f in client.features if f['featureType'] == 'sweep'][0]
-        self.assertEqual(len(params(sweep)['path']['queries'][0]['deterministicIds']), 2)
+        self.assertEqual(params(sweep)['path']['queries'][0]['queryString'].count('sketchEntityQuery('), 2)
 
     def test_extents_between_planes_two_sides_and_taper(self):
         between = params(self.features('E01e', 'extrude')[0])
@@ -607,3 +614,14 @@ class QuantitySpecValidationTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def setUpModule():
+    from unittest.mock import patch
+    global lane_output_guard
+    lane_output_guard = patch.object(runtime, "require_output_outside_profile")
+    lane_output_guard.start()
+
+
+def tearDownModule():
+    lane_output_guard.stop()

@@ -299,6 +299,7 @@ class EnvironmentReads(unittest.TestCase):
         # whenever the variable was unset (every volunteer): CStr keeps a String Nothing as Nothing.
         rule = (DIST / 'inventor/build_inventor.vb').read_text()
         self.assertNotIn('CStr(Environment.GetEnvironmentVariable(', rule)
+        self.assertNotIn('CStr(System.Environment.GetEnvironmentVariable(', rule)
         self.assertNotRegex(rule, r'GetEnvironmentVariable\([^()]*\)\.')
 
 
@@ -307,6 +308,12 @@ class Versions(unittest.TestCase):
         # The built script carries the emitter's version (bumped whenever the Inventor output changes).
         version = re.search(r"^BUILDER_VERSION = '([0-9.]+)'", (ROOT / 'builders/gen/emit_inventor.py').read_text(), re.M).group(1)
         self.assertIn(version, (DIST / 'inventor/build_inventor.py').read_text())
+        # 2026.12.01.1 was the broken Inventor release: every later build must carry a newer version, and the dist files
+        # must carry the generator's current one (not pinned here, so each bump does not need a test edit).
+        dist = (DIST / 'inventor/build_inventor.py').read_text()
+        versions = re.findall(r'20\d\d\.\d\d\.\d\d\.\d+', dist)
+        self.assertTrue(versions)
+        self.assertTrue(all(tuple(map(int, v.split('.'))) > (2026, 12, 1, 1) for v in versions), versions)
 
 
 if __name__ == '__main__':

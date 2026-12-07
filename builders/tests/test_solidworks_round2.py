@@ -42,8 +42,9 @@ class NativeRound2Tests(GeneratedSolidWorksTests):
 
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
-        self.assertEqual(len(designs), 178)
-        self.assertEqual(sum(d['scripted'] for d in designs), 163)
+        # P17a-f add six not-scripted thread designs.
+        self.assertEqual(len(designs), 187)
+        self.assertEqual(sum(d['scripted'] for d in designs), 166)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):
             reason = design['why_not'] if not design['scripted'] else ''
@@ -53,6 +54,16 @@ class NativeRound2Tests(GeneratedSolidWorksTests):
                 with self.assertRaisesRegex(self.scope['NotScripted'], '.+'):
                     self.scope['preflight'](design)
         lint_vba(macro)
+
+    def test_p17_threads_remain_explicitly_not_scripted(self):
+        by_id = {d['id']: d for d in self.scope['DESIGNS']}
+        for letter in 'abcdef':
+            with self.subTest(variant=letter):
+                design = by_id['P17' + letter]
+                self.assertFalse(design['scripted'])
+                self.assertIn('thread', design['why_not'].lower())
+                with self.assertRaises(self.scope['NotScripted']):
+                    self.scope['preflight'](design)
 
     def test_hole_wizard_simple_and_counterbore_dispatch(self):
         call = self.hole()

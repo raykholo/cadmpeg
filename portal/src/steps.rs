@@ -505,6 +505,9 @@ pub fn title(recipe: &str) -> &'static str {
         "P14" => "3D sketch sweep",
         "P15" => "Appearance",
         "P16" => "Pin",
+        "P17" => "Inch thread from the thread table",
+        "P18" => "Pattern a cut on an earlier body",
+        "P20" => "Through-all cut with a body scope",
         "S01" => "Sheet face",
         "S02" => "Flange",
         "S03" => "Two-edge flange corner",
@@ -608,7 +611,9 @@ pub fn title(recipe: &str) -> &'static str {
         "F44" => "Sheet-metal Face, material side",
         "F43" => "Nested external placements",
         "F45" => "Extrude up to another body",
+        "F47" => "Assembly constraints on existing parts",
         "F48" => "Revolve one of two touching regions",
+        "F49" => "Split body, then chamfer one half",
         "F51" => "Two-sided extrude through all, tapered",
         "D01" => "Block drawing",
         "D02" => "Two sheets",
@@ -1236,8 +1241,8 @@ mod tests {
         assert_eq!(step.extensions(), ["onshape-bundle"]);
         assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
         assert_eq!(section("O05"), "Onshape");
-        // Not in its builder's list (X10f), not an Onshape group (F01a), or not a twin (O01b).
-        for key in ["onshape:X10f", "onshape:F01a", "onshape:O01b"] {
+        // Not in its builder's list (P17f), not an Onshape group (F01a), or not a twin (O01b).
+        for key in ["onshape:P17f", "onshape:F01a", "onshape:O01b"] {
             assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for key in [
