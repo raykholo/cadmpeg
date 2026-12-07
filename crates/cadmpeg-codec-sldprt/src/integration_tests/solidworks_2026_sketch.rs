@@ -10,9 +10,9 @@ use std::io::Cursor;
 use std::path::Path;
 
 use cadmpeg_ir::codec::{Codec, DecodeOptions, DecodeResult};
-use cadmpeg_ir::features::profiles::{PlanarProfileRef, ProfileRef};
-use cadmpeg_ir::features::{FeatureDefinition, FeatureOperation};
-use cadmpeg_ir::sketches::SketchGeometryDefinition;
+use cadmpeg_ir::design::feature::FeatureOperation;
+use cadmpeg_ir::design::ops::sketch::{EntityDefinition, PlanarCurve};
+use cadmpeg_ir::design::selection::{PickTarget, Picks};
 
 use crate::loss::SldprtLossCode;
 use crate::SldprtCodec;
@@ -30,17 +30,17 @@ fn decode_p01a() -> DecodeResult {
 #[test]
 fn the_sketch_of_p01a_resolves_to_four_lines() {
     let result = decode_p01a();
-    let entities = &result.ir().model.sketch_entities;
+    let entities = &result.ir().design.sketch_entities;
     let mut lines = Vec::new();
     for entity in entities {
-        match entity.geometry.definition() {
-            SketchGeometryDefinition::Point { .. } => {}
-            SketchGeometryDefinition::Line { start, end } => {
-                let mut ends = [(start.u, start.v), (end.u, end.v)];
+        match &entity.definition {
+            EntityDefinition::Free(PlanarCurve::Point(_)) => {}
+            EntityDefinition::Free(PlanarCurve::Line { start, end }) => {
+                let mut ends = [(start.get().u, start.get().v), (end.get().u, end.get().v)];
                 ends.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
                 lines.push(ends);
             }
-            other => panic!("{}: unexpected geometry {other:?}", entity.id()),
+            other => panic!("{}: unexpected geometry {other:?}", entity.id),
         }
     }
     let corner = |u: f64, v: f64| (u * 10.0, v * 15.0);
@@ -63,7 +63,7 @@ fn the_sketch_of_p01a_resolves_to_four_lines() {
     let losses = &result.report().losses;
     for code in [
         SldprtLossCode::SketchHandleUnresolved,
-        SldprtLossCode::SketchNativeGeometry,
+        SldprtLossCode::DesignSketchEntityNative,
         SldprtLossCode::DesignFeatureUnresolved,
     ] {
         assert!(
@@ -91,21 +91,20 @@ fn the_extrusion_of_p01a_consumes_the_sketch_profile() {
     let result = decode_p01a();
     let profiles = result
         .ir()
-        .model
+        .design
         .features
         .iter()
-        .filter_map(|feature| match feature.evaluation.definition() {
-            FeatureDefinition::Operation(FeatureOperation::Extrude { profile, .. }) => {
-                Some(profile)
-            }
+        .filter_map(|feature| match &feature.definition.operation {
+            FeatureOperation::Extrude(extrude) => Some(&extrude.profile),
             _ => None,
         })
         .collect::<Vec<_>>();
     assert_eq!(profiles.len(), 1, "one extrusion");
     assert!(
-        !matches!(
-            profiles[0],
-            ProfileRef::Planar(PlanarProfileRef::Unresolved(_) | PlanarProfileRef::Native(_))
+        matches!(
+            &profiles[0].picks,
+            Picks::Named(picks) if !picks.as_slice().is_empty()
+                && picks.as_slice().iter().all(|pick| !matches!(pick.target, PickTarget::Native { .. }))
         ),
         "the profile is {:?}",
         profiles[0]
