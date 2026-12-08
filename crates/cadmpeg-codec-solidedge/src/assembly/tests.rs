@@ -503,6 +503,10 @@ fn mirror_definition_loss_keeps_the_independent_occurrence() {
             .iter()
             .find(|loss| loss.code.local_code() == "assembly.mirror-definition-unread")
             .expect("mirror definition loss");
+        match copy {
+            Some(copy) => assert!(loss.message.contains(&format!("links copy {copy:#x};"))),
+            None => assert!(loss.message.contains("copy link is unreadable")),
+        }
         for field in ["seed", "plane", "equal option", "local reversal"] {
             assert!(loss.message.contains(field));
         }
