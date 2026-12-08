@@ -483,7 +483,7 @@ pub(crate) fn project(
                                 "the first limit plane of feature object {:#x} ({function}) \
                                  does not read: {reason}",
                                 entry.object
-                            )))
+                            )));
                         }
                     }
                 }
