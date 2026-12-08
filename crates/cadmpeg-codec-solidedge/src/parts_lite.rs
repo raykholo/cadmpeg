@@ -97,6 +97,9 @@ mod tests {
                 Some(&true)
             );
             assert_eq!(losses.len(), 1);
+            let loss = cadmpeg_core::serde_erase::json::to_value(&losses[0])
+                .expect("selection loss serializes");
+            assert!(loss.to_string().contains("body.selection-unread"));
         }
         let mut losses = Vec::new();
         assert!(project_display_states(&[], &mut losses).is_empty());
