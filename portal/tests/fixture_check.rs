@@ -1,4 +1,7 @@
 //! Exercise the deployed binary with HTTP and a real child process, without CAD data.
+#[path = "../src/test_wait.rs"]
+mod test_wait;
+
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -833,15 +836,13 @@ esac
     );
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     let url = format!("http://{addr}/api/check/recipes/solidworks");
-    let mut ready = false;
-    for _ in 0..100 {
+    let wait = test_wait::Wait::new("fixture-check HTTP server readiness");
+    loop {
         if client.get(&url).send().await.is_ok() {
-            ready = true;
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        wait.poll().await;
     }
-    assert!(ready);
     for token in [None, Some("wrong"), Some("synthetic-large")] {
         let mut req = client.get(&url);
         if let Some(token) = token {
