@@ -3378,8 +3378,7 @@ fn compact_5f_carrier<'a>(
         return None;
     }
     let carrier = resolve_ref(journal, face_index, reference)?;
-    (carrier.family() == ConsolidatedFamily::A && carrier.class() == 0x34)
-        .then_some(carrier)
+    (carrier.family() == ConsolidatedFamily::A && carrier.class() == 0x34).then_some(carrier)
 }
 
 fn unique_5f_carriers<'a>(
