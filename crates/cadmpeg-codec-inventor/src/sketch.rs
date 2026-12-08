@@ -1814,7 +1814,7 @@ pub(crate) fn project(
         if curve::is_non_geometric(entity) {
             unresolved_entities += 1;
             if let Some(id) = sketch_id(sketch) {
-                let count = block_definition_curves(entity, &inventory.entities).len();
+                let count = block_definition_entities(entity, &inventory.entities).len();
                 ctx.charge_entities(
                     u64::try_from(count).map_err(CodecError::malformed)?,
                     "project Inventor sketch block curves",
@@ -2116,6 +2116,15 @@ pub(crate) fn project(
         previous_entity_count,
         read_entities.len(),
     )?;
+    let placed_native = block_curves
+        .iter()
+        .flatten()
+        .filter(|entity| closed_sketch_ids.contains(&entity.sketch))
+        .filter_map(|entity| entity.native_ref.as_deref())
+        .collect::<HashSet<_>>();
+    unresolved_entities = unresolved_entities
+        .checked_sub(placed_native.len())
+        .ok_or_else(|| CodecError::malformed("Inventor placed entities exceed inventory"))?;
     read_entities.extend(
         block_curves
             .into_iter()
@@ -2160,6 +2169,87 @@ pub(crate) fn project(
         previous_constraint_count,
         relations.len(),
     )?;
+    let by_id = read_entities
+        .iter()
+        .map(|entity| (&entity.id, entity))
+        .collect::<HashMap<_, _>>();
+    let mut placed_constraint_keys = HashSet::new();
+    for instance in &inventory.entities {
+        let PmDcSketchEntityKind::BlockInstance { definition, .. } = instance.kind else {
+            continue;
+        };
+        let placed = block_definition_entities(instance, &inventory.entities);
+        let mut members = HashMap::new();
+        for source in placed {
+            if let Some(entity) =
+                block_curve_id(instance, source).and_then(|id| by_id.get(&id).copied())
+            {
+                members.insert(
+                    (
+                        source.identity.segment_token.as_str(),
+                        source.identity.record_ordinal,
+                    ),
+                    entity,
+                );
+            }
+        }
+        for constraint in &inventory.constraints {
+            if raw_constraints
+                .get(&(
+                    constraint.identity.segment_token.as_str(),
+                    constraint.identity.record_ordinal,
+                ))
+                .and_then(Option::as_ref)
+                .is_none()
+            {
+                continue;
+            }
+            if !matches!(
+                constraint.kind,
+                PmDcSketchConstraintKind::Coincident { .. }
+                    | PmDcSketchConstraintKind::CircleCenter { .. }
+            ) {
+                continue;
+            }
+            let operands = match constraint.kind {
+                PmDcSketchConstraintKind::Coincident { first, second } => [first, second],
+                PmDcSketchConstraintKind::CircleCenter { entity, center } => [entity, center],
+                _ => continue,
+            };
+            if !operands.iter().all(|reference| {
+                reference
+                    .record_ordinal()
+                    .and_then(|ordinal| {
+                        raw_entities.get(&(constraint.identity.segment_token.as_str(), ordinal))
+                    })
+                    .and_then(Option::as_ref)
+                    .is_some_and(|entity| entity.sketch.index() == definition.index())
+            }) {
+                continue;
+            }
+            if let Some(projected) =
+                project_constraint(ctx, constraint, &members, &parameter_index, &axis_lines)
+                    .transpose()?
+            {
+                let mut relation = projected.relation;
+                relation.id = SketchConstraintId::mint(format!(
+                    "inventor:design:sketch-constraint#{}-{}-{}",
+                    instance.identity.segment_token,
+                    instance.identity.record_ordinal,
+                    constraint.identity.record_ordinal
+                ))
+                .map_err(CodecError::malformed)?;
+                placed_constraint_keys.insert((
+                    constraint.identity.segment_token.as_str(),
+                    constraint.identity.record_ordinal,
+                ));
+                relations.push(relation);
+            }
+        }
+    }
+    unresolved_constraints = unresolved_constraints
+        .checked_sub(placed_constraint_keys.len())
+        .ok_or_else(|| CodecError::malformed("Inventor placed constraints exceed inventory"))?;
     let native_carrier_conflicts = carrier_conflicts
         .iter()
         .filter(|sketch| closed_sketch_ids.contains(sketch))
@@ -2253,13 +2343,20 @@ pub(crate) fn rounded_line_loss(count: usize) -> Option<cadmpeg_ir::report::loss
 }
 
 pub(crate) fn graph_loss(
+    inventory: &SketchInventory,
     sketches: usize,
     entities: usize,
     constraints: usize,
 ) -> Option<cadmpeg_ir::report::loss::LossNote> {
     (sketches != 0 || entities != 0 || constraints != 0).then(|| {
+        let mut unplaced = inventory.entities.iter().filter(|entity| {
+            !inventory.sketches.iter().any(|sketch| sketch.identity.segment_token == entity.identity.segment_token && sketch.identity.record_ordinal.checked_add(1) == Some(entity.sketch.index()))
+                && !inventory.entities.iter().any(|instance| instance.identity.segment_token == entity.identity.segment_token && matches!(instance.kind, PmDcSketchEntityKind::BlockInstance { definition, .. } if definition.index() == entity.sketch.index()))
+        }).map(|entity| format!("{}:{}", entity.identity.segment_token, entity.sketch.index())).collect::<Vec<_>>();
+        unplaced.sort();
+        unplaced.dedup();
         crate::loss::InventorLossCode::SketchGraphOpen.note(format!(
-            "Retained {sketches} Inventor sketch record(s), {entities} sketch-entity record(s), and {constraints} sketch-constraint record(s) whose neutral graph is not closed."
+            "Retained {sketches} Inventor sketch record(s), {entities} sketch-entity record(s), and {constraints} sketch-constraint record(s) whose neutral graph is not closed. Definition owners without an instance: {}.", unplaced.join(", ")
         ))
     })
 }
@@ -3541,6 +3638,21 @@ pub(crate) fn block_definition_curves<'a>(
     curves
 }
 
+fn block_definition_entities<'a>(
+    instance: &PmDcSketchEntity,
+    entities: &'a [PmDcSketchEntity],
+) -> Vec<&'a PmDcSketchEntity> {
+    let mut members = block_definition_curves(instance, entities);
+    if let PmDcSketchEntityKind::BlockInstance { definition, .. } = instance.kind {
+        members.extend(entities.iter().filter(|entity| {
+            entity.identity.segment_token == instance.identity.segment_token
+                && entity.sketch.index() == definition.index()
+                && matches!(entity.kind, PmDcSketchEntityKind::Point { .. })
+        }));
+    }
+    members
+}
+
 /// The offset of each definition curve, in `curves` order, from the first
 /// associative id that a block instance gives its placed geometry.
 ///
@@ -3618,7 +3730,7 @@ fn place_block_curves(
     let placement = BlockPlacement::new(placement)?;
     let mut placed = Vec::new();
     let mut native = Vec::new();
-    for curve in block_definition_curves(instance, &inventory.entities) {
+    for curve in block_definition_entities(instance, &inventory.entities) {
         let decision = line_decision(curve);
         if !matches!(decision, read::LineDecision::Project) {
             native.push(decision);
@@ -5156,6 +5268,82 @@ pub(crate) mod tests {
             .profiles
             .iter()
             .any(|profile| profile.len() == 1 && profile[0].entity == circle.id));
+    }
+
+    #[test]
+    fn placed_definition_records_are_counted_once() {
+        let mut inventory = block_inventory();
+        let mut bytes = constraint_header(30, 0);
+        bytes.extend_from_slice(&23u32.to_le_bytes());
+        bytes.extend_from_slice(&25u32.to_le_bytes());
+        let parsed = parse(&bytes, |_, source| {
+            parse_constraint(SketchConstraintTag::Coincident, source, 22).expect("coincident")
+        });
+        inventory.constraints.push(Located::new(
+            parsed,
+            crate::record_identity::RecordTypeId::from_bytes(COINCIDENT_TYPE),
+            cadmpeg_ir::identity_key!("segment"),
+            30,
+        ));
+        let arena = DecodeArena::new();
+        let (ctx, _) =
+            DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).expect("context");
+        let projected = project(&ctx, &inventory, &[]).expect("projection");
+        assert_eq!(projected.unresolved_entities, 1);
+        assert_eq!(projected.unresolved_constraints, 0);
+        assert!(projected
+            .reads
+            .constraints
+            .iter()
+            .any(|constraint| constraint.design.id.as_str()
+                == "inventor:design:sketch-constraint#segment-9-30"));
+        assert!(projected
+            .reads
+            .entities
+            .iter()
+            .any(|entity| entity.id.as_str() == "inventor:design:sketch-entity#segment-9-20"));
+        inventory
+            .entities
+            .retain(|entity| entity.identity.record_ordinal != 9);
+        let unplaced = project(&ctx, &inventory, &[]).expect("unplaced projection");
+        assert!(unplaced.unresolved_entities >= 5);
+        assert_eq!(unplaced.unresolved_constraints, 1);
+    }
+
+    #[test]
+    fn placed_circle_center_uses_the_definition_point() {
+        let mut inventory = block_inventory();
+        let mut bytes = constraint_header(30, 0);
+        bytes.extend_from_slice(&22u32.to_le_bytes());
+        bytes.extend_from_slice(&21u32.to_le_bytes());
+        let parsed = parse(&bytes, |_, source| {
+            parse_constraint(SketchConstraintTag::CircleCenter, source, 22).expect("center")
+        });
+        inventory.constraints.push(Located::new(
+            parsed,
+            crate::record_identity::RecordTypeId::from_bytes(super::CIRCLE_CENTER_TYPE),
+            cadmpeg_ir::identity_key!("segment"),
+            30,
+        ));
+        let arena = DecodeArena::new();
+        let (ctx, _) =
+            DecodeContext::from_root_bytes(&[], &arena, &DecodePolicy::service()).expect("context");
+        let projected = project(&ctx, &inventory, &[]).expect("projection");
+        assert_eq!(projected.unresolved_constraints, 0);
+        let center = projected
+            .reads
+            .constraints
+            .iter()
+            .find_map(|constraint| constraint.center.as_ref())
+            .expect("placed center");
+        assert_eq!(
+            center.curve.as_str(),
+            "inventor:design:sketch-entity#segment-9-21"
+        );
+        assert_eq!(
+            center.point.as_str(),
+            "inventor:design:sketch-entity#segment-9-20"
+        );
     }
 
     #[test]

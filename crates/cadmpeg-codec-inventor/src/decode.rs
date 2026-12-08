@@ -1369,6 +1369,7 @@ fn decode_container<'a>(
             unresolved.bounded_parameters,
         ));
         losses.extend(crate::sketch::graph_loss(
+            &sketch_inventory,
             unresolved.sketches,
             unresolved.sketch_entities,
             unresolved.sketch_constraints,
