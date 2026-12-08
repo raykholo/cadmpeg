@@ -307,3 +307,91 @@ fn iges_sphere_radius_remains_positive_when_the_ir_carrier_accepts_signed_radii(
         .message
         .contains("sphere radius is not positive and finite")));
 }
+
+fn torus_file(major: &str, minor: &str) -> Vec<u8> {
+    owned_test_file(&[
+        OwnedTestEntity {
+            entity_type: 116,
+            form: 0,
+            label: "CENTER".into(),
+            status: "00010000",
+            parameters: "116,1,2,3,0;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 123,
+            form: 0,
+            label: "AXIS".into(),
+            status: "00010200",
+            parameters: "123,0,0,1;".into(),
+        },
+        OwnedTestEntity {
+            entity_type: 198,
+            form: 0,
+            label: "TORUS".into(),
+            status: "00000000",
+            parameters: format!("198,1,3,{major},{minor};"),
+        },
+    ])
+}
+
+fn decoded_torus(major: &str, minor: &str) -> (f64, f64, cadmpeg_ir::codec::DecodeResult) {
+    let result = IgesCodec
+        .decode(
+            &mut Cursor::new(torus_file(major, minor)),
+            &DecodeOptions::default(),
+        )
+        .unwrap();
+    let Some(SolvedSurfaceGeometry::Torus(torus)) =
+        result.ir().geometry.surfaces[0].geometry.solved()
+    else {
+        panic!("expected a torus: {:#?}", result.report().losses);
+    };
+    let radii = (torus.major_radius().get(), torus.minor_radius().get());
+    (radii.0, radii.1, result)
+}
+
+#[test]
+fn negative_major_radius_reads_the_lemon_torus_with_a_negative_minor_radius() {
+    let (major, minor, result) = decoded_torus("-1", "3");
+    assert_eq!((major, minor), (1.0, -3.0));
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == crate::loss::IgesLossCode::TorusRadiiRecovered.kind()));
+    let validation = cadmpeg_ir::validate_neutral(result.ir()).expect("validate the neutral model");
+    assert!(validation.is_ok(), "{:#?}", validation.findings);
+}
+
+#[test]
+fn minor_radius_beyond_the_major_radius_reads_the_apple_torus() {
+    let (major, minor, result) = decoded_torus("2", "3");
+    assert_eq!((major, minor), (2.0, 3.0));
+    assert!(result
+        .report()
+        .losses
+        .iter()
+        .any(|loss| loss.code == crate::loss::IgesLossCode::TorusRadiiRecovered.kind()));
+}
+
+#[test]
+fn ring_torus_radii_charge_no_loss() {
+    let (major, minor, result) = decoded_torus("3", "1");
+    assert_eq!((major, minor), (3.0, 1.0));
+    assert!(
+        result.report().losses.is_empty(),
+        "{:#?}",
+        result.report().losses
+    );
+}
+
+#[test]
+fn torus_with_a_nonpositive_minor_radius_is_refused() {
+    let result = IgesCodec
+        .decode(
+            &mut Cursor::new(torus_file("3", "-1")),
+            &DecodeOptions::default(),
+        )
+        .unwrap();
+    assert!(result.ir().geometry.surfaces.is_empty());
+}

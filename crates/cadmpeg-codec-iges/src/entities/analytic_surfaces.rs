@@ -10,6 +10,7 @@ use cadmpeg_ir::unknown::part::Cause;
 
 use crate::directory::DirectoryEntry;
 use crate::global::ProjectedGlobal;
+use crate::loss::IgesLossCode;
 use crate::parameter::ParameterRecord;
 use cadmpeg_core::decode::DecodeContext;
 use cadmpeg_core::CodecError;
@@ -695,15 +696,25 @@ pub(super) fn project(
                     continue;
                 };
                 let (major_radius, minor_radius) = (major_radius * factor, minor_radius * factor);
-                if minor_radius <= 0.0 || minor_radius >= major_radius {
+                if minor_radius <= 0.0 || major_radius == 0.0 {
                     push_entity_loss(
                         &mut losses,
                         entry,
                         Cause::Unreadable,
-                        format_args!("torus radii do not satisfy 0 < minor < major"),
+                        format_args!("torus radii do not satisfy MINRAD > 0 and MAJRAD != 0"),
                     );
                     continue;
                 }
+                // A negative major radius places each meridian circle on the
+                // far side of the axis: the point at (u, v) is the point at
+                // (u + pi, -v) of the torus with radii |MAJRAD| and -MINRAD.
+                let turned = major_radius < 0.0;
+                let self_intersecting = minor_radius >= major_radius.abs();
+                let (major_radius, minor_radius) = if turned {
+                    (-major_radius, -minor_radius)
+                } else {
+                    (major_radius, minor_radius)
+                };
                 let candidate = match form_reference_direction(
                     entry.form,
                     record,
@@ -759,6 +770,21 @@ pub(super) fn project(
                     major_radius,
                     minor_radius,
                 );
+                if turned || self_intersecting {
+                    super::push_attributed_loss(
+                        &mut losses,
+                        entry,
+                        IgesLossCode::TorusRadiiRecovered,
+                        format_args!(
+                            "torus radii do not satisfy 0 < MINRAD < MAJRAD; read the self-intersecting torus of the same equation"
+                        ),
+                    );
+                }
+                if turned {
+                    sequences.record_turned_torus(&crate::ids::surface(
+                        &crate::ids::Stem::directory(entry.sequence),
+                    ));
+                }
                 SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(payload))
             }
             _ => {

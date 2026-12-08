@@ -94,6 +94,7 @@ struct SurfaceSupport<'a> {
     id: &'a SurfaceId,
     geometry: &'a cadmpeg_ir::geometry::SurfaceGeometry,
     factor: f64,
+    turned: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -416,6 +417,7 @@ fn resolve_pcurve(
             surface_id: support.id,
             geometry: support.geometry,
             factor: support.factor,
+            turned: support.turned,
         },
         Some(tolerance),
         ctx,
@@ -1407,6 +1409,7 @@ pub(super) fn project(
                                     id: &surface_id,
                                     geometry: &support_geometry,
                                     factor,
+                                    turned: sequences.torus_is_turned(&surface_id),
                                 },
                                 PcurveEndpointCheck {
                                     start: expected,
@@ -1522,6 +1525,7 @@ pub(super) fn project(
                                 id: &surface_id,
                                 geometry: &support_geometry,
                                 factor,
+                                turned: sequences.torus_is_turned(&surface_id),
                             },
                             PcurveEndpointCheck {
                                 start: expected_start,

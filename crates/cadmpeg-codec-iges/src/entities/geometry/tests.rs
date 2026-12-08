@@ -1115,6 +1115,33 @@ fn decode_accepts_rounded_transformed_circular_arc_frame() {
 }
 
 #[test]
+fn decode_reads_cosine_residues_at_the_precision_of_a_unit_coefficient() {
+    // A quarter turn about X whose zero entries are unequal rounding residues
+    // of cos 90 degrees.
+    let result = IgesCodec
+        .decode(
+            &mut Cursor::new(transformed_circular_arc_file(
+                b"124,1,0,0,0,0,6.1230318E-17,-1,0,0,1,1.8369095E-16,0;",
+                b"100,0,0,0,1,0,0,1;",
+            )),
+            &DecodeOptions::default(),
+        )
+        .unwrap();
+
+    let Some(SolvedCurveGeometry::Circle(circle_curve)) =
+        result.ir().geometry.curves[0].geometry.solved()
+    else {
+        panic!("expected a circle carrier");
+    };
+    assert!((circle_curve.radius().get() - 1.0).abs() < EPS_RADIUS_COMPARISON);
+    assert!(
+        result.report().losses.is_empty(),
+        "{:#?}",
+        result.report().losses
+    );
+}
+
+#[test]
 fn decode_gives_up_transform_roundoff_beyond_its_declared_precision_as_undecoded() {
     // IGES states no receiver tolerance for orthonormality, so the decoder's
     // interval admission is its own bound: a pinned decode accepts the file.

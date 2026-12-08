@@ -324,6 +324,9 @@ pub(super) struct PcurveSupport<'a> {
     pub(super) surface_id: &'a SurfaceId,
     pub(super) geometry: &'a SurfaceGeometry,
     pub(super) factor: f64,
+    /// The support is a torus whose neutral parameters are the source
+    /// parameters `(u, v)` mapped to `(u + pi, -v)`.
+    pub(super) turned: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -392,6 +395,12 @@ fn pcurve_parameter_map(
             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Sphere(_)) => {
                 Some((1.0 / support.factor, 0.0, 1.0 / support.factor, 0.0))
             }
+            SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(_)) if support.turned => Some((
+                1.0 / support.factor,
+                std::f64::consts::PI,
+                -1.0 / support.factor,
+                0.0,
+            )),
             SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(_)) => {
                 Some((1.0 / support.factor, 0.0, 1.0 / support.factor, 0.0))
             }
@@ -2542,6 +2551,7 @@ pub(super) fn project(
                                         surface_id: &surface_id,
                                         geometry: &support_geometry,
                                         factor,
+                                        turned: sequences.torus_is_turned(&surface_id),
                                     },
                                     Some(carrier_agreement_tolerance),
                                     ctx,
@@ -2624,6 +2634,7 @@ pub(super) fn project(
                                         surface_id: &surface_id,
                                         geometry: &support_geometry,
                                         factor,
+                                        turned: sequences.torus_is_turned(&surface_id),
                                     },
                                     support_parameter_intervals,
                                     (&entries, &records),

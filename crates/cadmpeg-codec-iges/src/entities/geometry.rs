@@ -943,10 +943,11 @@ pub(crate) fn resolve_transform(
             let row = offset / 3;
             let column = offset % 3;
             let value_index = row * 4 + column;
-            DeclaredInterval::around(
-                values[value_index],
-                record.number_uncertainty(value_index + 1, values[value_index], precision),
-            )
+            // Each coefficient is a component of a unit column: its
+            // uncertainty is at least that of a unit value.
+            let token = record.number_uncertainty(value_index + 1, values[value_index], precision);
+            let unit = record.number_uncertainty(value_index + 1, 1.0, precision);
+            DeclaredInterval::around(values[value_index], token.max(unit))
         });
         let expected_determinant = if entry.form == 0 { 1.0 } else { -1.0 };
         match validate_declared_transform_frame(coefficient_intervals, expected_determinant) {
@@ -1399,6 +1400,7 @@ pub(crate) struct SourceSequences {
     surfaces: BTreeMap<SurfaceId, u32>,
     points: BTreeMap<PointId, u32>,
     body_neutral_forms: BTreeMap<BodyId, u32>,
+    turned_tori: BTreeSet<SurfaceId>,
 }
 
 impl SourceSequences {
@@ -1421,6 +1423,16 @@ impl SourceSequences {
 
     pub(super) fn record_surface(&mut self, id: &SurfaceId, sequence: u32) {
         self.surfaces.insert(id.clone(), sequence);
+    }
+
+    /// Records a torus whose neutral parameters are the source parameters
+    /// `(u, v)` mapped to `(u + pi, -v)`.
+    pub(super) fn record_turned_torus(&mut self, id: &SurfaceId) {
+        self.turned_tori.insert(id.clone());
+    }
+
+    pub(super) fn torus_is_turned(&self, id: &SurfaceId) -> bool {
+        self.turned_tori.contains(id)
     }
 
     /// Records the entry a point is the neutral form of, when its key is rooted

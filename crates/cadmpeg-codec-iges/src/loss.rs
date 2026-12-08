@@ -84,6 +84,9 @@ cadmpeg_ir::loss_codes! {
     LineWeightScaleUnavailable => "presentation.line-weight-scale-unavailable",
     /// An unusable Type 118 developability assertion did not change its rails.
     RuledDevelopabilityRecovered => "geometry.ruled-developability-recovered",
+    /// Type 198 radii outside `0 < MINRAD < MAJRAD` were read as the
+    /// self-intersecting torus that the same surface equation defines.
+    TorusRadiiRecovered => "geometry.torus-radii-recovered",
     /// A Type 118 developability flag was not transferred to neutral geometry.
     RuledDevelopabilityNotTransferred => "geometry.ruled-developability-not-transferred",
     /// Type 112 or Type 114 header semantics were not transferred to neutral geometry.
@@ -208,6 +211,7 @@ impl IgesLossCode {
             | Self::BodyNameAmbiguous
             | Self::LineWeightScaleUnavailable
             | Self::RuledDevelopabilityRecovered
+            | Self::TorusRadiiRecovered
             | Self::RuledDevelopabilityNotTransferred
             | Self::SplineHeaderNotTransferred
             | Self::CompositeCarrierDegraded
@@ -289,6 +293,7 @@ impl IgesLossCode {
             | Self::WriterPcurveOmitted => LossTaxonomy::GeometryNotTransferred,
             Self::SplineClaimRecovered
             | Self::RuledDevelopabilityRecovered
+            | Self::TorusRadiiRecovered
             | Self::GlobalSemanticContextSubstituted
             | Self::GlobalSemanticContextInvalid
             | Self::GlobalNumericSyntaxRecovered
@@ -404,6 +409,7 @@ mod tests {
                 "presentation.body-name-ambiguous",
                 "presentation.line-weight-scale-unavailable",
                 "geometry.ruled-developability-recovered",
+                "geometry.torus-radii-recovered",
                 "geometry.ruled-developability-not-transferred",
                 "geometry.spline-header-not-transferred",
                 "curve.composite-carrier-degraded",

@@ -79,6 +79,7 @@ fn repeated_parameter_charts_preserve_normalized_line_and_length_coordinates() {
                 surface_id: &surface.id,
                 geometry: &geometry,
                 factor: 2.0,
+                turned: false,
             };
             let source = procedural_source_parameter_map(&index, &support);
             // The normalized source interval [0,1] maps to the retained [2,5].
@@ -105,9 +106,39 @@ fn missing_procedural_chart_does_not_become_a_solved_parameter_map() {
             surface_id: &surface.id,
             geometry: &surface.geometry,
             factor: 1.0,
+            turned: false,
         };
         let source = procedural_source_parameter_map(&index, &support);
         assert!(matches!(source, ProceduralSourceParameterMap::Unavailable));
         assert_eq!(pcurve_parameter_map(source, &support), None);
     });
+}
+
+#[test]
+fn turned_torus_maps_source_parameters_to_the_opposite_meridian() {
+    let geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Torus(
+        cadmpeg_ir::geometry::analytic::TorusSurface::try_new(
+            Point3::new(0.0, 0.0, 0.0),
+            Vector3::new(0.0, 0.0, 1.0),
+            Vector3::new(1.0, 0.0, 0.0),
+            1.0,
+            -3.0,
+        )
+        .unwrap(),
+    ));
+    let id = SurfaceId::mint("test:model:surface#torus").unwrap();
+    let support = |turned| PcurveSupport {
+        surface_id: &id,
+        geometry: &geometry,
+        factor: 2.0,
+        turned,
+    };
+    assert_eq!(
+        pcurve_parameter_map(ProceduralSourceParameterMap::NotApplicable, &support(false)),
+        Some((0.5, 0.0, 0.5, 0.0))
+    );
+    assert_eq!(
+        pcurve_parameter_map(ProceduralSourceParameterMap::NotApplicable, &support(true)),
+        Some((0.5, std::f64::consts::PI, -0.5, 0.0))
+    );
 }
