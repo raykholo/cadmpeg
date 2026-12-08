@@ -991,7 +991,9 @@ fn selected_cut(
             sheet_cut: None,
             output: output(
                 OldBoolean::Cut,
-                scope.extrude_prologue().map(|p| p.solid_operation()),
+                scope
+                    .extrude_prologue()
+                    .map(crate::records::feature::extrude::DesignExtrudePrologue::solid_operation),
             ),
             native_options: BTreeMap::new(),
             source_settings: BTreeMap::new(),
@@ -1028,7 +1030,7 @@ mod tests {
         let scope = DesignParameterScope::empty(
             "f3d:Design/BulkStream.dat:design-parameter-scope#1",
             DesignScopePayload::Extrude(Some(DesignExtrudeScope {
-                extrude_prologue: Some(crate::records::feature::extrude::DesignExtrudePrologue::legacy_class_330_blind_cut(0, false)),
+                extrude_prologue: crate::records::feature::extrude::DesignExtrudePrologue::legacy_class_330_blind_cut(0, false),
                 ..Default::default()
             })),
             1,
