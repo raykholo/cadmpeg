@@ -1110,8 +1110,12 @@ carrier, and both aliases are malformed. Its scalar `App::PropertyLink` `Tip` ha
 local target; a link-list runtime type, multiple targets, or an unresolved non-null target retains
 the body natively instead of selecting a source-order value. A valid tip identifies one owned
 member as the active result. Body membership gives each feature its product component.
-A sketch linked by a member also belongs to that component. A sketch used by
-members of two Bodies has no single product component. Suppressed, active,
+A Body listing in `Group` or `Model` takes precedence over operation use.
+For an unlisted sketch, the member operation operand properties `Profile`, `Sketch`,
+`Base`, and `Source` select candidate Bodies. Exactly one candidate gives the sketch
+that component. Zero or several candidates leave the component unset.
+`design.component-unstated` names the sketch and candidate Bodies for each inferred
+or withheld component. Geometry references do not select candidate Bodies. Suppressed, active,
 frozen, invalid, touched, mapping, support, and visibility properties remain individually named
 state rather than being collapsed into one enabled flag. Validation rejects duplicate members,
 inconsistent parentage, missing members, and an active tip outside the body's ordered membership.
