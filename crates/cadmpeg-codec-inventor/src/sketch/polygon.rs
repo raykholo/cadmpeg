@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Ordered polygon boundary and stored control.
 
-use super::*;
+use super::{
+    read, PmDcReference, PmDcSketchConstraint, PmDcSketchConstraintKind, PmDcSketchEntity,
+    PmDcSketchEntityKind,
+};
+use cadmpeg_ir::design::ids::{ParameterId, SketchConstraintId};
+use cadmpeg_ir::design::ops::sketch::PlanarCurve;
 use cadmpeg_ir::design::units::Quantity;
 use std::collections::BTreeMap;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn project(
     polygon: &PmDcSketchEntity,
