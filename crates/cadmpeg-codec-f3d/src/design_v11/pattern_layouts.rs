@@ -11,7 +11,7 @@ use cadmpeg_ir::design::ops::body::{
 use cadmpeg_ir::design::ops::shared::{
     CircularLayout, InstanceOrientation, MirrorLayout, PatternLayout, PatternRun, RunSides, Spacing,
 };
-use cadmpeg_ir::design::options::{NativeOption, NativeOptions};
+use cadmpeg_ir::design::options::{NativeOption, NativeOptions, SymmetricMeasure};
 use cadmpeg_ir::design::parameter::ParameterValue;
 use cadmpeg_ir::design::selection::{PickTarget, Witness};
 use cadmpeg_ir::design::units::{Quantity, ValueKind};
@@ -262,13 +262,10 @@ fn circle(
     );
     let symmetric = stored.symmetric.as_ref().map(|value| value.value);
     let sides = match symmetric {
-        Some(true) => {
-            source.unstated("the count and angle on each side of the angular run");
-            Some(RunSides::Symmetric {
-                count: None,
-                extent: None,
-            })
-        }
+        Some(true) => Some(RunSides::Symmetric {
+            count: Some(SymmetricMeasure::Total),
+            extent: Some(SymmetricMeasure::Total),
+        }),
         Some(false) => Some(RunSides::One),
         None => {
             if !full {

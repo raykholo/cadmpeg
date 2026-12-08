@@ -25,7 +25,7 @@ use cadmpeg_ir::design::ops::body::{InstanceChange, PatternInstances, PatternSee
 use cadmpeg_ir::design::ops::datum::DatumElement;
 use cadmpeg_ir::design::ops::shared::{InstanceOrientation, PatternLayout, RunSides, Spacing};
 use cadmpeg_ir::design::ops::swept::{PathExtent, SectionShape, SweepOrientation, SweepSection};
-use cadmpeg_ir::design::options::{BodyForm, Boolean, Thickness, WallSide};
+use cadmpeg_ir::design::options::{BodyForm, Boolean, SymmetricMeasure, Thickness, WallSide};
 use cadmpeg_ir::design::parameter::ParameterDefinition;
 use cadmpeg_ir::design::selection::{PickTarget, Picks, Witness};
 use cadmpeg_ir::ids::OccurrenceId;
@@ -1023,7 +1023,7 @@ fn unequal_decoded_wall_slots_project_without_a_symmetric_thickness() {
     assert_eq!(shell.join, Some(OffsetJoin::Sharp));
 }
 
-fn circular(symmetric: bool) -> DesignParameterScope {
+pub(in crate::design_v11) fn circular(symmetric: bool) -> DesignParameterScope {
     use crate::records::feature::patterns::{
         DesignCircularPatternAxis, DesignCircularPatternConstruction,
     };
@@ -1095,7 +1095,6 @@ fn circular_pattern_states_its_axis_count_span_and_skipped_instances() {
 
     let symmetric = Document::new([circular(true)]).groups(seeds()).stated();
     assert!(symmetric.marked && symmetric.lost("a suppressed instance"));
-    assert!(symmetric.lost("the count and angle on each side of the angular run"));
     let FeatureOperation::Pattern(pattern) = symmetric.operation else {
         panic!("expected a pattern")
     };
@@ -1105,8 +1104,8 @@ fn circular_pattern_states_its_axis_count_span_and_skipped_instances() {
     assert_eq!(
         layout.angular.sides,
         Some(RunSides::Symmetric {
-            count: None,
-            extent: None
+            count: Some(SymmetricMeasure::Total),
+            extent: Some(SymmetricMeasure::Total)
         })
     );
 }
@@ -1220,7 +1219,7 @@ fn path_pattern(reordered_owners: bool) -> Stated {
     path_document(reordered_owners).stated()
 }
 
-fn path_document(reordered_owners: bool) -> Document {
+pub(in crate::design_v11) fn path_document(reordered_owners: bool) -> Document {
     use crate::records::feature::patterns::DesignPathPatternSettings;
     let located = |value| Some(Located { value, offset: 0 });
     let mut scope = scope(DesignFeatureKind::PathPattern);

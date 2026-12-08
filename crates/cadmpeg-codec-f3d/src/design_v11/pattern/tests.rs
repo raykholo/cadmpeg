@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::design_v11::body::tests::{
-    entity, group, names, occurrence, reference, scope_at, Document,
+    circular, entity, group, names, occurrence, path_document, picks, reference,
+    scope as body_scope, scope_at, Document,
 };
 use crate::loss::F3dLossCode;
 use crate::records::feature::patterns::{
@@ -759,4 +760,173 @@ fn a_component_pattern_names_its_seed_and_the_occurrences_of_its_instances() {
         let stated = document(scope).stated();
         assert!(stated.marked && stated.lost("the seed component, an instance of the pattern"));
     }
+}
+
+/// A feature scope that a pattern seed record can name.
+fn seed_feature() -> DesignParameterScope {
+    let mut seed = scope_at(DesignFeatureKind::Extrude, 40);
+    seed.try_edit(|draft| draft.history_state_id = Some(3))
+        .unwrap();
+    seed
+}
+
+fn pattern_of(operation: FeatureOperation) -> Box<cadmpeg_ir::design::ops::body::Pattern> {
+    let FeatureOperation::Pattern(pattern) = operation else {
+        panic!("typed pattern");
+    };
+    pattern
+}
+
+#[test]
+fn circular_seed_groups_state_bodies_faces_and_features() {
+    let stated = Document::new([circular(false)])
+        .groups([group(0, 100, &[101, 102], DesignOperandRole::BODIES_B)])
+        .stated();
+    let PatternSeeds::Bodies { bodies, join } = &pattern_of(stated.operation).seeds else {
+        panic!("body seeds");
+    };
+    assert_eq!((*join, names(bodies)), (None, vec![101, 102]));
+
+    let stated = Document::new([circular(false)])
+        .groups([group(0, 100, &[101], DesignOperandRole::BODIES_A)])
+        .stated();
+    assert!(stated.complete());
+    let PatternSeeds::Faces(faces) = &pattern_of(stated.operation).seeds else {
+        panic!("face seeds");
+    };
+    assert_eq!(names(faces), [101]);
+
+    let seed = seed_feature();
+    let id = crate::ids::neutral_feature_id(&seed);
+    let stated = Document::new([circular(false), seed])
+        .groups([group(0, 100, &[101], DesignOperandRole::BODIES_A)])
+        .entities([entity(101, 40, None)])
+        .stated();
+    assert!(stated.complete());
+    let PatternSeeds::Features { features, .. } = &pattern_of(stated.operation).seeds else {
+        panic!("feature seeds");
+    };
+    assert_eq!(picks(features)[0].target, PickTarget::FeatureResult(id));
+}
+
+#[test]
+fn a_one_sided_circular_pattern_skips_the_instance_of_each_key_minus_one() {
+    let mut scope = circular(false);
+    let DesignScopePayloadMut::CPattern(Some(stored)) = scope.payload_mut() else {
+        panic!("circular pattern scope");
+    };
+    stored.suppressed.as_mut().unwrap().value = vec![2, 3];
+    let stated = Document::new([scope])
+        .groups([group(0, 100, &[101], DesignOperandRole::BODIES_B)])
+        .stated();
+    assert!(stated.complete());
+    let PatternInstances::Implicit(changes) = &pattern_of(stated.operation).instances else {
+        panic!("implicit instances");
+    };
+    let skipped: Vec<_> = changes
+        .iter()
+        .map(|change| (change.index.0.clone(), change.change.clone()))
+        .collect();
+    assert_eq!(
+        skipped,
+        [
+            (vec![1], InstanceChange::Skipped),
+            (vec![2], InstanceChange::Skipped)
+        ]
+    );
+}
+
+#[test]
+fn a_symmetric_circular_pattern_states_total_count_and_total_angle() {
+    let stated = Document::new([circular(true)])
+        .groups([group(0, 100, &[101], DesignOperandRole::BODIES_B)])
+        .stated();
+    assert!(!stated.lost("the count and angle on each side of the angular run"));
+    let PatternLayout::Circular(layout) = &pattern_of(stated.operation).layout else {
+        panic!("circular layout");
+    };
+    assert_eq!(
+        layout.angular.sides,
+        Some(RunSides::Symmetric {
+            count: Some(SymmetricMeasure::Total),
+            extent: Some(SymmetricMeasure::Total)
+        })
+    );
+}
+
+fn mirror_scope(seed_feature_scope: Option<u32>) -> DesignParameterScope {
+    use crate::records::feature::mirror::{DesignMirrorConstruction, DesignMirrorToleranceSource};
+    use crate::records::identity::Located;
+    let mut scope = body_scope(DesignFeatureKind::Mirror);
+    let DesignScopePayloadMut::Mirror(slot) = scope.payload_mut() else {
+        panic!("mirror scope");
+    };
+    *slot = Some(DesignMirrorConstruction {
+        count_record_index: 11,
+        count_offset: 0,
+        stitch_tolerance: cadmpeg_ir::scalar::PositiveReal::new(0.001).unwrap(),
+        stitch_tolerance_offset: 0,
+        tolerance_source: DesignMirrorToleranceSource::Owner { record_index: 12 },
+        seed_group_record_index: 20,
+        plane_group_record_index: 30,
+        seed_feature_scope_record_index: seed_feature_scope
+            .map(|value| Located { value, offset: 0 }),
+        plane_scope_record_index: None,
+        plane_selection_record_index: Some(31),
+        plane: None,
+        construction_plane_scope: None,
+        assumed_plane_scope: None,
+    });
+    scope
+}
+
+#[test]
+fn mirror_seed_groups_state_bodies_faces_and_features() {
+    let stated = Document::new([mirror_scope(None)])
+        .groups([group(0, 20, &[21], DesignOperandRole::BODIES_B)])
+        .stated();
+    assert!(matches!(
+        pattern_of(stated.operation).seeds,
+        PatternSeeds::Bodies { .. }
+    ));
+
+    let stated = Document::new([mirror_scope(None)])
+        .groups([group(0, 20, &[21], DesignOperandRole::BODIES_A)])
+        .stated();
+    let pattern = pattern_of(stated.operation);
+    let PatternSeeds::Faces(faces) = &pattern.seeds else {
+        panic!("face seeds");
+    };
+    assert_eq!(names(faces), [21]);
+    assert!(matches!(pattern.layout, PatternLayout::Mirror(_)));
+
+    let seed = seed_feature();
+    let id = crate::ids::neutral_feature_id(&seed);
+    let stated = Document::new([mirror_scope(Some(seed.record_index)), seed])
+        .groups([group(0, 20, &[21], DesignOperandRole::BODIES_B)])
+        .stated();
+    assert!(!stated.noted(F3dLossCode::FeaturePatternFeatureSeedSubstituted));
+    let PatternSeeds::Features { features, .. } = &pattern_of(stated.operation).seeds else {
+        panic!("feature seeds");
+    };
+    assert_eq!(picks(features)[0].target, PickTarget::FeatureResult(id));
+}
+
+#[test]
+fn path_pattern_seed_groups_state_bodies_and_faces() {
+    let stated = path_document(false).stated();
+    assert!(stated.complete());
+    let pattern = pattern_of(stated.operation);
+    let PatternSeeds::Bodies { bodies, .. } = &pattern.seeds else {
+        panic!("body seeds");
+    };
+    assert_eq!(names(bodies), [336]);
+
+    let mut document = path_document(false);
+    document.records.design_construction_operand_groups[1] =
+        group(1, 335, &[336], DesignOperandRole::BODIES_A);
+    let PatternSeeds::Faces(faces) = &pattern_of(document.stated().operation).seeds else {
+        panic!("face seeds");
+    };
+    assert_eq!(names(faces), [336]);
 }
