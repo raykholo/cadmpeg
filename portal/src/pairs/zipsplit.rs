@@ -617,7 +617,7 @@ mod tests {
         let f = Fixture::new();
         assert_eq!(expand_existing(&f.st, 123, true), Err("pair #123 does not exist".into()));
         let c = f.st.conn().unwrap();
-        c.execute("INSERT INTO pairs(source,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES('discord','SolidWorks','sldprt','hash',1,'part.sldprt',1,1)", []).unwrap();
+        c.execute("INSERT INTO pairs(source,discord_user_id,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES('discord','12345678901234567','SolidWorks','sldprt','hash',1,'part.sldprt',1,1)", []).unwrap();
         let id = c.last_insert_rowid();
         drop(c);
         assert_eq!(expand_existing(&f.st, id, true), Err(format!("pair #{id} is not a zip upload")));
@@ -629,7 +629,7 @@ mod tests {
     fn terminal_truncates_unicode_reason_and_sets_status() {
         let f = Fixture::new();
         let c = f.st.conn().unwrap();
-        c.execute("INSERT INTO pairs(source,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES('discord','SolidWorks','zip','hash',1,'input.zip',1,1)", []).unwrap();
+        c.execute("INSERT INTO pairs(source,discord_user_id,program,native_ext,native_sha256,native_size,native_name,created,updated) VALUES('discord','12345678901234567','SolidWorks','zip','hash',1,'input.zip',1,1)", []).unwrap();
         let id = c.last_insert_rowid();
         terminal(&c, id, &"界".repeat(301)).unwrap();
         let (status, reason, checked): (String, String, Option<i64>) = c.query_row("SELECT status,reason,checked_at FROM pairs WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
