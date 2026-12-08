@@ -33,7 +33,6 @@ The other 112 designs are written to `results.json` as `not_scripted` with their
   *3:* P12a P12b P17f
 - Part and face colour overrides are display modifications (NXOpen.DisplayModification), whose use here is not confirmed in public NX Open documentation.
   *2:* A10a A10b
-  *4:* P15a P15b A10a A10b
 - Thread features need NXOpen.Features.ThreadBuilder; its member names are not confirmed in public NX Open documentation.
   *4:* P17a P17b P17d P17e
 - Sheet Metal is a separate NX application (NXOpen.Features.SheetMetal builders); its member names are not confirmed in public NX Open documentation.
