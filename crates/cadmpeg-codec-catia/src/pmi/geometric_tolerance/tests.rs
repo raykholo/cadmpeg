@@ -636,7 +636,7 @@ fn active_secondary_reuses_source_target_and_inactive_defaults_stay_native() {
         }));
         assert_eq!(stats.main_tolerances, 1);
         assert_eq!(stats.secondary_tolerances, usize::from(active > 0));
-        assert_eq!(stats.unresolved_composite_links, usize::from(active > 0));
+        assert_eq!(stats.unresolved_composite_links, 0);
         let tolerances = ir
             .model
             .pmi
@@ -1796,5 +1796,37 @@ fn partial_tolerance_transfer_is_idempotent_and_resource_safe() {
         ));
         assert_eq!(ir, before);
         assert_eq!(notes.build(), cadmpeg_ir::Annotations::default());
+    }
+}
+
+#[test]
+fn active_secondary_links_to_its_admitted_upper_segment() {
+    for case in [FixtureCase::Valid, FixtureCase::WrongMainKey] {
+        let (ir, stats) = decode(&fixture(Options {
+            subtype: 22,
+            secondary: 1,
+            case,
+            ..Options::default()
+        }));
+        assert_eq!(stats.secondary_tolerances, 1);
+        let tolerances = ir
+            .model
+            .pmi
+            .iter()
+            .filter(|p| matches!(p.definition, PmiDefinition::GeometricTolerance { .. }))
+            .collect::<Vec<_>>();
+        let secondary = tolerances.last().expect("active secondary");
+        let PmiDefinition::GeometricTolerance { composite_of, .. } = &secondary.definition else {
+            panic!("secondary tolerance");
+        };
+        if matches!(case, FixtureCase::Valid) {
+            assert_eq!(tolerances.len(), 2);
+            assert_eq!(composite_of.as_ref(), Some(&tolerances[0].id));
+            assert_eq!(stats.unresolved_composite_links, 0);
+        } else {
+            assert_eq!(tolerances.len(), 1);
+            assert!(composite_of.is_none());
+            assert_eq!(stats.unresolved_composite_links, 1);
+        }
     }
 }

@@ -944,6 +944,7 @@ struct Tolerance<'a> {
     magnitude: (Option<PmiMagnitude>, Exactness),
     frame: Option<(&'a Frame<'a>, usize)>,
     datum_system_unresolved: bool,
+    composite_of: Option<PmiId>,
 }
 
 fn emit_tolerance(
@@ -989,7 +990,7 @@ fn emit_tolerance(
                 modifiers: Vec::new(),
                 displacement: None,
                 maximum_upper: None,
-                composite_of: None,
+                composite_of: tolerance.composite_of,
                 zones: Vec::new(),
             },
         ),
@@ -1041,10 +1042,16 @@ fn retained_size(annotation: &PmiAnnotation) -> Result<usize, CodecError> {
             }
         }
         PmiDefinition::GeometricTolerance {
-            datum_system: Some(system),
+            datum_system,
+            composite_of,
             ..
         } => {
-            add(system.as_str().len())?;
+            if let Some(system) = datum_system {
+                add(system.as_str().len())?;
+            }
+            if let Some(parent) = composite_of {
+                add(parent.as_str().len())?;
+            }
         }
         _ => {}
     }
@@ -1271,6 +1278,7 @@ pub(crate) fn transfer(
                     None
                 };
                 let main_frame = frame.as_ref().and_then(|f| f.admitted_prefix(f.count));
+                let mut composite_of = None;
                 if let Some(magnitude) = main {
                     match emit_tolerance(
                         ctx,
@@ -1284,14 +1292,21 @@ pub(crate) fn transfer(
                             frame: main_frame,
                             datum_system_unresolved: kind_name == "CATTPSToleranceWithDRF"
                                 && main_frame.is_none(),
+                            composite_of: None,
                         },
                         &mut stats,
                     )? {
                         Admission::New => {
                             stats.main_tolerances += 1;
                             stats.unresolved_candidates -= 1;
+                            composite_of =
+                                Some(identifier(entity.byte_offset, "geometric-tolerance", 0)?);
                         }
-                        Admission::Existing => stats.unresolved_candidates -= 1,
+                        Admission::Existing => {
+                            stats.unresolved_candidates -= 1;
+                            composite_of =
+                                Some(identifier(entity.byte_offset, "geometric-tolerance", 0)?);
+                        }
                         Admission::Collision => {}
                     }
                 }
@@ -1338,13 +1353,14 @@ pub(crate) fn transfer(
                             magnitude,
                             frame: secondary_frame,
                             datum_system_unresolved: secondary_frame.is_none(),
+                            composite_of: composite_of.clone(),
                         },
                         &mut stats
                     )?,
                     Admission::New
                 ) {
                     stats.secondary_tolerances += 1;
-                    stats.unresolved_composite_links += 1;
+                    stats.unresolved_composite_links += usize::from(composite_of.is_none());
                     stats.unresolved_field_keys += usize::from(!field_key_resolved);
                 }
             }
