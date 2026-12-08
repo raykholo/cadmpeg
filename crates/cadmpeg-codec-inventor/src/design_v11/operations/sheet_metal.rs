@@ -17,7 +17,7 @@ use cadmpeg_ir::features::sheet_metal_forms::{
     SheetMetalCornerEffect, SheetMetalReliefForm, SheetMetalThicknessSide, SheetMetalTransitionForm,
 };
 use cadmpeg_ir::features::FeatureOperation as LegacyOperation;
-use cadmpeg_ir::scalar::{Length, NonNegativeLength};
+use cadmpeg_ir::scalar::{Length, PositiveLength};
 use cadmpeg_ir::units::UnitVector3;
 
 use super::selections::{self, SketchData};
@@ -271,7 +271,7 @@ fn contour(
     let radius = value
         .inside_radius
         .map(|radius| {
-            NonNegativeLength::new(radius.get())
+            PositiveLength::new(radius.get())
                 .map(Dimension::Literal)
                 .ok_or("the contour radius is outside the v11 radius contract")
         })
