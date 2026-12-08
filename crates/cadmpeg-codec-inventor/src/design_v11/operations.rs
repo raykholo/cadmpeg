@@ -93,6 +93,7 @@ pub(super) fn project(
             &ir.model.feature_input_topologies,
             reads.maps.stored.get(&source.id).map(Vec::as_slice),
             recorded,
+            &ir.model.features,
         )?;
         if let Some(record) = source
             .native_ref
@@ -211,11 +212,15 @@ fn bind_operands(
                 _ => {}
             }
         }
-        (Some("sheet_metal_face"), FeatureOperation::SheetMetal(sheet)) => {
-            if let SheetMetalKind::Wall { thickness, .. } = &mut sheet.kind {
-                set(thickness, binding(3));
+        (Some("sheet_metal_face"), FeatureOperation::SheetMetal(sheet)) => match &mut sheet.kind {
+            SheetMetalKind::Wall { thickness, .. } => set(thickness, binding(3)),
+            SheetMetalKind::AttachedPlate { thickness, .. } => {
+                if let Some(id) = binding(3) {
+                    *thickness = Dimension::Parameter(id);
+                }
             }
-        }
+            _ => {}
+        },
         _ => {}
     }
 }
@@ -245,6 +250,7 @@ fn definition(
     inputs: &[cadmpeg_ir::features::evaluation::FeatureInputTopology],
     stored: Option<&[cadmpeg_ir::ids::BodyId]>,
     recorded: Option<&crate::feature::operation::Operation>,
+    features: &[cadmpeg_ir::features::Feature],
 ) -> Result<(FeatureDefinition, Option<&'static str>, bool), CodecError> {
     let operation = source.evaluation.definition().operation();
     if let Some(recorded) = recorded {
@@ -262,7 +268,9 @@ fn definition(
             false,
         ));
     }
-    let (operation, reason, partial) = match typed(operation, sketches, inputs) {
+    let (operation, reason, partial) = match typed_with_features(
+        operation, sketches, inputs, features,
+    ) {
         Ok(value) => (value, None, false),
         Err(reason) => {
             let mut partial_operation = operation.clone();
@@ -283,7 +291,7 @@ fn definition(
                     }
                 }
                 *inner_wire_taper = None;
-                match typed(&partial_operation, sketches, inputs) {
+                match typed_with_features(&partial_operation, sketches, inputs, features) {
                     Ok(value) if reason == "the extrusion draft sign and neutral plane require a source reading" => {
                         (value, Some(reason), true)
                     }
@@ -302,7 +310,10 @@ fn definition(
                     }
                     _ => false,
                 };
-                match (removed, typed(&partial_operation, sketches, inputs)) {
+                match (
+                    removed,
+                    typed_with_features(&partial_operation, sketches, inputs, features),
+                ) {
                     (true, Ok(value)) => (value, Some(reason), true),
                     _ => (super::operation(operation)?, Some(reason), false),
                 }
@@ -363,10 +374,20 @@ fn finish(
 
 type Projected<T> = Result<T, &'static str>;
 
+#[cfg(test)]
 fn typed(
     operation: &LegacyOperation,
     sketches: selections::SketchData<'_>,
     inputs: &[cadmpeg_ir::features::evaluation::FeatureInputTopology],
+) -> Projected<FeatureOperation> {
+    typed_with_features(operation, sketches, inputs, &[])
+}
+
+fn typed_with_features(
+    operation: &LegacyOperation,
+    sketches: selections::SketchData<'_>,
+    inputs: &[cadmpeg_ir::features::evaluation::FeatureInputTopology],
+    features: &[cadmpeg_ir::features::Feature],
 ) -> Projected<FeatureOperation> {
     if let Some(value) = dressup::operation(operation, sketches, inputs) {
         return value;
@@ -374,7 +395,7 @@ fn typed(
     if let Some(value) = body::operation(operation) {
         return value;
     }
-    if let Some(value) = sheet_metal::operation(operation, sketches) {
+    if let Some(value) = sheet_metal::operation(operation, sketches, features) {
         return value;
     }
     match operation {

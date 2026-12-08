@@ -378,6 +378,33 @@ impl Walk for SheetMetal {
 impl Walk for SheetMetalKind {
     fn walk<'a>(&'a self, into: &mut Collect<'a, '_>) -> Result<(), CodecError> {
         match self {
+            Self::AttachedPlate {
+                profile,
+                thickness,
+                side: _,
+                attachment,
+            } => {
+                thickness.walk(into)?;
+                profile.walk(into)?;
+                attachment.walk(into)
+            }
+            Self::AttachedBend {
+                plate: _,
+                attachment,
+                inside_radius,
+                relief,
+                transition_form: _,
+                transition_radius,
+            } => {
+                inside_radius.walk(into)?;
+                relief.width.walk(into)?;
+                relief.depth.walk(into)?;
+                relief.minimum_remnant.walk(into)?;
+                relief.seam_gap.walk(into)?;
+                transition_radius.walk(into)?;
+                attachment.walk(into)
+            }
+            Self::UnchangedCorner { bend: _ } => Ok(()),
             Self::ApplyRule { rule: _, bodies } => bodies.walk(into),
             Self::Wall {
                 profile,
