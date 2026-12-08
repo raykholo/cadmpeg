@@ -4350,7 +4350,7 @@ A compact Sketch-point termination of an Extrude is tracked in DR-480.
 **Need.** Create a line-bounded body, split it, and move a split vertex along the same line. Save before and after each operation. Compare the edge parameters, vertex point references, point positions, and carrier directions across the state revisions.
 
 
-### DR-1195. Whole-body targets with an absent scope state pair
+### DR-1252. Whole-body targets with an absent scope state pair
 
 **Question.** Which kept state supplies a whole-body target when the scope's current and preceding state identities are absent?
 
