@@ -250,6 +250,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(row['files'])
 
     def test_portal_recipe_list_matches_the_builder(self):
+        """portal/src/solidedge-recipes.txt equals the generator's output (builders/gen/solidedge_recipes.py --check)."""
         import os,subprocess,sys
         script=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','gen','solidedge_recipes.py')
         done=subprocess.run([sys.executable,script,'--check'],capture_output=True,text=True)
