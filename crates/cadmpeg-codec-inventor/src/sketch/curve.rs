@@ -81,7 +81,7 @@ fn native_reason(
 ) -> Option<&'static str> {
     match &entity.kind {
         PmDcSketchEntityKind::Polygon { .. } => Some(
-            "polygon control value and complete ordered boundary remain unresolved",
+            "polygon control value semantics and inscribed or circumscribed construction remain unresolved",
         ),
         PmDcSketchEntityKind::BlockInstance { .. } => Some(
             "block instance control value and group construction remain unresolved",

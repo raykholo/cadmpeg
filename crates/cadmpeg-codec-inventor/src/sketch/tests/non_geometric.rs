@@ -424,3 +424,69 @@ fn a_polygon_control_relation_with_two_different_vertices_keeps_the_sketch_close
     assert_eq!(projected.unresolved_sketches, 0);
     assert_eq!(projected.unresolved_constraints, 1);
 }
+
+#[test]
+fn polygon_boundary_states_ordered_lines_and_control_only_for_a_complete_cycle() {
+    let (mut inventory, _) = closed_square_inventory();
+    let mut bytes = entity_prefix(11, 3, 0);
+    bytes.extend_from_slice(&4_u32.to_le_bytes());
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    let polygon = parse(&bytes, |_, source| {
+        parse_entity(SketchEntityTag::Polygon, source, 22).expect("polygon")
+    });
+    inventory.entities.push(located(polygon, POLYGON_TYPE, 11));
+    for (ordinal, first, second) in [(12, 8, 9), (13, 9, 10), (14, 10, 11), (15, 11, 8)] {
+        let mut bytes = constraint_header(ordinal, 0);
+        for value in [first, second, 4_u32, 12, 12, 1, 0] {
+            bytes.extend_from_slice(&value.to_le_bytes());
+        }
+        let relation = parse(&bytes, |_, source| {
+            parse_constraint(SketchConstraintTag::PolygonRelation, source, 22).expect("relation")
+        });
+        inventory
+            .constraints
+            .push(located(relation, POLYGON_RELATION_TYPE, ordinal));
+    }
+    add_members(&mut inventory, &[12, 13, 14, 15, 16]);
+    let projected = projection(&inventory);
+    let control = projected
+        .reads
+        .constraints
+        .iter()
+        .find(|control| {
+            matches!(&control.design.relation,
+            cadmpeg_ir::design::ops::sketch::SketchRelation::Native { kind, .. }
+            if kind.as_str() == "inventor:polygon")
+        })
+        .expect("polygon control");
+    let cadmpeg_ir::design::ops::sketch::SketchRelation::Native { operands, .. } =
+        &control.design.relation
+    else {
+        panic!("native polygon")
+    };
+    assert_eq!(operands.len(), 5);
+    let expected = [3, 7, 8, 9, 10].map(|ordinal| {
+        cadmpeg_ir::design::ids::SketchEntityId::mint(format!(
+            "inventor:design:sketch-entity#segment-{ordinal}"
+        ))
+        .expect("entity id")
+    });
+    for (operand, id) in operands.iter().zip(expected) {
+        assert_eq!(
+            *operand,
+            cadmpeg_ir::design::ops::sketch::Operand::Entity(id)
+        );
+    }
+    assert_eq!(
+        control
+            .design
+            .native_options
+            .get(&cadmpeg_ir::codec_name!("inventor:polygon.control")),
+        Some(&cadmpeg_ir::design::options::NativeOption::Integer(
+            cadmpeg_ir::design::dimension::Dimension::Literal(0)
+        ))
+    );
+    inventory.constraints.pop();
+    let partial = projection(&inventory);
+    assert!(partial.reads.constraints.is_empty());
+}

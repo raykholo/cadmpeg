@@ -27,6 +27,7 @@ pub(crate) mod box_member;
 pub(crate) mod circle_parameter;
 pub(crate) mod curve;
 pub(crate) mod point_tail;
+mod polygon;
 pub(crate) mod read;
 pub(crate) mod spatial;
 pub(crate) mod text;
@@ -2109,6 +2110,20 @@ pub(crate) fn project(
         .iter()
         .map(|sketch| &sketch.id)
         .collect::<HashSet<_>>();
+    let polygon_controls = inventory
+        .entities
+        .iter()
+        .filter_map(|source| {
+            polygon::project(
+                source,
+                &inventory.constraints,
+                &read_by_key,
+                &read_entities,
+                &parameter_kinds,
+            )
+            .filter(|control| closed_sketch_ids.contains(&control.design.sketch))
+        })
+        .collect::<Vec<_>>();
     let previous_entity_count = read_entities.len();
     read_entities.retain(|entity| closed_sketch_ids.contains(&entity.sketch));
     unresolved_entities = count_removed(
@@ -2190,7 +2205,7 @@ pub(crate) fn project(
         .iter()
         .map(|entity| (&entity.id, entity))
         .collect::<HashMap<_, _>>();
-    let read_constraints = relations
+    let mut read_constraints: Vec<_> = relations
         .iter()
         .map(|pending| {
             let mut read = read::design_constraint(pending, &read_entities, &parameter_kinds);
@@ -2206,6 +2221,10 @@ pub(crate) fn project(
             read
         })
         .collect();
+    for control in polygon_controls {
+        ctx.charge_entities(1, "project Inventor polygon control")?;
+        read_constraints.push(control);
+    }
     Ok(SketchProjection {
         reads: read::SketchReads {
             sketches: read_sketches,
