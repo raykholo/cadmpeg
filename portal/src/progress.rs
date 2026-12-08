@@ -320,7 +320,7 @@ fn placements_complete(s: &Snapshot) -> bool {
     s.steps
         .placements
         .as_ref()
-        .is_some_and(|p| p.placed == p.total && unconfirmed(s) == 0)
+        .is_some_and(|p| p.total > 0 && p.placed == p.total && unconfirmed(s) == 0)
 }
 pub fn milestones(s: &Snapshot) -> Vec<&'static str> {
     let mut out = Vec::new();
@@ -623,7 +623,9 @@ async fn private_page(
         h.push_str(&format!("<li>{} Opens in Dutchman</li><li>{} Shape matches your STEP <span class=\"muted\">({})</span></li>",if s.steps.opens.ok {"✅"}else{"❌"},if s.steps.step_match.status=="verified" {"✅"}else{"🟡"},esc(&s.steps.step_match.status)));
         if let Some(p) = &s.steps.placements {
             let assumed = unconfirmed(s);
-            if assumed > 0 {
+            if p.total == 0 {
+                h.push_str("<li>🟡 Nothing to place yet: 0 of 0</li>");
+            } else if assumed > 0 {
                 h.push_str(&format!(
                     "<li>🔄 {} of {} parts confirmed in place, {} assumed</li>",
                     p.placed.saturating_sub(assumed),
@@ -633,7 +635,11 @@ async fn private_page(
             } else {
                 h.push_str(&format!(
                     "<li>{} Every part placed: {} of {}</li>",
-                    if p.placed == p.total { "✅" } else { "🟡" },
+                    if placements_complete(s) {
+                        "✅"
+                    } else {
+                        "🟡"
+                    },
                     p.placed,
                     p.total
                 ));
