@@ -1335,9 +1335,31 @@ class ConfiguredPartInstances(unittest.TestCase):
             self.assertEqual(row['status'], 'ok', log)
             self.assertEqual(bodies(client, 'configurationencodings'), [
                 {'parameters': [{'parameterId': 'ConfigInput', 'parameterValue': active}]}])
+            payload = ROWS[recipe]['part_configuration']['payload']
+            self.assertEqual(list(client.configurations.values()), [payload])
+            self.assertEqual(payload, {
+                'btType': 'BTConfigurationUpdateCall-2933',
+                'configurationParameters': [{
+                    'btType': 'BTMConfigurationParameterEnum-105',
+                    'parameterId': 'ConfigInput', 'parameterName': 'Block height',
+                    'parameterType': 'ENUM', 'defaultValue': active,
+                    'options': [{'btType': 'BTMEnumOption-592', 'option': name, 'optionName': name}
+                                for name in ('Default', 'Tall')]}],
+                'currentConfiguration': [{'btType': 'BTMParameterEnum-145',
+                                          'parameterId': 'ConfigInput', 'value': active}]})
             inserted = bodies(client, 'instances')[0]
             self.assertEqual(inserted['configuration'], 'ConfigInput%3D' + active)
             self.assertEqual(top_instances(client)[0]['configuration'], inserted['configuration'])
+
+    def test_old_configuration_shape_is_rejected_with_body(self):
+        client = mock_for(['A26a'])
+        payload = json.loads(json.dumps(ROWS['A26a']['part_configuration']['payload']))
+        payload.pop('currentConfiguration')
+        payload.pop('btType')
+        payload['configurationParameters'][0].pop('parameterType')
+        with self.assertRaisesRegex(RuntimeError, r'configuration table failed \(400\): .*invalid configuration table'):
+            runtime.post_configuration(client, 'doc', 'work', 'element', payload)
+        self.assertEqual(client.configurations, {})
 
     def test_encoding_failure_inserts_nothing(self):
         client = mock_for(['A26a'])

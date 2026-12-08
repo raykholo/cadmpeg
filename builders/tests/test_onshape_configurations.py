@@ -53,9 +53,12 @@ class PartConfigurationTables(unittest.TestCase):
             with self.subTest(recipe=recipe):
                 row = ROWS[recipe]
                 proposal = row['part_configuration']
-                expected = {'configurationParameters': [{
+                expected = {'btType': 'BTConfigurationUpdateCall-2933',
+                            'currentConfiguration': [{'btType': 'BTMParameterEnum-145',
+                                                      'parameterId': 'ConfigInput', 'value': active}],
+                            'configurationParameters': [{
                     'btType': 'BTMConfigurationParameterEnum-105',
-                    'parameterId': 'ConfigInput', 'parameterName': 'Block height',
+                    'parameterId': 'ConfigInput', 'parameterName': 'Block height', 'parameterType': 'ENUM',
                     'options': [
                         {'btType': 'BTMEnumOption-592', 'option': 'Default', 'optionName': 'Default'},
                         {'btType': 'BTMEnumOption-592', 'option': 'Tall', 'optionName': 'Tall'}],

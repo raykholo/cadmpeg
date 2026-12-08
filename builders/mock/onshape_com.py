@@ -571,10 +571,26 @@ class Application:
             failed = self.trip("configuration")
             if failed:
                 return failed
+            parameters = body.get("configurationParameters", [])
+            if any(p.get("parameterId") == "ConfigInput" for p in parameters):
+                parameter = parameters[0]
+                active = body.get("currentConfiguration", [])
+                options = parameter.get("options", [])
+                ids = [o.get("option") for o in options]
+                if (body.get("btType") != "BTConfigurationUpdateCall-2933"
+                        or parameter.get("btType") != "BTMConfigurationParameterEnum-105"
+                        or parameter.get("parameterType") != "ENUM"
+                        or ids != ["Default", "Tall"]
+                        or any(o.get("btType") != "BTMEnumOption-592" for o in options)
+                        or parameter.get("defaultValue") not in ids
+                        or active != [{"btType": "BTMParameterEnum-145",
+                                       "parameterId": "ConfigInput",
+                                       "value": parameter.get("defaultValue")}]):
+                    return 400, {"message": "invalid configuration table: expected typed enum input and currentConfiguration"}
             self.configurations[configuration[1]] = json.loads(json.dumps(body))
             studio = self.studios.get(configuration[1])
             if studio:
-                height = 12 if body["configurationParameters"][0]["defaultValue"] == "Tall" else 10
+                height = 12 if body["currentConfiguration"][0]["value"] == "Tall" else 10
                 studio.model = json.loads(json.dumps(studio.model))
                 studio.model["expect"]["bbox"][1][2] = height
                 studio.model["expect"]["volume"] *= height / 10
