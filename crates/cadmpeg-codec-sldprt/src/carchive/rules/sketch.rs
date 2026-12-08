@@ -827,17 +827,9 @@ pub(crate) fn sketch_head(reader: &mut Reader<'_>) -> Res<(u32, u32)> {
     Ok((big_n, big_k))
 }
 
-/// `sgSketch` (`sketch`).
-pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
-    reader.st.sk.set_pgmdone(false);
-    let (big_n, big_k) = sketch_head(reader)?;
-    for counted in 0..big_n {
-        record(reader)?;
-        if counted + 1 < big_n {
-            skip_record_gap(reader)?;
-        }
-    }
-    reader.u32()?;
+/// The records between the counted records and the sketch trailer: curve records, projected
+/// point records, and the zero or count words that stand in front of an attribute record.
+fn record_list(reader: &mut Reader<'_>) -> Res<Vec<V>> {
     let mut lines: Vec<V> = Vec::new();
     loop {
         if isattr(reader, reader.p) {
@@ -887,6 +879,13 @@ pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
         }
         break;
     }
+    Ok(lines)
+}
+
+/// The length of the zero run in front of the dimension groups. The last curve record selects
+/// the order in which the lengths are tried; the run counts only where `okat` accepts what
+/// follows it.
+fn trailer_zero_run(reader: &Reader<'_>, lines: &[V]) -> Res<usize> {
     let lastarc = matches!(lines.last().map(|v| v.get("b")), Some(V::Int(1 | 0xffff)));
     let lastell = lines.last().is_some_and(has_ell);
     let order: &[usize] = if lastell {
@@ -903,9 +902,22 @@ pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
             break;
         }
     }
-    let Some(zeros_) = found else {
-        return Err(bad("sketch list trailer"));
-    };
+    found.ok_or_else(|| bad("sketch list trailer"))
+}
+
+/// `sgSketch` (`sketch`).
+pub(crate) fn sketch(reader: &mut Reader<'_>) -> Res<V> {
+    reader.st.sk.set_pgmdone(false);
+    let (big_n, big_k) = sketch_head(reader)?;
+    for counted in 0..big_n {
+        record(reader)?;
+        if counted + 1 < big_n {
+            skip_record_gap(reader)?;
+        }
+    }
+    reader.u32()?;
+    let lines = record_list(reader)?;
+    let zeros_ = trailer_zero_run(reader, &lines)?;
     reader.skip(zeros_);
     let mut rels: Vec<(usize, Rel)> = Vec::new();
     let mut ndims = 0_usize;
