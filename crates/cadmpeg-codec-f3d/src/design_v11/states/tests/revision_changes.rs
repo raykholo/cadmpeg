@@ -183,6 +183,7 @@ fn stepper_keeps_the_first_targets_head_revisions_across_steps() {
     };
     let mut stepper = Stepper::new(
         vec![Some(want(9)), Some(want(8)), Some(want(7))],
+        false,
         &current,
         &names,
         "f3d:brep",
