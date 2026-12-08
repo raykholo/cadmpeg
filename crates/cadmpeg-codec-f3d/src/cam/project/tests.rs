@@ -312,3 +312,210 @@ fn exponent_literals_keep_canonical_quantities_and_bindings() {
         }
     }
 }
+
+fn tool_with(attributes: &str, inner: &str) -> (CadIr, Value, Vec<LossNote>) {
+    let (ir, losses) = decode(&format!(
+        r#"<document><tool id="t" {attributes}>{inner}</tool></document>"#
+    ));
+    let tool = json(&projection(&ir).tools[0]);
+    (ir, tool, losses)
+}
+
+fn literal_of(value: f64) -> Value {
+    cadmpeg_core::json!({"kind":"literal","value":value})
+}
+
+fn count_loss(losses: &[LossNote], code: F3dLossCode) -> usize {
+    losses
+        .iter()
+        .filter(|loss| loss.code == code.kind())
+        .count()
+}
+
+#[test]
+fn tool_type_selects_the_cutter_class() {
+    for (source, class) in [
+        ("flat end mill", "flat_endmill"),
+        ("ball end mill", "ball_endmill"),
+        ("drill", "drill"),
+        ("face mill", "face_mill"),
+        ("unlisted cutter", "unclassified"),
+    ] {
+        let (_, tool, _) = tool_with(&format!(r#"type="{source}""#), "");
+        assert_eq!(tool["class"], class, "{source}");
+        assert_eq!(tool["native_kind"]["value"]["value"], source);
+    }
+    let (_, tool, _) = tool_with("", "");
+    assert_eq!(tool["class"], "unclassified");
+    assert_eq!(tool["native_kind"]["value"]["value"], "unknown");
+}
+
+#[test]
+fn tool_type_parameter_overrides_the_type_attribute() {
+    let (_, tool, _) = tool_with(
+        r#"type="flat end mill""#,
+        r#"<Parameters><Parameter name="tool_type" value="drill"/></Parameters>"#,
+    );
+    assert_eq!(tool["class"], "drill");
+}
+
+#[test]
+fn each_cutter_dimension_reads_its_named_parameter_and_its_body_attribute() {
+    for (field, named, body) in [
+        ("diameter", "tool_diameter", "diameter"),
+        ("corner_radius", "tool_cornerRadius", "corner-radius"),
+        ("flute_length", "tool_fluteLength", "flute-length"),
+        ("overall_length", "tool_overallLength", "overall-length"),
+    ] {
+        let (_, tool, losses) =
+            tool_with(r#"unit="millimeters""#, &format!(r#"<body {body}="7"/>"#));
+        assert_eq!(tool["cutter"][field], literal_of(7.0), "{body}");
+        assert!(!has_loss(&losses, F3dLossCode::CamToolUnitAssumed));
+        let (_, tool, _) = tool_with(
+            r#"unit="millimeters""#,
+            &format!(
+                r#"<Parameters><Parameter name="{named}" value="5" expression="5mm"/></Parameters>"#
+            ),
+        );
+        assert_eq!(tool["cutter"][field], literal_of(5.0), "{named}");
+    }
+    let (_, tool, _) = tool_with(r#"unit="millimeters""#, r#"<body body-length="9"/>"#);
+    assert_eq!(tool["cutter"], cadmpeg_core::json!({}));
+}
+
+#[test]
+fn a_named_cutter_dimension_wins_over_its_body_attribute() {
+    let (_, tool, _) = tool_with(
+        r#"unit="millimeters""#,
+        r#"<Parameters><Parameter name="tool_diameter" value="6" expression="6mm"/></Parameters><body diameter="8"/>"#,
+    );
+    assert_eq!(tool["cutter"]["diameter"], literal_of(6.0));
+}
+
+#[test]
+fn body_dimensions_scale_by_the_tool_unit() {
+    for (unit, scale) in [
+        ("inches", 25.4),
+        ("inch", 25.4),
+        ("in", 25.4),
+        ("millimeters", 1.0),
+        ("millimeter", 1.0),
+        ("mm", 1.0),
+    ] {
+        let (_, tool, losses) = tool_with(
+            &format!(r#"unit="{unit}""#),
+            r#"<body diameter="2" overall-length="3"/>"#,
+        );
+        assert_eq!(
+            tool["cutter"]["diameter"],
+            literal_of(2.0 * scale),
+            "{unit}"
+        );
+        assert_eq!(tool["cutter"]["overall_length"], literal_of(3.0 * scale));
+        assert!(losses.iter().all(|loss| {
+            loss.code != F3dLossCode::CamToolUnitAssumed.kind()
+                && loss.code != F3dLossCode::CamToolUnitUnread.kind()
+        }));
+    }
+}
+
+#[test]
+fn an_absent_tool_unit_assumes_millimeters_for_body_dimensions() {
+    let (_, tool, losses) = tool_with("", r#"<body diameter="2" flute-length="3"/>"#);
+    assert_eq!(tool["cutter"]["diameter"], literal_of(2.0));
+    assert_eq!(tool["cutter"]["flute_length"], literal_of(3.0));
+    assert_eq!(count_loss(&losses, F3dLossCode::CamToolUnitAssumed), 2);
+    assert!(!has_loss(&losses, F3dLossCode::CamToolUnitUnread));
+}
+
+#[test]
+fn an_unknown_tool_unit_leaves_unitless_dimensions_absent() {
+    let (_, tool, losses) = tool_with(
+        r#"unit="furlongs""#,
+        r#"<Parameters><Parameter name="tool_diameter" value="6"/><Parameter name="tool_cornerRadius" value="1" expression="1mm"/></Parameters><body flute-length="3"/>"#,
+    );
+    let cutter = &tool["cutter"];
+    assert!(cutter.get("diameter").is_none());
+    assert!(cutter.get("flute_length").is_none());
+    assert_eq!(cutter["corner_radius"], literal_of(1.0));
+    assert_eq!(count_loss(&losses, F3dLossCode::CamToolUnitUnread), 2);
+    assert!(!has_loss(&losses, F3dLossCode::CamToolUnitAssumed));
+}
+
+#[test]
+fn a_stated_expression_unit_fixes_a_named_dimension_in_any_tool_unit() {
+    for unit in [
+        r#"unit="inches""#,
+        r#"unit="millimeters""#,
+        r#"unit="furlongs""#,
+        "",
+    ] {
+        let (_, tool, losses) = tool_with(
+            unit,
+            r#"<Parameters><Parameter name="tool_diameter" value="2" expression="0.2cm"/></Parameters>"#,
+        );
+        assert_eq!(tool["cutter"]["diameter"], literal_of(2.0), "{unit}");
+        assert!(!has_loss(&losses, F3dLossCode::CamToolUnitAssumed));
+        assert!(!has_loss(&losses, F3dLossCode::CamToolUnitUnread));
+    }
+}
+
+#[test]
+fn an_unstated_expression_unit_assumes_millimeters_for_a_named_dimension() {
+    for unit in [r#"unit="inches""#, r#"unit="millimeters""#, ""] {
+        let (_, tool, losses) = tool_with(
+            unit,
+            r#"<Parameters><Parameter name="tool_diameter" value="6" expression="6"/></Parameters>"#,
+        );
+        assert_eq!(tool["cutter"]["diameter"], literal_of(6.0), "{unit}");
+        assert_eq!(count_loss(&losses, F3dLossCode::CamToolUnitAssumed), 1);
+    }
+}
+
+#[test]
+fn catalog_keeps_nonblank_vendor_and_product() {
+    let parameters = |vendor: &str, product: &str| {
+        format!(
+            r#"<Parameters><Parameter name="tool_vendor" value="{vendor}"/><Parameter name="tool_productId" value="{product}"/></Parameters>"#
+        )
+    };
+    let (_, tool, _) = tool_with("", &parameters("Example", "P-1"));
+    assert_eq!(
+        tool["catalog"],
+        cadmpeg_core::json!({"vendor":"Example","product_id":"P-1"})
+    );
+    let (_, tool, _) = tool_with("", &parameters("Example", "  "));
+    assert_eq!(tool["catalog"], cadmpeg_core::json!({"vendor":"Example"}));
+    let (_, tool, _) = tool_with("", &parameters("", "P-1"));
+    assert_eq!(tool["catalog"], cadmpeg_core::json!({"product_id":"P-1"}));
+    let (_, tool, _) = tool_with("", &parameters(" ", ""));
+    assert!(tool.get("catalog").is_none());
+    let (_, tool, _) = tool_with("", "");
+    assert!(tool.get("catalog").is_none());
+}
+
+#[test]
+fn operations_reference_their_tool_by_definition_id() {
+    let (ir, losses) = decode(
+        r#"<document><tool id="a"/><tool id="b"/><object id="job" strategy="setup"/><object parent="job" strategy="face" toolId="b"/><object parent="job" strategy="face" toolId="a"/><object parent="job" strategy="face"/></document>"#,
+    );
+    let projected = projection(&ir);
+    let tool_ids: Vec<_> = projected
+        .tools
+        .iter()
+        .map(|tool| tool["id"].clone())
+        .collect();
+    assert_eq!(tool_ids.len(), 2);
+    let reference = |index: usize| {
+        json(&projected.operations[index])
+            .get("tooling")
+            .map(|tooling| tooling["value"].clone())
+    };
+    assert_eq!(
+        projected.operations[0]["tooling"],
+        cadmpeg_core::json!({"kind":"tool","value":tool_ids[1]})
+    );
+    assert_eq!(reference(1), Some(tool_ids[0].clone()));
+    assert_eq!(reference(2), None);
+    assert!(!has_loss(&losses, F3dLossCode::CamOperationUnreadable));
+}
