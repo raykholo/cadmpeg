@@ -805,8 +805,19 @@ A replacement entry starts with an occurrence identifier, followed by two
 `u32` words. The occurrence list follows the replacement entries and
 the counted identifier list and the zero word. The member storage supplies the reference objects for
 that member. Replacement triples can be repeated across all member records.
-The occurrence identifier changes with the replaced occurrence; the two
-following words can remain equal when only that occurrence changes.
+The two words name `CLSID_JReferenceEngine` objects in the master storage:
+the member reference engine and the original reference engine, in that order.
+The engine payload starts with a `u32` reference-object identifier. A replacement
+changes the first engine's reference-object link for the affected member; the
+original engine retains the original link. Changing the replacement target can
+preserve both engine identifiers and their reference-object identifiers.
+
+The counted identifier list names relation objects excluded by the member.
+A ground constraint can exist in the master and in the grounded member storage
+while the other member records list its identifier as an excluded relation.
+Including the grounded occurrence in another member removes that relation
+identifier from that member's exclusion list and adds the constraint object to
+its storage. Two grounded occurrences have two distinct constraint identifiers.
 
 For state words 1 and 3, the first record has state 3 while the first
 member is active and state 1 while another member is active. The other

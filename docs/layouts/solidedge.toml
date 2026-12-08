@@ -1281,9 +1281,16 @@ source = "spec"
 anchor = "A replacement entry starts with an occurrence identifier"
 
 [[record.field]]
-name = "unread_words"
+name = "reference"
 offset = 4
-type = "u32[2]"
+type = "u32"
+source = "spec"
+anchor = "followed by two"
+
+[[record.field]]
+name = "original_reference"
+offset = 8
+type = "u32"
 source = "spec"
 anchor = "followed by two"
 

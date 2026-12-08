@@ -156,17 +156,17 @@ impl<'s, 'a> DocStreams<'s, 'a> {
             }
             if table
                 .as_ref()
-                .is_some_and(|selection| selection.has_replacements)
+                .is_some_and(|selection| !selection.replacements.is_empty())
             {
                 losses.push(SolidEdgeLossCode::FamilyReplacementAssumed.note(
                     "the member record has replacement triples; the member storage supplies \
-                     the reference objects and the triples are skipped",
+                     the reference objects; replacement engine links are retained in the member selection",
                 ));
             }
             if let Some(selection) = &table {
-                if selection.has_identifiers {
+                if !selection.excluded_relations.is_empty() {
                     losses.push(SolidEdgeLossCode::FamilyIdentifiersUnread.note(
-                        "the member record has a counted identifier list whose relation semantics are unread",
+                        "the member record excludes relation objects; these member-specific relation exclusions are not transferred",
                     ));
                 }
                 if selection.has_unread_state {

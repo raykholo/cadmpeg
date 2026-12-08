@@ -94,37 +94,36 @@
 
 ### DR-1102. Replacement links, grounding and member activation
 
-**Question.** What do the two replacement words, the counted identifier list,
-and the record tail mean? What selects a later active member, and what does
-state bit 2 mean?
+**Question.** How does a replacement reference select its external target?
+What selects a later active member, and what does state bit 2 mean?
 
-**Known.** A replacement entry contains an occurrence identifier and two words.
-The words differ between member records. Changing the replacement member or
-the target can preserve every triple. The counted identifier list follows the
-replacement entries. Two class blocks and the occurrence list follow it.
+**Known.** A replacement triple holds an occurrence identifier and two master
+reference-engine identifiers. The first engine links the member reference;
+the second links the original reference. Changing the replaced member changes
+which first engine links the replacement reference. Changing the target can
+preserve these links. The counted identifiers exclude relation objects from
+each member. Ground constraints link occurrences and exist in the member
+storages that include the relation. Including a grounded occurrence removes
+its constraint identifier from that member's relation exclusion list.
 The final word stores population in bit 0 and disabled update in bit 3.
-State 5 and longer record tails can result from a resave without a control
-change. The root property word can remain zero with states 2, 10 and 11.
-The first record can have state 1 with either later member requested active;
-both later records can have state 3. Renaming a member can change record
-lengths and the first state to 3. These changes do not establish a selector.
+Disabling population preserves bit 3. Changing update with population disabled
+preserves the state word. Enabling population sets bit 0 and preserves bit 3.
+An unchanged resave can produce state 5 and extend the record tail. The root
+property word remains zero. Activating a later member can preserve all family
+root streams and member states. Rename extends a published name and the
+corresponding member-table name; it can also change the first state to 3.
 
-**Need.** Build three members with three occurrences. Replace one occurrence
-in each member separately and change only its target. Compare the triples
-with object identifiers and reference targets in each storage. Ground one
-occurrence in the third member, two in the second, then include a grounded
-occurrence in the first. Compare each counted identifier with the relation
-objects and their occurrence links. Save without edits before each control
-change and subtract object-aligned resave fields. Activate each later member,
-then rename it; compare the length-prefixed names in the root streams and
-member headers. Reopen and compare the same fields. Compare the tail and
-state 5 with an unchanged resave to isolate state bit 2.
+**Need.** Save three members with one replacement, change only its target,
+and compare the external reference records reached through the first engine,
+including their length-prefixed names. Activate each later member, reopen,
+and compare member-header selectors with an unchanged resave. Rename the
+active member and compare the same selectors separately from name lengths.
+Compare object-aligned tail fields and state bit 2 with the unchanged resave.
 
-**Conflict.** The same replacement triples can accompany different requested
-members and targets. The same family states can accompany different requested
-later active members. A resave can change the first states and record lengths.
+**Conflict.** Different replacement targets can retain the same engine links.
+Different later active members can retain the same root streams and states.
 
-**Note.** `family.replacement-assumed` reports member-storage reference selection
-with unread replacement words. `family.identifiers-unread` reports the counted
-identifier list. `family.state-unread` reports unknown bits or record tails.
+**Note.** `family.replacement-assumed` reports member-storage reference selection.
+`family.identifiers-unread` reports member relation exclusions not transferred.
+`family.state-unread` reports unknown bits or record tails.
 `family.member-unread` reports unresolved later-member selection.

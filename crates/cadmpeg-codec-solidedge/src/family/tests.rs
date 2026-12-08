@@ -179,7 +179,7 @@ fn replacement_triples_preserve_the_occurrence_and_exclusion_lists() {
         let selection = select(&table, "delta").unwrap();
         assert_eq!(ids(&selection.listed), [40, 41]);
         assert_eq!(ids(&selection.excluded), [41]);
-        assert!(selection.has_replacements);
+        assert!(!selection.replacements.is_empty());
         assert!(!selection.unresolved);
     }
 }
@@ -218,8 +218,8 @@ fn counted_identifier_list_preserves_occurrences() {
         let selection = select(&table, "delta").unwrap();
         assert_eq!(ids(&selection.listed), [40, 41]);
         assert_eq!(ids(&selection.excluded), [41]);
-        assert!(!selection.has_replacements);
-        assert!(selection.has_identifiers);
+        assert!(selection.replacements.is_empty());
+        assert!(!selection.excluded_relations.is_empty());
     }
 }
 
@@ -307,8 +307,8 @@ fn repeated_replacements_keep_each_members_lists() {
             let selection = select(&table, record.name).expect("readable member");
             assert_eq!(ids(&selection.listed), record.listed);
             assert_eq!(ids(&selection.excluded), record.excluded);
-            assert!(selection.has_replacements);
-            assert!(!selection.has_identifiers);
+            assert!(!selection.replacements.is_empty());
+            assert!(selection.excluded_relations.is_empty());
             assert!(!selection.has_unread_state);
             assert!(!selection.unresolved);
         }
@@ -331,4 +331,27 @@ fn population_and_update_bits_keep_occurrences() {
         assert_eq!(ids(&selection.listed), [40, 41]);
         assert_eq!(ids(&selection.excluded), [41]);
     }
+}
+
+#[test]
+fn member_links_retain_reference_engines_and_excluded_relations() {
+    use crate::test_support::{member_table_with_identifier_list, member_table_with_replacements};
+    let records = [RecordSpec {
+        name: "delta",
+        excluded: &[],
+        listed: &[40],
+        word: 3,
+    }];
+    let selection = select(
+        &member_table_with_replacements(&records, &[[40, 52, 53]]),
+        "delta",
+    )
+    .expect("replacement links");
+    assert_eq!(selection.replacements, [[40, 52, 53]]);
+    let selection = select(
+        &member_table_with_identifier_list(&records, &[81, 82]),
+        "delta",
+    )
+    .expect("relation exclusions");
+    assert_eq!(ids(&selection.excluded_relations), [81, 82]);
 }

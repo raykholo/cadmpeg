@@ -445,6 +445,12 @@ pub(crate) mod parts_lite_body_entry {
 pub(crate) mod family_replacement_entry {
     /// Record length in bytes. Spec §9.5.
     pub(crate) const LEN: usize = 12;
+    /// Offset of `occurrence` (`u32`, little-endian). Spec §9.5.
+    pub(crate) const OCCURRENCE: usize = 0;
+    /// Offset of `reference` (`u32`, little-endian). Spec §9.5.
+    pub(crate) const REFERENCE: usize = 4;
+    /// Offset of `original_reference` (`u32`, little-endian). Spec §9.5.
+    pub(crate) const ORIGINAL_REFERENCE: usize = 8;
 }
 
 /// Byte offsets for the `family_occurrence_entry` record.

@@ -555,7 +555,8 @@ Parsed by:
 | Offset | Size | Field | Type | Endian | Src | Meaning |
 | -----: | ---: | ----- | ---- | ------ | --- | ------- |
 | 0 | 4 | `occurrence` | `u32` | little | spec | A replacement entry starts with an occurrence identifier |
-| 4 | 8 | `unread_words` | `u32[2]` | little | spec | followed by two |
+| 4 | 4 | `reference` | `u32` | little | spec | followed by two |
+| 8 | 4 | `original_reference` | `u32` | little | spec | followed by two |
 
 ## `family_occurrence_entry`
 

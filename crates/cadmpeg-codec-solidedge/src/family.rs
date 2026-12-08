@@ -79,8 +79,8 @@ struct Record {
     listed: BTreeSet<u32>,
     /// The last word of the record.
     word: u32,
-    has_replacements: bool,
-    has_identifiers: bool,
+    replacements: Vec<[u32; 3]>,
+    excluded_relations: BTreeSet<u32>,
     has_unread_state: bool,
 }
 
@@ -93,8 +93,8 @@ pub(crate) struct Selection {
     /// Whether the table states that a member other than the named one is
     /// active and does not state which.
     pub(crate) unresolved: bool,
-    pub(crate) has_replacements: bool,
-    pub(crate) has_identifiers: bool,
+    pub(crate) replacements: Vec<[u32; 3]>,
+    pub(crate) excluded_relations: BTreeSet<u32>,
     pub(crate) has_unread_state: bool,
 }
 
@@ -120,12 +120,27 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
     let excluded = words_at(record, first_at, prefix)?;
     let replacement_at = first_at.checked_add(prefix.checked_mul(PREFIX_ENTRY_LEN)?)?;
     let replacements = usize::try_from(u32_at(record, replacement_at)?).ok()?;
+    (replacements <= record.len().checked_sub(replacement_at.checked_add(4)?)? / replacement::LEN)
+        .then_some(())?;
+    let replacement_entries = (0..replacements)
+        .map(|index| {
+            let at = replacement_at
+                .checked_add(4)?
+                .checked_add(index.checked_mul(replacement::LEN)?)?;
+            Some([
+                u32_at(record, at.checked_add(replacement::OCCURRENCE)?)?,
+                u32_at(record, at.checked_add(replacement::REFERENCE)?)?,
+                u32_at(record, at.checked_add(replacement::ORIGINAL_REFERENCE)?)?,
+            ])
+        })
+        .collect::<Option<Vec<_>>>()?;
     let identifiers_at = replacement_at
         .checked_add(4)?
         .checked_add(replacements.checked_mul(REPLACEMENT_ENTRY_LEN)?)?;
     let identifiers = usize::try_from(u32_at(record, identifiers_at)?).ok()?;
     let first_identifier = identifiers_at.checked_add(4)?;
     (identifiers <= record.len().checked_sub(first_identifier)? / 4).then_some(())?;
+    let excluded_relations = words_at(record, first_identifier, identifiers)?;
     let blocks = first_identifier
         .checked_add(identifiers.checked_mul(4)?)?
         .checked_add(4)?;
@@ -158,8 +173,8 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
         excluded,
         listed,
         word,
-        has_replacements: replacements != 0,
-        has_identifiers: identifiers != 0,
+        replacements: replacement_entries,
+        excluded_relations,
         has_unread_state: word & !0x0b != 0
             || record.len().checked_sub(after_list)? != 8
             || u32_at(record, after_list)? != 0,
@@ -204,8 +219,8 @@ pub(crate) fn select(table: &[u8], named: &str) -> Option<Selection> {
         listed: record.listed,
         excluded: record.excluded,
         unresolved,
-        has_replacements: record.has_replacements,
-        has_identifiers: record.has_identifiers,
+        replacements: record.replacements,
+        excluded_relations: record.excluded_relations,
         has_unread_state: record.has_unread_state,
     })
 }
