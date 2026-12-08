@@ -245,7 +245,7 @@ fn identifier_list_count_must_fit_the_record() {
 #[test]
 fn unread_state_and_tail_keep_occurrence_lists() {
     use crate::test_support::member_table_with_tail;
-    for word in [2, 5, 7, 11] {
+    for word in [5, 7, 16] {
         let records = [RecordSpec {
             name: "delta",
             excluded: &[41],
@@ -312,5 +312,23 @@ fn repeated_replacements_keep_each_members_lists() {
             assert!(!selection.has_unread_state);
             assert!(!selection.unresolved);
         }
+    }
+}
+
+#[test]
+fn population_and_update_bits_keep_occurrences() {
+    use crate::test_support::member_table_with_tail;
+    for word in [1, 2, 3, 10, 11] {
+        let records = [RecordSpec {
+            name: "delta",
+            excluded: &[41],
+            listed: &[40, 41],
+            word,
+        }];
+        let selection = select(&member_table_with_tail(&records, &[0]), "delta")
+            .expect("readable population and update state");
+        assert!(!selection.has_unread_state);
+        assert_eq!(ids(&selection.listed), [40, 41]);
+        assert_eq!(ids(&selection.excluded), [41]);
     }
 }

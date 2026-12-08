@@ -816,7 +816,12 @@ the second member otherwise. For three or more members, a cleared bit states
 that the first member is inactive; the other records can all have state 3.
 This state identifies the group of later members. Selection within that group
 requires another selector.
-The state word can also be 2, 5 or 11. The data after the occurrence list has a variable
+The state word is a little-endian `u32`. Bit 0 (`1`) states that the
+member is populated. Bit 3 (`8`) states that update is disabled. States 2
+and 10 have population disabled; states 10 and 11 have update disabled.
+Disabling population preserves the update bit. Changing update while
+population is disabled leaves that bit unchanged. Enabling population
+sets bit 0 and preserves bit 3. State 5 also occurs after a resave. The data after the occurrence list has a variable
 length; the state word remains the last word of the record.
 
 The active member places the occurrences of its record's second list, taken

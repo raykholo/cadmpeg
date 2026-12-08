@@ -1315,3 +1315,18 @@ offset = 108
 type = "bytes[3]"
 source = "spec"
 anchor = "and 3 zero bytes"
+
+[[record]]
+name = "family_member_state"
+kind = "byte"
+size = 4
+parsed_by = "crates/cadmpeg-codec-solidedge/src/family.rs"
+section = "9.5"
+anchor = "The state word is a little-endian"
+
+[[record.field]]
+name = "word"
+offset = 0
+type = "u32"
+source = "spec"
+anchor = "The state word is a little-endian"

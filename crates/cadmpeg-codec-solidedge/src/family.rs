@@ -6,7 +6,8 @@
 use std::collections::BTreeSet;
 
 use crate::layout::{
-    family_occurrence_entry as occurrence, family_replacement_entry as replacement,
+    family_member_state as state, family_occurrence_entry as occurrence,
+    family_replacement_entry as replacement,
 };
 
 use cadmpeg_core::decode::View;
@@ -149,7 +150,8 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
         })
         .collect::<Option<BTreeSet<u32>>>()?;
     let after_list = first.checked_add(count * ENTRY_LEN)?;
-    let word = u32_at(record, record.len().checked_sub(4)?)?;
+    let state_at = record.len().checked_sub(state::LEN)?;
+    let word = u32_at(record, state_at.checked_add(state::WORD)?)?;
     (record.len() >= after_list.checked_add(4)?).then_some(())?;
     Some(Record {
         name,
@@ -158,8 +160,7 @@ fn record_at(table: &[u8], start: usize, end: usize) -> Option<Record> {
         word,
         has_replacements: replacements != 0,
         has_identifiers: identifiers != 0,
-        has_unread_state: word & !3 != 0
-            || word & 1 == 0
+        has_unread_state: word & !0x0b != 0
             || record.len().checked_sub(after_list)? != 8
             || u32_at(record, after_list)? != 0,
     })

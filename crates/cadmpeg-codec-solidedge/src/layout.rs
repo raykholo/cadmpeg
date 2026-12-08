@@ -456,3 +456,13 @@ pub(crate) mod family_occurrence_entry {
     /// Offset of `object` (`u32`, little-endian). Spec §9.5.
     pub(crate) const OBJECT: usize = 0;
 }
+
+/// Byte offsets for the `family_member_state` record.
+///
+/// Spec §9.5. Record length 4 B.
+pub(crate) mod family_member_state {
+    /// Record length in bytes. Spec §9.5.
+    pub(crate) const LEN: usize = 4;
+    /// Offset of `word` (`u32`, little-endian). Spec §9.5.
+    pub(crate) const WORD: usize = 0;
+}

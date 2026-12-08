@@ -92,14 +92,39 @@
 
 **Need.** A flange with each offset type, the dimension side, the corner relief option, and a flange of each kind created by the Flange command.
 
-### DR-1102. Member record fields and activation in larger families
+### DR-1102. Replacement links, grounding and member activation
 
-**Question.** What do the two words after the occurrence identifier of a replacement entry and the bytes after the occurrence list before the state word state (§9.5)? What selects a later active member when the first record lacks state bit 1 and all later records have state 3? What does the counted identifier list after the replacements state? What do the other state bits state, including bit 3 in state 11?
+**Question.** What do the two replacement words, the counted identifier list,
+and the record tail mean? What selects a later active member, and what does
+state bit 2 mean?
 
-**Known.** After the exclusion list a count precedes replacement triples and a counted object-identifier list and a zero word. Each block starts with `u32` `1`, carries class identifier `f0d6d0b1-a0d8-11ce-8aa2-08003601e988`, and ends with `u32` `0`. The last 3 bytes of an occurrence entry are zero. The state of each record after the first can be 3 with different members active. States 2 and 11 retain the occurrence lists. State 5 accompanies variable-length data after the occurrence list. `FamilyInfo` and the member table header can retain the first member name across activation changes.
+**Known.** A replacement entry contains an occurrence identifier and two words.
+The words differ between member records. Changing the replacement member or
+the target can preserve every triple. The counted identifier list follows the
+replacement entries. Two class blocks and the occurrence list follow it.
+The final word stores population in bit 0 and disabled update in bit 3.
+State 5 and longer record tails can result from a resave without a control
+change. The root property word can remain zero with states 2, 10 and 11.
+The first record can have state 1 with either later member requested active;
+both later records can have state 3. Renaming a member can change record
+lengths and the first state to 3. These changes do not establish a selector.
 
-**Need.** Build three members and three occurrences. Replace one occurrence in the second member, then in the first member, then in both the second and third members. Change the replacement target while keeping the occurrence fixed. Compare all triples and the referenced objects. Ground one occurrence in the third member, two in the second member, and one included occurrence; compare the counted identifiers with the relation objects. Save separate copies with population disabled and update disabled for the third member, then enable each control separately. Compare states 2 and 11 with the root property byte, and isolate bit 0 and bit 3 with population-only, update-only and combined controls. Compare each record tail and state before closing and after reopening. Save with the second and third members active and with a nonfirst name in `FamilyInfo`; compare the root streams and member-local tables.
+**Need.** Build three members with three occurrences. Replace one occurrence
+in each member separately and change only its target. Compare the triples
+with object identifiers and reference targets in each storage. Ground one
+occurrence in the third member, two in the second, then include a grounded
+occurrence in the first. Compare each counted identifier with the relation
+objects and their occurrence links. Save without edits before each control
+change and subtract object-aligned resave fields. Activate each later member,
+then rename it; compare the length-prefixed names in the root streams and
+member headers. Reopen and compare the same fields. Compare the tail and
+state 5 with an unchanged resave to isolate state bit 2.
 
-**Conflict.** Activation before save and activation after reopen can differ while `FamilyInfo` retains the first name. Identical family streams and member tables can accompany different requested later active members. The first record's bit 1 alone does not select a unique member in a larger family. Replacement in different members can produce identical triples in every record. A per-record replacement list therefore does not identify the member in which replacement was requested.
+**Conflict.** The same replacement triples can accompany different requested
+members and targets. The same family states can accompany different requested
+later active members. A resave can change the first states and record lengths.
 
-**Note.** The decoder retains occurrence and exclusion lists. `family.replacement-assumed` reports use of member-storage reference objects with unread replacement words. `family.identifiers-unread` reports an unread counted identifier list. `family.state-unread` reports unread state bits or trailing data. `family.member-unread` reports selection of the named member when the later active member is unresolved. Population-disabled and update-disabled controls retain equal master-table lengths and remove one member-local table. Their state words are 2 and 11, respectively; the corresponding root property bytes are also 2 and 11. These controls do not isolate the meanings of the individual state bits.
+**Note.** `family.replacement-assumed` reports member-storage reference selection
+with unread replacement words. `family.identifiers-unread` reports the counted
+identifier list. `family.state-unread` reports unknown bits or record tails.
+`family.member-unread` reports unresolved later-member selection.

@@ -569,3 +569,14 @@ Parsed by:
 | 0 | 4 | `object` | `u32` | little | spec | An entry of the occurrence list |
 | 4 | 104 | `placement` | `f64[13]` | little | spec | the 13 `f64` words of the placement |
 | 108 | 3 | `reserved` | `bytes[3]` | little | spec | and 3 zero bytes |
+
+## `family_member_state`
+
+Spec §9.5 · layout: byte offsets · size: 4 B
+
+Parsed by:
+- `crates/cadmpeg-codec-solidedge/src/family.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 0 | 4 | `word` | `u32` | little | spec | The state word is a little-endian |
