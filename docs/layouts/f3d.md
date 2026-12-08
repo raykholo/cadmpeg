@@ -6278,6 +6278,30 @@ Unstated regions:
 - `114..252` (138 B): The remainder of the scope prefix precedes the ordered reference table.
 - `256..420` (164 B): The ordered references and common scope tail precede the paired header.
 
+## `shifted_extrude_long_reference_extent_lane`
+
+Spec §3.1 · layout: byte offsets · size: not stated
+
+This size-less byte record describes the extent lane and reference count of the long-reference shifted Extrude. Offsets are relative to the primary indexed header.
+
+Parsed by:
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/extrude.rs`
+
+| Offset | Size | Field | Type | Endian | Src | Meaning |
+| -----: | ---: | ----- | ---- | ------ | --- | ------- |
+| 106 | 4 | `first_side_extent` | `u32` | little | spec | A long-reference form with its reference-count field at offset 692 uses the compact extent lane at offsets 106 and 110. |
+| 110 | 4 | `second_side_extent` | `u32` | little | spec | A long-reference form with its reference-count field at offset 692 uses the compact extent lane at offsets 106 and 110. |
+| 692 | 4 | `reference_count` | `u32` | little | spec | A long-reference form with its reference-count field at offset 692 uses the compact extent lane at offsets 106 and 110. |
+
+Unstated regions:
+
+- `0..106` (106 B): The shifted prologue and local reference slots precede the extent words.
+- `114..692` (578 B): The remainder of the scope prefix precedes the reference-count field.
+
+Cross-checked against code:
+
+- `crates/cadmpeg-codec-f3d/src/design/decode/scopes/extrude.rs` — The compact extent lane serves the reference-count delta 692.
+
 ## `legacy_class_330_blind_cut_extrude_frame`
 
 Spec §3.1 · layout: byte offsets · size: 438 B
