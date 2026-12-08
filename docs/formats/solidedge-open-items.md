@@ -101,3 +101,19 @@
 **Need.** A helix with each taper side, two end pitches, two pitch increments, a start angle, and a start plane away from the profile. Compare each with a constant-pitch finite helix and with its option cleared.
 
 **Note.** The automation interface has no writable taper-angle member on the helical protrusion. A start plane alone is rejected. A pair of limiting planes selects kind `15`.
+
+### DR-1104. Type declaration with a finite sentinel word
+
+**Question.** Does a finite word in the declaration sentinel slot change the declaration suffix or select a related declaration?
+
+**Known.** The declaration prefix has a sequential index and marker `1`. The next word can be finite in place of the absent sentinel. The two section-header counts agree. The name and text boundaries after a finite word remain unresolved.
+
+**Need.** Save the same part before and after a change to a class relationship. Compare declaration suffix boundaries, the finite word, class names and compact links through the section end.
+
+### DR-1105. Dimension framing and extent selector semantics
+
+**Question.** Which relation locates a dimension value when both target fields in the current layouts are zero, and which control selects additional side codes?
+
+**Known.** A feature measure slot can reference a framed `CLSID_JDim` whose two current marker and target pairs are zero. A side slot can reference a finite double outside the admitted side enumeration. Some extent-kind and side slots do not resolve to framed objects.
+
+**Need.** Save a finite extrusion and a chamfer before and after separate measure changes. Compare marker, target, repeated target and value positions. Save each side control separately and compare its enum object and slot positions. Compare the slot framing of a cutout before and after an extent-kind change.
