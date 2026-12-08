@@ -835,13 +835,29 @@ fn decode_with_limits(
         );
     }
     for (source_sequence, refusal) in unstatable_attribute_tables {
-        push_occurrence_loss(
-            &mut losses,
-            IgesLossCode::AttributeTableCountUnstatable,
-            format_args!(
+        let recovered = matches!(
+            refusal,
+            native::UnstatableAttributeTable::AvailableValuesAssumed
+        );
+        let message = if recovered {
+            format!(
+                "IGES attribute table instance D{source_sequence} {}",
+                refusal.reason()
+            )
+        } else {
+            format!(
                 "IGES attribute table instance D{source_sequence} {}, so no attribute row was read",
                 refusal.reason()
-            ),
+            )
+        };
+        push_occurrence_loss(
+            &mut losses,
+            if recovered {
+                IgesLossCode::AttributeTableAvailableValuesAssumed
+            } else {
+                IgesLossCode::AttributeTableCountUnstatable
+            },
+            format_args!("{message}"),
             source_sequence,
             &parse.directory,
         );

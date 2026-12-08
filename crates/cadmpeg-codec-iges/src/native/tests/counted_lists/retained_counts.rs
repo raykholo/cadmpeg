@@ -935,11 +935,11 @@ fn decode_attribute_instance_rows_clamp_to_the_values_the_record_holds() {
         ("422,2,8,4HIRON,9,5HBRASS;", 2),
         ("422,1,8,4HIRON,9,5HBRASS;", 1),
         ("422,0,8,4HIRON;", 0),
-        ("422,3,8,4HIRON,9,5HBRASS;", 0),
-        ("422,2,8,4HIRON,9;", 0),
-        ("422,,8,4HIRON;", 0),
-        ("422,-3,8,4HIRON;", 0),
-        ("422,9223372036854775807,8,4HIRON;", 0),
+        ("422,3,8,4HIRON,9,5HBRASS;", 2),
+        ("422,2,8,4HIRON,9;", 2),
+        ("422,,8,4HIRON;", 1),
+        ("422,-3,8,4HIRON;", 1),
+        ("422,9223372036854775807,8,4HIRON;", 1),
     ] {
         let entities = [
             OwnedTestEntity {
@@ -970,7 +970,9 @@ fn decode_attribute_instance_rows_clamp_to_the_values_the_record_holds() {
         let read = fields["rows"].as_array().unwrap();
         assert_eq!(read.len(), rows, "{parameters}");
         assert!(
-            read.iter().all(|row| row.as_array().unwrap().len() == 2),
+            read.iter().all(
+                |row| !row.as_array().unwrap().is_empty() && row.as_array().unwrap().len() <= 2
+            ),
             "{parameters}"
         );
     }
@@ -1030,31 +1032,19 @@ fn decode_refuses_an_attribute_table_whose_definition_states_a_negative_value_co
 }
 
 #[test]
-fn decode_refuses_an_attribute_table_whose_instance_states_no_row_count() {
-    for instance in ["422,,8,4HIRON;", "422,-3,8,4HIRON;"] {
+fn attribute_table_recovers_available_values_with_an_assumption_loss() {
+    for instance in ["422,,8,4HIRON;", "422,-3,8,4HIRON;", "422,3,8,4HIRON,9;"] {
         let bytes = attribute_table("322,4HMETA,1,2,10,1,1,11,3,1;", instance);
+        let result = salvage(&bytes);
         assert_eq!(
-            attribute_table_refusals(&bytes),
-            vec![
-                "IGES attribute table instance D3 states no row count, so no attribute row was read"
-                    .to_owned()
-            ],
-            "{instance}"
+            code_count(
+                result.report(),
+                IgesLossCode::AttributeTableAvailableValuesAssumed
+            ),
+            1
         );
+        assert!(attribute_table_refusals(&bytes).is_empty());
     }
-}
-
-#[test]
-fn decode_refuses_an_attribute_table_whose_record_does_not_hold_its_declared_rows() {
-    let bytes = attribute_table("322,4HMETA,1,2,10,1,1,11,3,1;", "422,3,8,4HIRON,9,5HBRASS;");
-    assert_eq!(
-        attribute_table_refusals(&bytes),
-        vec![
-            "IGES attribute table instance D3 declares 3 attribute rows; its Parameter Data \
-             record holds 4 values, so no attribute row was read"
-                .to_owned()
-        ]
-    );
 }
 
 #[test]

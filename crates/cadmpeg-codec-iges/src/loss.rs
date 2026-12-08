@@ -66,6 +66,7 @@ cadmpeg_ir::loss_codes! {
     /// A counted list declares more items than its Parameter Data record holds.
     ParameterCountOverdeclared => "parameter.count-overdeclared",
     /// A Type 422 attribute table states a count no row grid can be read from.
+    AttributeTableAvailableValuesAssumed => "parameter.attribute-table-available-values-assumed",
     AttributeTableCountUnstatable => "parameter.attribute-table-count-unstatable",
     /// One entity's Parameter Data kept its raw cards because its tokens were not recovered.
     ParameterDataQuarantined => "parameter.data-quarantined",
@@ -202,6 +203,7 @@ impl IgesLossCode {
             | Self::PointerUnresolved
             | Self::ParameterBoundaryAmbiguous
             | Self::ParameterCountOverdeclared
+            | Self::AttributeTableAvailableValuesAssumed
             | Self::AttributeTableCountUnstatable
             | Self::ParameterDataQuarantined
             | Self::CardFramingRecovered
@@ -301,6 +303,7 @@ impl IgesLossCode {
             | Self::DirectoryMetadataNoncanonical
             | Self::GlobalNoncanonicalFraming
             | Self::ParameterCountOverdeclared
+            | Self::AttributeTableAvailableValuesAssumed
             | Self::AttributeTableCountUnstatable
             | Self::ParameterDataQuarantined
             | Self::ParameterLiteralUnusable
@@ -400,6 +403,7 @@ mod tests {
                 "graph.pointer-unresolved",
                 "parameter.boundary-ambiguous",
                 "parameter.count-overdeclared",
+                "parameter.attribute-table-available-values-assumed",
                 "parameter.attribute-table-count-unstatable",
                 "parameter.data-quarantined",
                 "card.framing-recovered",

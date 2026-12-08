@@ -1336,32 +1336,26 @@ pub(crate) enum ParameterBoundaryAmbiguity {
     Structural(usize),
 }
 
-/// Why one Type 422 attribute-table instance states no readable row grid.
-///
-/// Each variant is a refusal that names the lane the instance failed in, not a
-/// default: no row is read and the instance's loss states which count could
-/// not be used. None of them stands for a table that holds no row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UnstatableAttributeTable {
     /// The definition record does not state how many attributes the table has.
     AttributeCount,
+    AvailableValuesAssumed,
     /// The definition record does not state a usable value count for one
     /// attribute: the count field lies past the record's parameter end, or the
     /// record states it as a negative integer, a real or a string.
-    ValueCount { attribute: usize },
+    ValueCount {
+        attribute: usize,
+    },
     /// The per-attribute value counts sum past what `usize` can state.
     ValueTotal,
-    /// The instance record does not state a row count.
-    RowCount,
-    /// The instance record's primary parameters do not hold the rows it
-    /// declares.
-    RowsNotHeld { declared: usize, available: usize },
 }
 
 impl UnstatableAttributeTable {
     /// The clause naming this refusal in the instance's loss message.
     pub(crate) fn reason(self) -> String {
         match self {
+            Self::AvailableValuesAssumed => "has an unusable row count or an incomplete value grid; remaining tokens were assumed to be row-major values, including a partial final row".to_owned(),
             Self::AttributeCount => {
                 "states no attribute count in its attribute-table definition".to_owned()
             }
@@ -1371,36 +1365,16 @@ impl UnstatableAttributeTable {
             Self::ValueTotal => {
                 "states per-attribute value counts that sum past an addressable row".to_owned()
             }
-            Self::RowCount => "states no row count".to_owned(),
-            Self::RowsNotHeld {
-                declared,
-                available,
-            } => format!(
-                "declares {declared} attribute rows; its Parameter Data record holds {available} values"
-            ),
         }
     }
 }
 
-/// The admitted value grid of one Type 422 attribute-table instance.
-///
-/// `values` holds exactly `rows * values_per_row` tokens of the instance
-/// record's primary parameters.
 struct AttributeTableRows<'a> {
     values: &'a [crate::parameter::Token],
     values_per_row: std::num::NonZeroUsize,
+    recovered: bool,
 }
 
-/// The value grid one Type 422 attribute-table instance states.
-///
-/// Every count on this route is read from the file: the attribute count and
-/// the per-attribute value counts from the Type 322 definition record, the row
-/// count from the instance record itself. A count the record does not state,
-/// states as a negative integer, a real or a string, or states past what the
-/// record holds is refused by name, never read as a zero count standing for an
-/// empty table. `Ok(None)` states the two tables the format itself says hold no
-/// value: one that resolves to no attribute-table definition, and one whose
-/// attributes together state no value.
 fn attribute_table_rows<'a>(
     form: i64,
     record: &'a ParameterRecord,
@@ -1442,32 +1416,25 @@ fn attribute_table_rows<'a>(
         return Ok(None);
     };
     let declared_rows = if form == 0 {
-        // A Form 0 instance states one row of the definition's values.
-        1
+        Some(1)
     } else {
-        let declared = record
+        record
             .integer(1)
-            .ok_or(UnstatableAttributeTable::RowCount)?;
-        usize::try_from(declared).map_err(|_| UnstatableAttributeTable::RowCount)?
+            .and_then(|count| usize::try_from(count).ok())
     };
-    let primary = match record.tokens().get(value_start..instance_end) {
-        Some(primary) => primary,
-        // The record's primary parameters end before its first value, so it
-        // states no attribute value.
-        None => &[],
-    };
+    let primary = record
+        .tokens()
+        .get(value_start..instance_end)
+        .unwrap_or(&[]);
     let admitted = declared_rows
-        .checked_mul(values_per_row.get())
+        .and_then(|rows| rows.checked_mul(values_per_row.get()))
         .and_then(|required| primary.get(..required));
-    let Some(values) = admitted else {
-        return Err(UnstatableAttributeTable::RowsNotHeld {
-            declared: declared_rows,
-            available: primary.len(),
-        });
-    };
+    let recovered = admitted.is_none();
+    let values = admitted.unwrap_or(primary);
     Ok(Some(AttributeTableRows {
         values,
         values_per_row,
+        recovered,
     }))
 }
 
@@ -4584,9 +4551,15 @@ pub(crate) fn store(
             };
             let rows = match grid {
                 Ok(Some(grid)) => {
+                    if grid.recovered {
+                        unstatable_attribute_tables.insert(
+                            entry.sequence,
+                            UnstatableAttributeTable::AvailableValuesAssumed,
+                        );
+                    }
                     let row_width = grid.values_per_row.get();
                     grid.values
-                        .chunks_exact(row_width)
+                        .chunks(row_width)
                         .map(|row| row.iter().map(|item| item.value.clone()).collect())
                         .collect()
                 }

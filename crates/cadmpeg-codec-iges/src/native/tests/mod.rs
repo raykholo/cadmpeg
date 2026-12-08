@@ -406,3 +406,5 @@ fn absent_native_parameter_record_keeps_empty_wire_fields() {
         })
     );
 }
+
+mod attribute_rows;

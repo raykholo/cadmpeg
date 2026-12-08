@@ -97,14 +97,6 @@ from a conformant file.
 
 **Need.** The largest honest product structure in producer files must establish limits that admit it, or a source rule must bound nesting.
 
-### ATT-01. Unstatable attribute table count
-
-**Question.** What disposition applies when a Type 422 attribute table instance states a count that no row grid supports?
-
-**Known.** The decoder charges `iges/parameter.attribute-table-count-unstatable` and skips the attribute rows (`reader.rs:577`). `iges.md` states the Type 322 and Type 422 layout.
-
-**Need.** Files with degenerate attribute counts must establish the correct disposition.
-
 ### DIS-01. Unprojected display data
 
 **Question.** Which display data has no neutral projection, and what disposition applies to it?
