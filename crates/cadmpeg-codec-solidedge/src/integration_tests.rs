@@ -139,22 +139,14 @@ fn inspection_lists_compound_streams() {
 }
 
 #[test]
-fn full_decode_reports_pending_bodies() {
-    let bytes = test_support::compound();
-    let result = SolidEdgeCodec
-        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
-        .unwrap();
+fn full_decode_without_partitions_has_no_pending_geometry() {
+    let result = decode(test_support::compound());
     assert!(result.ir().geometry.bodies.is_empty());
-    for code in [
-        crate::loss::SolidEdgeLossCode::BodiesPending,
-        crate::loss::SolidEdgeLossCode::AttributesPending,
-    ] {
-        assert!(result
-            .report()
-            .losses
-            .iter()
-            .any(|loss| loss.code == code.note("").code));
-    }
+    let codes = loss_codes(&result);
+    assert!(!codes.iter().any(|code| code == "body.decode-pending"
+        || code == "attributes.decode-pending"
+        || code.starts_with("kernel.")
+        || code.starts_with("partition.")));
 }
 
 #[test]
@@ -1395,7 +1387,6 @@ fn full_decode_states_the_feature_order_as_one_timeline() {
         "feature.operands-pending",
         "feature.suppression-unread",
         "feature.kind-unknown",
-        "body.decode-pending",
     ] {
         assert_eq!(
             codes.iter().filter(|found| *found == code).count(),
@@ -1722,4 +1713,82 @@ fn full_decode_reports_a_folder_that_is_not_a_run_of_features() {
             1
         );
     }
+}
+
+#[test]
+fn empty_part_has_no_pending_or_unread_geometry() {
+    use test_support::{Object, RecordValue};
+
+    let (mut cluster, map) = test_support::cluster_and_map(&[Object {
+        id: 5000,
+        form: 0,
+        flags: 0,
+        body: test_support::navigator_body([0; 3], &[]),
+    }]);
+    cluster.extend(test_support::property_set(
+        2,
+        &[
+            ("DefaultDistancePrimary", RecordValue::Word(2, 64)),
+            ("DefaultAnglePrimary", RecordValue::Word(2, 357)),
+        ],
+    ));
+    let sphere = test_support::sphere_partition();
+    let records = cadmpeg_parasolid::records::PrimaryRecords::read(&sphere)
+        .expect("partition framing")
+        .expect("partition records");
+    let first = records.nodes().next().expect("body record").range().start;
+    let mut empty = sphere[..first].to_vec();
+    empty.extend_from_slice(&[0, 1, 0, 1]);
+    for partition in [None, Some(empty)] {
+        let mut streams = vec![
+            ("PSMcluster0", cluster.clone()),
+            ("PSMspacemap/0x00000000", map.clone()),
+            (
+                "PSMtypetable",
+                test_support::type_table(&["FeatureNavigatorObject"], &[]),
+            ),
+        ];
+        if let Some(partition) = partition {
+            streams.push(("PARASOLID/STREAM0.P_B", partition));
+        }
+        let result = SolidEdgeCodec
+            .decode(
+                &mut Cursor::new(test_support::document(&streams)),
+                &DecodeOptions::default(),
+            )
+            .expect("empty part decode");
+        let ir = result.ir();
+        assert_eq!(ir.model.product_definitions.len(), 1);
+        assert!(ir.model.product_definitions[0].is_root());
+        assert!(ir.geometry.bodies.is_empty());
+        assert!(ir.model.sketches.is_empty());
+        assert!(ir.design.sketches.is_empty());
+        assert!(ir.design.features.is_empty());
+        assert!(ir.model.occurrences.is_empty());
+        for code in loss_codes(&result) {
+            assert!(
+                !code.ends_with("pending")
+                    && !code.ends_with("unread")
+                    && !code.starts_with("kernel.")
+                    && !code.starts_with("partition."),
+                "{code}"
+            );
+        }
+    }
+}
+
+#[test]
+fn one_unresolved_feature_keeps_pending_operands() {
+    let result = SolidEdgeCodec
+        .decode(
+            &mut Cursor::new(test_support::feature_document(&[
+                test_support::Feature::Part("JMProtrusionFunction"),
+            ])),
+            &DecodeOptions::default(),
+        )
+        .expect("feature decode");
+    assert_eq!(result.ir().design.features.len(), 1);
+    assert!(loss_codes(&result)
+        .iter()
+        .any(|code| code == "feature.operands-pending"));
 }

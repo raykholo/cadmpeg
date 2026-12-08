@@ -533,3 +533,22 @@ identifier hold the same state.
 The root streams `Versions`, `DocVersion2`, and `BuildVersions` carry document
 version declarations. These declarations and the kernel schema token occupy
 separate streams. The kernel token declares the embedded node grammar.
+
+## Decode losses for empty content
+
+A pending or unread loss requires a stored record or stream whose content
+remains undecoded. An empty feature navigator produces no feature loss.
+`feature.operands-pending` applies when at least one transferred feature has
+undecoded operands. `attributes.decode-pending` applies when a partition
+contains ATTRIBUTE records or the body-display table contains entries whose
+names and colours remain undecoded. An absent or empty attribute store
+produces no attribute loss.
+
+`kernel.unverified` applies to schema declarations of partitions that contain
+BODY records. `partition.primary-state-assumed` applies when a primary
+partition contains a BODY record and supplies the saved body state. An empty
+transmit retains its schema declaration in source metadata and produces
+neither loss. A document with no primary partition produces no body-pending,
+kernel, or partition-state loss. A malformed stored partition retains its
+record loss. An empty part has a root product definition and empty body,
+sketch, occurrence, and feature lists.

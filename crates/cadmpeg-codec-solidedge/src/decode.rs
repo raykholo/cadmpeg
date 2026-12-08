@@ -83,7 +83,8 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             },
             None => std::collections::BTreeMap::new(),
         };
-        let mut found = false;
+        let mut attributes_pending = !displays.is_empty();
+        let mut geometry_kernels = Vec::new();
         let mut kernels = Vec::new();
         let mut given_up = Vec::new();
         for (ordinal, entry) in snapshot.entries().iter().enumerate() {
@@ -93,12 +94,7 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
             if !partition::is_primary(entry.path()) {
                 continue;
             }
-            found = true;
-            // The losses of a partition that does not decode leave no body
-            // to describe, so they join the report only with the partition.
-            let mut partition_losses = vec![SolidEdgeLossCode::PrimaryStateAssumed.note(
-                "primary partition supplies the saved body state; delta selection is unresolved",
-            )];
+            let mut partition_losses = Vec::new();
             let source = match ctx.run_part(|| snapshot.open(ctx, entry))? {
                 Ok(source) => source,
                 Err(error) => {
@@ -137,10 +133,22 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                         "unsupported Parasolid partition header".into(),
                     ));
                 };
-                kernels.push((
+                let kernel = (
                     partition::schema(payload).map_err(CodecError::from)?,
                     cadmpeg_parasolid::Carrier::new(entry.path().to_owned()),
-                ));
+                );
+                if records.nodes().any(|node| {
+                    node.kind() == cadmpeg_parasolid::records::node_type::BODY
+                }) {
+                    geometry_kernels.push(kernel.clone());
+                    partition_losses.push(SolidEdgeLossCode::PrimaryStateAssumed.note(
+                        "primary partition supplies the saved body state; delta selection is unresolved",
+                    ));
+                }
+                attributes_pending |= records.nodes().any(|node| {
+                    node.kind() == cadmpeg_parasolid::records::node_type::ATTRIBUTE
+                });
+                kernels.push(kernel);
                 if !records.is_terminated() {
                     partition_losses.push(SolidEdgeLossCode::PartitionIncomplete.note(format!(
                         "partition node framing stopped at {}",
@@ -217,20 +225,20 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
                 }
             }
         }
-        if !found {
-            body.losses.push(
-                SolidEdgeLossCode::BodiesPending.note("document has no primary partition stream"),
-            );
-        }
         let mut layers = dialect::layers();
-        for message in cadmpeg_parasolid::push_extras(
+        let _ = cadmpeg_parasolid::push_extras(
             &mut layers,
             cadmpeg_parasolid::extra_layers(kernels, &[]),
+        );
+        let mut geometry_layers = dialect::layers();
+        for message in cadmpeg_parasolid::push_extras(
+            &mut geometry_layers,
+            cadmpeg_parasolid::extra_layers(geometry_kernels, &[]),
         ) {
             body.losses
                 .push(SolidEdgeLossCode::KernelUnverified.note(message));
         }
-        for matched in layers.iter() {
+        for matched in geometry_layers.iter() {
             if let Some(message) = cadmpeg_parasolid::unverified_message(matched) {
                 body.losses
                     .push(SolidEdgeLossCode::KernelUnverified.note(message));
@@ -244,9 +252,12 @@ pub(crate) fn decode(ctx: &DecodeContext<'_>, root: View<'_>) -> Result<Decoded,
         for part in given_up {
             body.losses.push(part.commit(ctx, &mut ir, &mut fidelity)?);
         }
-        body.losses.push(
-            SolidEdgeLossCode::AttributesPending.note("body names and colours remain undecoded"),
-        );
+        if attributes_pending {
+            body.losses.push(
+                SolidEdgeLossCode::AttributesPending
+                    .note("body names and colours remain undecoded"),
+            );
+        }
     }
     let mut precisions = Vec::new();
     for held in &ir.geometry.bodies {
