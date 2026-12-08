@@ -20,6 +20,16 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 ## 1. Container, header, and design records
 
+### DR-1255. Planar sketch spline record written from another format
+
+**Question.** Which bytes does a planar Sketch hold for a spline that the writer creates, and which records bind its control polygon?
+
+**Known.** `f3d.md` §3.1 gives the NURBS payload and the standalone spline-curve class `D82E012F-6DDD-4AED-BDE1-C0F7F9100B9B`, and gives the spline-group relation for a model-space spline. It does not give the nested dynamic-class header and the degree marker byte by byte, the point references and pad bytes of a planar spline record, or the control-polygon segment records of a planar spline group. The writer writes no spline and reports each one with `writer.sketch-content-omitted`, together with each relation that names it.
+
+**Need.** Draw a planar Sketch with one fit-point spline and one control-vertex spline, each with a coincident constraint to a line end. Save, and record the spline records, their point references, the spline-group relation and its member and return runs.
+
+**Conflict.** None.
+
 ### DR-1244. Pose frame of typed local occurrence paths
 
 **Question.** Which occurrence instance and coordinate frame does a typed operation-table path select, and which saved pose has precedence over a typed local component path?
