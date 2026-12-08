@@ -446,3 +446,71 @@ class DimensionKindsTest(unittest.TestCase):
         self.assertEqual((q[0] - p[0]) * (s[0] - r[0]) + (q[1] - p[1]) * (s[1] - r[1]), 0)
         for x, y in (p, q, r, s):
             self.assertTrue(abs(x) <= 10 and abs(y) <= 15 and (abs(x) == 10 or abs(y) == 15), (x, y))
+
+
+# Count sentences in builders/docs/*.md that DocCountsTest recomputes. Each doc maps to the app
+# whose builders/dist/<app>/capability.json (and, for Creo, creo_fixtures.json) is the truth.
+# A sentence is checked only when one of these patterns matches it; anything else is ignored.
+#   "N scripted and M not expressible, out of T designs"      scripted / not scripted / designs
+#   "The other M designs are written to `results.json` as `not_scripted`"   not scripted
+#   "Not scripted, each with its reason in `results.json` (M of T designs)" not scripted / designs
+#   "retains N scripted designs out of T"                     scripted / designs
+#   "retain N scripted booklet designs and M exclusions"      scripted / not scripted
+#   "(T recipes: P parts)"                                    designs / parts of about 20
+#   "T recipes make P parts of A or B"                        designs / parts / chunk sizes
+#   "Every Creo design (T, in P parts)", "split into P parts",
+#   "Part 1 of P", "part-1-of-P", "\"part\": \"1/P\""         Creo designs / parts in the kit
+# Parts: the recipes are cut into chunks of about 20, so P = ceil(T / 20) (Creo: the kit's own list).
+PART_SIZE = 20
+DOC_APP = {'alibre': 'alibre', 'nx': 'nx', 'onshape': 'onshape', 'solidedge-api': 'solidedge',
+           'solidworks': 'solidworks', 'creo-kit': 'creo'}
+
+
+class DocCountsTest(unittest.TestCase):
+    def truth(self, app):
+        capability = json.loads((ROOT/'builders'/'dist'/app/'capability.json').read_text(encoding='utf-8'))
+        scripted = sum(1 for v in capability.values() if v['scripted'])
+        designs, parts = len(capability), -(-len(capability)//PART_SIZE)
+        if app == 'creo':
+            kit = json.loads((ROOT/'builders'/'dist'/'creo'/'creo_fixtures.json').read_text(encoding='utf-8'))
+            designs, parts = len(kit['designs']), len(kit['parts'])
+        return {'scripted': scripted, 'not': designs - scripted, 'designs': designs, 'parts': parts,
+                'sizes': (designs//parts, -(-designs//parts))}
+
+    def checks(self, doc, text, t):
+        """Yield (sentence, [(label, written, right)]) for every parseable count sentence."""
+        patterns = [
+            (r'(\d+) scripted and (\d+) not expressible, out of (\d+) designs',
+             ('scripted', 'not', 'designs')),
+            (r'The other (\d+) designs are written to `results\.json` as `not_scripted`', ('not',)),
+            (r'Not scripted, each with its reason in `results\.json` \((\d+) of (\d+) designs\)', ('not', 'designs')),
+            (r'retains (\d+) scripted designs out of (\d+)', ('scripted', 'designs')),
+            (r'retain (\d+) scripted booklet designs and (\d+) exclusions', ('scripted', 'not')),
+            (r'\((\d+) recipes: (\d+) parts\)', ('designs', 'parts')),
+            (r'(\d+) recipes make (\d+) parts of (\d+) or (\d+)', ('designs', 'parts', 'size0', 'size1')),
+            (r'Every Creo design \((\d+), in (\d+) parts\)', ('designs', 'parts')),
+            (r'split into (\d+) parts', ('parts',)),
+            (r'Part 1 of (\d+)', ('parts',)),
+            (r'part-1-of-(\d+)', ('parts',)),
+            (r'"part": "1/(\d+)"', ('parts',)),
+        ]
+        flat = re.sub(r'\s+', ' ', text)
+        for pattern, labels in patterns:
+            for m in re.finditer(pattern, flat):
+                rows = []
+                for label, written in zip(labels, m.groups()):
+                    right = t['sizes'][int(label[-1])] if label.startswith('size') else t[label]
+                    rows.append((label, int(written), right))
+                yield m.group(0), rows
+
+    def test_every_parseable_count_sentence_in_the_builder_docs_is_current(self):
+        wrong, seen = [], 0
+        for doc, app in sorted(DOC_APP.items()):
+            text = (ROOT/'builders'/'docs'/f'{doc}.md').read_text(encoding='utf-8')
+            for sentence, rows in self.checks(doc, text, self.truth(app)):
+                seen += 1
+                for label, written, right in rows:
+                    if written != right:
+                        wrong.append(f'builders/docs/{doc}.md: "{sentence}" has {label} = {written}, should be {right}')
+        self.assertGreater(seen, 10, 'the sentence patterns no longer match the docs')
+        self.assertEqual(wrong, [], '\n' + '\n'.join(wrong))
