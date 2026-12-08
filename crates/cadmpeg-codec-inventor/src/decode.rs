@@ -1358,7 +1358,7 @@ fn decode_container<'a>(
         }
         if unresolved.value_only_parameters != 0 {
             losses.push(InventorLossCode::ParameterExpressionNative.note(format!(
-                "Transferred {} Inventor parameter(s) with their exact value and no expression text: the unit record of the root literal has an undefined base-unit type and stays native.",
+                "Transferred {} Inventor parameter(s) with their exact value and no expression text: the root literal differs from the model value or its base-unit type is undefined.",
                 unresolved.value_only_parameters
             )));
         }

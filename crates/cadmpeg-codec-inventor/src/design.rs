@@ -24,6 +24,8 @@ pub(crate) mod scope;
 
 use scope::{BrepSegmentName, BrepSegmentRole, ParameterScope, ParameterScopes};
 
+const PARAMETER_LITERAL_RELATIVE_TOLERANCE: f64 = 1e-9;
+
 const EXPRESSION_FUNCTION_TYPE: [u8; 16] = expression_id(0xf8a7_7a03);
 const EXPRESSION_VALUE_TYPE: [u8; 16] = expression_id(0xf8a7_7a04);
 const EXPRESSION_REFERENCE_TYPE: [u8; 16] = expression_id(0xf8a7_7a05);
@@ -590,8 +592,8 @@ pub(crate) struct ParameterProjection {
     pub(crate) bounded: usize,
     /// Records whose parameter table has no established owner.
     pub(crate) unresolved_scopes: usize,
-    /// Projected records whose root literal has the undefined base-unit type;
-    /// they carry their value and no expression text.
+    /// Projected records whose root literal disagrees with the model value or
+    /// has the undefined base-unit type; they carry no expression text.
     pub(crate) value_only: usize,
     /// Projected records whose root literal has another base-unit type
     /// recognised by record layout only, counted by type; they carry their
@@ -749,7 +751,24 @@ pub(crate) fn project_parameters(
             "project Inventor parameter",
         )?;
         let id = parameter_id(parameter)?;
-        let (expression, dependencies) = if let (Some(unit_type), ExpressionShape::Open) = (
+        let literal_disagrees = parameter
+            .formula
+            .record_ordinal()
+            .and_then(|ordinal| expressions.get(&(token, ordinal)))
+            .and_then(Option::as_ref)
+            .is_some_and(|expression| {
+                matches!(
+                    &expression.kind,
+                    PmDcExpressionKind::Value { value, .. }
+                        if (value.get() - parameter.model_value.get()).abs()
+                            > PARAMETER_LITERAL_RELATIVE_TOLERANCE
+                                * value.get().abs().max(parameter.model_value.get().abs()).max(1.0)
+                )
+            });
+        let (expression, dependencies) = if literal_disagrees && opaque_unit.is_none() {
+            value_only += 1;
+            (String::new(), Vec::new())
+        } else if let (Some(unit_type), ExpressionShape::Open) = (
             opaque_unit,
             renderer.shape(token, parameter.formula.index())?,
         ) {
@@ -2530,6 +2549,41 @@ mod tests {
         let projection = project_inventory(&single_parameter_inventory());
         assert_eq!(projection.value_only, 0);
         assert_eq!(projection.reads[0].expression, "1");
+    }
+
+    #[test]
+    fn disagreeing_literal_keeps_cached_value_without_expression() {
+        let mut inventory = single_parameter_inventory();
+        inventory.parameters[0].edit(|parameter| parameter.model_value = real(3.5));
+        let projection = project_inventory(&inventory);
+        assert_eq!(projection.value_only, 1);
+        assert_eq!(projection.unresolved, 0);
+        assert_eq!(projection.reads[0].number, Some(real(3.5)));
+        assert!(projection.reads[0].expression.is_empty());
+        assert!(projection.reads[0].dependencies.is_empty());
+    }
+
+    #[test]
+    fn literal_roundoff_keeps_expression() {
+        let mut inventory = single_parameter_inventory();
+        inventory.parameters[0].edit(|parameter| parameter.model_value = real(1.0 + f64::EPSILON));
+        let projection = project_inventory(&inventory);
+        assert_eq!(projection.value_only, 0);
+        assert_eq!(projection.reads[0].expression, "1");
+    }
+
+    #[test]
+    fn unresolved_expression_reference_stays_native() {
+        let mut inventory = single_parameter_inventory();
+        inventory.expressions[0].edit(|expression| {
+            expression.kind = PmDcExpressionKind::ParameterReference {
+                operand: reference(999, false),
+            };
+        });
+        let projection = project_inventory(&inventory);
+        assert!(projection.reads.is_empty());
+        assert_eq!(projection.unresolved, 1);
+        assert_eq!(projection.value_only, 0);
     }
 
     /// The one-based reference of the fixture document parameter table.
