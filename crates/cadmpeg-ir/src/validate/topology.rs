@@ -2842,9 +2842,105 @@ pub(super) fn check_references_with<'ir>(
     Ok(())
 }
 
+/// The edge and face ids held by each stored state evaluation of a design
+/// feature, read once per validation and shared by every feature that asks.
+pub(super) struct DependencyStates<'ir> {
+    ir: &'ir CadIr,
+    /// Model feature id to the evaluations of the design feature with the
+    /// same native reference.
+    evaluations: std::collections::HashMap<&'ir str, Vec<&'ir str>>,
+    held: std::cell::RefCell<
+        std::collections::HashMap<
+            &'ir str,
+            std::rc::Rc<(
+                std::collections::HashSet<String>,
+                std::collections::HashSet<String>,
+            )>,
+        >,
+    >,
+}
+
+impl<'ir> DependencyStates<'ir> {
+    pub(super) fn new(ir: &'ir CadIr) -> Self {
+        let mut native = std::collections::HashMap::<&str, Vec<&str>>::new();
+        let design = ir
+            .design
+            .features
+            .iter()
+            .filter_map(|item| Some((item.id.as_str(), item.native_ref.as_ref()?)))
+            .collect::<std::collections::HashMap<_, _>>();
+        for evaluation in &ir.design.evaluations {
+            let crate::design::refs::Evaluated::State(crate::design::refs::Position::After(
+                crate::design::refs::Member::Feature(owner),
+            )) = &evaluation.of
+            else {
+                continue;
+            };
+            if let Some(reference) = design.get(owner.as_str()) {
+                native
+                    .entry(reference.as_str())
+                    .or_default()
+                    .push(evaluation.id.as_str());
+            }
+        }
+        let mut evaluations = std::collections::HashMap::<&str, Vec<&str>>::new();
+        for item in &ir.model.features {
+            if let Some(found) = item
+                .native_ref
+                .as_ref()
+                .and_then(|reference| native.get(reference.as_str()))
+            {
+                evaluations
+                    .entry(item.id.as_str())
+                    .or_default()
+                    .extend(found);
+            }
+        }
+        Self {
+            ir,
+            evaluations,
+            held: std::cell::RefCell::default(),
+        }
+    }
+
+    fn held(
+        &self,
+        ctx: &cadmpeg_core::decode::DecodeContext<'_>,
+        evaluation: &'ir str,
+    ) -> Option<
+        std::rc::Rc<(
+            std::collections::HashSet<String>,
+            std::collections::HashSet<String>,
+        )>,
+    > {
+        if let Some(found) = self.held.borrow().get(evaluation) {
+            return Some(found.clone());
+        }
+        let state = self
+            .ir
+            .resolved_evaluation_state(evaluation, &ctx.policy().limits)
+            .ok()?;
+        let records = state.records();
+        let found = std::rc::Rc::new((
+            records
+                .edges
+                .iter()
+                .map(|edge| edge.id.as_str().to_owned())
+                .collect(),
+            records
+                .faces
+                .iter()
+                .map(|face| face.id.as_str().to_owned())
+                .collect(),
+        ));
+        self.held.borrow_mut().insert(evaluation, found.clone());
+        Some(found)
+    }
+}
+
 pub(super) fn dependency_selection_ids(
     ctx: &cadmpeg_core::decode::DecodeContext<'_>,
-    ir: &CadIr,
+    states: &DependencyStates<'_>,
     feature: &crate::features::Feature,
 ) -> (
     std::collections::HashSet<String>,
@@ -2853,42 +2949,6 @@ pub(super) fn dependency_selection_ids(
     use crate::features::selections::{EdgeSelection, FaceSelection};
     use crate::features::FeatureOperation;
 
-    let mut state_edges = std::collections::HashSet::new();
-    let mut state_faces = std::collections::HashSet::new();
-    for evaluation in &ir.design.evaluations {
-        let crate::design::refs::Evaluated::State(crate::design::refs::Position::After(
-            crate::design::refs::Member::Feature(owner),
-        )) = &evaluation.of
-        else {
-            continue;
-        };
-        let Some(owner) = ir.design.features.iter().find(|item| &item.id == owner) else {
-            continue;
-        };
-        if !ir.model.features.iter().any(|item| {
-            owner.native_ref.is_some()
-                && item.native_ref == owner.native_ref
-                && feature.dependencies.contains(&item.id)
-        }) {
-            continue;
-        }
-        if let Ok(state) = ir.resolved_evaluation_state(&evaluation.id, &ctx.policy().limits) {
-            state_edges.extend(
-                state
-                    .records()
-                    .edges
-                    .iter()
-                    .map(|edge| edge.id.as_str().to_owned()),
-            );
-            state_faces.extend(
-                state
-                    .records()
-                    .faces
-                    .iter()
-                    .map(|face| face.id.as_str().to_owned()),
-            );
-        }
-    }
     let mut edges = std::collections::HashSet::new();
     let mut faces = std::collections::HashSet::new();
     match feature.evaluation.definition().operation() {
@@ -2927,6 +2987,24 @@ pub(super) fn dependency_selection_ids(
             }
         }
         _ => {}
+    }
+    if edges.is_empty() && faces.is_empty() {
+        return (edges, faces);
+    }
+    let mut state_edges = std::collections::HashSet::new();
+    let mut state_faces = std::collections::HashSet::new();
+    for dependency in &feature.dependencies {
+        for evaluation in states
+            .evaluations
+            .get(dependency.as_str())
+            .into_iter()
+            .flatten()
+        {
+            if let Some(held) = states.held(ctx, evaluation) {
+                state_edges.extend(edges.iter().filter(|id| held.0.contains(*id)).cloned());
+                state_faces.extend(faces.iter().filter(|id| held.1.contains(*id)).cloned());
+            }
+        }
     }
     edges.retain(|id| state_edges.contains(id));
     faces.retain(|id| state_faces.contains(id));
@@ -3398,8 +3476,9 @@ fn check_feature_references(
     );
     let file_keys = crate::validate::products::decode_set::file_keys(ir);
     let mut feature_ordinals = std::collections::BTreeSet::new();
+    let dependency_states = DependencyStates::new(ir);
     for feature in &ir.model.features {
-        let (state_edges, state_faces) = dependency_selection_ids(ctx, ir, feature);
+        let (state_edges, state_faces) = dependency_selection_ids(ctx, &dependency_states, feature);
         if !feature_ordinals.insert(feature.ordinal) {
             super::record_finding(
                 findings,

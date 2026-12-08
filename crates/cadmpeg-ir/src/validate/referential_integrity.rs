@@ -189,9 +189,10 @@ pub(super) fn check_typed_references_with(
             }
         }
     }
+    let dependency_states = super::topology::DependencyStates::new(ir);
     for feature in &ir.model.features {
         let (state_edges, state_faces) =
-            super::topology::dependency_selection_ids(ctx, ir, feature);
+            super::topology::dependency_selection_ids(ctx, &dependency_states, feature);
         resolved
             .entry(feature.id.as_str().to_owned())
             .or_default()
