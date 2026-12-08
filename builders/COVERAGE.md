@@ -11,13 +11,13 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Alibre Design | 148 | 82 | 66 |
-| Fusion | 430 | 356 | 74 |
+| Fusion | 433 | 356 | 77 |
 | Inventor | 229 | 219 | 10 |
 | NX | 146 | 34 | 112 |
 | Onshape | 221 | 200 | 21 |
 | Solid Edge | 262 | 246 | 16 |
 | SolidWorks | 187 | 166 | 21 |
-| FreeCAD | 308 | 0 | 308 |
+| FreeCAD | 311 | 0 | 311 |
 | Creo | 148 | 0 | 148 |
 | CATIA | 229 | 5 | 224 |
 
@@ -348,6 +348,9 @@ FreeCAD capability declarations alone are not execution evidence; incomplete rec
 | D09b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D10a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | D19a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | scripted | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20a | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20b | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
+| D20c | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | — | — | — | — | — | not yet: recording mock lacks the complete FreeCAD build and read-back APIs | — | — |
 | M01a | — | scripted | — | — | — | — | — | — | — | — |
 | M01b | — | scripted | — | — | — | — | — | — | — | — |
 | M01c | — | scripted | — | — | — | — | — | — | — | — |
