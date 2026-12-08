@@ -302,6 +302,8 @@ terminal meaning remain unresolved. Exact framing does not supply those roles.
 
 **Conflict.** The decoder's planar repair uses a model-space interpretation while the format model leaves the field's unit unresolved.
 
+**Note.** A plane isometry preserves distances in its parameter plane. A bound that admits both the Cartesian distance and the parameter-plane distance does not select a unit.
+
 
 ### SN-08. Class-`0x25` remaining allocation forms
 
