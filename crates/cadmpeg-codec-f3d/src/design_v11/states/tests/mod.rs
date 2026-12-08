@@ -49,8 +49,8 @@ use super::{
 mod consumed_owners;
 mod gaps_and_stops;
 mod helix_axes;
-mod member_bindings;
 mod hidden_bodies;
+mod member_bindings;
 mod native_carry;
 mod revision_changes;
 
