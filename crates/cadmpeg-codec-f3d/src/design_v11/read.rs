@@ -156,7 +156,7 @@ pub(super) fn finish_start_faces(
                     .rev()
                     .find_map(|member| match member {
                         Member::Feature(_) => Some(Position::After(member.clone())),
-                        _ => None,
+                        Member::Container(_) => None,
                     })
                     .unwrap_or_else(|| Position::Start(id.clone())),
             )
@@ -192,7 +192,9 @@ pub(super) fn finish_start_faces(
                 ));
             }
         }
-        *members = Members::new(picks).expect("start-face resolution preserves member keys");
+        if let Ok(retained) = Members::new(picks) {
+            *members = retained;
+        }
     }
 }
 
@@ -934,12 +936,15 @@ impl<'a> Read<'a> {
                         .start_face(scope, member.value)
                         .map(|face| vec![cadmpeg_ir::design::refs::EntityRef::Face(face)]);
                 }
-                if pick.resolved.is_some() {
+                let slot = self
+                    .face(scope, member.value)
+                    .and_then(|face| face.resolved_face_slots.first().copied());
+                if let (Some(_), Some(slot)) = (&pick.resolved, slot) {
                     self.start_faces.borrow_mut().push(StartFace {
                         pick: pick.clone(),
                         definition: self.scope.definition.clone(),
                         scope: scope.id.clone(),
-                        slot: self.face(scope, member.value).unwrap().resolved_face_slots[0],
+                        slot,
                     });
                 }
                 pick
