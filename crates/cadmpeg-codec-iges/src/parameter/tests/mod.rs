@@ -165,6 +165,7 @@ pub(super) fn directory_target_with_form(
         transform: 0,
         label_display: Some(0),
         status_padding_recovered: false,
+        metadata_defaulted: 0,
         status: SourceStatus::from_codes([0, 0, 0, 0]),
         line_weight: Some(0),
         color: Some(0),

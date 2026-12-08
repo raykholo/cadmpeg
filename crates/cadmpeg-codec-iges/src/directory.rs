@@ -212,7 +212,7 @@ impl SourceStatus {
 }
 
 /// Directory interpretation fields and independently readable metadata.
-/// A missing metadata value is unreadable; its exact field remains in source cards.
+/// Exact metadata fields remain in source cards when a default is assumed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DirectoryEntry {
     pub(crate) source_offset: u64,
@@ -229,6 +229,7 @@ pub(crate) struct DirectoryEntry {
     pub(crate) label_display: Option<i64>,
     pub(crate) status: SourceStatus,
     pub(crate) status_padding_recovered: bool,
+    pub(crate) metadata_defaulted: u8,
     pub(crate) line_weight: Option<i64>,
     pub(crate) color: Option<i64>,
     pub(crate) parameter_line_count: i64,
@@ -260,20 +261,22 @@ pub(crate) fn metadata_losses(entries: &[DirectoryEntry]) -> Vec<LossNote> {
                     .with_provenance(entry.loss_provenance()),
             );
         }
-        for (name, value) in [
-            ("line font", entry.line_font),
-            ("level", entry.level),
-            ("view", entry.view),
-            ("label display", entry.label_display),
-            ("line weight", entry.line_weight),
-            ("color", entry.color),
-            ("subscript", entry.subscript),
-        ] {
-            if value.is_none() {
-                let note = IgesLossCode::DirectoryMetadataUnreadable
+        for (index, name) in [
+            "line font",
+            "level",
+            "view",
+            "label display",
+            "line weight",
+            "color",
+            "subscript",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if entry.metadata_defaulted & (1 << index) != 0 {
+                let note = IgesLossCode::DirectoryMetadataDefaultAssumed
                     .note(format!(
-                        "Directory D{} {name} is unreadable; interpretation fields and exact \
-                         source cards remain available",
+                        "Directory D{} {name} is unreadable; assumed zero, the field default; exact source cards remain available",
                         entry.sequence
                     ))
                     .with_provenance(entry.loss_provenance());
@@ -381,6 +384,22 @@ fn directory_integer(
     integer(field, name)
 }
 
+fn metadata_integer(
+    field: [u8; 8],
+    name: &'static str,
+    number: u8,
+    global_table: GlobalTable,
+    index: u8,
+    defaulted: &mut u8,
+) -> Option<i64> {
+    Some(
+        directory_integer(field, name, number, global_table).unwrap_or_else(|_| {
+            *defaulted |= 1 << index;
+            0
+        }),
+    )
+}
+
 fn status(field: [u8; 8]) -> Result<SourceStatus, DirectoryDefect> {
     if field.iter().all(|byte| *byte == b' ') {
         return Ok(SourceStatus {
@@ -430,7 +449,26 @@ fn parse_pair(
             repeated: repeated_type,
         });
     }
+    let mut metadata_defaulted = 0;
+    let mut metadata = |field, name, number, index| {
+        metadata_integer(
+            field,
+            name,
+            number,
+            global_table,
+            index,
+            &mut metadata_defaulted,
+        )
+    };
+    let line_font = metadata(first_fields[3], "line font", 4, 0);
+    let level = metadata(first_fields[4], "level", 5, 1);
+    let view = metadata(first_fields[5], "view", 6, 2);
+    let label_display = metadata(first_fields[7], "label display", 8, 3);
+    let line_weight = metadata(second_fields[1], "line weight", 12, 4);
+    let color = metadata(second_fields[2], "color", 13, 5);
+    let subscript = metadata(second_fields[8], "entity subscript", 19, 6);
     Ok(DirectoryEntry {
+        metadata_defaulted,
         source_offset: first.offset,
         source_length: card_span(first, second),
         sequence,
@@ -442,19 +480,19 @@ fn parse_pair(
             global_table,
         )?,
         structure: directory_integer(first_fields[2], "structure", 3, global_table)?,
-        line_font: directory_integer(first_fields[3], "line font", 4, global_table).ok(),
-        level: directory_integer(first_fields[4], "level", 5, global_table).ok(),
-        view: directory_integer(first_fields[5], "view", 6, global_table).ok(),
+        line_font,
+        level,
+        view,
         transform: directory_integer(first_fields[6], "transformation", 7, global_table)?,
-        label_display: directory_integer(first_fields[7], "label display", 8, global_table).ok(),
+        label_display,
         status: status(first_fields[8])?,
         status_padding_recovered: !matches!(
             global_table,
             GlobalTable::Legacy | GlobalTable::V4_0 | GlobalTable::V5_0
         ) && first_fields[8][0] == b' '
             && first_fields[8].iter().any(u8::is_ascii_digit),
-        line_weight: directory_integer(second_fields[1], "line weight", 12, global_table).ok(),
-        color: directory_integer(second_fields[2], "color", 13, global_table).ok(),
+        line_weight,
+        color,
         parameter_line_count: directory_integer(
             second_fields[3],
             "Parameter Data count",
@@ -464,7 +502,7 @@ fn parse_pair(
         form: directory_integer(second_fields[4], "form", 15, global_table)?,
         reserved: [second_fields[5], second_fields[6]],
         label: second_fields[7],
-        subscript: directory_integer(second_fields[8], "entity subscript", 19, global_table).ok(),
+        subscript,
     })
 }
 

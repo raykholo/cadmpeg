@@ -122,6 +122,7 @@ fn curve_entry(sequence: u32) -> crate::directory::DirectoryEntry {
         transform: 0,
         label_display: Some(0),
         status_padding_recovered: false,
+        metadata_defaulted: 0,
         status: crate::directory::SourceStatus::from_codes([0, 0, 0, 0]),
         line_weight: Some(0),
         color: Some(0),

@@ -1052,3 +1052,31 @@ fn writer_replay_of_degraded_decode_output_writes_the_empty_file() {
         "{losses:#?}"
     );
 }
+
+#[test]
+fn unreadable_directory_level_assumes_level_zero_and_keeps_geometry() {
+    let mut bytes = point_file();
+    let directory = bytes
+        .chunks_mut(crate::test_support::test_cards::CARD_LINE_BYTES)
+        .find(|card| card.get(72) == Some(&b'D'))
+        .unwrap();
+    directory[32..40].copy_from_slice(b"     BAD");
+    let decoded = IgesCodec
+        .decode(&mut Cursor::new(bytes), &DecodeOptions::default())
+        .unwrap();
+    assert_eq!(decoded.ir().geometry.points.len(), 1);
+    let native = decoded.ir().native.namespace("iges").unwrap();
+    assert_eq!(
+        native.arenas()["entities"][0].fields().unwrap()["level"],
+        serde_json::json!(0)
+    );
+    assert_eq!(
+        decoded
+            .report()
+            .losses
+            .iter()
+            .filter(|loss| loss.code == IgesLossCode::DirectoryMetadataDefaultAssumed.kind())
+            .count(),
+        1
+    );
+}

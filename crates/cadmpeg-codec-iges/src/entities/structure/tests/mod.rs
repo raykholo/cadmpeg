@@ -91,6 +91,7 @@ fn flow_join_targets_use_geometry_classification_or_subfigure_instance_type() {
         transform: 0,
         label_display: Some(0),
         status_padding_recovered: false,
+        metadata_defaulted: 0,
         status: SourceStatus::from_codes([0, 0, use_flag, 0]),
         line_weight: Some(0),
         color: Some(0),

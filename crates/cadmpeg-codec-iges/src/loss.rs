@@ -26,8 +26,8 @@ cadmpeg_ir::loss_codes! {
     /// A stable identifier for one IGES transfer loss.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub(crate) enum IgesLossCode {
-    /// A Directory presentation or naming field remains source-only.
-    DirectoryMetadataUnreadable => "directory.metadata-unreadable",
+    /// An unreadable Directory metadata field uses an assumed zero default.
+    DirectoryMetadataDefaultAssumed => "directory.metadata-default-assumed",
     /// A readable display field violates a source rule without changing geometry.
     DirectoryMetadataNoncanonical => "directory.metadata-noncanonical",
     /// Product-occurrence expansion stopped at the configured output limit.
@@ -218,7 +218,7 @@ impl IgesLossCode {
             | Self::GlobalSemanticContextSubstituted
             | Self::GlobalSemanticContextInvalid
             | Self::GlobalNumericSyntaxRecovered
-            | Self::DirectoryMetadataUnreadable
+            | Self::DirectoryMetadataDefaultAssumed
             | Self::DirectoryMetadataNoncanonical
             | Self::GlobalNoncanonicalFraming
             | Self::SourceDialectUnverified
@@ -297,7 +297,7 @@ impl IgesLossCode {
             | Self::GlobalSemanticContextSubstituted
             | Self::GlobalSemanticContextInvalid
             | Self::GlobalNumericSyntaxRecovered
-            | Self::DirectoryMetadataUnreadable
+            | Self::DirectoryMetadataDefaultAssumed
             | Self::DirectoryMetadataNoncanonical
             | Self::GlobalNoncanonicalFraming
             | Self::ParameterCountOverdeclared
@@ -381,7 +381,7 @@ mod tests {
         assert_eq!(
             codes,
             [
-                "directory.metadata-unreadable",
+                "directory.metadata-default-assumed",
                 "directory.metadata-noncanonical",
                 "occurrence.expansion-output-truncated",
                 "occurrence.expansion-depth-truncated",

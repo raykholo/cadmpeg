@@ -289,14 +289,14 @@ fn unreadable_directory_metadata_preserves_independent_point_geometry() {
             decoded.ir().native.namespace("iges").unwrap().arenas()["entities"][0]
                 .fields()
                 .unwrap()[field],
-            serde_json::Value::Null,
+            serde_json::json!(0),
             "{field}"
         );
         assert!(decoded
             .report()
             .losses
             .iter()
-            .any(|loss| loss.code == IgesLossCode::DirectoryMetadataUnreadable.kind()));
+            .any(|loss| loss.code == IgesLossCode::DirectoryMetadataDefaultAssumed.kind()));
         assert!(cadmpeg_ir::validate_neutral(decoded.ir()).unwrap().is_ok());
     }
 }
@@ -328,4 +328,28 @@ fn directory_summary_counts_entities_by_type_and_form() {
         super::summary_notes(&entries),
         ["entities=1", "entity.116.form.0=1"]
     );
+}
+
+#[test]
+fn metadata_defaults_only_unreadable_fields() {
+    for table in [GlobalTable::V4_0, GlobalTable::V5_0, GlobalTable::V5Later] {
+        for index in 0..7 {
+            for (field, expected, recovered) in [
+                (*b"        ", 0, false),
+                (*b"       0", 0, false),
+                (*b"      -3", -3, false),
+                (*b"      12", 12, false),
+                (*b"     BAD", 0, true),
+                ([0xff; 8], 0, true),
+                (*b"     1.5", 0, true),
+            ] {
+                let mut mask = 0;
+                assert_eq!(
+                    super::metadata_integer(field, "metadata", 4, table, index, &mut mask),
+                    Some(expected)
+                );
+                assert_eq!(mask, if recovered { 1 << index } else { 0 });
+            }
+        }
+    }
 }
