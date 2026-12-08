@@ -284,8 +284,8 @@ class SpecTests(unittest.TestCase):
                 else:
                     expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
                             else len(list(core.iter_recipes(self.specs[app]))))
-                # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (101).
-                expected += 112 if app == 'solidedge' else 0
+                # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (115).
+                expected += 115 if app == 'solidedge' else 0
                 self.assertEqual(counts['designs'], expected)
                 self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
                 self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)
