@@ -182,13 +182,88 @@
         vw.GetOrigin(ox, oy)
         vw.SetOrigin(ox + dx, oy + dy)
     End Sub
-    ' When the recipe's layout does not fit the sheet (D15a, D16a on A4: the section view was made over the side view and the
-    ' isometric view sits at three quarters of the width), the views are packed: the base view and the views folded from it stay
-    ' together at the top left (moving the base view moves the views aligned with it; which views those are is read back, not
-    ' assumed), and every other view (isometric, section, detail, a rescaled side view) is freed from its alignment
-    ' (DrawingViews.Unalign, as for D07a) and stacked in columns to the right, top down, 8 mm apart. The fit check follows.
-    Private Sub DPackViews(ByVal app As Object, ByVal sh As Object, ByVal views As List(Of Object), ByVal types As List(Of String), ByVal w As Double, ByVal h As Double, ByVal notes As List(Of String))
-        Const margin As Double = 0.012, gap As Double = 0.008
+    Private Function DOverlap(ByVal a As Double(), ByVal b As Double(), ByVal g As Double) As Boolean
+        Return a(0) < b(2) + g AndAlso b(0) < a(2) + g AndAlso a(1) < b(3) + g AndAlso b(1) < a(3) + g
+    End Function
+    Private Function DMm(ByVal r As Double()) As String
+        Return CStr(Math.Round(r(0) * 1000, 1)) & "," & CStr(Math.Round(r(1) * 1000, 1)) & ".." & CStr(Math.Round(r(2) * 1000, 1)) & "," & CStr(Math.Round(r(3) * 1000, 1))
+    End Function
+    ' The title block and the revision table of the sheet's background, as two boxes (sheet metres). Measured on Solid Edge 2026
+    ' (z87, ISO Metric template): both are plain lines on the background sheet (A4: title block 144..287 x 10..61 mm, revision table
+    ' 160..287 x 181..200 mm; A3 to A1 the same shape); the frame lines run nearly the whole sheet and are left out. The lines are
+    ' split at the sheet's half height into the lower box and the upper box. No background (portrait, Letter): no boxes.
+    Private Function DBlocks(ByVal sh As Object, ByVal w As Double, ByVal h As Double) As List(Of Double())
+        Dim boxes As New List(Of Double())()
+        Try
+            If Not CBool(sh.BackgroundVisible) OrElse sh.Background Is Nothing Then Return boxes
+            Dim lo As Double() = Nothing, hi As Double() = Nothing
+            Dim ls As Object = sh.Background.Lines2d
+            For i As Integer = 1 To CInt(ls.Count)
+                Dim x1, y1, x2, y2 As Double
+                ls.Item(i).GetStartPoint(x1, y1)
+                ls.Item(i).GetEndPoint(x2, y2)
+                If Math.Abs(x2 - x1) > 0.9 * w OrElse Math.Abs(y2 - y1) > 0.9 * h Then Continue For
+                Dim r As Double() = New Double() {Math.Min(x1, x2), Math.Min(y1, y2), Math.Max(x1, x2), Math.Max(y1, y2)}
+                If (y1 + y2) / 2 > h / 2 Then
+                    hi = If(hi Is Nothing, r, New Double() {Math.Min(hi(0), r(0)), Math.Min(hi(1), r(1)), Math.Max(hi(2), r(2)), Math.Max(hi(3), r(3))})
+                Else
+                    lo = If(lo Is Nothing, r, New Double() {Math.Min(lo(0), r(0)), Math.Min(lo(1), r(1)), Math.Max(lo(2), r(2)), Math.Max(lo(3), r(3))})
+                End If
+            Next
+            If lo IsNot Nothing Then boxes.Add(lo)
+            If hi IsNot Nothing Then boxes.Add(hi)
+        Catch
+        End Try
+        Return boxes
+    End Function
+    ' "" when every view lies inside the sheet less the margin, no two views overlap and no view lies over the title block or
+    ' the revision table; else what is wrong.
+    Private Function DLayoutProblem(ByVal views As List(Of Object), ByVal types As List(Of String), ByVal blocks As List(Of Double()), ByVal w As Double, ByVal h As Double) As String
+        Const margin As Double = 0.012
+        For k As Integer = 0 To views.Count - 1
+            Dim r As Double() = DRange(views(k))
+            If r(0) < margin - 0.000001 OrElse r(1) < margin - 0.000001 OrElse r(2) > w - margin + 0.000001 OrElse r(3) > h - margin + 0.000001 Then Return "the " & types(k) & " view (" & DMm(r) & " mm) is not inside the sheet"
+            For Each bk As Double() In blocks
+                If DOverlap(r, bk, 0) Then Return "the " & types(k) & " view (" & DMm(r) & " mm) lies over the title block or revision table (" & DMm(bk) & " mm)"
+            Next
+            For j As Integer = 0 To k - 1
+                If DOverlap(r, DRange(views(j)), 0) Then Return "the " & types(k) & " view (" & DMm(r) & " mm) overlaps the " & types(j) & " view (" & DMm(DRange(views(j))) & " mm)"
+            Next
+        Next
+        Return ""
+    End Function
+    ' The first place, top down and left to right in 2 mm steps, for a box of w x h (metres) inside the sheet less the margin and 8 mm
+    ' clear of every taken box: {left, top}, or Nothing.
+    Private Function DFindSpot(ByVal bw As Double, ByVal bh As Double, ByVal taken As List(Of Double()), ByVal w As Double, ByVal h As Double) As Double()
+        Const margin As Double = 0.012, gap As Double = 0.008, stepM As Double = 0.002
+        Dim top As Double = h - margin
+        While top - bh >= margin - 0.000001
+            Dim x As Double = margin
+            While x + bw <= w - margin + 0.000001
+                Dim cand As Double() = New Double() {x, top - bh, x + bw, top}
+                Dim free As Boolean = True
+                For Each t As Double() In taken
+                    If DOverlap(cand, t, gap) Then
+                        free = False
+                        Exit For
+                    End If
+                Next
+                If free Then Return New Double() {x, top}
+                x += stepM
+            End While
+            top -= stepM
+        End While
+        Return Nothing
+    End Function
+    ' When the views do not fit the sheet, overlap, or lie over the title block (D15a, D16a on A4: the section view was made over the
+    ' side view, the isometric view sat at three quarters of the width), they are laid out again. The base view and the views folded
+    ' from it stay where they are when they fit (moving the base view leaves a section's cutting line behind: D15a's cut then missed
+    ' the part); otherwise that group moves to the top left. Every other view (isometric, section, detail, a rescaled side view) is
+    ' freed from its alignment (DrawingViews.Unalign, as for D07a) and put at the first place, top down and left to right in 2 mm
+    ' steps, that is inside the sheet and 8 mm clear of the other views and of the title block and revision table. A layout that is
+    ' still wrong fails the run.
+    Private Sub DPackViews(ByVal app As Object, ByVal sh As Object, ByVal views As List(Of Object), ByVal types As List(Of String), ByVal w As Double, ByVal h As Double, ByVal blocks As List(Of Double()), ByVal notes As List(Of String))
+        Const gap As Double = 0.008
         Dim baseIdx As Integer = Math.Max(0, types.IndexOf("base"))
         For k As Integer = 0 To views.Count - 1
             If types(k) = "section" OrElse types(k) = "detail" Then
@@ -202,51 +277,78 @@
                 End Try
             End If
         Next
-        ' which views move with the base view
+        ' which views move with the base view, and along which axis (a 1 mm test move, then back). Measured on Solid Edge 2026 (z87,
+        ' D15a): a view folded above or below the base view follows it sideways only, one folded beside it up and down only.
         Dim before As New List(Of Double())()
         For Each vw As Object In views
             before.Add(DRange(vw))
         Next
-        ' a view folded beside the base view follows it up and down only, one folded above follows it sideways only: so the
-        ' test move goes both ways and a view that followed either way is in the group
         DMoveView(views(baseIdx), 0.001, 0.001)
-        Dim group As New List(Of Integer)()
+        Dim group As New List(Of Integer)(), followX As New List(Of Boolean)(), followY As New List(Of Boolean)()
         For k As Integer = 0 To views.Count - 1
             Dim r As Double() = DRange(views(k))
-            If Math.Abs(r(0) - before(k)(0) - 0.001) < 0.0000001 OrElse Math.Abs(r(1) - before(k)(1) - 0.001) < 0.0000001 Then group.Add(k)
+            Dim fx As Boolean = Math.Abs(r(0) - before(k)(0) - 0.001) < 0.0000001, fy As Boolean = Math.Abs(r(1) - before(k)(1) - 0.001) < 0.0000001
+            followX.Add(fx OrElse k = baseIdx)
+            followY.Add(fy OrElse k = baseIdx)
+            If fx OrElse fy OrElse k = baseIdx Then group.Add(k)
         Next
-        If Not group.Contains(baseIdx) Then group.Add(baseIdx)
-        Dim union As Func(Of List(Of Integer), Double()) = Function(ix As List(Of Integer))
-                                                               Dim u As Double() = DRange(views(ix(0)))
-                                                               For Each k As Integer In ix
-                                                                   Dim r As Double() = DRange(views(k))
-                                                                   u = New Double() {Math.Min(u(0), r(0)), Math.Min(u(1), r(1)), Math.Max(u(2), r(2)), Math.Max(u(3), r(3))}
-                                                               Next
-                                                               Return u
-                                                           End Function
-        Dim g As Double() = union(group)
-        DMoveView(views(baseIdx), margin - g(0), h - margin - g(3))
-        g = union(group)
-        Dim colX As Double = g(2) + gap, colTop As Double = h - margin, colRight As Double = colX, y As Double = colTop
+        DMoveView(views(baseIdx), -0.001, -0.001)
+        Dim groupViews As New List(Of Object)(), groupTypes As New List(Of String)()
+        For Each k As Integer In group
+            groupViews.Add(views(k))
+            groupTypes.Add(types(k))
+        Next
+        Dim groupProblem As String = DLayoutProblem(groupViews, groupTypes, blocks, w, h)
+        If groupProblem <> "" Then
+            ' close each folded view up to the base view, 8 mm apart, along the axis it is free to move on, then move the group to
+            ' the top left: the base view moves both ways, each folded view takes the move its alignment did not give it
+            Dim b0 As Double() = DRange(views(baseIdx))
+            For Each k As Integer In group
+                If k = baseIdx Then Continue For
+                Dim r As Double() = DRange(views(k))
+                If followX(k) AndAlso Not followY(k) Then
+                    If r(1) >= b0(3) Then DMoveView(views(k), 0, b0(3) + gap - r(1)) Else DMoveView(views(k), 0, b0(1) - gap - r(3))
+                ElseIf followY(k) AndAlso Not followX(k) Then
+                    If r(0) >= b0(2) Then DMoveView(views(k), b0(2) + gap - r(0), 0) Else DMoveView(views(k), b0(0) - gap - r(2), 0)
+                End If
+            Next
+            Dim g As Double() = DRange(views(group(0)))
+            For Each k As Integer In group
+                Dim r As Double() = DRange(views(k))
+                g = New Double() {Math.Min(g(0), r(0)), Math.Min(g(1), r(1)), Math.Max(g(2), r(2)), Math.Max(g(3), r(3))}
+            Next
+            Dim spot As Double() = DFindSpot(g(2) - g(0), g(3) - g(1), blocks, w, h)
+            If spot Is Nothing Then Throw New Exception("no room on the sheet for the base view and the views folded from it (" & CStr(Math.Round((g(2) - g(0)) * 1000)) & " x " & CStr(Math.Round((g(3) - g(1)) * 1000)) & " mm) clear of the title block")
+            Dim gdx As Double = spot(0) - g(0), gdy As Double = spot(1) - g(3)
+            DMoveView(views(baseIdx), gdx, gdy)
+            For Each k As Integer In group
+                If k = baseIdx Then Continue For
+                DMoveView(views(k), If(followX(k), 0.0, gdx), If(followY(k), 0.0, gdy))
+            Next
+            notes.Add("pack: the base view group was moved to the top left (" & groupProblem & ")")
+        End If
+        Dim taken As New List(Of Double())(blocks)
+        For Each k As Integer In group
+            taken.Add(DRange(views(k)))
+        Next
         For k As Integer = 0 To views.Count - 1
             If group.Contains(k) Then Continue For
             Dim r As Double() = DRange(views(k))
-            Dim vh As Double = r(3) - r(1)
-            If y - vh < margin AndAlso y < colTop Then
-                colX = colRight + gap
-                y = colTop
+            Dim vw As Double = r(2) - r(0), vh As Double = r(3) - r(1)
+            Dim spot As Double() = DFindSpot(vw, vh, taken, w, h)
+            If spot IsNot Nothing Then
+                DMoveView(views(k), spot(0) - r(0), spot(1) - r(3))
+                taken.Add(DRange(views(k)))
             End If
-            DMoveView(views(k), colX - r(0), y - r(3))
-            Dim moved As Double() = DRange(views(k))
-            colRight = Math.Max(colRight, moved(2))
-            y = moved(1) - gap
+            If spot Is Nothing Then Throw New Exception("no room on the sheet for the " & types(k) & " view (" & CStr(Math.Round(vw * 1000)) & " x " & CStr(Math.Round(vh * 1000)) & " mm) beside the others and clear of the title block")
         Next
-        Dim placed As New List(Of String)()
+        Dim lines As New List(Of String)()
         For k As Integer = 0 To views.Count - 1
-            Dim r As Double() = DRange(views(k))
-            placed.Add(types(k) & If(group.Contains(k), "*", "") & " " & CStr(Math.Round(r(0) * 1000, 1)) & "," & CStr(Math.Round(r(1) * 1000, 1)) & ".." & CStr(Math.Round(r(2) * 1000, 1)) & "," & CStr(Math.Round(r(3) * 1000, 1)))
+            lines.Add(types(k) & If(group.Contains(k), "*", "") & " " & DMm(DRange(views(k))))
         Next
-        notes.Add("views packed to fit the sheet: " & CStr(group.Count) & " aligned with the base view (*), " & CStr(views.Count - group.Count) & " stacked beside them; ranges mm: " & String.Join("; ", placed.ToArray()))
+        notes.Add("views laid out again: " & CStr(group.Count) & " with the base view (*), " & CStr(views.Count - group.Count) & " placed clear of them; ranges mm: " & String.Join("; ", lines.ToArray()))
+        Dim problem As String = DLayoutProblem(views, types, blocks, w, h)
+        If problem <> "" Then Throw New Exception("the views still do not lie right after the layout: " & problem)
     End Sub
     ' Views placed from the recipe's layout can spill past the sheet (a first-angle side view goes left of the base view). When the
     ' views together fit inside the sheet less a margin, every view is moved by the same amount so they do; their arrangement is kept.
@@ -779,13 +881,24 @@
                         Dim bx0, by0 As Double
                         baseView.GetOrigin(bx0, by0)
                         Dim lx As Double = bx0 + DNum(DDict(v("line"))("x")) / 1000 * baseScale
+                        Dim ly0 As Double = by0 - bh / 2 - 0.01, ly1 As Double = by0 + bh / 2 + 0.01
                         If DHas(sd, "x_min") Then
                             ' A part not centered on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
-                            Dim rx0, ry0, rx1, ry1 As Double
-                            baseView.Range(rx0, ry0, rx1, ry1)
-                            lx = rx0 + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale
+                            ' Measured on Solid Edge 2026 (z87, D15a): the view's Range reaches about 7 mm past its edges, so a cut measured
+                            ' from it missed the 5 mm plate and the section came out empty; the edges themselves (relative to the origin) are used.
+                            Dim edges As List(Of Double()) = DLines(baseView)
+                            If edges.Count = 0 Then Throw New Exception("the base view shows no straight edge to measure the cut from")
+                            Dim minX As Double = Double.MaxValue, minY As Double = Double.MaxValue, maxY As Double = Double.MinValue
+                            For Each e As Double() In edges
+                                minX = Math.Min(minX, Math.Min(e(0), e(2)))
+                                minY = Math.Min(minY, Math.Min(e(1), e(3)))
+                                maxY = Math.Max(maxY, Math.Max(e(1), e(3)))
+                            Next
+                            lx = bx0 + minX + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale
+                            ly0 = by0 + minY - 0.01
+                            ly1 = by0 + maxY + 0.01
                         End If
-                        cp.Profile.Lines2d.AddBy2Points(lx, by0 - bh / 2 - 0.01, lx, by0 + bh / 2 + 0.01)
+                        cp.Profile.Lines2d.AddBy2Points(lx, ly0, lx, ly1)
                         cp.Caption = "A"
                         dv = cp.CreateView(0)
                         dv.SetOrigin(bx0 + bw / 2 + 0.04 + bw / 2, by0)
@@ -793,7 +906,17 @@
                         Dim bx0, by0 As Double
                         baseView.GetOrigin(bx0, by0)
                         Dim radius As Double = DNum(v("diameter")) / 2000 * baseScale
-                        Dim cx As Double = bx0 + bw / 2, cy As Double = by0 + bh / 2
+                        ' Measured on Solid Edge 2026 (z87, D01e): a centre from the view origin and the view size, or from the view's Range
+                        ' (which reaches about 7 mm past the edges), put the detail circle off the corner and the detail view came out empty;
+                        ' the top right corner is taken from the view's own edges (relative to its origin).
+                        Dim edges As List(Of Double()) = DLines(baseView)
+                        If edges.Count = 0 Then Throw New Exception("the base view shows no straight edge to find its corner from")
+                        Dim maxX As Double = Double.MinValue, maxY As Double = Double.MinValue
+                        For Each e As Double() In edges
+                            maxX = Math.Max(maxX, Math.Max(e(0), e(2)))
+                            maxY = Math.Max(maxY, Math.Max(e(1), e(3)))
+                        Next
+                        Dim cx As Double = bx0 + maxX, cy As Double = by0 + maxY
                         dv = sh.DrawingViews.AddDetailView(baseView, cx, cy, radius, scale, bx0 + bw / 2 + 0.05, by0 + bh / 2 + 0.03, False)
                     Else
                         Throw New Exception("view type " & t)
@@ -810,8 +933,20 @@
                 Next
                 viewCounts.Add(viewObjs.Count)
                 stepName = "sheet " & CStr(number) & " fit the views on the sheet"
-                If Not DViewsFit(viewObjs, w, h) Then DPackViews(app, sh, viewObjs, viewTypes, w, h, notes)
-                DFitViews(viewObjs, w, h)
+                ' Measured on Solid Edge 2026 (z87, D15a): a section view takes its final size only when the drawing updates (27 mm
+                ' tall before, 132 mm after), so the views are measured after an update.
+                Try
+                    dft.UpdateAll(True)
+                Catch ex As Exception
+                    notes.Add("UpdateAll before fitting: " & ex.Message)
+                End Try
+                If DViewsFit(viewObjs, w, h) Then DFitViews(viewObjs, w, h)
+                Dim blocks As List(Of Double()) = DBlocks(sh, w, h)
+                Dim layoutProblem As String = DLayoutProblem(viewObjs, viewTypes, blocks, w, h)
+                If layoutProblem <> "" Then
+                    notes.Add("sheet " & CStr(number) & " layout: " & layoutProblem)
+                    DPackViews(app, sh, viewObjs, viewTypes, w, h, blocks, notes)
+                End If
                 Try
                     dft.UpdateAll(True)
                 Catch ex As Exception

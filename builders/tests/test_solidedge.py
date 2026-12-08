@@ -175,15 +175,38 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual([src.index(t) for t in order],sorted(src.index(t) for t in order))
         self.assertNotIn('doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))',src)
 
-    def test_views_that_do_not_fit_are_packed_before_the_fit_check(self):
-        # Full run on Solid Edge 2026 (z87, 2026-12-07): D15a and D16a took 277 x 134 and 284 x 143 mm on A4 (the section view made
-        # over the side view, the isometric view at three quarters of the width) and failed the fit check. They are packed first.
+    def test_views_are_laid_out_clear_of_each_other_and_the_title_block(self):
+        # Solid Edge 2026 (z87, 2026-12-07): D15a and D16a took 277 x 134 and 284 x 143 mm on A4 (the section view made over the side
+        # view, the isometric view at three quarters of the width); a first packing put views over the title block and moved the
+        # base view, which left D15a's cutting line off the part. The layout is checked against the title block and revision
+        # table read from the background, and redone without moving the base view group when that group already lies right.
         source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
-        self.assertIn('If Not DViewsFit(viewObjs, w, h) Then DPackViews(app, sh, viewObjs, viewTypes, w, h, notes)\n                DFitViews(viewObjs, w, h)',source)
+        call=('If DViewsFit(viewObjs, w, h) Then DFitViews(viewObjs, w, h)\n'
+              '                Dim blocks As List(Of Double()) = DBlocks(sh, w, h)\n'
+              '                Dim layoutProblem As String = DLayoutProblem(viewObjs, viewTypes, blocks, w, h)')
+        self.assertIn(call,source)
+        self.assertLess(source.index('notes.Add("UpdateAll before fitting: "'),source.index(call))
         pack=source[source.index('Private Sub DPackViews('):source.index('    End Sub',source.index('Private Sub DPackViews('))]
-        for piece in ('sh.DrawingViews.Unalign()','DMoveView(views(baseIdx), 0.001, 0.001)','If group.Contains(k) Then Continue For','colX = colRight + gap'):
+        for piece in ('sh.DrawingViews.Unalign()','DMoveView(views(baseIdx), 0.001, 0.001)','DMoveView(views(baseIdx), -0.001, -0.001)',
+                      'If groupProblem <> "" Then','DMoveView(views(k), If(followX(k), 0.0, gdx), If(followY(k), 0.0, gdy))',
+                      'Dim spot As Double() = DFindSpot(g(2) - g(0), g(3) - g(1), blocks, w, h)','Dim spot As Double() = DFindSpot(vw, vh, taken, w, h)','Throw New Exception("no room on the sheet for the "',
+                      'Throw New Exception("the views still do not lie right after the layout: "'):
             self.assertIn(piece,pack)
-        self.assertIn('Throw New Exception("the views take "',source)          # still too big after packing: the run says so
+        blocks=source[source.index('Private Function DBlocks('):source.index('    End Function',source.index('Private Function DBlocks('))]
+        self.assertIn('sh.Background.Lines2d',blocks)
+        self.assertIn('If Math.Abs(x2 - x1) > 0.9 * w OrElse Math.Abs(y2 - y1) > 0.9 * h Then Continue For',blocks)
+        self.assertIn('Throw New Exception("the views take "',source)          # too big for the sheet at all: the run says so
+
+    def test_a_section_of_an_off_centre_part_is_cut_from_the_view_edges(self):
+        # D15a on z87: the base view's Range reaches ~7 mm past its edges; a cut measured from it missed the 5 mm plate
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('lx = bx0 + minX + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale',source)
+        self.assertNotIn('baseView.Range(rx0, ry0, rx1, ry1)',source)
+
+    def test_a_detail_view_is_centred_on_the_corner_of_the_base_view_edges(self):
+        # D01e on z87: the view origin is not the view's middle; the circle sat ~5 mm off the corner and the detail came out empty
+        source=(ROOT/'builders/gen/solidedge_draft.vb').read_text()
+        self.assertIn('Dim cx As Double = bx0 + maxX, cy As Double = by0 + maxY',source)
 
     def test_d20_makes_one_dimension_of_each_kind(self):
         # D20 (booklet cfr #653): one Top view of F04a, one dimension a variant: diameter 5, radius 2.5, angle 90 between named edges
