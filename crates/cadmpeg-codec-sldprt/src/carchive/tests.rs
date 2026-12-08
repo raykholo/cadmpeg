@@ -1,6 +1,6 @@
 //! Synthetic byte-level tests for the archive reader, the walk, and dispatch.
 
-use super::reader::{Reader, Stop};
+use super::reader::{Ptr, Reader, Stop, V};
 use super::Status;
 use crate::test_support::carchive::{
     config_object_stream, integer_parameter_body, named_feature_object, real_parameter_body,
@@ -1367,4 +1367,247 @@ fn a_context_component_below_11000_reads_a_word_and_the_entity_object_in_place()
 fn a_context_component_from_11000_refuses_a_word_other_than_four_and_five() {
     let bytes = old_context_component(71);
     assert!(!read_context_component(&bytes, 17_000).0);
+}
+
+fn seed_list(entries: Vec<V>) -> Ptr {
+    Ptr::Obj {
+        class: "suObList".into(),
+        value: V::List(entries),
+    }
+}
+
+fn seed_entry(pointer: Ptr) -> V {
+    V::Ptr(Box::new(pointer))
+}
+
+/// A reader of no bytes with the pattern object at 100 open, the objects at
+/// 40 and 60 named, and the map indices 7 and 9 opened there.
+fn pattern_reader<'b>(ctx: &'b DecodeContext<'b>, bytes: &'b [u8]) -> Reader<'b> {
+    let mut reader = reader_over(ctx, bytes);
+    reader.open.push(("moLPattern_c".into(), 100));
+    reader.positions = HashMap::from([(7, 40), (9, 60)]);
+    reader.names = HashMap::from([
+        (40, "Cut-Extrude2".to_owned()),
+        (60, "Boss-Extrude1".to_owned()),
+    ]);
+    reader
+}
+
+fn with_pattern_reader(check: impl FnOnce(&mut Reader<'_>)) {
+    let arena = DecodeArena::new();
+    let (ctx, _root) =
+        DecodeContext::from_root_bytes(&[0; 8], &arena, &DecodePolicy::desktop()).expect("context");
+    check(&mut pattern_reader(&ctx, &[0; 8]));
+}
+
+fn named_object(name: &str) -> Ptr {
+    Ptr::Obj {
+        class: NODE_NAME.into(),
+        value: V::map([("name", V::Str(name.to_owned()))]),
+    }
+}
+
+#[test]
+fn a_seed_list_entry_is_a_reference_a_named_object_or_null() {
+    with_pattern_reader(|reader| {
+        let nested = V::map([("n", V::map([("name", V::Str("Boss-Extrude1".to_owned()))]))]);
+        let list = seed_list(vec![
+            seed_entry(Ptr::Ref {
+                index: 7,
+                class: None,
+            }),
+            seed_entry(named_object("Boss-Extrude1")),
+            seed_entry(Ptr::Obj {
+                class: NODE_NAME.into(),
+                value: nested,
+            }),
+            seed_entry(Ptr::Null),
+            V::Int(3),
+        ]);
+        reader.note_pattern_seeds(&list);
+        let [noted] = reader.pattern_seeds.as_slice() else {
+            panic!("one list is noted");
+        };
+        assert_eq!(noted.at, 100);
+        assert_eq!(noted.seeds, [Some(7), Some(9), Some(9), None, None]);
+        assert_eq!(noted.axis, None);
+        assert!(noted.parameters.is_empty());
+        assert!(!noted.other_sources);
+    });
+}
+
+#[test]
+fn a_seed_list_entry_with_an_unknown_or_shared_name_names_no_map_index() {
+    with_pattern_reader(|reader| {
+        reader.positions.insert(11, 80);
+        reader.names.insert(80, "Cut-Extrude2".to_owned());
+        let list = seed_list(vec![
+            seed_entry(named_object("Cut-Extrude2")),
+            seed_entry(named_object("Missing")),
+            seed_entry(Ptr::Obj {
+                class: NODE_NAME.into(),
+                value: V::map([("kids", V::None)]),
+            }),
+        ]);
+        reader.note_pattern_seeds(&list);
+        assert_eq!(reader.pattern_seeds[0].seeds, [None, None, None]);
+    });
+}
+
+#[test]
+fn a_second_seed_list_of_one_pattern_replaces_the_first() {
+    with_pattern_reader(|reader| {
+        let first = seed_list(vec![seed_entry(Ptr::Null)]);
+        let second = seed_list(vec![seed_entry(Ptr::Ref {
+            index: 9,
+            class: None,
+        })]);
+        reader.note_pattern_seeds(&first);
+        reader.note_pattern_seeds(&second);
+        assert_eq!(reader.pattern_seeds.len(), 1);
+        assert_eq!(reader.pattern_seeds[0].seeds, [Some(9)]);
+        reader.open[0].1 = 200;
+        reader.note_pattern_seeds(&first);
+        assert_eq!(reader.pattern_seeds.len(), 2);
+    });
+}
+
+#[test]
+fn a_value_that_is_no_list_and_a_read_with_no_open_object_note_no_seeds() {
+    with_pattern_reader(|reader| {
+        reader.note_pattern_seeds(&Ptr::Null);
+        reader.note_pattern_seeds(&Ptr::Obj {
+            class: "suObList".into(),
+            value: V::None,
+        });
+        reader.open.clear();
+        reader.note_pattern_seeds(&seed_list(Vec::new()));
+        assert!(reader.pattern_seeds.is_empty());
+    });
+}
+
+const AXIS_TAIL: [f64; 7] = [0.5, 0.0, 0.0, 0.25, 0.0, 0.0, 1.0];
+
+fn axis_tail(values: &[f64]) -> V {
+    V::List(values.iter().copied().map(V::F).collect())
+}
+
+#[test]
+fn the_axis_tail_of_a_circular_pattern_joins_its_seed_list() {
+    with_pattern_reader(|reader| {
+        reader.note_pattern_seeds(&seed_list(Vec::new()));
+        reader.note_pattern_axis(&axis_tail(&AXIS_TAIL), 1);
+        assert_eq!(reader.pattern_seeds[0].axis, Some((AXIS_TAIL, 1)));
+    });
+}
+
+#[test]
+fn an_axis_tail_that_is_not_seven_reals_is_not_noted() {
+    with_pattern_reader(|reader| {
+        reader.note_pattern_seeds(&seed_list(Vec::new()));
+        reader.note_pattern_axis(&axis_tail(&AXIS_TAIL[..6]), 0);
+        let mut long = AXIS_TAIL.to_vec();
+        long.push(0.0);
+        reader.note_pattern_axis(&axis_tail(&long), 0);
+        let mut mixed = axis_tail(&AXIS_TAIL);
+        if let V::List(values) = &mut mixed {
+            values[3] = V::Int(1);
+        }
+        reader.note_pattern_axis(&mixed, 0);
+        reader.note_pattern_axis(&V::None, 0);
+        assert_eq!(reader.pattern_seeds[0].axis, None);
+    });
+}
+
+#[test]
+fn an_axis_tail_joins_only_the_list_of_the_open_pattern() {
+    with_pattern_reader(|reader| {
+        reader.note_pattern_seeds(&seed_list(Vec::new()));
+        reader.open[0].1 = 200;
+        reader.note_pattern_axis(&axis_tail(&AXIS_TAIL), 0);
+        assert_eq!(reader.pattern_seeds[0].axis, None);
+        reader.open.clear();
+        reader.note_pattern_axis(&axis_tail(&AXIS_TAIL), 0);
+        assert_eq!(reader.pattern_seeds[0].axis, None);
+    });
+}
+
+#[test]
+fn the_seeds_of_a_pattern_list_name_the_map_index_their_name_opened_or_none() {
+    let lists = [super::reader::PatternSeedList {
+        at: 100,
+        seeds: vec![Some(7), Some(9), Some(31), None],
+        parameters: Vec::new(),
+        axis: Some((AXIS_TAIL, 0)),
+        other_sources: true,
+    }];
+    let positions = HashMap::from([(7, 40), (9, 60), (11, 100)]);
+    let names = HashMap::from([(40, "Cut-Extrude2".to_owned())]);
+    let [named] = &super::pattern_seeds(&lists, &positions, &names)[..] else {
+        panic!("one list is named");
+    };
+    assert_eq!(named.pattern, None);
+    assert_eq!(
+        named.seeds,
+        [Some("Cut-Extrude2".to_owned()), None, None, None]
+    );
+    assert_eq!(named.axis, Some((AXIS_TAIL, 0)));
+    assert!(named.other_sources);
+}
+
+/// A pattern object of `class`, declared in place: its feature object, an
+/// empty body head, a mark record, a seed list with a reference to map
+/// index 2 and a null entry, a null second list, then `after`.
+fn pattern_stream(class: &str, after: &[u8]) -> Vec<u8> {
+    let mut object = declaration_bytes(class);
+    let mut named = named_feature_object(true, true);
+    named.truncate(named.len() - AFTER_NAMED_OBJECT.len());
+    object.extend(named);
+    object.extend([0; 6]);
+    object.extend([0; 2]);
+    object.extend([0; 2]);
+    object.extend([0; 2]);
+    object.extend([0; 4 * 5]);
+    object.extend(2_u16.to_le_bytes());
+    object.extend(declaration_bytes("moPMarkRecord_c"));
+    object.extend([0; 4]);
+    object.extend(1_u32.to_le_bytes());
+    object.extend([0; 4 + 8 + 12 + 16]);
+    object.extend(declaration_bytes("suObList"));
+    object.extend([2, 0, 2, 0, 0, 0]);
+    object.extend([0, 0]);
+    object.extend(after);
+    stream(2, &object)
+}
+
+fn pattern_walk(class: &str, after: &[u8]) -> super::Walk {
+    walk_version(&pattern_stream(class, after), 10000)
+}
+
+#[test]
+fn a_walk_stopped_in_a_linear_or_mirror_pattern_keeps_its_seed_list() {
+    for class in ["moLPattern_c", "moMirrorPattern_c"] {
+        let walk = pattern_walk(class, &[0xee; 11]);
+        assert!(
+            matches!(&walk.status, Status::Stop(Stop::Bad(message)) if message.contains("pattern head")),
+            "{class}: {:?}",
+            walk.status
+        );
+        let [list] = &walk.pattern_seeds[..] else {
+            panic!("{class}: one list is kept");
+        };
+        assert_eq!(list.seeds.len(), 2);
+        assert_eq!(list.seeds[1], None);
+    }
+}
+
+#[test]
+fn a_walk_stopped_in_a_circular_pattern_drops_its_seed_list() {
+    let walk = pattern_walk("moCirPattern_c", &[0xee; 11]);
+    assert!(
+        matches!(&walk.status, Status::Stop(Stop::Bad(message)) if message.contains("pattern head")),
+        "{:?}",
+        walk.status
+    );
+    assert!(walk.pattern_seeds.is_empty());
 }
