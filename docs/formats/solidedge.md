@@ -630,6 +630,11 @@ along its unit `sweep` direction. The surface does not store the extent along
 the sweep; the face loops bound it. A null `scale` makes the sweep parameter
 the distance along the direction. Open item DR-1053 holds the role of a
 stated `scale`.
+ A non-uniform body scale converts a cylindrical
+surface to a swept surface with a B_CURVE (type 134) section and null
+`scale`. The section stores the scaled cross-section; `sweep` stores the
+extrusion direction. A spatial B_CURVE section defines an exact linear
+extrusion, represented by a linear-sweep construction and its NURBS directrix.
 
 When the lateral face of a finite extrusion of one closed profile curve lies
 on a swept surface, the `sweep`, `scale`, and `section` fields of that surface

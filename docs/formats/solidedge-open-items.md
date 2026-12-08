@@ -30,7 +30,7 @@
 
 **Known.** A swept surface stores a `section` curve, a unit `sweep` direction, and `scale`. With a null `scale` the sweep parameter is the distance along the direction. §10 states which fields of the lateral surface of a finite extrusion change with the depth, the profile dimensions, and the extrusion side. The lateral swept surface of an ordered-mode finite extrusion of one closed profile curve stores a null `scale` in each of 13 saves, which include copies of the part at a uniform scale factor and at a scale factor in one axis only. A copy at a uniform scale factor other than one keeps the swept record of the control after the equality mask: 0 runs, the same `sweep` signs, and an ELLIPSE (type 32) section. A copy at a scale factor in one axis only replaces the section with a B_CURVE (type 134) and gives 10 runs in the swept record. A drafted extrusion has no swept lateral surface that compares with the control. On no face of a swept surface in these saves does a fin carry an SP-curve or an edge carry a trimmed curve, so the saves do not relate a parameter span to a displacement along the sweep.
 
-**Need.** Build a swept face with a stated scale and an SP-curve or trimmed curve. Change only the scale and compare signed parameter span with displacement along the sweep direction.
+**Need.** The non-uniform body-scale controls close the search for a stated swept-surface scale in those controls: two cylinders become two type-67 surfaces with type-134 sections, `sweep` [0,-1,0], and null `scale`; four planes remain planes. The spline control retains two B-spline surfaces and four planes. These controls do not establish the meaning of a stated `scale`. Build a swept face with a stated scale and an SP-curve or trimmed curve. Change only the scale and compare signed parameter span with displacement along the sweep direction.
 
 **Note.** Body-scale operands are a separate question. The body-scale reference tables contain eight direct references per feature. The pair field tables contain zero rows. The sweep inventory has no partition-coverage notes. These tables do not establish the absence of swept surfaces.
 
@@ -40,7 +40,7 @@
 
 **Known.** `JMScaleBodyFunction` has factor references at 363, 383, and 403. Topology-proxy references occur at 275 and 303. Scalar slots 423 and 443 remain zero. The independent factor controls select factors 2 and 3 on each axis. A mixed scale selects (2,3,4). The source-size change retains those factors. The direct selected-body and origin pair tables contain zero rows. The decoder reports `feature.scale-selection-unread` for the unresolved body and origin and `feature.scale-unread` for an unread factor form.
 
-**Need.** Compare topology proxies between two source-body selections and between origin selections displaced by 0.01 m on one axis. Include proxy payloads and referenced vertex coordinates, with factors fixed. Compare operand and result regions separately under a source-size change.
+**Need.** The surface-form part is settled: non-uniform factors (2,3,4) replace two cylinders with two null-scale swept surfaces whose sections are type 134; the spline control retains two B-spline surfaces. This does not identify source-body or origin references. Compare topology proxies between two source-body selections and between origin selections displaced by 0.01 m on one axis. Include proxy payloads and referenced vertex coordinates, with factors fixed. Compare operand and result regions separately under a source-size change.
 
 ### DR-1015. Feature suppression, rollback and folders
 
