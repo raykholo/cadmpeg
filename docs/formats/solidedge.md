@@ -480,6 +480,11 @@ these object identifiers after the end of its function name (§4.2):
 | 464 | `Double Value Object` start radius |
 | 492 | `Double Value Object` end radius |
 | 520 | `Double Value Object`, `1` |
+| 636 | thin-wall option object 1 |
+| 656 | thin-wall option object 2 |
+| 676 | thin-wall option object 3 |
+| 696 | thin-wall option object 4 |
+| 716 | thin-wall option object 5 |
 
 Taper side `4` and an absent side apply the angle inward. Side `5`
 applies the angle outward. A positive inward angle decreases the radius
@@ -522,8 +527,10 @@ The helix starts at the profile and turns about the axis. The profile
 frame stores the start rotation through its plane normal (§5.1). The
 radial direction from the axis to the profile centre sets the helix
 frame x axis. The scalar at 520 is `1` in a 52-byte object.
-The scalar remains `1` for either hand, either start-end value, and
-height with pitch and revolution count. `ProfileSide` leaves the option
+The scalar remains `1` for either hand, either start-end value,
+and changes to height, pitch, revolution count, end pitch, radius taper
+and thin-wall controls. Height writes the scalar at 184, pitch at 212,
+revolution count at 240, end pitch at 408, and radius taper at 464 and 492. `ProfileSide` leaves the option
 scalars unchanged. The profile is
 the swept section. The start-end value `29` advances the helix along the axis
 direction and `30` advances it against the axis direction. Hand `2` turns opposite to the right-hand rule along the advance

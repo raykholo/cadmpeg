@@ -25,6 +25,7 @@ pub(crate) struct HelixSpec {
     pub(crate) hand: f64,
     pub(crate) taper_angle: f64,
     pub(crate) radii: [f64; 2],
+    pub(crate) thin_wall_options: Option<[f64; 5]>,
     pub(crate) pitch_options: [f64; 2],
     /// The object the taper-side field names.
     pub(crate) taper_side: Slot,
@@ -45,6 +46,7 @@ impl Default for HelixSpec {
             hand: 2.0,
             taper_angle: 0.0,
             radii: [0.0; 2],
+            thin_wall_options: None,
             pitch_options: [0.0; 2],
             taper_side: Slot::Empty,
             first_limit_stored: 0.0,
@@ -77,6 +79,18 @@ pub(crate) fn helix_document(
                 flags: 0,
                 body: limit,
             });
+        }
+    }
+    if let Some(values) = spec.thin_wall_options {
+        body.resize(end + 720, 0);
+        for (index, (after, value)) in [636, 656, 676, 696, 716]
+            .into_iter()
+            .zip(values)
+            .enumerate()
+        {
+            let id = 950 + u32::try_from(index).expect("thin-wall option index");
+            body[end + after..end + after + 4].copy_from_slice(&id.to_le_bytes());
+            extra.push(slot_object(id, Slot::Double(value)).expect("thin-wall scalar"));
         }
     }
     let table = [

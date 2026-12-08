@@ -516,7 +516,7 @@ Parsed by:
 
 ## `helix_options`
 
-Spec §6.5 · layout: byte offsets · size: 524 B
+Spec §6.5 · layout: byte offsets · size: 720 B
 
 Offsets are relative to the end of the function name.
 
@@ -542,6 +542,11 @@ Parsed by:
 | 464 | 4 | `start_radius` | `u32` | little | spec | \| 464 \| `Double Value Object` |
 | 492 | 4 | `end_radius` | `u32` | little | spec | \| 492 \| `Double Value Object` |
 | 520 | 4 | `option_selector` | `u32` | little | spec | \| 520 \| `Double Value Object` |
+| 636 | 4 | `thin_wall_option_1` | `u32` | little | spec | \| 636 \| thin-wall option object 1 \| |
+| 656 | 4 | `thin_wall_option_2` | `u32` | little | spec | \| 656 \| thin-wall option object 2 \| |
+| 676 | 4 | `thin_wall_option_3` | `u32` | little | spec | \| 676 \| thin-wall option object 3 \| |
+| 696 | 4 | `thin_wall_option_4` | `u32` | little | spec | \| 696 \| thin-wall option object 4 \| |
+| 716 | 4 | `thin_wall_option_5` | `u32` | little | spec | \| 716 \| thin-wall option object 5 \| |
 
 Unstated regions:
 
@@ -562,6 +567,11 @@ Unstated regions:
 - `440..464` (24 B): Other feature fields.
 - `468..492` (24 B): Other feature fields.
 - `496..520` (24 B): Other feature fields.
+- `524..636` (112 B): Other feature fields.
+- `640..656` (16 B): Other feature fields.
+- `660..676` (16 B): Other feature fields.
+- `680..696` (16 B): Other feature fields.
+- `700..716` (16 B): Other feature fields.
 
 ## `helix_first_limit`
 

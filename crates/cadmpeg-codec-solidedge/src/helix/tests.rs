@@ -568,3 +568,29 @@ fn pitch_ratio_matches_quadratic_axial_positions() {
         }
     }
 }
+
+#[test]
+fn thin_wall_scalars_remain_native_with_a_named_loss() {
+    let values = [1.0, 0.001, 2.0, 0.0, 1.0];
+    let result = helix(&HelixSpec {
+        thin_wall_options: Some(values),
+        ..HelixSpec::default()
+    });
+    let sweep = sweep_of(&result);
+    for (index, expected) in values.into_iter().enumerate() {
+        let key = format!("solidedge:thin_wall_option_{}", index + 1);
+        let value = sweep
+            .native_options
+            .iter()
+            .find(|(name, _)| name.as_str() == key)
+            .expect("native scalar")
+            .1;
+        assert_eq!(
+            value,
+            &NativeOption::Real(Dimension::Literal(
+                cadmpeg_ir::scalar::FiniteReal::new(expected).expect("finite scalar")
+            ))
+        );
+    }
+    assert!(codes(&result).contains(&"feature.helix-thin-wall-native".to_owned()));
+}

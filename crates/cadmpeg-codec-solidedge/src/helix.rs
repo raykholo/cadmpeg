@@ -63,6 +63,29 @@ const OPTION_SLOTS: [(usize, &str); 6] = [
     (crate::layout::helix_options::OPTION_SELECTOR, "slot_520"),
 ];
 
+const THIN_WALL_SLOTS: [(usize, &str); 5] = [
+    (
+        crate::layout::helix_options::THIN_WALL_OPTION_1,
+        "thin_wall_option_1",
+    ),
+    (
+        crate::layout::helix_options::THIN_WALL_OPTION_2,
+        "thin_wall_option_2",
+    ),
+    (
+        crate::layout::helix_options::THIN_WALL_OPTION_3,
+        "thin_wall_option_3",
+    ),
+    (
+        crate::layout::helix_options::THIN_WALL_OPTION_4,
+        "thin_wall_option_4",
+    ),
+    (
+        crate::layout::helix_options::THIN_WALL_OPTION_5,
+        "thin_wall_option_5",
+    ),
+];
+
 /// The values of the slot that names the end of the profile plane the helix
 /// runs from.
 const FROM_START: f64 = 29.0;
@@ -206,7 +229,7 @@ fn helix(
         "revolutions",
         NativeOption::Real(Dimension::Literal(revolutions)),
     );
-    for (after, name) in OPTION_SLOTS {
+    for (after, name) in OPTION_SLOTS.into_iter().chain(THIN_WALL_SLOTS) {
         // A slot that holds no number states nothing.
         if let Ok(value) = double_slot(cluster, types, object, end, after, "unsettled slot") {
             if let Some(value) = FiniteReal::new(value) {
@@ -455,6 +478,14 @@ pub(crate) fn project(
                             entry.object
                         )));
                     }
+                }
+                if THIN_WALL_SLOTS
+                    .into_iter()
+                    .any(|(after, _)| slot(&object, end, after).is_ok_and(|id| id != 0))
+                {
+                    losses.push(SolidEdgeLossCode::FeatureHelixThinWallNative.note(
+                        "Helix thin-wall options remain native; their control meanings are unresolved.",
+                    ));
                 }
                 let has_end_pitch = double_slot(
                     cluster,

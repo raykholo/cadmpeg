@@ -421,7 +421,7 @@ pub(crate) mod parts_lite_body_entry {
 
 /// Byte offsets for the `helix_options` record.
 ///
-/// Spec §6.5. Record length 524 B.
+/// Spec §6.5. Record length 720 B.
 ///
 /// ```text
 /// Offsets are relative to the end of the function name.
@@ -459,6 +459,16 @@ pub(crate) mod helix_options {
     pub(crate) const END_RADIUS: usize = 492;
     /// Offset of `option_selector` (`u32`, little-endian). Spec §6.5.
     pub(crate) const OPTION_SELECTOR: usize = 520;
+    /// Offset of `thin_wall_option_1` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_OPTION_1: usize = 636;
+    /// Offset of `thin_wall_option_2` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_OPTION_2: usize = 656;
+    /// Offset of `thin_wall_option_3` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_OPTION_3: usize = 676;
+    /// Offset of `thin_wall_option_4` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_OPTION_4: usize = 696;
+    /// Offset of `thin_wall_option_5` (`u32`, little-endian). Spec §6.5.
+    pub(crate) const THIN_WALL_OPTION_5: usize = 716;
 }
 
 /// Byte offsets for the `helix_first_limit` record.
