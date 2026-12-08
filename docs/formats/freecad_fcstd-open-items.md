@@ -104,3 +104,19 @@ that identify the side of the travel.
 **Conflict.** Both paths can identify the same constraint; their precedence is not established.
 
 **Note.** The neutral projection reports a conflict and retains both native records.
+
+## CAM-01. Placement of path-derived stock
+
+**Question.** Which coordinate frame places stock attached to a path modifier?
+
+**Known.** A profile stores an independent `Placement` with translation
+(0, 0, 3) and identity rotation. A stock object attached to a path modifier also
+stores a nonidentity `Placement`. The profile frame is distinct from the stock frame.
+
+**Need.** Change only the stock placement of a boundary modifier and compare its
+stored stock shape, path, and placement with the unchanged operation.
+
+**Conflict.** None.
+
+**Note.** Profile placements transfer to the operation frame. Stock placements
+that have no transferred stock rule retain the operand loss.

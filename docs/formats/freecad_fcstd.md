@@ -1628,6 +1628,9 @@ the final depth, and `2x Drill Tip` one tip length below that. `Disabled` names 
 `OBJECT.SUBELEMENT`, and `Locations` is a vector list. A `Custom` is an operation with a tool and a
 path whose `Gcode` is what it runs where `Source` is `Text`.
 
+A profile stores its local frame in the `Placement` property. The translation components
+`Px`, `Py`, and `Pz` place the frame; the rotation components give its orientation.
+
 An engraving cuts the whole objects of `BaseShapes` where `Base` is empty, and a V-carving cuts
 those and `Base`. A slot with an empty `Base` runs from `CustomPoint1` to `CustomPoint2`.
 `LayerMode` `Single-pass` cuts one level at the final depth, whatever `StepDown` is. A profile with

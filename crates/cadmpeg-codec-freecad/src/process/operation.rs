@@ -21,6 +21,7 @@ use cadmpeg_ir::process::operation::{
 use cadmpeg_ir::process::settings::{
     CycleSettings, HoleDepth, Linking, PlungeKind, PlungeStrategy,
 };
+use cadmpeg_ir::process::stock::Wcs;
 use cadmpeg_ir::process::technology::{
     ChamferCut, Compensation, Coolant, CutMode, FinishingSteps, HelixRise, StepRule, Technology,
 };
@@ -186,7 +187,10 @@ pub(super) fn read<'a>(
     } else {
         geometry(&mut fields, workpieces, cut, &mut operation);
         match cut {
-            Cut::Profile => profile(&mut fields, &mut operation.technology),
+            Cut::Profile => {
+                operation.tool_frame = frame(&mut fields);
+                profile(&mut fields, &mut operation.technology);
+            }
             Cut::Pocket | Cut::Face => pocket(&mut fields, cut, &mut operation),
             Cut::Helix => {
                 operation.technology.stock_to_leave_radial =
@@ -658,5 +662,96 @@ pub(super) fn blank_linking() -> Linking {
         retract: None,
         pull_out: None,
         pass_clearance: None,
+    }
+}
+
+fn frame(fields: &mut Fields<'_, '_>) -> Option<Wcs> {
+    let placement = fields.placement()?;
+    (placement != cadmpeg_ir::transform::Transform::identity()).then_some(Wcs {
+        orientation: None,
+        origin: None,
+        placement: Some(placement),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native::{
+        object_identity::ObjectIdentity, PropertyBody, PropertyFamily, PropertyRecord, RetainedXml,
+        ValueRecord,
+    };
+
+    #[test]
+    fn profile_placement_transfers_translation_and_retains_invalid_frame_loss() {
+        for (z, expected, lost) in [
+            ("3", Some(3.0), false),
+            ("0", None, false),
+            ("bad", None, true),
+        ] {
+            let object = ObjectRecord {
+                identity: ObjectIdentity::try_new(
+                    "fcstd:native:object#Moved".into(),
+                    "Moved".into(),
+                )
+                .unwrap(),
+                type_name: "Path::FeaturePython".into(),
+                persistent_id: None,
+                view_type: None,
+                attributes: BTreeMap::new(),
+                dependencies: Vec::new(),
+                dependency_allow_partial: None,
+                order: 0,
+                data: None,
+            };
+            let property = PropertyRecord {
+                id: "fcstd:native:property#Moved:Placement".into(),
+                owner: object.id().clone(),
+                name: "Placement".into(),
+                type_name: "App::PropertyPlacement".into(),
+                family: PropertyFamily::Unknown,
+                status: None,
+                order: 0,
+                body: PropertyBody::Persisted {
+                    values: vec![ValueRecord {
+                        tag: "PropertyPlacement".into(),
+                        order: 0,
+                        attributes: [
+                            ("Px", "0"),
+                            ("Py", "0"),
+                            ("Pz", z),
+                            ("Q0", "0"),
+                            ("Q1", "0"),
+                            ("Q2", "0"),
+                            ("Q3", "1"),
+                        ]
+                        .into_iter()
+                        .map(|(k, v)| (k.into(), v.into()))
+                        .collect(),
+                        text: None,
+                        raw_xml: "<PropertyPlacement/>".into(),
+                    }],
+                    links: Vec::new(),
+                    side_entries: Vec::new(),
+                    dynamic: None,
+                },
+                xml: RetainedXml::from_text("<Property/>".into(), 0).unwrap(),
+            };
+            let objects = [object];
+            let properties = [property];
+            let ir = CadIr::empty();
+            let mut parameters = Parameters::new(
+                super::super::Graph::new(&ir, &objects, &properties, &[]),
+                &ir,
+            );
+            let mut fields = Fields::new(&mut parameters, &objects[0]);
+            let result = frame(&mut fields);
+            assert_eq!(
+                result.and_then(|wcs| wcs.placement).map(|t| t.rows()[2][3]),
+                expected
+            );
+            fields.rest();
+            assert_eq!(fields.unstated, lost);
+        }
     }
 }
