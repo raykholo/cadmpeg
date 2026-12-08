@@ -7,7 +7,10 @@ use super::{
     MARKER_AGAINST_UNLINKED_EDGES, MARKER_REVERSED,
 };
 use crate::loss::SldprtLossCode;
+use cadmpeg_ir::geometry::analytic::ConeSurface;
+use cadmpeg_ir::geometry::{SolvedSurfaceGeometry, SurfaceGeometry};
 use cadmpeg_ir::report::loss::LossNote;
+use cadmpeg_ir::scalar::{Angle, FiniteReal};
 use cadmpeg_parasolid::geometry::{cone_half_angle, Refusal};
 use cadmpeg_parasolid::records::{NodeFields, PrimaryRecords};
 use std::collections::HashSet;
@@ -73,9 +76,10 @@ fn value_fields(kind: u8) -> Option<&'static [Value]> {
 /// The compact analytic carriers of a node sequence whose body starts at
 /// `body_offset`, when every analytic node carries its base fields and no two
 /// analytic nodes share an index. Offsets are body-relative. A node whose
-/// values fail the frame or scalar checks of its compact form is omitted.
-/// When the carriers are returned, `refusals` receives one loss for each
-/// omitted CONE node whose half-angle fields alone fail.
+/// values fail the frame or scalar checks of its compact form is omitted,
+/// except a CONE node that [`signed_cone`] reads. When the carriers are
+/// returned, `refusals` receives one loss for each such CONE node and for each
+/// omitted CONE node whose half-angle identity alone fails.
 pub(super) fn analytic(
     records: &PrimaryRecords<'_>,
     body_offset: usize,
@@ -91,7 +95,7 @@ pub(super) fn analytic_of<N: NodeFields>(
     refusals: &mut Vec<LossNote>,
 ) -> Option<Vec<Carrier>> {
     let mut carriers = Vec::new();
-    let mut cone_refusals = Vec::new();
+    let mut cone_losses = Vec::new();
     let mut indices = HashSet::new();
     for node in nodes {
         let Ok(kind) = u8::try_from(node.kind()) else {
@@ -116,47 +120,89 @@ pub(super) fn analytic_of<N: NodeFields>(
         if values.iter().any(|value| !value.is_finite()) || !valid_carrier_frame(kind, &values) {
             continue;
         }
-        if !valid_carrier_scalars(kind, &values) {
-            cone_refusals.extend(cone_refusal(kind, &values, node.index()));
-            continue;
-        }
         let range = node.range();
-        let span = (
-            range.start.checked_sub(body_offset)?,
-            range.end.checked_sub(body_offset)?,
-        );
-        carriers.extend(decode_carrier_values(
-            kind,
-            &values,
-            node.index(),
-            span,
-            Some(reversed),
-        ));
+        let span = || {
+            Some((
+                range.start.checked_sub(body_offset)?,
+                range.end.checked_sub(body_offset)?,
+            ))
+        };
+        if valid_carrier_scalars(kind, &values) {
+            carriers.extend(decode_carrier_values(
+                kind,
+                &values,
+                node.index(),
+                span()?,
+                Some(reversed),
+            ));
+        } else if let Some(cone) =
+            span().and_then(|span| signed_cone(kind, &values, node.index(), span, reversed))
+        {
+            let index = node.index();
+            let cause = format!(
+                "CONE node {index} stores a negative half-angle sine or cosine; the surface is \
+                 read as the cone whose radius changes by sin / cos per unit length along the \
+                 stored axis, with the stored frame."
+            );
+            carriers.push(cone);
+            cone_losses.push(SldprtLossCode::GeometryConeHalfAngleSignAssumed.note(cause));
+        } else {
+            cone_losses.extend(cone_refusal(kind, &values, node.index()));
+        }
     }
-    refusals.append(&mut cone_refusals);
+    refusals.append(&mut cone_losses);
     Some(carriers)
 }
 
+/// The cone of a CONE node with valid frame and radius whose half-angle
+/// fields fail only for a negative sine or cosine (`sldprt.md` §7.1). The
+/// cone keeps the stored frame and radius, and its half-angle is
+/// `atan2(sin · sgn(cos), |cos|)`, whose tangent is `sin / cos`.
+fn signed_cone(
+    kind: u8,
+    values: &[f64],
+    index: u32,
+    span: (usize, usize),
+    reversed: bool,
+) -> Option<Carrier> {
+    (kind == tag::CONE).then_some(())?;
+    let (sine, cosine) = (values[7], values[8]);
+    (cone_half_angle(sine, cosine) == Err(Refusal::ConeHalfAngleSign)).then_some(())?;
+    let mut magnitudes = values.to_vec();
+    magnitudes[7] = sine.abs();
+    magnitudes[8] = cosine.abs();
+    valid_carrier_scalars(kind, &magnitudes).then_some(())?;
+    let Carrier::Surface(mut carrier) =
+        decode_carrier_values(kind, &magnitudes, index, span, Some(reversed))?
+    else {
+        return None;
+    };
+    let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cone(cone)) = &carrier.geometry else {
+        return None;
+    };
+    let half_angle = FiniteReal::new((sine * cosine.signum()).atan2(cosine.abs()))?;
+    carrier.geometry = SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cone(ConeSurface::new(
+        cone.origin(),
+        *cone.frame(),
+        cone.radius(),
+        cone.ratio(),
+        Angle::from_assigned_real(half_angle),
+    )));
+    Some(Carrier::Surface(carrier))
+}
+
 /// The loss for a CONE node with valid frame and radius whose half-angle
-/// fields fail.
+/// sine and cosine break the unit identity.
 fn cone_refusal(kind: u8, values: &[f64], index: u32) -> Option<LossNote> {
     (kind == tag::CONE && values[6] >= 0.0).then_some(())?;
-    let (code, cause) = match cone_half_angle(values[7], values[8]) {
-        Err(Refusal::ConeHalfAngleSign) => (
-            SldprtLossCode::GeometryConeHalfAngleSignUnresolved,
-            "stores a negative half-angle sine or cosine",
-        ),
-        Err(Refusal::ConeHalfAngleIdentity) => (
-            SldprtLossCode::GeometryConeHalfAngleIdentityRefused,
-            "stores a half-angle sine and cosine whose squared sum differs from one by more \
-             than 1e-9",
-        ),
-        Ok(_) | Err(Refusal::Fields) => return None,
-    };
-    Some(code.note(format!(
-        "CONE node {index} {cause}; the surface is not emitted and the faces on it fall back \
-         to an untyped support."
-    )))
+    (cone_half_angle(values[7], values[8]) == Err(Refusal::ConeHalfAngleIdentity)).then_some(())?;
+    Some(
+        SldprtLossCode::GeometryConeHalfAngleIdentityRefused.note(format!(
+            "CONE node {index} stores a half-angle sine and cosine whose squared sum differs from \
+         one by more than 1e-9; the surface is not emitted and the faces on it fall back to an \
+         untyped support."
+        )),
+    )
 }
 
 #[cfg(test)]

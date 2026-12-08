@@ -132,9 +132,9 @@ This document uses ASD-STE100 Simplified Technical English. Record names, field 
 
 **Question.** Can a cone store a negative `sin` or `cos` half-angle field, and what surface does it then describe?
 
-**Known.** `sldprt.md` §7.1 "The line direction is unit length." gives each field in the open interval (0, 1), the cone identity within `1e-9`, and the half-angle `atan2(sin, cos)`. `siemens_nx.md` §6.1 gives the same rule. The SLDPRT decoder omits a CONE node with a negative field and reports `geometry.cone-half-angle-sign-unresolved`; the NX decoder gives up the carrier as `record.undecoded`.
+**Known.** `sldprt.md` §7.1 "The line direction is unit length." gives the magnitude of each field in the open interval (0, 1) and the cone identity within `1e-9`. A compact record that the byte scan reads has both fields positive and the half-angle `atan2(sin, cos)`. For a CONE node with a negative field, the decoder reads the cone with the stored origin, axis, reference direction and radius, whose radius changes by `sin / cos` for each unit of length along the stored axis. Its neutral half-angle is `atan2(sin · sgn(cos), |cos|)`, and the reading carries `geometry.cone-half-angle-sign-assumed`. This reading and a reading that puts `cos` on the axial term and `sin` on the radial term give the same point set. They give opposite natural normals when `cos` is negative. `siemens_nx.md` §6.1 keeps both fields positive, and the NX decoder gives up the carrier as `record.undecoded`.
 
-**Need.** We must know whether a signed half-angle is a valid cone or a different surface before a negative field can transfer as exact geometry.
+**Need.** Find a part that stores a CONE node with a negative `sin` or `cos`. Compare the vertices, edge curves and face senses on that cone with the cone and natural normal of the reading in Known.
 
 ### GC-51. Intersection guide parameterization
 

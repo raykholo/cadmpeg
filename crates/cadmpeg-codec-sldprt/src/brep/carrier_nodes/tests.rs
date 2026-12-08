@@ -8,6 +8,7 @@ use crate::test_support::parasolid::sequence::{sequence_of, F};
 use cadmpeg_ir::geometry::{
     CurveGeometry, SolvedCurveGeometry, SolvedSurfaceGeometry, SurfaceGeometry,
 };
+use cadmpeg_ir::math::Vector3;
 
 fn prefix(node_id: u32, sense: u8) -> Vec<F> {
     vec![
@@ -105,21 +106,49 @@ fn repeated_analytic_indices_leave_the_stream_to_the_scanners() {
 }
 
 #[test]
-fn a_cone_node_with_a_negative_half_angle_field_is_omitted_with_a_loss() {
+fn a_cone_node_with_a_negative_half_angle_field_reads_the_signed_slope_with_a_loss() {
+    const EPS_ANGLE: f64 = 1.0e-15;
+    const EPS_RADIUS: f64 = 1.0e-12;
     let root_half = std::f64::consts::FRAC_1_SQRT_2;
-    let (payload, body_offset) = sequence_of(&[
-        (52, 3, cone(root_half, root_half)),
-        (52, 4, cone(-root_half, root_half)),
-    ]);
-    let records = sequence(&payload).unwrap();
-    let mut refusals = Vec::new();
-    let carriers = analytic(&records, body_offset, &mut refusals).unwrap();
-    assert_eq!(carriers.len(), 1);
-    assert_eq!(refusals.len(), 1);
-    assert_eq!(
-        refusals[0].code,
-        SldprtLossCode::GeometryConeHalfAngleSignUnresolved.kind()
-    );
+    let quarter = std::f64::consts::FRAC_PI_4;
+    for (sine, cosine, half_angle) in [
+        (-root_half, root_half, -quarter),
+        (root_half, -root_half, -quarter),
+        (-root_half, -root_half, quarter),
+    ] {
+        let (payload, body_offset) = sequence_of(&[
+            (52, 3, cone(root_half, root_half)),
+            (52, 4, cone(sine, cosine)),
+        ]);
+        let records = sequence(&payload).unwrap();
+        let mut losses = Vec::new();
+        let carriers = analytic(&records, body_offset, &mut losses).unwrap();
+        assert_eq!(carriers.len(), 2, "sin {sine} cos {cosine}");
+        assert_eq!(losses.len(), 1);
+        assert_eq!(
+            losses[0].code,
+            SldprtLossCode::GeometryConeHalfAngleSignAssumed.kind()
+        );
+        let Carrier::Surface(signed) = &carriers[1] else {
+            panic!("CONE is a surface")
+        };
+        let SurfaceGeometry::Solved(SolvedSurfaceGeometry::Cone(cone)) = &signed.geometry else {
+            panic!("CONE decodes to a cone")
+        };
+        assert!(
+            (cone.half_angle().get() - half_angle).abs() < EPS_ANGLE,
+            "sin {sine} cos {cosine}: {}",
+            cone.half_angle().get()
+        );
+        assert!((cone.half_angle().get().tan() - sine / cosine).abs() < EPS_ANGLE);
+        assert!((cone.radius().get() - 2.0).abs() < EPS_RADIUS);
+        assert_eq!(cone.ratio().get(), 1.0);
+        assert_eq!(*cone.frame().axis().as_raw(), Vector3::new(0.0, 0.0, 1.0));
+        assert_eq!(
+            *cone.frame().reference().as_raw(),
+            Vector3::new(1.0, 0.0, 0.0)
+        );
+    }
 }
 
 #[test]

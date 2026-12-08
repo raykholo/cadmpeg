@@ -307,9 +307,10 @@ pub(crate) enum SldprtLossCode {
     /// A spline carrier's dimension, counts, or multiplicities contradict
     /// each other or its arrays.
     GeometrySplineFieldsInconsistent,
-    /// A CONE node stores a negative sine or cosine of its half-angle, whose
-    /// surface is unresolved (`GC-49`).
-    GeometryConeHalfAngleSignUnresolved,
+    /// A CONE node stores a negative sine or cosine of its half-angle; the
+    /// surface is read as the cone whose radius changes by `sin / cos` per
+    /// unit length along the stored axis (`GC-49`).
+    GeometryConeHalfAngleSignAssumed,
     /// A CONE node's stored sine and cosine break the unit identity.
     GeometryConeHalfAngleIdentityRefused,
     /// The stream's INTERSECTION declaration states no node layout that
@@ -788,7 +789,7 @@ impl SldprtLossCode {
             Self::GeometrySplineLanesUnpaired => "geometry.spline-lanes-unpaired",
             Self::GeometrySplineWeightNonpositive => "geometry.spline-weight-nonpositive",
             Self::GeometrySplineFieldsInconsistent => "geometry.spline-fields-inconsistent",
-            Self::GeometryConeHalfAngleSignUnresolved => "geometry.cone-half-angle-sign-unresolved",
+            Self::GeometryConeHalfAngleSignAssumed => "geometry.cone-half-angle-sign-assumed",
             Self::GeometryConeHalfAngleIdentityRefused => {
                 "geometry.cone-half-angle-identity-refused"
             }
@@ -1095,7 +1096,7 @@ impl SldprtLossCode {
             | Self::GeometrySplineLanesUnpaired
             | Self::GeometrySplineWeightNonpositive
             | Self::GeometrySplineFieldsInconsistent
-            | Self::GeometryConeHalfAngleSignUnresolved
+            | Self::GeometryConeHalfAngleSignAssumed
             | Self::GeometryConeHalfAngleIdentityRefused
             | Self::GeometryIntersectionLayoutUnknown
             | Self::GeometryCarrierApproximated
@@ -1327,7 +1328,9 @@ impl SldprtLossCode {
             | Self::TopologyVertexRecordUnresolved => LossTaxonomy::TopologyNotTransferred,
             Self::TopologyPcurveCarrierOffSurface => LossTaxonomy::PcurveOmitted,
             Self::GeometryCarrierApproximated => LossTaxonomy::ProceduralReduced,
-            Self::GeometryBlendCacheUnsolved => LossTaxonomy::DecodeDiagnostic,
+            Self::GeometryBlendCacheUnsolved | Self::GeometryConeHalfAngleSignAssumed => {
+                LossTaxonomy::DecodeDiagnostic
+            }
             Self::TopologyGraphNotTransferred => LossTaxonomy::TopologyNotTransferred,
             Self::GeometryFaceSupportSurfaceUntyped
             | Self::GeometrySurfaceCarrierAmbiguous
@@ -1340,7 +1343,6 @@ impl SldprtLossCode {
             | Self::GeometrySplineLanesUnpaired
             | Self::GeometrySplineWeightNonpositive
             | Self::GeometrySplineFieldsInconsistent
-            | Self::GeometryConeHalfAngleSignUnresolved
             | Self::GeometryConeHalfAngleIdentityRefused
             | Self::GeometryIntersectionLayoutUnknown
             | Self::GeometryParasolidNotTransferred
@@ -1732,7 +1734,7 @@ mod tests {
                 "geometry.spline-lanes-unpaired",
                 "geometry.spline-weight-nonpositive",
                 "geometry.spline-fields-inconsistent",
-                "geometry.cone-half-angle-sign-unresolved",
+                "geometry.cone-half-angle-sign-assumed",
                 "geometry.cone-half-angle-identity-refused",
                 "geometry.intersection-layout-unknown",
                 "geometry.carrier-approximated",
