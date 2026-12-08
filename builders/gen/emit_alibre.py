@@ -15,7 +15,7 @@ except ImportError:
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
 BUILDER_VERSION = '2026.12.08.1'
-LAST_PUBLISHED = '2026.12.07.2'
+LAST_PUBLISHED = '2026.12.07.1'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.py')
 SCRIPT_FILE = SCRIPT_NAME + '.py'
