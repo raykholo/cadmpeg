@@ -129,6 +129,15 @@ class SpecTests(unittest.TestCase):
             for design in core.iter_recipes(spec):
                 self.assertEqual(design['expect'], expected.get(design['id'], {}), (app, design['id']))
 
+    def test_expect_json_has_no_stale_ids(self):
+        """Every id in expect.json is a recipe variant the booklet lists (a, plus each "b:" twin)."""
+        parser = Booklet()
+        parser.feed((ROOT/'recipes.html').read_text())
+        booklet = {rid+letter for _, rid, _, _, twins in parser.rows
+                   for letter in ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)}
+        stale = sorted(set(json.loads((ROOT/'expect.json').read_text())['files']) - booklet)
+        self.assertEqual(stale, [], 'expect.json ids with no variant in recipes.html')
+
     def test_geometry_and_twin_replacements(self):
         s = self.specs['inventor']
         p01 = core.resolve_variant(s, 'P01', 'b')
@@ -192,6 +201,32 @@ class SpecTests(unittest.TestCase):
         spec['recipes'][1]['base']='P01a'
         with self.assertRaisesRegex(ValueError,'cyclic'):
             core.validate_spec(spec)
+
+    def test_every_inherited_variant_names_an_existing_variant_and_no_chain_loops(self):
+        # Reads the raw spec data, not core.resolve_variant, so it cannot share a bug with the resolver.
+        for app, spec in self.specs.items():
+            variants = {r['id']+letter: (r, letter, v)
+                        for r in spec['recipes'] for letter, v in r['variants'].items()}
+            parent = {}
+            for key, (recipe, letter, v) in variants.items():
+                if v.get('from'):
+                    target = recipe['id']+v['from']
+                    self.assertIn(v['from'], recipe['variants'], '%s %s: from %s' % (app, key, v['from']))
+                    self.assertLess(list(recipe['variants']).index(v['from']),
+                                    list(recipe['variants']).index(letter),
+                                    '%s %s: from must name an earlier variant' % (app, key))
+                    parent[key] = target
+                else:
+                    base = v.get('base', recipe.get('base'))
+                    if base:
+                        self.assertIn(base, variants, '%s %s: base %s' % (app, key, base))
+                        parent[key] = base
+            for key in parent:
+                seen = [key]
+                while seen[-1] in parent:
+                    nxt = parent[seen[-1]]
+                    self.assertNotIn(nxt, seen, '%s: inheritance loop %s' % (app, ' -> '.join(seen + [nxt])))
+                    seen.append(nxt)
 
     def test_coverage_is_current_and_reports_pending(self):
         self.assertEqual((core.BUILDERS/'COVERAGE.md').read_text(),core.coverage_table(self.specs))
@@ -423,8 +458,25 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(core.validate_spec(spec), spec)
 
 
-if __name__ == '__main__':
-    unittest.main()
+class DocLinksTest(unittest.TestCase):
+    """Relative links and hrefs in the top-level and builder docs must point at files that exist."""
+
+    LINK = re.compile(r'\]\(\s*<?([^)\s>]+)|href\s*=\s*["\']([^"\']+)["\']')
+
+    def test_relative_links_resolve(self):
+        docs = [ROOT / 'README.md', ROOT / 'REVIEW-GUIDE.md'] + sorted((ROOT / 'builders' / 'docs').glob('*.md'))
+        broken = []
+        for doc in docs:
+            for m in self.LINK.finditer(doc.read_text(encoding='utf-8')):
+                target = (m.group(1) or m.group(2)).split('#')[0].split('?')[0]
+                if not target or re.match(r'[a-zA-Z][a-zA-Z0-9+.-]*:', target):
+                    continue
+                path = ROOT / target.lstrip('/') if target.startswith('/') else doc.parent / target
+                if not path.exists():
+                    broken.append(f'{doc.relative_to(ROOT)}: {target}')
+        self.assertEqual(broken, [])
+
+
 
 
 class DimensionKindsTest(unittest.TestCase):
@@ -446,3 +498,44 @@ class DimensionKindsTest(unittest.TestCase):
         self.assertEqual((q[0] - p[0]) * (s[0] - r[0]) + (q[1] - p[1]) * (s[1] - r[1]), 0)
         for x, y in (p, q, r, s):
             self.assertTrue(abs(x) <= 10 and abs(y) <= 15 and (abs(x) == 10 or abs(y) == 15), (x, y))
+
+
+class DimensionTypesDocumentedTest(unittest.TestCase):
+    """Every dimension type a recipe uses is documented in schema.md and allowed by schema.json."""
+
+    @staticmethod
+    def _used_types():
+        used = set()
+
+        def walk(node):
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key == 'dimensions' and isinstance(value, list):
+                        used.update(d['type'] for d in value if isinstance(d, dict) and 'type' in d)
+                    walk(value)
+            elif isinstance(node, list):
+                for value in node:
+                    walk(value)
+        for path in sorted((ROOT / 'builders/spec/recipes').glob('*.json')):
+            walk(json.loads(path.read_text()))
+        return used
+
+    def test_every_used_dimension_type_is_documented_and_allowed(self):
+        used = self._used_types()
+        self.assertTrue(used, 'no dimension types found in the recipes')
+        md = (ROOT / 'builders/spec/schema.md').read_text()
+        documented = re.search(r'Dimension `type`: ([^.]*)\.', md)
+        self.assertIsNotNone(documented, 'schema.md has no "Dimension `type`:" line')
+        documented = set(re.findall(r'`(\w+)`', documented.group(1)))
+        schema = json.loads((ROOT / 'builders/spec/schema.json').read_text())
+        allowed = set(schema['$defs']['dimension']['properties']['type']['enum'])
+        drawing = schema['$defs']['drawing']['properties']
+        self.assertEqual(drawing['dimensions']['items'], {'$ref': '#/$defs/dimension'})
+        self.assertEqual(drawing['sheets']['items']['properties']['dimensions']['items'], {'$ref': '#/$defs/dimension'})
+        self.assertEqual(used - documented, set(), 'used but not in schema.md')
+        self.assertEqual(used - allowed, set(), 'used but not allowed by schema.json')
+        self.assertEqual(documented, allowed, 'schema.md and schema.json disagree')
+
+
+if __name__ == '__main__':
+    unittest.main()
