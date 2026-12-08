@@ -32,13 +32,14 @@ use cadmpeg_protein::{
     CONTINUATION_MARKER, PAGE_SIZE, RECORD_MARKER, STREAM_HEADER_LEN, TERMINAL_MARKER,
 };
 
-use crate::bytes::{is_guid_prefix, lp_utf16_bounded, skip_lp_u32_bytes, take_lp_utf8};
+use crate::bytes::{
+    is_guid_prefix, lp_utf16_bounded, skip_lp_u32_bytes, take_lp_utf8, zero_fill_to,
+};
 use crate::container::ContainerScan;
 use crate::design::presentation::{
     APPEARANCE_LIBRARY_ID, GUID_LEN, MODERN_APPEARANCE_LIBRARY_IDS as APPEARANCE_LIBRARY_ID_PAIR,
 };
 use crate::loss::F3dLossCode;
-use crate::writer::primitives::zero_fill_to;
 use cadmpeg_ir::report::loss::LossNote;
 use cadmpeg_ir::unknown::part::{Cause, DecodeParts, GivenUpPart, Part};
 /// The `AssetLibID` [`encode_protein`] writes for an appearance that names no

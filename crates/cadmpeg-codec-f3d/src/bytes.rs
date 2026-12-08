@@ -20,6 +20,17 @@ pub(crate) mod reference_fields;
 pub(crate) mod utf16;
 use utf16::Utf16View;
 
+/// Zero-fill `bytes` to `length`, or truncate it when it is longer.
+pub(crate) fn zero_fill_to(bytes: &mut Vec<u8>, length: usize) {
+    if let Some(additional) = length.checked_sub(bytes.len()) {
+        for _ in 0..additional {
+            bytes.push(0);
+        }
+    } else {
+        bytes.truncate(length);
+    }
+}
+
 /// Read a signed little-endian integer with a four- or eight-byte width.
 pub(crate) fn int_at(bytes: &[u8], offset: usize, width: RefWidth) -> Option<i64> {
     match width {
